@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DotProlog.Runtime;
 
 namespace DotProlog.Compiler.Tests;
@@ -183,6 +184,89 @@ public sealed class EmbeddingTests
             value = Assert.Single(compound.Arguments);
         }
         Assert.Equal(new PrologAtom("a"), value);
+    }
+
+    [Fact]
+    public void ADetachedCompoundRendersInFunctionalNotation() =>
+        Assert.Equal(
+            "f(a,g(1,2.5,x),[])",
+            new PrologCompound(
+                "f",
+                [
+                    new PrologAtom("a"),
+                    new PrologCompound("g", [new PrologInteger(1), new PrologFloat(2.5), new PrologVariable("x")]),
+                    new PrologAtom("[]"),
+                ]
+            ).ToString()
+        );
+
+    // The depth of a detached value is the length of the lists it holds, and a solution is rendered
+    // by logging it and while reporting a contract mismatch. Rendering must not recurse per
+    // argument: on a thread with a small stack that ended the host process.
+    [Theory]
+    [InlineData(5_000)]
+    [InlineData(300_000)]
+    public void RenderingADetachedListIsIterative(int length)
+    {
+        using var engine = NewEngine("list(0, []) :- !. list(N, [a|X]) :- M is N-1, list(M, X).");
+        var value = engine.Query($"list({length}, X)").FirstOrDefault()!["X"];
+        string? text = null;
+        var worker = new Thread(() => text = value.ToString(), 512 * 1024);
+        worker.Start();
+        worker.Join();
+
+        Assert.StartsWith(".(a,.(a,.(a,", text, StringComparison.Ordinal);
+        Assert.Equal((5 * length) + 2, text!.Length);
+        Assert.Equal("[]" + new string(')', length), text[(4 * length)..]);
+    }
+
+    [Fact]
+    public void AContractMismatchOnADetachedListIsAPrologException()
+    {
+        using var engine = NewEngine("list(0, []) :- !. list(N, [a|X]) :- M is N-1, list(M, X).");
+        var value = engine.Query("list(200000, X)").FirstOrDefault()!["X"];
+        PrologException? error = null;
+        var worker = new Thread(() => error = Assert.Throws<PrologException>(() => PrologMarshal.ToInteger(value)), 512 * 1024);
+        worker.Start();
+        worker.Join();
+
+        Assert.StartsWith("type_error(integer, .(a,.(a,", error!.Message, StringComparison.Ordinal);
+    }
+
+    // An enumerator that is dropped without being disposed used to keep the engine owned for good,
+    // with nothing left for the host to dispose. The call is given up when the enumerator is collected.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAbandonedEnumerationDoesNotLockTheEngine(bool typed)
+    {
+        using var engine = NewEngine("p(1). p(2).");
+        var abandoned = Abandon(engine, typed);
+
+        for (var attempt = 0; abandoned.IsAlive && attempt < 5; attempt++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.False(abandoned.IsAlive);
+        Assert.Equal("1", engine.Query("p(X)").FirstOrDefault()!["X"].ToString());
+    }
+
+    // Not inlined, so the enumerator is not kept in the caller's frame: code compiled on first use
+    // reports every local of a method as reachable until the method returns.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference Abandon(PrologEngine engine, bool typed)
+    {
+        PrologHost host = new(engine.Machine);
+        IEnumerable<PrologValue[]> call = typed
+            ? host.CallAll(host.Bind("p", 1), PrologInput.Output)
+            : engine.Query("p(X)").Solutions().Select(solution => new PrologValue[] { solution["X"] });
+        var enumerator = call.GetEnumerator();
+        enumerator.MoveNext();
+
+        // Left undisposed, and nothing keeps it but the weak reference.
+        return new WeakReference(enumerator);
     }
 
     private static void AssertDeepList(PrologValue value)

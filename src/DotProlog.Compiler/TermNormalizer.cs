@@ -8,8 +8,14 @@ namespace DotProlog.Compiler;
 /// selected by the <c>double_quotes</c> flag.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A character or code list holds one element per character: per Unicode code point when
 /// <c>codePoints</c> is set, as in <c>Modern</c>, and per UTF-16 code unit in strict ISO mode.
+/// </para>
+/// <para>
+/// The walk is iterative. Reader terms are depth-bounded, but the same normalisation runs over terms
+/// a running program builds before they are asserted or meta-called, and those are unbounded.
+/// </para>
 /// </remarks>
 internal static class TermNormalizer
 {
@@ -17,29 +23,104 @@ internal static class TermNormalizer
         SyntaxTerm term,
         DoubleQuotesMode doubleQuotes = DoubleQuotesMode.Codes,
         bool codePoints = true
-    ) =>
-        term switch
-        {
-            StringTerm text => NormalizeString(text, doubleQuotes, codePoints),
-            CompoundTerm compound => NormalizeCompound(compound, doubleQuotes, codePoints),
-            _ => term,
-        };
-
-    private static CompoundTerm NormalizeCompound(CompoundTerm compound, DoubleQuotesMode doubleQuotes, bool codePoints)
+    )
     {
-        SyntaxTerm[]? rewritten = null;
-        for (var i = 0; i < compound.Arguments.Count; i++)
+        if (term is StringTerm text)
         {
-            var normalized = Normalize(compound.Arguments[i], doubleQuotes, codePoints);
-            if (!ReferenceEquals(normalized, compound.Arguments[i]) && rewritten is null)
-            {
-                rewritten = [.. compound.Arguments];
-            }
-
-            rewritten?[i] = normalized;
+            return NormalizeString(text, doubleQuotes, codePoints);
         }
 
-        return rewritten is null ? compound : compound with { Arguments = rewritten };
+        // Rewriting needs a frame per compound on the way down, and almost every term holds no
+        // quoted text at all, so look first and allocate the frames only when there is work.
+        if (term is not CompoundTerm compound || !HoldsQuotedText(compound))
+        {
+            return term;
+        }
+
+        return Rewrite(compound, doubleQuotes, codePoints);
+    }
+
+    private static bool HoldsQuotedText(CompoundTerm root)
+    {
+        Stack<SyntaxTerm> pending = [];
+        pending.Push(root);
+
+        while (pending.TryPop(out var term))
+        {
+            if (term is not CompoundTerm compound)
+            {
+                continue;
+            }
+
+            foreach (var argument in compound.Arguments)
+            {
+                if (argument is StringTerm)
+                {
+                    return true;
+                }
+
+                if (argument is CompoundTerm)
+                {
+                    pending.Push(argument);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static CompoundTerm Rewrite(CompoundTerm root, DoubleQuotesMode doubleQuotes, bool codePoints)
+    {
+        // Compounds complete bottom-up. A compound is rebuilt only when an argument below it
+        // changed, which leaves the untouched majority of a term shared with the reader output.
+        Stack<Frame> pending = [];
+        pending.Push(new Frame(root));
+
+        while (true)
+        {
+            var frame = pending.Peek();
+
+            if (frame.Index < frame.Term.Arguments.Count)
+            {
+                switch (frame.Term.Arguments[frame.Index])
+                {
+                    case StringTerm text:
+                        Store(frame, NormalizeString(text, doubleQuotes, codePoints));
+                        break;
+
+                    case CompoundTerm nested:
+                        pending.Push(new Frame(nested));
+                        continue;
+
+                    default:
+                        frame.Index++;
+                        break;
+                }
+
+                continue;
+            }
+
+            pending.Pop();
+            var completed = frame.Rewritten is null ? frame.Term : frame.Term with { Arguments = frame.Rewritten };
+
+            if (pending.Count == 0)
+            {
+                return completed;
+            }
+
+            Store(pending.Peek(), completed);
+        }
+    }
+
+    private static void Store(Frame frame, SyntaxTerm argument)
+    {
+        if (!ReferenceEquals(frame.Term.Arguments[frame.Index], argument))
+        {
+            frame.Rewritten ??= [.. frame.Term.Arguments];
+            frame.Rewritten[frame.Index] = argument;
+        }
+
+        frame.Index++;
     }
 
     private static SyntaxTerm NormalizeString(StringTerm text, DoubleQuotesMode doubleQuotes, bool codePoints)
@@ -72,5 +153,14 @@ internal static class TermNormalizer
         }
 
         return result;
+    }
+
+    private sealed class Frame(CompoundTerm term)
+    {
+        internal CompoundTerm Term { get; } = term;
+
+        internal SyntaxTerm[]? Rewritten { get; set; }
+
+        internal int Index { get; set; }
     }
 }

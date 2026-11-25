@@ -126,7 +126,18 @@ internal sealed class ClauseCompiler
         }
 
         _program.Patch(slotCountOperand, _slotCount);
-        return _failed ? -1 : start;
+
+        if (!_failed)
+        {
+            return start;
+        }
+
+        // A goal the compiler rejects returns without ending the clause. End it here: the loader
+        // keeps what was emitted for the clauses around the rejected one, and without this the
+        // rejected clause would run on into the code emitted after it when called.
+        _program.Emit(OpCode.Deallocate);
+        _program.Emit(OpCode.Fail);
+        return -1;
     }
 
     /// <summary>
@@ -385,39 +396,58 @@ internal sealed class ClauseCompiler
     private void CompileDisjunction(SyntaxTerm left, SyntaxTerm right, bool isLast)
     {
         // '(C -> T ; E)' and '(C *-> T ; E)' are single constructs, not a disjunction of two goals.
-        if (left is CompoundTerm { Name: "->", Arity: 2 } ifThen)
-        {
-            CompileIfThenElse(ifThen.Arguments[0], ifThen.Arguments[1], right, soft: false, isLast);
-            return;
-        }
+        // A right-nested chain of alternatives is walked rather than recursed into, because a goal a
+        // running program assembles is not depth-bounded the way reader output is.
+        List<int> ends = [];
 
-        if (left is CompoundTerm { Name: "*->", Arity: 2 } softIfThen)
+        while (true)
         {
-            if (_enforceStrictIso)
+            if (left is CompoundTerm { Name: "->", Arity: 2 } ifThen)
             {
-                Report(
-                    CompilerDiagnosticIds.StrictIsoViolation,
-                    "*->/2 is an implementation-specific control construct and is not available in strict ISO mode.",
-                    softIfThen.Span
-                );
-                return;
+                CompileIfThenElse(ifThen.Arguments[0], ifThen.Arguments[1], right, soft: false, isLast: false);
+                break;
             }
 
-            CompileIfThenElse(softIfThen.Arguments[0], softIfThen.Arguments[1], right, soft: true, isLast);
-            return;
+            if (left is CompoundTerm { Name: "*->", Arity: 2 } softIfThen)
+            {
+                if (_enforceStrictIso)
+                {
+                    Report(
+                        CompilerDiagnosticIds.StrictIsoViolation,
+                        "*->/2 is an implementation-specific control construct and is not available in strict ISO mode.",
+                        softIfThen.Span
+                    );
+                    break;
+                }
+
+                CompileIfThenElse(softIfThen.Arguments[0], softIfThen.Arguments[1], right, soft: true, isLast: false);
+                break;
+            }
+
+            var slot = AllocateTemporary();
+            var alternative = _program.Emit(OpCode.TryBranch, slot, 0) + 2;
+
+            CompileSequence(left, isTail: false);
+            ends.Add(_program.Emit(OpCode.Jump, 0) + 1);
+
+            _program.Patch(alternative, _program.CodeLength);
+            _program.Emit(OpCode.TrustMe);
+
+            if (right is not CompoundTerm { Name: ";", Arity: 2 } rest)
+            {
+                CompileSequence(right, isTail: false);
+                break;
+            }
+
+            left = rest.Arguments[0];
+            right = rest.Arguments[1];
         }
 
-        var slot = AllocateTemporary();
-        var alternative = _program.Emit(OpCode.TryBranch, slot, 0) + 2;
+        foreach (var end in ends)
+        {
+            _program.Patch(end, _program.CodeLength);
+        }
 
-        CompileSequence(left, isTail: false);
-        var end = _program.Emit(OpCode.Jump, 0) + 1;
-
-        _program.Patch(alternative, _program.CodeLength);
-        _program.Emit(OpCode.TrustMe);
-        CompileSequence(right, isTail: false);
-
-        _program.Patch(end, _program.CodeLength);
         EmitReturnIfLast(isLast);
     }
 
@@ -581,50 +611,94 @@ internal sealed class ClauseCompiler
 
     private void BuildStructure(CompoundTerm term, OpCode target, int targetIndex)
     {
-        if (!CheckArity(term.Arity, term.Span))
+        // Inner structures must exist on the heap before the outer one references them. The walk is
+        // explicit rather than recursive because a term a running program builds — a long list, for
+        // one — is not depth-bounded the way reader output is. Temporary slots are still allocated
+        // outermost first and instructions are still emitted innermost first, so the code is what
+        // the recursive shape produced.
+        List<StructureFrame> pending = [new(term, target, targetIndex)];
+
+        while (pending.Count > 0)
         {
-            return;
-        }
+            var frame = pending[^1];
 
-        // Inner structures must exist on the heap before the outer one references them.
-        var childSlots = new int[term.Arity];
-        for (var i = 0; i < term.Arity; i++)
-        {
-            if (term.Arguments[i] is CompoundTerm nested)
+            if (!frame.Checked)
             {
-                childSlots[i] = AllocateTemporary();
-                BuildStructure(nested, OpCode.PutStructureSlot, childSlots[i]);
-            }
-            else
-            {
-                childSlots[i] = -1;
-            }
-        }
-
-        _program.Emit(target, FunctorOf(term), targetIndex);
-
-        for (var i = 0; i < term.Arity; i++)
-        {
-            if (childSlots[i] >= 0)
-            {
-                _program.Emit(OpCode.UnifyValue, childSlots[i]);
-                continue;
-            }
-
-            switch (term.Arguments[i])
-            {
-                case VariableTerm variable:
+                frame.Checked = true;
+                if (CheckArity(frame.Term.Arity, frame.Term.Span))
                 {
-                    var isFirst = ResolveSlot(variable, out var slot);
-                    _program.Emit(isFirst ? OpCode.UnifyVariable : OpCode.UnifyValue, slot);
-                    break;
+                    frame.ChildSlots = new int[frame.Term.Arity];
+                }
+            }
+
+            if (frame.ChildSlots is not null)
+            {
+                // Descend into the next nested structure; the frame resumes behind it on the next visit.
+                while (frame.NextArgument < frame.Term.Arity)
+                {
+                    var index = frame.NextArgument;
+                    if (frame.Term.Arguments[index] is CompoundTerm nested)
+                    {
+                        var slot = AllocateTemporary();
+                        frame.ChildSlots[index] = slot;
+                        frame.NextArgument = index + 1;
+                        pending.Add(new StructureFrame(nested, OpCode.PutStructureSlot, slot));
+                        break;
+                    }
+
+                    frame.ChildSlots[index] = -1;
+                    frame.NextArgument++;
                 }
 
-                default:
-                    _program.Emit(OpCode.UnifyConstant, ConstantIndexOf(term.Arguments[i]));
-                    break;
+                if (pending[^1] != frame)
+                {
+                    continue;
+                }
+
+                _program.Emit(frame.Target, FunctorOf(frame.Term), frame.TargetIndex);
+
+                for (var i = 0; i < frame.Term.Arity; i++)
+                {
+                    if (frame.ChildSlots[i] >= 0)
+                    {
+                        _program.Emit(OpCode.UnifyValue, frame.ChildSlots[i]);
+                        continue;
+                    }
+
+                    switch (frame.Term.Arguments[i])
+                    {
+                        case VariableTerm variable:
+                        {
+                            var isFirst = ResolveSlot(variable, out var slot);
+                            _program.Emit(isFirst ? OpCode.UnifyVariable : OpCode.UnifyValue, slot);
+                            break;
+                        }
+
+                        default:
+                            _program.Emit(OpCode.UnifyConstant, ConstantIndexOf(frame.Term.Arguments[i]));
+                            break;
+                    }
+                }
             }
+
+            // A structure whose arity was rejected emits nothing; the clause has already failed.
+            pending.RemoveAt(pending.Count - 1);
         }
+    }
+
+    private sealed class StructureFrame(CompoundTerm term, OpCode target, int targetIndex)
+    {
+        internal CompoundTerm Term { get; } = term;
+
+        internal OpCode Target { get; } = target;
+
+        internal int TargetIndex { get; } = targetIndex;
+
+        internal int[]? ChildSlots { get; set; }
+
+        internal int NextArgument { get; set; }
+
+        internal bool Checked { get; set; }
     }
 
     private int FunctorOf(CompoundTerm term) => _program.Symbols.InternFunctor(term.Name, term.Arity);

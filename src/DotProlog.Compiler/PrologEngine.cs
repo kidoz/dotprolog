@@ -1225,6 +1225,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             throw PrologErrors.Representation(machine, "max_arity");
         }
 
+        RequireLowerableDepth(machine, body, control: false);
+
         var headArguments = new SyntaxTerm[names.Length];
         for (var i = 0; i < names.Length; i++)
         {
@@ -1487,6 +1489,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         // assertz((greeting --> [hello])) defines greeting//0 rather than a clause of -->/2.
         if (term is CompoundTerm { Name: "-->", Arity: 2 } grammarRule)
         {
+            RequireLowerableDepth(machine, grammarRule.Arguments[1], control: true);
+
             if (!DcgTranslator.TryTranslate(grammarRule, diagnostics, null, Program.LanguageMode, out head, out var translated))
             {
                 throw PrologErrors.Type(machine, "callable", whole);
@@ -1516,8 +1520,14 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             _modules.Define(module, indicator);
             if (body is not null)
             {
+                RequireLowerableDepth(machine, body, control: true);
                 body = new ModuleResolver(_modules, module, [indicator], Program).ResolveGoal(body);
             }
+        }
+
+        if (body is not null)
+        {
+            RequireLowerableDepth(machine, body, control: false);
         }
 
         functorId = head switch
@@ -1540,6 +1550,21 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         // ISO 8.9.1.3: a body that is not callable is type_error(callable, Body). Anything else the
         // compiler rejects is reported the same way, since the body is what could not be compiled.
         return address < 0 ? throw PrologErrors.Type(machine, "callable", hasBody ? bodyCell : whole) : address;
+    }
+
+    /// <summary>
+    /// Rejects a term a running program built too deeply for the walks that lower it recursively.
+    /// Reader output already fits this budget; anything deeper arrives at run time, and an error
+    /// ball is recoverable where a stack overflow would end the host process.
+    /// </summary>
+    private static void RequireLowerableDepth(Machine machine, SyntaxTerm body, bool control)
+    {
+        var depth = control ? RuntimeTermDepth.Control(body) : RuntimeTermDepth.Branching(body);
+
+        if (depth > TermReader.MaxNestingDepth)
+        {
+            throw PrologErrors.Resource(machine, "stack");
+        }
     }
 
     /// <inheritdoc />
