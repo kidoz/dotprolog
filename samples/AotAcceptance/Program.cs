@@ -140,6 +140,34 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        // The acceptance script writes scratch files under fixed relative names. They belong in a
+        // directory of this run's own, so nothing is left in the working directory and two runs
+        // cannot overwrite each other's files. The path is resolved before the directory changes.
+        string[] arguments = args.Length > 0 ? [Path.GetFullPath(args[0])] : [];
+        var scratch = Directory.CreateTempSubdirectory("dotprolog-aot-");
+        var previous = Environment.CurrentDirectory;
+        try
+        {
+            Environment.CurrentDirectory = scratch.FullName;
+            return Run(arguments);
+        }
+        finally
+        {
+            // Back first: a process cannot delete the directory it is running in on Windows.
+            Environment.CurrentDirectory = previous;
+            try
+            {
+                scratch.Delete(recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A file still held open keeps its directory. That must not replace the result of the run.
+            }
+        }
+    }
+
+    private static int Run(string[] args)
+    {
         var path = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "acceptance.pl");
         using var engine = new PrologEngine();
         using var pricing = PricingModule.Create(engine);
