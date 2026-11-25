@@ -26,6 +26,12 @@ internal sealed class DynamicClause
     internal int Birth { get; init; }
 
     /// <summary>
+    /// The load that added the clause, or null for an assertion. Loading the same file again
+    /// replaces the clauses an earlier load of it added, the way it replaces a static definition.
+    /// </summary>
+    internal DynamicClauseSource? Source { get; init; }
+
+    /// <summary>
     /// First-argument index key, derived when the clause is stored. Defaults to the key that
     /// matches every call, which is always correct and merely unoptimised.
     /// </summary>
@@ -40,3 +46,9 @@ internal sealed class DynamicClause
     /// <summary>Whether this clause is visible to a goal that started at <paramref name="generation"/>.</summary>
     internal bool IsVisibleAt(int generation) => Birth <= generation && generation < Death;
 }
+
+/// <summary>
+/// One load of one source file. Every dynamic clause that load adds carries it, so a later load of
+/// the same file can tell its own clauses from those of the load it replaces.
+/// </summary>
+internal sealed record DynamicClauseSource(string File);

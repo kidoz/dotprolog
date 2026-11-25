@@ -186,8 +186,35 @@ public sealed class ModuleTests : IDisposable
     }
 
     [Fact]
-    public void ALocalPredicateIsNotCallableByItsPlainName()
+    public void ALocalPredicateIsNotCallableByItsPlainNameFromAnotherModule()
     {
+        Write(
+            "hidden.pl",
+            """
+            :- module(hidden, [visible/0]).
+
+            visible :- write(yes).
+
+            secret :- write(no).
+            """ + "\n"
+        );
+        var path = Write(
+            "caller.pl",
+            """
+            :- use_module(hidden).
+
+            :- initialization(catch((secret, write(reached)), error(existence_error(procedure, PI), _), (write(PI), nl))).
+            """ + "\n"
+        );
+
+        Assert.Equal("secret/0\n", RunFile(path));
+    }
+
+    [Fact]
+    public void AnInitializationGoalCallsThePredicatesOfTheModuleThatDeclaresIt()
+    {
+        // SWI-Prolog's behaviour: the goal runs in the module it is written in. Left unresolved it
+        // was looked up in user, so a program in module form could not start.
         var path = Write(
             "hidden.pl",
             """
@@ -197,11 +224,11 @@ public sealed class ModuleTests : IDisposable
 
             secret :- write(no).
 
-            :- initialization(catch(secret, error(existence_error(procedure, PI), _), (write(PI), nl))).
+            :- initialization((secret, nl)).
             """ + "\n"
         );
 
-        Assert.Equal("secret/0\n", RunFile(path));
+        Assert.Equal("no\n", RunFile(path));
     }
 
     [Fact]

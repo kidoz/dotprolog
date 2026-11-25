@@ -77,6 +77,8 @@ public sealed class ProgramLoader
     {
         ArgumentNullException.ThrowIfNull(clauses);
         MainInitializationAddress = -1;
+        // The file is spelled as the file system spells it, so a second load under another spelling replaces.
+        _dynamicSource = fileName is null ? null : new DynamicClauseSource(SourcePath.Canonical(fileName));
 
         // double_quotes belongs to the load unit. A directive still changes how the rest of this file
         // reads, but the entering value is restored afterwards, so a library that declares its own
@@ -107,6 +109,14 @@ public sealed class ProgramLoader
         }
     }
 
+    // The double-quote convention in force when the unit being loaded began. A directive in the
+    // unit governs the rest of that file only, so a file it loads is read under this value.
+    private DoubleQuotesMode _unitDoubleQuotes;
+
+    // Identifies this load of its file on every dynamic clause it adds, so that loading the file
+    // again replaces what an earlier load added and nothing this load added before a directive.
+    private DynamicClauseSource? _dynamicSource;
+
     private LoadResult LoadScoped(
         IReadOnlyList<SyntaxTerm> clauses,
         string? fileName,
@@ -114,6 +124,7 @@ public sealed class ProgramLoader
         string? forcedModule = null
     )
     {
+        _unitDoubleQuotes = _program.Flags.DoubleQuotes;
         List<Diagnostic> diagnostics = [];
         List<int> directives = [];
         List<int> initialization = [];
@@ -206,7 +217,9 @@ public sealed class ProgramLoader
             var sourceFile = SourceMap?.DocumentOf(goal, fileName) ?? fileName;
             if (goal is CompoundTerm { Name: "ensure_loaded", Arity: 1 } ensureLoaded)
             {
-                EnsureLoaded(ensureLoaded, diagnostics, directiveItem.SourceFile, directiveItem.SourceDepth);
+                LoadDependency(() =>
+                    EnsureLoaded(ensureLoaded, diagnostics, directiveItem.SourceFile, directiveItem.SourceDepth)
+                );
                 continue;
             }
 
@@ -216,13 +229,15 @@ public sealed class ProgramLoader
                 (goal, isMain) = timed;
             }
 
-            var resolvedDirective =
-                forcedModule is not null && goal is CompoundTerm { Name: "initialization", Arity: 1 } initializationGoal
-                    ? initializationGoal with
-                    {
-                        Arguments = [resolver.ResolveGoal(initializationGoal.Arguments[0])],
-                    }
-                    : resolver.ResolveGoal(goal);
+            // An initialization goal is resolved like any other goal of the unit. In a module that
+            // is what makes the goal reach the module's own predicates; left as written, it was
+            // looked up in user and a goal naming an unexported predicate did not exist.
+            var resolvedDirective = goal is CompoundTerm { Name: "initialization", Arity: 1 } initializationGoal
+                ? initializationGoal with
+                {
+                    Arguments = [resolver.ResolveGoal(initializationGoal.Arguments[0])],
+                }
+                : resolver.ResolveGoal(goal);
             var address = CompileDirective(resolvedDirective, diagnostics, out var deferred, sourceFile, unitDefinitions);
             if (address < 0)
             {
@@ -1109,6 +1124,26 @@ public sealed class ProgramLoader
         }
     }
 
+    /// <summary>
+    /// Runs a nested load under the double-quote convention in force when the current unit began.
+    /// A <c>double_quotes</c> directive belongs to the file that issues it; without this it would
+    /// also decide how a file that file loads is read, so a library would mean something different
+    /// depending on which file imported it first.
+    /// </summary>
+    private void LoadDependency(Action load)
+    {
+        var selected = _program.Flags.DoubleQuotes;
+        _program.Flags.DoubleQuotes = _unitDoubleQuotes;
+        try
+        {
+            load();
+        }
+        finally
+        {
+            _program.Flags.DoubleQuotes = selected;
+        }
+    }
+
     /// <summary>Runs the first pass: declarations, and the set of predicates the unit defines.</summary>
     private void Collect(IReadOnlyList<SyntaxTerm> clauses, LoadUnit unit, List<Diagnostic> diagnostics, string? fileName)
     {
@@ -1171,7 +1206,7 @@ public sealed class ProgramLoader
                             continue;
                         }
 
-                        UseModule(import, unit, diagnostics, sourceFile, sourceDepth);
+                        LoadDependency(() => UseModule(import, unit, diagnostics, sourceFile, sourceDepth));
                         continue;
 
                     case CompoundTerm { Name: "meta_predicate", Arity: 1 } meta:
@@ -1466,13 +1501,13 @@ public sealed class ProgramLoader
 
     private void DeclareModule(CompoundTerm declaration, LoadUnit unit, List<Diagnostic> diagnostics, string? fileName)
     {
-        if (declaration.Arguments[0] is not AtomTerm name)
+        if (declaration.Arguments[0] is not AtomTerm { Name.Length: > 0 } name)
         {
             Report(
                 diagnostics,
                 CompilerDiagnosticIds.InvalidModuleDeclaration,
-                "A module name must be an atom.",
-                declaration.Span,
+                "A module name must be a non-empty atom.",
+                declaration.Arguments[0].Span,
                 fileName
             );
             return;
@@ -1499,6 +1534,13 @@ public sealed class ProgramLoader
         }
 
         _modules.Declare(name.Name, exports);
+
+        // A file that is being loaded and is imported again from further down the chain must
+        // already be known as the module it declared.
+        if (fileName is not null)
+        {
+            _modules.RecordLoad(Path.GetFullPath(fileName), name.Name);
+        }
     }
 
     /// <summary>Loads the file a <c>use_module</c> names and imports what it exports.</summary>
@@ -1546,6 +1588,13 @@ public sealed class ProgramLoader
         if (_program.RuntimeCompiler is PrologEngine prologEngine && prologEngine.HasFailedSource(path))
         {
             loaded = null;
+        }
+
+        // A file further up the load chain that imports its importer is already being read. Loading
+        // it again would define its clauses twice and run its directives twice.
+        if (loaded is null && _program.RuntimeCompiler is PrologEngine { } loading && loading.IsLoadingSource(path))
+        {
+            loaded = _modules.LoadedModuleOf(path) ?? ModuleTable.UserModule;
         }
 
         if (loaded is null)
@@ -1916,6 +1965,21 @@ public sealed class ProgramLoader
             }
 
             var functorId = _program.Symbols.InternFunctor(ModuleTable.QualifiedName(module, indicator.Name), indicator.Arity);
+
+            // assertz/1 reports the same condition with a catchable permission error; a load
+            // reports it as a diagnostic, like every other rejected declaration.
+            if (!_program.IsDynamic(functorId) && (_program.IsDefined(functorId) || _program.Builtins.TryGetId(functorId, out _)))
+            {
+                Report(
+                    diagnostics,
+                    CompilerDiagnosticIds.InvalidDynamicDeclaration,
+                    $"{indicator.Name}/{indicator.Arity} is a static or built-in procedure and cannot be declared dynamic.",
+                    term.Span,
+                    fileName
+                );
+                continue;
+            }
+
             _modules.DeclareDynamic(module, indicator);
             _program.DeclareDynamic(functorId, _userPredicates);
             declared.Add(functorId);
@@ -1935,6 +1999,14 @@ public sealed class ProgramLoader
         var predicate = _program.DeclareDynamic(functorId, _userPredicates);
         var machine = _machine!;
         var rule = _program.Symbols.InternFunctor(":-", 2);
+
+        // Loading a file again replaces the dynamic clauses an earlier load of it added, as it
+        // replaces its static clauses; without this every reconsult appended them a second time. A
+        // call already running keeps seeing the old clauses, as it does after retract/1.
+        if (_dynamicSource is { } source && predicate.Retire(_program.NextGeneration(), source) is var retired and > 0)
+        {
+            _program.NoteRetraction(retired);
+        }
 
         for (var index = 0; index < clauses.Count; index++)
         {
@@ -1976,6 +2048,7 @@ public sealed class ProgramLoader
                         Term = term,
                         TermRoot = root,
                         Birth = _program.Generation,
+                        Source = _dynamicSource,
                         IndexKey = FirstArgumentSyntaxKey(head),
                     }
                 );

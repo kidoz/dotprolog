@@ -25,9 +25,15 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     private List<int>? _generatedInitialization;
     private List<int>? _generatedMainInitialization;
     private Action<int>? _generatedDirectiveObserver;
-    private readonly HashSet<string> _loadedSourceFiles = new(PathComparer);
-    private readonly HashSet<string> _loadingSourceFiles = new(PathComparer);
-    private readonly HashSet<string> _failedSourceFiles = new(PathComparer);
+
+    // The files a load has dealt with, each held once however its path is spelled.
+    private readonly SourceFileSet _loadedSourceFiles = new();
+    private readonly SourceFileSet _loadingSourceFiles = new();
+    private readonly SourceFileSet _failedSourceFiles = new();
+    private readonly SourceFileSet _includedSources = new();
+
+    // Every file as it was read, in the order the loads first read it.
+    private readonly HashSet<string> _sourcesRead = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (int Address, int ArgumentCount)> _controlGoals = new(StringComparer.Ordinal);
     private bool _preparationHalted;
 
@@ -130,6 +136,15 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     }
 
     /// <summary>Reads and compiles the Prolog file at <paramref name="path"/>.</summary>
+    /// <remarks>
+    /// The file is loaded at most once while a load is in progress: a file that reaches itself
+    /// again through <c>use_module/1,2</c> or <c>ensure_loaded/1</c> is satisfied by that load.
+    /// </remarks>
+    /// <exception cref="PrologException">
+    /// The file cannot be read or the path does not name a source file, reported as
+    /// <c>permission_error(open, source_sink, Path)</c>, <c>existence_error(source_sink, Path)</c>
+    /// or <c>domain_error(source_sink, Path)</c>; or a directive raised an error.
+    /// </exception>
     public LoadResult ConsultFile(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -138,22 +153,92 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
     private LoadResult ConsultFile(string path, int sourceDepth)
     {
-        var absolute = Path.GetFullPath(path);
-        _failedSourceFiles.Remove(absolute);
-        var loaded = ConsultText(File.ReadAllText(absolute), absolute, sourceDepth);
-        if (loaded.Success)
+        string absolute;
+        try
         {
-            _loadedSourceFiles.Add(absolute);
+            absolute = Path.GetFullPath(path);
         }
-        else if (!_loadedSourceFiles.Contains(absolute))
+        catch (Exception exception) when (exception is ArgumentException or IOException)
         {
-            _failedSourceFiles.Add(absolute);
+            // The runtime path cannot reach this: it resolves the file first. A host can.
+            throw PrologErrors.Domain(Machine, "source_sink", Cell.Atom(Machine.Symbols.InternAtom(path)));
         }
 
-        return loaded;
+        // A file further up the load chain that loads itself again, directly or through another
+        // file, is satisfied by the load in progress. Loading it a second time would define its
+        // clauses twice and run its directives and initialization goals twice.
+        if (!_loadingSourceFiles.Add(absolute))
+        {
+            return new LoadResult([], [], []);
+        }
+
+        try
+        {
+            _failedSourceFiles.Remove(absolute);
+            var loaded = ConsultText(ReadSource(absolute), absolute, sourceDepth);
+            if (loaded.Success)
+            {
+                _loadedSourceFiles.Add(absolute);
+            }
+            else if (!_loadedSourceFiles.Contains(absolute))
+            {
+                _failedSourceFiles.Add(absolute);
+            }
+
+            return loaded;
+        }
+        finally
+        {
+            _loadingSourceFiles.Remove(absolute);
+        }
     }
 
+    /// <summary>
+    /// Every file a load has read besides the text it was given: the targets of <c>include/1</c>,
+    /// <c>ensure_loaded/1</c> and <c>use_module/1,2</c>, in the order they were first read. A build
+    /// treats them as inputs, since they are not in the project's source glob.
+    /// </summary>
+    public IReadOnlyCollection<string> SourcesRead => _sourcesRead;
+
+    /// <summary>Whether <paramref name="path"/> is being loaded, so a cycle back to it needs no second load.</summary>
+    internal bool IsLoadingSource(string path) => _loadingSourceFiles.Contains(path);
+
+    /// <summary>Whether a load has expanded <paramref name="path"/> through <c>include/1</c>.</summary>
+    internal bool WasIncluded(string path) => _includedSources.Contains(path);
+
+    /// <summary>
+    /// Every file a load has expanded through <c>include/1</c>, each spelled as the file system
+    /// spells it. A file never includes itself, so each was included by another unit.
+    /// </summary>
+    internal IReadOnlyCollection<string> IncludedSources => _includedSources.Files;
+
     internal LoadResult ConsultDependency(string path, int sourceDepth) => ConsultFile(path, sourceDepth);
+
+    /// <summary>
+    /// Reads a source file. A file the process cannot read becomes the error <c>consult/1</c>
+    /// reports, so a program can catch it and a host sees a <see cref="PrologException"/>, rather
+    /// than an exception that belongs to the operating system.
+    /// </summary>
+    private string ReadSource(string absolute)
+    {
+        try
+        {
+            var text = File.ReadAllText(absolute);
+            _sourcesRead.Add(absolute);
+            return text;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            var culprit = Cell.Atom(Machine.Symbols.InternAtom(absolute));
+
+            throw exception switch
+            {
+                FileNotFoundException or DirectoryNotFoundException => PrologErrors.Existence(Machine, "source_sink", culprit),
+                UnauthorizedAccessException => PrologErrors.Permission(Machine, "open", "source_sink", culprit),
+                _ => PrologErrors.System(Machine),
+            };
+        }
+    }
 
     internal bool HasFailedSource(string path) => _failedSourceFiles.Contains(path);
 
@@ -234,6 +319,16 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         ArgumentNullException.ThrowIfNull(initialization);
         ArgumentNullException.ThrowIfNull(mainInitialization);
 
+        // Every compiled source is also a unit of its own. One that an earlier source has already
+        // loaded, through ensure_loaded/1 or use_module/1,2, or taken into its own text through
+        // include/1, is already in the program: compiling it again would define its clauses twice
+        // and run its directives and initialization goals twice.
+        var absolute = fileName is null ? null : Path.GetFullPath(fileName);
+        if (absolute is not null && (_loadedSourceFiles.Contains(absolute) || _includedSources.Contains(absolute)))
+        {
+            return new LoadResult([], [], []);
+        }
+
         var sourceSites = new SourceLoadContext();
         var parsed = ReadProgramWithIncludes(text, fileName, 0, sourceSites);
         if (!parsed.Success)
@@ -247,8 +342,14 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         _generatedDirectiveObserver = directiveObserver;
         _generatedInitialization = initialization;
         _generatedMainInitialization = mainInitialization;
+
         try
         {
+            if (absolute is not null)
+            {
+                _loadingSourceFiles.Add(absolute);
+            }
+
             var loader = new ProgramLoader(Program, Machine, _modules, userPredicates: true, libraryFiles: LibraryFiles)
             {
                 SourceMap = SourceMap,
@@ -258,6 +359,12 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             List<Diagnostic> diagnostics = [.. parsed.Diagnostics, .. loaded.Diagnostics];
             if (loaded.Success)
             {
+                if (absolute is not null)
+                {
+                    _modules.RecordLoad(absolute, loader.Module);
+                    _loadedSourceFiles.Add(absolute);
+                }
+
                 CollectGeneratedInitialization(
                     loaded.InitializationAddresses,
                     loader.MainInitializationAddress,
@@ -270,6 +377,11 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         }
         finally
         {
+            if (absolute is not null)
+            {
+                _loadingSourceFiles.Remove(absolute);
+            }
+
             _generatedDirectiveObserver = previousObserver;
             _generatedInitialization = previousInitialization;
             _generatedMainInitialization = previousMain;
@@ -326,7 +438,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// </summary>
     private ParseResult ReadProgramWithIncludes(string text, string? fileName, int sourceDepth, SourceLoadContext sourceSites)
     {
-        HashSet<string> active = new(PathComparer);
+        // A file met again on the way down is a cycle, however its path is spelled this time.
+        SourceFileSet active = new();
+        List<Diagnostic> moduleTextErrors = [];
         var moduleReaderState = new IsoModuleReaderState(Program);
         var rootPath = ExistingFullPath(fileName);
         if (rootPath is not null)
@@ -336,7 +450,14 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
         try
         {
-            return ReadSource(text, fileName, sourceDepth);
+            var result = ReadSource(text, fileName, sourceDepth);
+
+            return moduleTextErrors.Count == 0
+                ? result
+                : result with
+                {
+                    Diagnostics = [.. result.Diagnostics, .. moduleTextErrors],
+                };
         }
         finally
         {
@@ -357,7 +478,11 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 {
                     sourceSites.Register(clause, depth, sourceName);
                     SourceMap?.SetDocument(clause, sourceName);
-                    moduleReaderState.AtBoundary(clause);
+
+                    if (moduleReaderState.AtBoundary(clause) is { } invalid)
+                    {
+                        moduleTextErrors.Add(invalid);
+                    }
                 },
                 moduleReaderState.AfterReaderDirective
             );
@@ -416,9 +541,12 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                     );
                 }
 
+                _sourcesRead.Add(path);
+                _includedSources.Add(path);
                 return ReadSource(File.ReadAllText(path), path, includingDepth + 1);
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            catch (Exception exception)
+                when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 return IncludeError(
                     CompilerDiagnosticIds.IncludeNotFound,
@@ -467,12 +595,31 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             _rootFlags = program.Flags.Copy();
         }
 
-        internal void AtBoundary(SyntaxTerm clause)
+        /// <summary>Observes one term; returns a diagnostic when a module name is not usable.</summary>
+        internal Diagnostic? AtBoundary(SyntaxTerm clause)
         {
             if (clause is not CompoundTerm { Name: ":-", Arity: 1, Arguments: [CompoundTerm marker] })
             {
                 ObserveImplicitUserTerm();
-                return;
+                return null;
+            }
+
+            if (
+                marker is
+                {
+                    Name: "module" or "end_module" or "body" or "end_body",
+                    Arity: 1,
+                    Arguments: [AtomTerm { Name.Length: 0 } name]
+                }
+            )
+            {
+                return new Diagnostic(
+                    CompilerDiagnosticIds.InvalidModuleDeclaration,
+                    DiagnosticSeverity.Error,
+                    "A module name must be a non-empty atom.",
+                    name.Span,
+                    null
+                );
             }
 
             if (marker.Name is "module" or "end_module" or "body" or "end_body" && marker.Arity == 1)
@@ -495,7 +642,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 {
                     if (marker.Name != "body" || _activeModule != ModuleTable.UserModule)
                     {
-                        return;
+                        return null;
                     }
 
                     if (_program.Modules.TryGet(_activeModule, out var enclosing))
@@ -528,7 +675,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 Install(startDefinition);
                 _inInterface = marker.Name == "module";
                 _activeModule = startName.Name;
-                return;
+                return null;
             }
 
             if (
@@ -561,7 +708,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                     _activeModule = null;
                 }
 
-                return;
+                return null;
             }
 
             ObserveImplicitUserTerm();
@@ -574,6 +721,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             }
 
             ApplyFlagDirective(marker);
+            return null;
         }
 
         internal void AfterReaderDirective(SyntaxTerm clause)
@@ -744,9 +892,6 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
         return null;
     }
-
-    private static StringComparer PathComparer =>
-        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     /// <summary>
     /// Consults <paramref name="text"/> and throws if it does not compile, with the diagnostics in the
@@ -1438,19 +1583,12 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         var resolved =
             ResolveSourcePath(path, null)
             ?? throw ExistenceError(machine, "source_sink", Cell.Atom(machine.Symbols.InternAtom(path)));
-        if (_loadedSourceFiles.Contains(resolved) || !_loadingSourceFiles.Add(resolved))
+        if (_loadedSourceFiles.Contains(resolved) || _loadingSourceFiles.Contains(resolved))
         {
             return null;
         }
 
-        try
-        {
-            return ConsultFile(resolved, sourceDepth);
-        }
-        finally
-        {
-            _loadingSourceFiles.Remove(resolved);
-        }
+        return ConsultFile(resolved, sourceDepth);
     }
 
     /// <inheritdoc />

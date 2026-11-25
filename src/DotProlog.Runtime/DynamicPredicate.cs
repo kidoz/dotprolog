@@ -62,6 +62,31 @@ internal sealed class DynamicPredicate
         return count;
     }
 
+    /// <summary>
+    /// Marks dead, at <paramref name="generation"/>, every live clause that an earlier load of the
+    /// same file as <paramref name="source"/> added. Clauses of <paramref name="source"/> itself
+    /// stay. Returns how many clauses that was.
+    /// </summary>
+    internal int Retire(int generation, DynamicClauseSource source)
+    {
+        var count = 0;
+        for (var clause = First; clause is not null; clause = clause.Next)
+        {
+            if (
+                clause.Death == int.MaxValue
+                && clause.Source is { File: var file }
+                && file == source.File
+                && !ReferenceEquals(clause.Source, source)
+            )
+            {
+                clause.Death = generation;
+                count++;
+            }
+        }
+
+        return count;
+    }
+
     // No surviving call can see a clause that died at or before the oldest call generation.
     internal int Reclaim(BytecodeProgram program, int oldestGeneration)
     {
