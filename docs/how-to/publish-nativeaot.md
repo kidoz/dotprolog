@@ -55,6 +55,17 @@ The output directory must not already exist. The native target defaults to the c
 use `--rid` to select another target supported by your build toolchain. Windows produces
 `PrologProgram.exe`. Use `:- initialization(main).` in the source to select the startup goal.
 
+A runtime identifier may contain only letters, digits, `-` and `.`, must start with a letter, and may
+be at most 64 characters long: `linux-x64`, `linux-musl-x64`, `osx-arm64`, and `win-x64` all qualify.
+Any other value is a usage error, exit code 64, reported before anything is written, because the value
+is passed to `dotnet publish` as an MSBuild property, where characters such as `;` and `,` have a
+meaning of their own.
+
+Native publishing is isolated from the output directory's surroundings. The generated publishing
+project ignores `Directory.Build.props` and `Directory.Build.targets`, and `plc` runs `dotnet publish`
+with `-noAutoResponse`, so a `Directory.Build.rsp` in the output directory or one of its ancestors
+cannot add switches to the build.
+
 Omit `--aot` to emit the managed assembly and its publishing assets only, then run it with
 `dotnet artifacts/hello-native/PrologProgram.dll`. Multiple input files are compiled in argument
 order. The compiler also accepts `--mode strict-iso` and `--flag double_quotes=chars`. Use

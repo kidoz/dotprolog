@@ -85,6 +85,19 @@ internal static class Program
                         destination = value;
                         break;
                     case "--rid":
+                        // Checked here, before anything is written or started. The value is not
+                        // repeated in the message: it may hold characters that are not printable.
+                        if (!RuntimeIdentifier.IsValid(value))
+                        {
+                            await error
+                                .WriteLineAsync(
+                                    "error: --rid must be a runtime identifier such as linux-x64 or win-x64: "
+                                        + "letters, digits, '-' and '.', starting with a letter, at most 64 characters"
+                                )
+                                .ConfigureAwait(false);
+                            return 64;
+                        }
+
                         rid = value;
                         break;
                     case "--flag":
@@ -208,6 +221,26 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// The arguments of the <c>dotnet publish</c> that turns the emitted assembly into a native
+    /// executable. <c>-noAutoResponse</c> keeps MSBuild from reading a <c>Directory.Build.rsp</c>
+    /// from the output directory or one of its ancestors, which could add switches to the publish.
+    /// </summary>
+    internal static string[] PublishArguments(string rid) =>
+        [
+            "publish",
+            "PrologProgram.csproj",
+            "-c",
+            "Release",
+            "-r",
+            rid,
+            "-o",
+            "native",
+            "--nologo",
+            "-nodereuse:false",
+            "-noAutoResponse",
+        ];
+
     private static async Task<int> PublishAsync(
         string directory,
         string rid,
@@ -224,21 +257,7 @@ internal static class Program
             RedirectStandardError = true,
             RedirectStandardInput = true,
         };
-        foreach (
-            var argument in new[]
-            {
-                "publish",
-                "PrologProgram.csproj",
-                "-c",
-                "Release",
-                "-r",
-                rid,
-                "-o",
-                "native",
-                "--nologo",
-                "-nodereuse:false",
-            }
-        )
+        foreach (var argument in PublishArguments(rid))
         {
             start.ArgumentList.Add(argument);
         }

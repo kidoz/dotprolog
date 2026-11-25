@@ -34,6 +34,123 @@ public sealed class CompilerCliTests
         Assert.Contains("error:", error.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("linux-x64;")]
+    [InlineData("linux-x64;win-x64")]
+    [InlineData("linux-x64,p")]
+    [InlineData("linux-x64 -p:Target=Inject")]
+    [InlineData("linux/x64")]
+    [InlineData("linux_x64")]
+    [InlineData("-linux-x64")]
+    [InlineData("64x-linux")]
+    [InlineData("linux-x64é")]
+    [InlineData("linux-x64\nforged.pl(1,1): error")]
+    public async Task AnInvalidRidIsAUsageErrorBeforeAnythingRuns(string rid)
+    {
+        // --rid becomes the value of an MSBuild property, where ';' and ',' separate items, so
+        // anything but a runtime identifier could add switches to the publishing build.
+        var root = Path.Combine(Path.GetTempPath(), "dotprolog-il-rid-" + Guid.NewGuid().ToString("N"));
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        try
+        {
+            var exit = await Program.ExecuteAsync(
+                ["missing.pl", "--output", Path.Combine(root, "output"), "--aot", "--rid", rid],
+                TextWriter.Null,
+                error,
+                TestContext.Current.CancellationToken
+            );
+
+            Assert.Equal(64, exit);
+            Assert.Contains("--rid", error.ToString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("forged", error.ToString(), StringComparison.Ordinal);
+            Assert.False(Directory.Exists(root));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("linux-x64")]
+    [InlineData("linux-musl-x64")]
+    [InlineData("linux-arm64")]
+    [InlineData("osx-arm64")]
+    [InlineData("osx.14-arm64")]
+    [InlineData("win-x64")]
+    [InlineData("win11-arm64")]
+    [InlineData("iossimulator-arm64")]
+    [InlineData("browser-wasm")]
+    [InlineData("maccatalyst-x64")]
+    [InlineData("a")]
+    [InlineData("r2d2")]
+    public async Task AValidRidPassesArgumentValidation(string rid)
+    {
+        // The source does not exist, so the run stops on I/O after argument validation: 70, not 64.
+        var root = Path.Combine(Path.GetTempPath(), "dotprolog-il-rid-" + Guid.NewGuid().ToString("N"));
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+
+        var exit = await Program.ExecuteAsync(
+            ["missing.pl", "--output", Path.Combine(root, "output"), "--aot", "--rid", rid],
+            TextWriter.Null,
+            error,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(70, exit);
+        Assert.DoesNotContain("--rid", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARidIsAtMost64Characters()
+    {
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var output = Path.Combine(Path.GetTempPath(), "dotprolog-il-rid-" + Guid.NewGuid().ToString("N"), "output");
+
+        var accepted = await Program.ExecuteAsync(
+            ["missing.pl", "--output", output, "--aot", "--rid", new string('a', 64)],
+            TextWriter.Null,
+            error,
+            TestContext.Current.CancellationToken
+        );
+        var rejected = await Program.ExecuteAsync(
+            ["missing.pl", "--output", output, "--aot", "--rid", new string('a', 65)],
+            TextWriter.Null,
+            error,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(70, accepted);
+        Assert.Equal(64, rejected);
+    }
+
+    [Fact]
+    public void PublishingDoesNotReadAResponseFileFromTheOutputDirectoryOrAboveIt()
+    {
+        // The publishing project opts out of Directory.Build.props and .targets; a response file
+        // would otherwise still be read by MSBuild and could add switches to the publish.
+        Assert.Equal(
+            [
+                "publish",
+                "PrologProgram.csproj",
+                "-c",
+                "Release",
+                "-r",
+                "linux-x64",
+                "-o",
+                "native",
+                "--nologo",
+                "-nodereuse:false",
+                "-noAutoResponse",
+            ],
+            Program.PublishArguments("linux-x64")
+        );
+    }
+
     [Fact]
     public async Task SourceErrorsLeaveNoOutputAndExistingDirectoriesArePreserved()
     {
