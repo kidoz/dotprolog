@@ -191,4 +191,28 @@ public sealed class CharacterConversionTests
     [InlineData("current_char_conversion(_, 1)", "type_error(character,1)")]
     public void ReportsIsoCharacterConversionErrors(string goal, string expected) =>
         Assert.Equal(expected, PrologTestHost.RunGoal($"catch({goal}, error(E, _), write(E))"));
+
+    [Fact]
+    public void EnumerationEndsWhenAConsultReplacesTheTableDuringIt()
+    {
+        // The end of a consult replaces the conversion table, which drops every earlier version. An
+        // enumeration still in progress then has nothing left to read and ends; it used to index past
+        // the end of the replacement and end the process.
+        var file = Path.Combine(Path.GetTempPath(), "dotprolog-conversions-" + Guid.NewGuid().ToString("N") + ".pl");
+        File.WriteAllText(file, ":- module(conversion_probe, []).\n");
+        try
+        {
+            Assert.Equal(
+                "done",
+                PrologTestHost.RunGoal(
+                    "set_prolog_flag(char_conversion, on), char_conversion(a, b), char_conversion(c, d), "
+                        + $"( current_char_conversion(I, O), ( I == a -> consult('{file}') ; true ), fail ; true ), write(done)"
+                )
+            );
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
 }

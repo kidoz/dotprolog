@@ -14,6 +14,12 @@ public sealed class OperatorTable
         [],
     ];
 
+    // Every version ever appended has a token of its own, and a reset does not start the tokens
+    // over. A retry state taken before a reset therefore names no version afterwards instead of a
+    // different one, and the enumeration ends rather than reading whatever took its index.
+    private int _firstToken;
+    private int _token = 1;
+
     /// <summary>Creates a table containing the ISO default operators.</summary>
     public OperatorTable()
         : this(includeExtensions: true) { }
@@ -25,8 +31,8 @@ public sealed class OperatorTable
         DefineDefaults(includeExtensions);
     }
 
-    /// <summary>The immutable operator-table version current when this property is read.</summary>
-    internal int Version => _versions.Count - 1;
+    /// <summary>The token of the immutable operator-table version current when this property is read.</summary>
+    internal int Version => _token - 1;
 
     /// <summary>
     /// Installs an operator. A priority of zero removes the definition in the matching class
@@ -107,8 +113,7 @@ public sealed class OperatorTable
         ArgumentNullException.ThrowIfNull(source);
         _prefix.Clear();
         _infixOrPostfix.Clear();
-        _versions.Clear();
-        _versions.Add([]);
+        ResetVersions();
         foreach (var definition in source.All())
         {
             Define(definition.Priority, definition.Type, definition.Name);
@@ -120,12 +125,34 @@ public sealed class OperatorTable
     {
         _prefix.Clear();
         _infixOrPostfix.Clear();
+        ResetVersions();
+    }
+
+    // Drops every earlier version and starts a new one with a token of its own.
+    private void ResetVersions()
+    {
+        _firstToken = _token;
         _versions.Clear();
-        _versions.Add([]);
+        AddVersion();
     }
 
     /// <summary>Returns the immutable definitions held by a prior table version.</summary>
-    internal ReadOnlySpan<PrologOperator> Entries(int version) => _versions[version];
+    /// <summary>
+    /// The definitions held by the version <paramref name="token"/> names, when that version still
+    /// exists. A version is dropped when the table is replaced or cleared.
+    /// </summary>
+    internal bool TryEntries(int token, out ReadOnlySpan<PrologOperator> entries)
+    {
+        var index = token - _firstToken;
+        if ((uint)index < (uint)_versions.Count)
+        {
+            entries = _versions[index];
+            return true;
+        }
+
+        entries = default;
+        return false;
+    }
 
     /// <summary>The highest priority of any definition for <paramref name="name"/>, or zero if it is not an operator.</summary>
     public int MaxPriority(string name)
@@ -241,13 +268,16 @@ public sealed class OperatorTable
         Define(1, OperatorType.Fx, "$");
     }
 
-    private void AddVersion() =>
+    private void AddVersion()
+    {
+        _token++;
         _versions.Add([
             .. _prefix
                 .Values.Concat(_infixOrPostfix.Values)
                 .OrderBy(entry => entry.Name, StringComparer.Ordinal)
                 .ThenBy(entry => entry.Type),
         ]);
+    }
 }
 
 internal enum OperatorDefinitionConflict

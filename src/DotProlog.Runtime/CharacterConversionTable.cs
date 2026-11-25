@@ -13,8 +13,13 @@ public sealed class CharacterConversionTable
         [],
     ];
 
-    /// <summary>The immutable mapping version current when this property is read.</summary>
-    internal int Version => _versions.Count - 1;
+    // Every version ever appended has a token of its own, and a reset does not start the tokens
+    // over, so a retry state taken before a reset names no version afterwards rather than a different one.
+    private int _firstToken;
+    private int _token = 1;
+
+    /// <summary>The token of the immutable mapping version current when this property is read.</summary>
+    internal int Version => _token - 1;
 
     /// <summary>Maps the code of one unquoted input character through the current table.</summary>
     public int Convert(int input) => _mappings.TryGetValue(input, out var output) ? output : input;
@@ -38,11 +43,26 @@ public sealed class CharacterConversionTable
             return;
         }
 
+        _token++;
         _versions.Add([.. _mappings.OrderBy(pair => pair.Key).Select(pair => new Entry(pair.Key, pair.Value))]);
     }
 
-    /// <summary>Returns the immutable entries held by a prior mapping version.</summary>
-    internal ReadOnlySpan<Entry> Entries(int version) => _versions[version];
+    /// <summary>
+    /// The entries held by the version <paramref name="token"/> names, when that version still
+    /// exists. A version is dropped when the table is replaced or cleared.
+    /// </summary>
+    internal bool TryEntries(int token, out ReadOnlySpan<Entry> entries)
+    {
+        var index = token - _firstToken;
+        if ((uint)index < (uint)_versions.Count)
+        {
+            entries = _versions[index];
+            return true;
+        }
+
+        entries = default;
+        return false;
+    }
 
     /// <summary>Creates an independent table containing the current mappings.</summary>
     public CharacterConversionTable Copy()
@@ -57,8 +77,7 @@ public sealed class CharacterConversionTable
     {
         ArgumentNullException.ThrowIfNull(source);
         _mappings.Clear();
-        _versions.Clear();
-        _versions.Add([]);
+        ResetVersions();
         foreach (var entry in source._versions[^1])
         {
             Set(entry.Input, entry.Output);
@@ -72,7 +91,15 @@ public sealed class CharacterConversionTable
     public void Clear()
     {
         _mappings.Clear();
+        ResetVersions();
+    }
+
+    // Drops every earlier version and starts a new one with a token of its own.
+    private void ResetVersions()
+    {
+        _firstToken = _token;
         _versions.Clear();
+        _token++;
         _versions.Add([]);
     }
 

@@ -54,7 +54,13 @@ internal static class CharacterConversionBuiltins
         int start
     )
     {
-        var entries = conversions.Entries(version);
+        // The version the enumeration started from is gone once the table has been replaced, which
+        // the end of a consult does; the enumeration then ends rather than indexing into its successor.
+        if (!conversions.TryEntries(version, out var entries))
+        {
+            return false;
+        }
+
         for (var index = start; index < entries.Length; index++)
         {
             var entry = entries[index];

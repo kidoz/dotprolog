@@ -200,4 +200,27 @@ public sealed class OperatorDeclarationTests
         Assert.Equal("a likes b", PrologTestHost.RunGoal("op(700, xfx, likes), X = likes(a, b), write(X)"));
         Assert.Equal("likes(a,b)", PrologTestHost.RunGoal("X = likes(a, b), write(X)"));
     }
+
+    [Fact]
+    public void CurrentOpEndsWhenAConsultReplacesTheTableDuringTheEnumeration()
+    {
+        // The end of a consult replaces the operator table, which drops every earlier version. An
+        // enumeration still in progress then has nothing left to read and ends; it used to read the
+        // replacement's version at the same index, or past its end.
+        var file = Path.Combine(Path.GetTempPath(), "dotprolog-operators-" + Guid.NewGuid().ToString("N") + ".pl");
+        File.WriteAllText(file, ":- module(operator_probe, []).\n");
+        try
+        {
+            Assert.Equal(
+                "done",
+                PrologTestHost.RunGoal(
+                    $"op(900, fx, zzprobe), ( current_op(P, T, N), ( N == ':-' -> consult('{file}') ; true ), fail ; true ), write(done)"
+                )
+            );
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
 }

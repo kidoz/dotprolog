@@ -123,6 +123,11 @@ internal static class OperatorBuiltins
     /// <summary>
     /// <c>current_op(?Priority, ?Type, ?Name)</c>: every definition in turn, in a fixed order.
     /// </summary>
+    /// <remarks>
+    /// The retry state names the table version the enumeration started from. Replacing the table in
+    /// the meantime, which the end of a consult does, drops that version, and the enumeration then
+    /// ends instead of indexing into whatever version took its place.
+    /// </remarks>
     /// <param name="machine">The machine.</param>
     private static bool CurrentFirst(Machine machine)
     {
@@ -140,7 +145,11 @@ internal static class OperatorBuiltins
 
     private static bool Current(Machine machine, OperatorTable operators, int offset, int version, int start)
     {
-        var entries = operators.Entries(version);
+        if (!operators.TryEntries(version, out var entries))
+        {
+            return false;
+        }
+
         for (var index = start; index < entries.Length; index++)
         {
             var entry = entries[index];
