@@ -37,19 +37,16 @@ public sealed class PrologQuery
     public IEnumerable<PrologSolution> Solutions()
     {
         var machine = _engine.Machine;
-        machine.AcquireHostCall();
-        try
+
+        // Held by this enumerator: disposed, it ends the call; collected unfired, it gives the
+        // engine up as well, so an abandoned enumeration cannot lock it for good.
+        using var lease = HostCallLease.Acquire(machine);
+        var result = machine.RunHost(_address);
+
+        while (result == RunResult.Success)
         {
-            var result = machine.RunHost(_address);
-            while (result == RunResult.Success)
-            {
-                yield return Capture(machine);
-                result = machine.RedoHost();
-            }
-        }
-        finally
-        {
-            machine.ReleaseHostCall();
+            yield return Capture(machine);
+            result = machine.RedoHost();
         }
     }
 
@@ -89,7 +86,17 @@ public sealed class PrologQuery
 
         if (_variableNames.Length > 0)
         {
+            // The engine records the bindings as one structure with one argument per variable. A
+            // goal that replaced it would have these read out of whatever the heap holds there.
             var holder = machine.Dereference(machine.QueryBindings);
+            if (
+                holder.Tag != CellTag.Structure
+                || machine.Symbols.GetFunctor(machine.HeapAt(holder.Index).Index).Arity != _variableNames.Length
+            )
+            {
+                throw new PrologException("A goal replaced the query's bindings, so its answer cannot be read.");
+            }
+
             for (var i = 0; i < _variableNames.Length; i++)
             {
                 bindings[_variableNames[i]] = PrologValue.FromTerm(machine, machine.HeapAt(holder.Index + 1 + i));

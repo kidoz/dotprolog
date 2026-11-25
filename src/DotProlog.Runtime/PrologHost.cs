@@ -122,30 +122,16 @@ public sealed class PrologHost
     {
         ArgumentNullException.ThrowIfNull(arguments);
         ValidateArguments(predicate, arguments.Length);
-        _machine.AcquireHostCall();
-        var previousToken = _machine.CancellationToken;
-        _machine.CancellationToken = cancellationToken;
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var result = Start(predicate, arguments, out var cells);
+        // Held by this enumerator: disposed, it ends the call; collected unfired, it gives the
+        // engine up as well, so an abandoned enumeration cannot lock it for good.
+        using var lease = HostCallLease.AcquireWithCancellation(_machine, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = Start(predicate, arguments, out var cells);
 
-            while (result == RunResult.Success)
-            {
-                yield return ReadOutputs(arguments, cells);
-                result = _machine.RedoHost();
-            }
-        }
-        finally
+        while (result == RunResult.Success)
         {
-            try
-            {
-                _machine.ReleaseHostCall();
-            }
-            finally
-            {
-                _machine.CancellationToken = previousToken;
-            }
+            yield return ReadOutputs(arguments, cells);
+            result = _machine.RedoHost();
         }
     }
 

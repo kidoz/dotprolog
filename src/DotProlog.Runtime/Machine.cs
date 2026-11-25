@@ -250,6 +250,12 @@ public sealed class Machine : IDisposable
     public void DiscardCall()
     {
         EnsureHostCallAvailable();
+        ResetCallState();
+    }
+
+    // Discards whatever a finished call left, keeping the exit code of a halted call.
+    private void ResetCallState()
+    {
         EnsureNotRunning();
         var exitCode = ExitCode;
         ResetState();
@@ -330,24 +336,47 @@ public sealed class Machine : IDisposable
     /// </summary>
     public Cell QueryBindings { get; set; }
 
-    private bool _hostCallActive;
+    // One while a host call owns the machine. It is taken and given up in single steps: an
+    // enumeration that was abandoned gives it up from the finalizer thread.
+    private int _hostCallActive;
 
     internal void AcquireHostCall()
     {
         EnsureNotRunning();
-        EnsureHostCallAvailable();
-        _hostCallActive = true;
+
+        // Taken in one step, so two calls entering together cannot both believe they own the machine.
+        if (Interlocked.CompareExchange(ref _hostCallActive, 1, 0) != 0)
+        {
+            throw new InvalidOperationException(
+                "Another host call is active on this engine. Finish or dispose its enumeration, materialize its results, or use a separate engine."
+            );
+        }
     }
 
     internal void ReleaseHostCall()
     {
-        _hostCallActive = false;
-        DiscardCall();
+        // The call's state is discarded while the call is still owned. The other way round, a call
+        // entering from another thread would start while this one was still being reset.
+        try
+        {
+            ResetCallState();
+        }
+        finally
+        {
+            Volatile.Write(ref _hostCallActive, 0);
+        }
     }
+
+    /// <summary>
+    /// Gives up ownership without touching machine state, for an enumeration that was abandoned and
+    /// is now collected. That happens on the finalizer thread, where only the ownership flag may be
+    /// written; the next call resets the rest, as every call does when it starts.
+    /// </summary>
+    internal void AbandonHostCall() => Volatile.Write(ref _hostCallActive, 0);
 
     private void EnsureHostCallAvailable()
     {
-        if (_hostCallActive)
+        if (Volatile.Read(ref _hostCallActive) != 0)
             throw new InvalidOperationException(
                 "Another host call is active on this engine. Finish or dispose its enumeration, materialize its results, or use a separate engine."
             );
