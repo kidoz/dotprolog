@@ -179,7 +179,15 @@ internal static class StandardLibrary
         member(X, [X|_]).
         member(X, [_|T]) :- member(X, T).
 
-        memberchk(X, [Y|T]) :- ( X = Y -> true ; memberchk(X, T) ).
+        % memberchk/2 is member/2 committed to its first answer. It used to fail silently on an
+        % argument that is no list; SWI-Prolog, the reference, reports a type error for a search
+        % that runs off the end of one.
+        memberchk(X, L) :- '$memberchk'(X, L, Tail), !, '$memberchk_end'(Tail).
+
+        '$memberchk'(X, [Y|T], Tail) :- !, ( X = Y -> Tail = [] ; '$memberchk'(X, T, Tail) ).
+        '$memberchk'(_, L, L) :- L \== [].
+        '$memberchk_end'([]) :- !.
+        '$memberchk_end'(L) :- type_error(list, L).
 
         % length/2 as the ISO conformity tables have it: the length is checked first, then the
         % list is walked once, failing rather than looping on a cyclic one. A closed list or a
