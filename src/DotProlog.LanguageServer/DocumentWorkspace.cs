@@ -206,11 +206,12 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         }
 
         Dictionary<string, string> sources = new(DocumentSnapshot.KeyComparer) { [key] = document.Text };
-        var loaded = PrologLintSourceLoader.Load(
+        var loaded = PrologLintSourceLoader.LoadBounded(
             key,
             document.Text,
             new BytecodeProgram(mode),
             ReadSource,
+            null,
             _analysisCancellation
         );
         _analysisCancellation.ThrowIfCancellationRequested();
@@ -224,7 +225,9 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         }
         return new WorkspaceAnalysis(dependencies, diagnostics, Outlines([loaded.Source], sources, mode));
 
-        string ReadSource(string path)
+        // Reads no more of a disk file than the include budget allows, so a source cannot make
+        // analysis read without limit. Text cut short by the budget is not cached.
+        string ReadSource(string path, int limit)
         {
             _analysisCancellation.ThrowIfCancellationRequested();
             // Record failed reads as dependencies too: opening a missing include must repair its parent.
@@ -234,8 +237,9 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
                 text = overlay.Text;
             else if (!disk.TryGetValue(path, out text!))
             {
-                text = File.ReadAllText(path);
-                disk[path] = text;
+                text = PrologLintSourceLoader.ReadBounded(path, limit);
+                if (text.Length <= limit)
+                    disk[path] = text;
             }
             sources[path] = text;
             return text;
@@ -253,11 +257,13 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             _analysisCancellation.ThrowIfCancellationRequested();
             try
             {
-                var loaded = PrologLintSourceLoader.Load(
+                var loaded = PrologLintSourceLoader.LoadBounded(
                     path,
-                    ReadSource(path),
+                    ReadSource(path, int.MaxValue),
                     new BytecodeProgram(configuration.Mode, configuration.Flags),
                     ReadSource,
+                    // The project's directory is what was opened and evaluated; an include is followed inside it.
+                    Path.GetDirectoryName(configuration.ProjectPath),
                     _analysisCancellation
                 );
                 units.Add(loaded.Source);
@@ -296,7 +302,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             )
         );
 
-        string ReadSource(string path)
+        string ReadSource(string path, int limit)
         {
             _analysisCancellation.ThrowIfCancellationRequested();
             dependencies.Add(path);
@@ -305,8 +311,9 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
                 text = overlay.Text;
             else if (!disk.TryGetValue(path, out text!))
             {
-                text = File.ReadAllText(path);
-                disk[path] = text;
+                text = PrologLintSourceLoader.ReadBounded(path, limit);
+                if (text.Length <= limit)
+                    disk[path] = text;
             }
             sources[path] = text;
             return text;

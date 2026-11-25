@@ -234,6 +234,7 @@ internal static class Program
         int? maxClauseLines = null;
         int? maxPredicateArity = null;
         int? maxClauseSubgoals = null;
+        string? includeRoot = null;
         List<string> flagEntries = [];
         List<string> enabledRules = [];
         List<string> contractPaths = [];
@@ -356,6 +357,24 @@ internal static class Program
                     return ExitUsage;
                 }
 
+                continue;
+            }
+
+            if (argument == "--include-root")
+            {
+                if (index + 1 >= args.Length)
+                {
+                    error.WriteLine("error: missing directory after --include-root");
+                    return ExitUsage;
+                }
+
+                if (!Directory.Exists(args[index + 1]))
+                {
+                    error.WriteLine($"error: --include-root is not a directory: {args[index + 1]}");
+                    return ExitUsage;
+                }
+
+                includeRoot = Path.GetFullPath(args[++index]);
                 continue;
             }
 
@@ -492,6 +511,7 @@ internal static class Program
         }
 
         List<PrologLintSource> sources = [];
+        var includeRootDirectory = includeRoot ?? CommonDirectory(paths);
         foreach (var path in paths)
         {
             if (!File.Exists(path))
@@ -519,7 +539,14 @@ internal static class Program
                 return ExitUsage;
             }
 
-            var loaded = PrologLintSourceLoader.Load(absolute, source, program);
+            var loaded = PrologLintSourceLoader.LoadBounded(
+                absolute,
+                source,
+                program,
+                PrologLintSourceLoader.ReadBounded,
+                includeRootDirectory,
+                CancellationToken.None
+            );
             sources.Add(loaded.Source);
             foreach (var diagnostic in loaded.Diagnostics)
             {
@@ -552,6 +579,46 @@ internal static class Program
         }
 
         return warningsAsErrors && foundWarnings ? ExitLintWarnings : ExitSuccess;
+    }
+
+    /// <summary>
+    /// The deepest directory that holds every named source. A source's text names the files it
+    /// includes, so analysis follows an include only inside a directory the user named a source in.
+    /// </summary>
+    private static string CommonDirectory(IReadOnlyList<string> paths)
+    {
+        string? common = null;
+        foreach (var path in paths)
+        {
+            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (directory is null)
+            {
+                continue;
+            }
+
+            if (common is null)
+            {
+                common = directory;
+                continue;
+            }
+
+            // Step up until the directory is inside the common one. A filesystem root has no parent,
+            // and a path on another root is never inside it, so the walk stops there.
+            while (!Contains(common, directory) && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(common)) is { } parent)
+            {
+                common = parent;
+            }
+        }
+
+        return common ?? Directory.GetCurrentDirectory();
+
+        static bool Contains(string directory, string candidate)
+        {
+            var relative = Path.GetRelativePath(directory, candidate);
+
+            return relative == "."
+                || !(relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar) || Path.IsPathRooted(relative));
+        }
     }
 
     private static bool SameBaseName(string left, string right) =>
@@ -648,7 +715,9 @@ internal static class Program
         output.WriteLine("  dotnet prolog restore [--locked] [--project DIR]");
         output.WriteLine("  dotnet prolog package <command> (init, add, remove, restore, update, check, tree, run)");
         output.WriteLine($"  dotnet prolog lint [--mode {LanguageModeNames}] [--flag name=value] [--profile {LintProfileNames}]");
-        output.WriteLine($"      [--enable-rule {LintOptInRuleNames}] [--contract FILE] [--warnings-as-errors] <file.pl>...");
+        output.WriteLine(
+            $"      [--enable-rule {LintOptInRuleNames}] [--contract FILE] [--include-root DIR] [--warnings-as-errors] <file.pl>..."
+        );
         output.WriteLine("      analyze source without consulting it or executing directives");
         output.WriteLine();
         output.WriteLine("Language modes:");
@@ -673,6 +742,12 @@ internal static class Program
         );
         output.WriteLine("       [--indent-size N] [--max-line-length N] [--max-clause-lines N]");
         output.WriteLine("       [--max-predicate-arity N] [--max-clause-subgoals N]");
-        output.WriteLine($"       [--enable-rule {LintOptInRuleNames}] [--contract FILE] [--warnings-as-errors] <file.pl>...");
+        output.WriteLine(
+            $"       [--enable-rule {LintOptInRuleNames}] [--contract FILE] [--include-root DIR] [--warnings-as-errors]"
+        );
+        output.WriteLine("       <file.pl>...");
+        output.WriteLine();
+        output.WriteLine("An include is followed only inside the directory that holds every named source;");
+        output.WriteLine("--include-root DIR widens that to DIR.");
     }
 }

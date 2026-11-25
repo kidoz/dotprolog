@@ -1,3 +1,5 @@
+using DotProlog.Compiler;
+
 namespace DotProlog.Tool.Tests;
 
 public sealed class ToolCommandTests : IDisposable
@@ -28,6 +30,43 @@ public sealed class ToolCommandTests : IDisposable
         Assert.Equal(0, exitCode);
         Assert.Empty(output);
         Assert.Contains($"{path}(1,7): warning DPL3001", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LintFollowsAnIncludeOnlyInsideTheDirectoryOfTheNamedSources()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "sub"));
+        Directory.CreateDirectory(Path.Combine(_directory, "shared"));
+        Source("shared/rules.pl", "rule(X) :- helper(X).\n");
+        var path = Path.Combine(_directory, "sub", "main.pl");
+        File.WriteAllText(path, ":- include('../shared/rules.pl').\nmain :- rule(_).\n");
+
+        (var exitCode, _, var error) = Execute("lint", path);
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains(
+            $"warning {LintDiagnosticIds.UnresolvedLintSource}: Cannot include ../shared/rules.pl",
+            error,
+            StringComparison.Ordinal
+        );
+
+        (exitCode, _, error) = Execute("lint", "--include-root", _directory, path);
+
+        Assert.Equal(0, exitCode);
+        Assert.DoesNotContain(LintDiagnosticIds.UnresolvedLintSource, error, StringComparison.Ordinal);
+        // The include was analyzed, so the predicate it leaves undefined is reported.
+        Assert.Contains("helper/1", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LintRejectsAnIncludeRootThatIsNotADirectory()
+    {
+        var path = Source("root.pl", "p(1).\n");
+
+        (var exitCode, _, var error) = Execute("lint", "--include-root", path, path);
+
+        Assert.Equal(64, exitCode);
+        Assert.Contains("--include-root is not a directory", error, StringComparison.Ordinal);
     }
 
     [Fact]

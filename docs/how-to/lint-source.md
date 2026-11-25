@@ -19,6 +19,24 @@ Modern `use_module/1,2` imports resolve among those files. `include/1` is expand
 including file without executing its contents. Unavailable imports and dynamic call targets remain
 unknown rather than being reported as undefined.
 
+## Follow includes from a shared directory
+
+`include/1` is followed only inside the directory that holds every named source. An include that
+leads outside it is a warning at the `include/1` directive, and the file is not read, so linting a
+file reads nothing beyond what sits beside it. An include whose file is a symbolic link is reported
+the same way, and so is one whose path goes through a directory that is a symbolic link (a junction
+on Windows), since such a directory inside the project can lead out of it. When the sources legitimately include from a
+shared parent, name a root that contains both:
+
+```console
+dotnet run --project src/DotProlog.Tool -- lint --include-root path/to/project program.pl rules.pl
+```
+
+Expansion stops after 1,000 inclusions or 16 MiB of included text in one run; what remains is
+reported as a warning and nothing further is read. The language server applies the same rule with
+the project's directory as the root. Consultation and `dotnet prolog run` are not affected: a
+program that is loaded reads what its sources say.
+
 ## Review possibly unreferenced predicates
 
 `DPL3034` reports an ordinary predicate when no recognized entry point reaches it through static

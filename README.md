@@ -81,8 +81,10 @@ $ dotnet run --project src/DotProlog.Tool -- lint --warnings-as-errors path/to/p
 The stable linter diagnostics cover singleton variables, repeated underscore-prefixed singleton
 markers, and double-quoted text read one way but used another — characters handed to a code
 conversion, or to a grammar that compares character codes. An opt-in `--profile covington` adds
-configurable source-layout checks. See
-[Source linting](docs/linting.md) for rules and exit codes.
+configurable source-layout checks. `include/1` is followed only inside the directory that holds
+every named source; pass `--include-root DIR` to widen it. See
+[Source linting](docs/linting.md) for rules and exit codes, and
+[Lint source locally](docs/how-to/lint-source.md) for the procedure.
 
 ## Calling Prolog from C#
 
