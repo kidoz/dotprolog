@@ -22,6 +22,13 @@ namespace DotProlog.Runtime;
 /// </remarks>
 internal static class FormatBuiltins
 {
+    // A count is a width, a precision or a number of repetitions. Past this bound no directive can
+    // honour it — the text could not be built — and the arithmetic that sizes the result would
+    // wrap, so it is refused exactly like a count that does not fit an integer.
+    private const int MaxCount = 1 << 26;
+
+    private const int TabBlock = 64 * 1024;
+
     internal static void Register(BuiltinRegistry registry)
     {
         // The public format/1,2,3 are library wrappers that expand ~@ — a goal a native builtin
@@ -49,7 +56,16 @@ internal static class FormatBuiltins
                     throw PrologErrors.Type(machine, "integer", ArithmeticEvaluator.ToCell(machine, count));
                 }
 
-                StreamBuiltins.WriteCurrentText(machine, new string(' ', (int)Math.Max(count.Integer, 0)));
+                // Blocks rather than one string, so a count beyond what a 32-bit integer holds is
+                // written in full the way the library's tab/2 writes it instead of being truncated.
+                var remaining = Math.Max(count.Integer, 0);
+                while (remaining > 0)
+                {
+                    var block = (int)Math.Min(remaining, TabBlock);
+                    StreamBuiltins.WriteCurrentText(machine, new string(' ', block));
+                    remaining -= block;
+                }
+
                 return true;
             }
         );
@@ -114,14 +130,22 @@ internal static class FormatBuiltins
             else
             {
                 var start = i;
+                long value = 0;
                 while (i < text.Length && char.IsAsciiDigit(text[i]))
                 {
+                    // Past the bound the digits are still consumed, but the value stops growing.
+                    if (value <= MaxCount)
+                    {
+                        value = (value * 10) + (text[i] - '0');
+                    }
+
                     i++;
                 }
 
                 if (i > start)
                 {
-                    count = int.Parse(text[start..i], CultureInfo.InvariantCulture);
+                    // A number too large to honour is refused below instead of overflowing the parse.
+                    count = (int)Math.Min(value, MaxCount + 1L);
                 }
             }
 
@@ -133,6 +157,13 @@ internal static class FormatBuiltins
             if (dynamicCount is { } countCell)
             {
                 count = DynamicCount(machine, text[i], countCell);
+            }
+
+            if (count is > MaxCount)
+            {
+                throw dynamicCount is { } oversized
+                    ? PrologErrors.FormatArgumentType(machine, text[i], oversized)
+                    : PrologErrors.Domain(machine, "format_string", format);
             }
 
             Directive(machine, output, text[i], count, given, ref next, arguments);

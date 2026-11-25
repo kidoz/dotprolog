@@ -157,6 +157,41 @@ public sealed class FormatTests
     public void TabRejectsAFloatCount() =>
         Assert.Equal("type_error(integer,1.5)", PrologTestHost.RunGoal("catch(tab(1.5), error(E, _), write(E))"));
 
+    // A count is a width, a precision or a number of repetitions. One the formatter could not
+    // honour used to escape as an unhandled CLR exception; it is a catchable format error now.
+    [Theory]
+    [InlineData("~99999999999d", "[5]")]
+    [InlineData("~2147483647d", "[5]")]
+    [InlineData("~a~99999999999~", "[x]")]
+    [InlineData("~67108865n", "[]")]
+    [InlineData("~67108865t", "[]")]
+    public void OversizedLiteralCountsAreCatchableFormatErrors(string format, string arguments) =>
+        Assert.Equal(
+            "format_string",
+            PrologTestHost.RunGoal($"catch(format(\"{format}\", {arguments}), error(domain_error(D, _), _), write(D))")
+        );
+
+    [Theory]
+    [InlineData("d", "2147483647")]
+    [InlineData("d", "2147483646")]
+    [InlineData("n", "67108865")]
+    [InlineData("c", "67108865")]
+    [InlineData("|", "67108865")]
+    [InlineData("+", "67108865")]
+    public void DynamicCountsPastTheSizingBoundAreCatchableFormatErrors(string directive, string count) =>
+        Assert.Equal(
+            $"format_argument_type({directive},{count})",
+            PrologTestHost.RunGoal($"catch(format(\"~*{directive}\", [{count}]), error(E, _), write(E))")
+        );
+
+    [Fact]
+    public void TheLargestCountAFormatDirectiveAcceptsIsHonoured() =>
+        Assert.Equal("", PrologTestHost.RunGoal("format(atom(A), \"~67108864t\", []), write(A)"));
+
+    [Fact]
+    public void TabWritesACountLargerThanOneBlock() =>
+        Assert.Equal("70000", PrologTestHost.RunGoal("with_output_to(atom(A), tab(70000)), atom_length(A, N), write(N)"));
+
     [Theory]
     [InlineData("format(nowhere, \"x\", [])", "existence_error(stream,nowhere)")]
     [InlineData("format(7, \"x\", [])", "type_error(output,7)")]
