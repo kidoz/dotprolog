@@ -240,6 +240,8 @@ internal static class ModuleBuiltins
         var colon = machine.Symbols.InternFunctor(":", 2);
         while (prototype.Tag == CellTag.Structure && machine.HeapAt(prototype.Index).Index == colon)
         {
+            // A term built as m:V where V is the term itself never ends; the host's cancellation stays observed.
+            machine.CancellationToken.ThrowIfCancellationRequested();
             var qualifier = machine.Dereference(machine.HeapAt(prototype.Index + 1));
             if (qualifier.Tag == CellTag.Reference)
             {

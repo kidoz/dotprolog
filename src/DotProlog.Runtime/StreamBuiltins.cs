@@ -134,6 +134,12 @@ internal static class StreamBuiltins
             0,
             static machine =>
             {
+                // Called with no capture in progress, there would be nothing to restore.
+                if (!machine.Streams.HasOutputScope)
+                {
+                    throw PrologErrors.System(machine);
+                }
+
                 machine.Streams.EndOutputScope();
                 return true;
             }

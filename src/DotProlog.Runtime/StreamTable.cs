@@ -289,6 +289,9 @@ public sealed class StreamTable
         CurrentOutput = stream;
     }
 
+    /// <summary>Whether a <c>with_output_to/2</c> capture is in progress.</summary>
+    internal bool HasOutputScope => _outputScopes.Count > 0;
+
     internal void EndOutputScope()
     {
         var (previous, sink) = _outputScopes.Pop();

@@ -347,12 +347,13 @@ internal static class StringBuiltins
             machine,
             PrologText.Read(machine, machine.Argument(1), TextKinds.Atom | TextKinds.String | TextKinds.List)
         );
-        var position = (int)index.Integer;
-        if (position < 1 || position > text.Length)
+        // Compared before it is narrowed: an index beyond a 32-bit integer used to wrap around and
+        // address a character of the text from its low bits.
+        if (index.Integer < 1 || index.Integer > text.Length)
         {
             return false;
         }
 
-        return machine.Unify(machine.Argument(2), Cell.Integer60(text.CodeAt(position - 1)));
+        return machine.Unify(machine.Argument(2), Cell.Integer60(text.CodeAt((int)index.Integer - 1)));
     }
 }

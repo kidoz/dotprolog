@@ -1559,6 +1559,11 @@ public sealed class Machine : IDisposable
     /// <summary>Copies one solution into the innermost collection.</summary>
     internal void AddCollected(Cell term)
     {
+        if (_collectDepth == 0)
+        {
+            throw PrologErrors.System(this);
+        }
+
         var collection = _collections[_collectDepth - 1];
         collection.Roots.Add(collection.Buffer.Copy(this, term));
     }
@@ -1566,6 +1571,13 @@ public sealed class Machine : IDisposable
     /// <summary>Ends the innermost collection and returns its solutions as a list.</summary>
     internal Cell EndCollect()
     {
+        // Only a collection in progress may end. Without this a call to the internal helper on its
+        // own read one slot below the first.
+        if (_collectDepth == 0)
+        {
+            throw PrologErrors.System(this);
+        }
+
         var collection = _collections[--_collectDepth];
         var origin = collection.Buffer.Materialize(this);
 
@@ -2452,7 +2464,8 @@ public sealed class Machine : IDisposable
             }
         }
 
-        throw new InvalidOperationException("A cleanup must be registered before its goal runs.");
+        // The library registers every cleanup it defers. Anything else is a fault the program can catch.
+        throw PrologErrors.System(this);
     }
 
     internal bool UndeferCleanup()
@@ -2722,7 +2735,7 @@ public sealed class Machine : IDisposable
                 var record = _deferredCleanups[index];
                 if (!record.Deferred)
                 {
-                    throw new InvalidOperationException("An active cleanup cannot be discarded before its goal returns.");
+                    throw PrologErrors.System(this);
                 }
 
                 cleanups = CreateList([record.Cleanup], cleanups);

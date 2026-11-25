@@ -125,6 +125,17 @@ public static class CoreBuiltins
             1,
             static machine =>
             {
+                // Only the engine's own query code calls this, with v(V1, ..., Vn). The host later
+                // reads the bindings out of that structure, so anything else must not be recorded.
+                var holder = machine.Dereference(machine.Argument(0));
+                if (
+                    holder.Tag != CellTag.Structure
+                    || machine.Symbols.AtomName(machine.Symbols.GetFunctor(machine.HeapAt(holder.Index).Index).NameAtom) != "v"
+                )
+                {
+                    throw PrologErrors.Type(machine, "compound", machine.Argument(0));
+                }
+
                 machine.QueryBindings = machine.Argument(0);
                 return true;
             }
@@ -313,6 +324,9 @@ public static class CoreBuiltins
         var colon = machine.Symbols.InternFunctor(":", 2);
         while (goal.Tag == CellTag.Structure && machine.HeapAt(goal.Index).Index == colon)
         {
+            // A goal built as m:G where G is the goal itself never ends. Cancellation is the host's
+            // way out, so it is observed here as it is between instructions.
+            machine.CancellationToken.ThrowIfCancellationRequested();
             module = machine.Dereference(machine.HeapAt(goal.Index + 1));
             goal = machine.Dereference(machine.HeapAt(goal.Index + 2));
 

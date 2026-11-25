@@ -346,6 +346,8 @@ internal static class DatabaseBuiltins
         var colon = machine.Symbols.InternFunctor(":", 2);
         while (value.Tag == CellTag.Structure && machine.HeapAt(value.Index).Index == colon)
         {
+            // A term built as m:V where V is the term itself never ends; the host's cancellation stays observed.
+            machine.CancellationToken.ThrowIfCancellationRequested();
             var module = machine.Dereference(machine.HeapAt(value.Index + 1));
             if (module.Tag == CellTag.Reference)
             {
