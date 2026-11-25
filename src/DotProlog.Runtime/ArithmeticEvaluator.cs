@@ -729,6 +729,24 @@ public static class ArithmeticEvaluator
             }
 
             rest = 1.0 / fraction;
+
+            if (double.IsInfinity(rest))
+            {
+                // Below about 5.6e-309 the reciprocal leaves double range. The complete quotient is
+                // then so large that the convergent after its integer part alone already reads back
+                // as the value, and that integer part is exact only in arbitrary precision.
+                var bits = BitConverter.DoubleToUInt64Bits(fraction);
+                var biased = (int)((bits >> 52) & 0x7FF);
+
+                // A subnormal value has no implicit leading bit.
+                var significand = (bits & 0x000F_FFFF_FFFF_FFFF) | (biased == 0 ? 0 : 0x0010_0000_0000_0000UL);
+                var exponent = biased == 0 ? -1074 : biased - 1075;
+                var quotient = BigInteger.Divide(BigInteger.One << -exponent, significand);
+                var next = (quotient * numerator) + previousNumerator;
+                var nextDenominator = (quotient * denominator) + previousDenominator;
+
+                return PrologNumber.FromRational(value < 0 ? -next : next, nextDenominator);
+            }
         }
     }
 

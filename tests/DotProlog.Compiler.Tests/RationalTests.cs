@@ -50,6 +50,23 @@ public sealed class RationalTests
     public void EvaluatesRationalsExactly(string goal, string expected) =>
         Assert.Equal(expected, PrologTestHost.RunGoal($"{goal}, write(X)"));
 
+    // Below about 5.6e-309 a float's reciprocal leaves double range. The simplest convergent is
+    // then one over a single huge integer, which only arbitrary precision can name.
+    [Theory]
+    [InlineData("1.0e-320")]
+    [InlineData("1.0e-310")]
+    [InlineData("5.0e-324")]
+    [InlineData("2.0 ** -1060")]
+    [InlineData("-1.0e-320")]
+    public void RationalizingATinyFloatYieldsAConvergentThatReadsBack(string expression) =>
+        Assert.Equal(
+            "ok",
+            PrologTestHost.RunGoal(
+                $"X is rationalize({expression}), float(X) =:= ({expression}), "
+                    + "N is numerator(X), D is denominator(X), abs(N) =:= 1, D > 0, write(ok)"
+            )
+        );
+
     [Theory]
     [InlineData("1r3 =:= 1r3", "yes")]
     [InlineData("1r2 =:= 0.5", "yes")]
