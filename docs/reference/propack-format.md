@@ -78,9 +78,11 @@ should use catalog dependencies; relative path dependencies must resolve within 
 snapshot to remain available on another machine. SCP-style Git addresses are not a transport URL
 in schema 1. Absolute local paths are accepted but reduce portability.
 
-HTTPS downloads reject redirects, including redirects on the same host. Use the final archive URL
-and provide a digest obtained independently of that download. The digest authenticates the fetched
-bytes against the manifest; it is not signed publisher metadata. Requiring a digest for HTTPS is a
+HTTPS downloads follow at most five redirects. Every redirect target must be an `https` URL: a redirect to
+`http` or to any other scheme, a redirect without a usable `Location` header, and a chain longer than
+five redirects each stop the download with an error. No credentials are sent, so a redirect has nothing
+to forward to another host. The digest authenticates the fetched bytes against the manifest however many
+servers the request passed; it is not signed publisher metadata. Requiring a digest for HTTPS is a
 security tightening of the earlier optional-checksum behavior. Existing manifests with unpinned
 HTTPS archives must add a digest and explicitly update their lock.
 
@@ -98,8 +100,8 @@ source paths are relative to the catalog file. Dependency packages do not select
 Resolution tries candidates from newer to older and backtracks for version/source constraints.
 An unavailable catalog transport is skipped so older candidates can be tried. Failed transports
 are not retried during the same solve; if no solution remains, diagnostics include those failures.
-Explicit source failures, checksum mismatches, corrupt cache entries and invalid package contents
-are fatal and never trigger an automatic downgrade.
+Explicit source failures, checksum mismatches, refused redirects, corrupt cache entries and invalid
+package contents are fatal and never trigger an automatic downgrade.
 There is one version/source per package identity. Cycles, conflicting module exports, mismatched
 package identities and unreachable or duplicate lock entries are errors. Resolution is bounded to
 256 packages and 10,000 search steps.
@@ -137,8 +139,9 @@ The native input checks support Windows and Linux/macOS x64/ARM64; other Unix AB
 Source trees have at most 10,000 files and 128 MiB of included file bytes. ZIP inputs also limit entry
 count and expanded bytes; traversal and non-regular entries are rejected. Hashing and copying count
 bytes actually read, including growth after the initial directory walk. The two-minute HTTPS timeout
-covers both response headers and the body. Integrity hashes authenticate bytes against the
-committed lock; they do not authenticate a publisher or establish that package code is safe.
+covers the whole download: every redirect, the response headers and the body. Integrity hashes
+authenticate bytes against the committed lock; they do not authenticate a publisher or establish that
+package code is safe.
 
 Every transport publishes only the included file set into the cache. Excluded paths and empty
 directories are omitted. Cache validation rejects those paths if they are later present, even when
@@ -153,7 +156,9 @@ origin. Local source dependencies must remain present and unchanged even when ca
 changes alone do not invalidate a lock. Failed resolution leaves the old lock intact.
 
 The cache location is not part of the lock. `PROPACK_CACHE` or `--cache` can select a different cache,
-which must be outside the root project. A complete cache permits locked restore without contacting
+which must be outside the root project. On Linux and macOS a cache directory that propack creates is
+accessible to its owner only, because cached content is trusted after it is verified; a directory that
+already exists keeps its permissions. A complete cache permits locked restore without contacting
 Git/archive origins or reading the catalog. There is no separate offline mode that forbids fetching
 missing content. Compilation and graph inspection never fetch packages.
 
@@ -170,14 +175,33 @@ The policy object uses schema 1. Unknown fields are rejected.
 | Field | Meaning |
 |---|---|
 | `schema` | `1` |
-| `advisories` | Known-bad packages. Each has `id`, `package`, `summary`, and a `version` or 64-digit `hash` |
+| `advisories` | Known-bad packages. Each has `id`, `package`, `summary`, and a `version`, a `versions` range or 64-digit `hash` |
 | `advisoryFiles` | Advisory files relative to the project. Each is `{ "schema": 1, "advisories": [] }` |
 | `ignore` | Advisory ids to accept. An id that is missing from the loaded advisories is an error |
 | `licenses` | SPDX identifiers that may be declared. Omit the field to skip the license filter |
 
-An advisory matches a locked dependency when the package name matches and every supplied version and
-tree hash matches. The root application is included; its hash is the included-file tree hash when an
-advisory supplies one. There is no network advisory feed. The committed files are the whole database.
+An advisory matches a locked dependency when the package name matches and every supplied version,
+version range and tree hash matches; at least one of the three is required. The root application is
+included; its hash is the included-file tree hash when an advisory supplies one. There is no network
+advisory feed. The committed files are the whole database.
+
+`version` names one exact version. `versions` names a range of versions, written as comparators
+separated by spaces; a version is in the range when every comparator holds:
+
+| Range | Matching versions |
+|---|---|
+| `<1.4.2` | Below 1.4.2 |
+| `<=1.4.2` | 1.4.2 and below |
+| `>=1.0.0 <1.4.2` | At least 1.0.0 and below 1.4.2 |
+| `=1.2.3` or `1.2.3` | Exactly 1.2.3 |
+| `^1.2.3` | The same versions as the dependency requirement `^1.2.3` |
+| `*` | Any stable version |
+
+An operator must be written directly before its version; `>= 1.0.0` is not a range. A range that does not
+parse is rejected like any other invalid advisory field. Dependency and engine requirements are
+unchanged and accept only an exact version, `*` or a caret range. `versions` was added to the policy
+after the first stable release: propack versions that predate it reject a policy file that uses the
+field as containing an unknown field.
 
 The license filter reads the `license` string from each package's `UPSTREAM.json`, including the
 root. `LICENSE.txt` remains human-readable text and is not parsed. The expression uses SPDX `AND`,
@@ -187,7 +211,14 @@ declaration fails the check.
 
 ## Execution and exit codes
 
-Restore requires no Prolog engine. `run` uses `swipl` or `dotnet-prolog` on PATH. DotProlog's Modern
+Restore requires no Prolog engine. `run` uses `swipl` or `dotnet-prolog`, and Git sources use `git`.
+All three are looked up in the directories `PATH` lists, on Windows with each `PATHEXT` extension. Only
+absolute `PATH` entries are searched: an empty or relative entry is skipped, so the current directory
+never supplies one of these programs. A program that no absolute entry has is an error naming it; the
+bare name is never handed to the operating system to search for again. `run` hands the engine its own
+standard input, output and error
+streams, so the program's output appears as the program produces it and `propack run` adds nothing of
+its own. DotProlog's Modern
 `use_module(library(Name))` resolves the explicit alias map; StrictIso rejects `use_module`.
 There is no automatic dialect conversion. Engine support declarations are limited claims requiring
 separate engine-specific tests. Initialization goals in applications should explicitly use `halt(1)`

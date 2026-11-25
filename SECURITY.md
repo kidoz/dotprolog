@@ -47,7 +47,14 @@ What matters is when the engine does something the program did not ask for:
 
 DotProlog is not a sandbox. A Prolog program has whatever access the process running it has.
 There is no per-engine filesystem grant or confinement policy. File predicates such as `open/3,4`,
-`consult/1`, `ensure_loaded/1`, `include/1`, `see/1`, `tell/1`, `append/1`, and
-`absolute_file_name/3` use process filesystem permissions. Redirecting `user_input` or
-`user_output` does not restrict access to other files. Run untrusted programs in a separate
-process with operating-system-enforced filesystem and resource restrictions.
+`consult/1`, `ensure_loaded/1`, `include/1`, `see/1`, `tell/1`, and `append/1` use process
+filesystem permissions. Redirecting `user_input` or `user_output` does not restrict access to other
+files. Run untrusted programs in a separate process with operating-system-enforced filesystem and
+resource restrictions.
+
+`dotnet prolog lint` and the language server do not execute what they read, and they follow
+`include/1` only inside the directory of the files they were given, or of the project for the
+language server. They do not follow a symbolic link, an include outside that directory is reported
+and not read, and expansion stops after 1,000 inclusions or 16 MiB of included text. A lint command
+can widen the directory with `--include-root DIR`. This holds for analysis only; it does not
+constrain what a loaded program reads.

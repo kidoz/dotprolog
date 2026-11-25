@@ -44,7 +44,15 @@ text when `double_quotes` turns it into a character or code list. Excessive dept
 positioned diagnostic `DPL0012`; the program reader recovers at the next clause terminator.
 Runtime term input reports the same rejection through its syntax-error channel. These limits
 protect the reader and subsequent compiler passes. A thread with insufficient remaining stack
-may report the diagnostic sooner. Terms built by a running Prolog program have no such depth limit.
+may report the diagnostic sooner. Terms built by a running Prolog program have no depth limit as
+data: a list or structure of any length is unified, asserted, and written. A limit applies when
+such a term is compiled by `asserta/1`, `assertz/1`, or `call/1`: the control constructs it nests,
+`,/2`, `;/2`, `->/2`, `*->/2`, and `\+/1`, may be at most 512 deep, where a chain of `,/2` or
+`;/2` read left to right counts as one level. Two translations still walk such a chain one link
+at a time, so for a grammar rule asserted at run time, or a clause asserted with a
+module-qualified head, every goal of the chain is a level, as are `|/2`, `^/2`, and `{}/1`. Past
+the limit the goal raises `resource_error(stack)`, which `catch/3` sees, before any code is
+compiled.
 
 One acyclic source dependency chain may contain at most 64 edges across `include/1`,
 `use_module/1,2`, and `ensure_loaded/1`; the root source has depth zero. Crossing that limit produces
@@ -126,7 +134,9 @@ raises `representation_error(character_code)`.
 The reader accepts Unicode source characters and ISO's numeric escapes; `\x…\` reaches 0x10FFFF in
 `Modern` and 0xFFFF in `StrictIso`. `Modern` also reads SWI-Prolog's `\e`, `\uXXXX`, and
 `\UXXXXXXXX` escapes, and a surrogate escape is a syntax error there. Neither mode has a `\d` or
-`\o` escape; octal is `\101\`.
+`\o` escape; octal is `\101\`. `StrictIso` also closes a single-character escape with a backslash,
+as the standard writes it: `'\n\'` is the newline atom, and a backslash that begins the next escape
+is not a closing one. `Modern` does not accept the closing backslash, as SWI-Prolog does not.
 
 In both modes, a `-` name token before a numeric literal is a negative number across layout or a
 comment and when quoted: `- 1`, `'-'1`, and `- /* c */ 1` are the integer −1. `StrictIso` reads two

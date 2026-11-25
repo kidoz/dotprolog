@@ -4,6 +4,151 @@ All notable changes to DotProlog are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `dotnet prolog lint --include-root DIR` widens the directory inside which `include/1` is
+  followed. By default an include is followed only inside the directory that holds every named
+  source, and the language server uses the directory of the project.
+
+- `PrologEngine.SourcesRead` lists every file a consult read, directly or through `include/1`.
+
+- A package policy advisory may give a `versions` range, such as `>=1.0.0 <1.4.2`, beside or
+  instead of a single `version`. The policy schema stays 1. A policy that uses the range is
+  rejected by propack versions released before it.
+
+### Changed
+
+- `.dplproj` builds treat the files the Prolog sources read as inputs: the targets of `include/1`,
+  `ensure_loaded/1`, `use_module/1,2`, and library aliases. Editing an included file regenerates
+  the program, and an unchanged build still skips generation.
+
+- A source that another source of the project includes or loads is compiled once, in either item
+  order and however the include spells its name: with or without `.pl`, in another directory of the
+  project, in another letter case where the volume does not tell them apart, or through a directory
+  that is a symbolic link. `include/1`,
+  `use_module/1`, and `ensure_loaded/1` each used to define it twice, in either order. To order
+  the sources, a build with more than one of them loads them once more into an engine of their own.
+
+- `memberchk/2` follows SWI-Prolog. It is `member/2` committed to its first answer: an open tail
+  is accepted and bound, and a search that runs off the end of an improper list raises
+  `type_error(list, Tail)` where it used to fail silently.
+
+- `StrictIso` reads a single-character escape closed by a backslash, as the standard writes it:
+  `'\n\'`, `'\t\a\'`, and `0'\n\` denote the character. The shorter spelling the mode has always
+  accepted still reads the same. `Modern` is unchanged and does not accept the closing backslash,
+  as SWI-Prolog does not.
+
+- A term a running program asserts or meta-calls may nest control constructs at most 512 deep, the
+  reader's term depth; deeper input raises `resource_error(stack)`. For a grammar rule asserted at
+  run time, or a clause asserted with a module-qualified head, every goal of a conjunction chain is
+  a level. Terms built at run time keep no depth limit as data.
+
+- A host enumeration that is abandoned without `Dispose` gives the engine up when the enumerator is
+  collected, so a forgotten enumerator no longer keeps an engine unusable for good. Disposal still
+  releases it at once.
+
+- A file is loaded once per consult, also when it is reached again through its own import chain.
+  An `initialization/1` goal calls the predicates of the module that declares it. Consulting a file
+  again replaces the dynamic clauses its earlier load added. A `double_quotes` directive governs
+  only its own file, also across the files that file loads. A file is one file to the loader
+  however a program spells its name: in another letter case on a volume that does not tell them
+  apart, such as a Windows drive or the usual macOS volume, or through a directory that is a
+  symbolic link. `ensure_loaded/1`, a second `consult/1`, and the dynamic clauses a file added
+  follow the file and not the spelling. Diagnostics keep showing the name as it was written.
+
+- A file the process cannot load is a `PrologException` carrying `existence_error(source_sink,
+  Path)`, `permission_error(open, source_sink, Culprit)`, or `system_error`. `:- dynamic` on a
+  static or built-in procedure is load diagnostic DPL1005, and an empty module name is DPL1008.
+
+- `plc --rid` accepts a letter followed by letters, digits, dots, and hyphens, at most 64
+  characters. Anything else exits 64 without echoing the value. `plc --aot` passes
+  `-noAutoResponse` to `dotnet publish`, so no `Directory.Build.rsp` is read from the output
+  directory or above it.
+
+- `.dpli` contracts report DPL2016 for an export whose emitted method name is one the generated
+  facade class holds, and for an output that names a member every record has, such as `ToString`.
+  These used to fail later as C# errors in the generated code. A namespace in `clr_namespace/1` or
+  `RootNamespace` may contain C# keyword segments, which are emitted escaped; an invalid
+  `RootNamespace` is DPL2012 reported against the project file.
+
+- `propack run` inherits the console streams, so output appears as it is produced and input reaches
+  the program. It used to buffer all output and write it at the end.
+
+- `propack` finds `git`, `swipl`, and `dotnet-prolog` through `PATH` only. Empty and relative
+  entries and the current directory are not searched. On Windows every `PATHEXT` extension is tried.
+  One that no absolute entry has is reported as not found. Its bare name used to be handed on, and
+  the operating system's own search would then run a program of that name from the current directory.
+
+- Package archives over HTTPS follow at most five redirects, each of which must stay on HTTPS. A
+  redirect used to end the download as an error. The two-minute timeout covers the whole download.
+
+- A cache directory that `propack` creates is readable by its owner only on Linux and macOS.
+
+- GitHub Actions checkouts no longer keep the token in the checkout's git configuration. The
+  release workflow verifies the downloaded packages against the package job's checksums and file
+  list before it publishes.
+
+### Fixed
+
+- Asserting or meta-calling a term with a long list, deep nesting, or a long chain of conjunctions
+  or disjunctions, and rendering a long detached list or compound, no longer recurse once per
+  level. On a host thread with a small stack these overflowed and ended the process.
+
+- `string_code/3` with an index beyond a 32-bit integer fails instead of answering with a character
+  addressed by the low bits of the index.
+
+- `atom_to_term/3` and `read_term_from_atom/3` read text that ends in a line comment or a block
+  comment.
+
+- `current_op/3` and `current_char_conversion/2` end when a consult replaces the table during the
+  enumeration. The enumeration used to read whatever took the old version's index.
+
+- `format/1,2,3` report a count larger than 2^26 as an error `catch/3` sees. A count given as an
+  argument is a type error on it, and one written in the format string is
+  `domain_error(format_string, Format)`. Both used to escape as an unhandled exception.
+
+- `rationalize/1` of a float below about 5.6e-309 returns a convergent that reads back as the same
+  float. Its reciprocal lies outside double range.
+
+- The internal `$` helpers of the standard library, called by a program on their own, raise
+  `system_error` or a type error instead of reading engine state that is not there.
+
+- A program written in module form could not start: its `initialization/1` goal was looked up in
+  `user`, so one naming a predicate of its own module did not exist. The published 0.18.0 tool
+  behaves the same way.
+
+- `dotnet prolog lint` and the language server stop following `include/1` outside the analysis
+  directory, through a symbolic link (also when a directory of the path is one, which used to lead
+  out of the directory while the names stayed inside it), or past 1,000 inclusions or 16 MiB of
+  included text. An include there is a warning and is not read.
+
+- A host call that ends, or is abandoned and later collected, puts the engine's cancellation token
+  back before it gives the engine up, and discards the call's state before that. A call entering in
+  between could have its own token overwritten, or start on a machine still being reset.
+
+- Package errors print control characters and the Unicode line separators as escapes. Package
+  input reaches diagnostics from names, paths, and tool output.
+
+- `propack` keeps at most 1 MiB of each stream of a child process's output and discards the rest.
+  It used to hold all of it in memory.
+
+- Dependency resolution walks its requests with an explicit stack. A deep graph used to recurse
+  once per request.
+
+- Renaming one of two duplicate `[PrologPredicate]` registrations keeps the other registered. The
+  source generator used to drop it from the next run in an IDE.
+
+- Every error and warning the facade task logs is one build line. A message that contains a line
+  break used to add a line of its own.
+
+- The NativeAOT acceptance sample writes its scratch files in a temporary directory of its own and
+  removes it afterwards. It used to write fixed names into the current directory.
+
+- The security policy no longer names `absolute_file_name/3`, which DotProlog does not provide, and
+  describes what `dotnet prolog lint` and the language server read.
+
 ## [0.18.0] — 2026-11-18
 
 ### Added
@@ -1088,7 +1233,7 @@ binary: a published executable can consult a `.pl` file it has never seen and ru
 
 **Full Changelog**: https://github.com/kidoz/dotprolog/commits/v0.1.0
 
-[Unreleased]: https://github.com/kidoz/dotprolog/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/kidoz/dotprolog/compare/v0.18.0...HEAD
 [0.18.0]: https://github.com/kidoz/dotprolog/releases/tag/v0.18.0
 [0.16.1]: https://github.com/kidoz/dotprolog/releases/tag/v0.16.1
 [0.16.0]: https://github.com/kidoz/dotprolog/releases/tag/v0.16.0

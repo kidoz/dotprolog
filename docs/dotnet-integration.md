@@ -34,6 +34,16 @@ independent callers need to execute concurrently. Once a `PrologQuery.Solutions(
 Another call on that engine throws `InvalidOperationException` before changing the active call;
 the original enumeration can continue. This also applies to generated streaming facade methods.
 Materialize results with `ToList()` before making calls inside a loop, or use a separate engine.
+An enumerator that is dropped without `Dispose` gives the call up when it is collected, so one
+that is forgotten does not keep the engine unusable for good; disposing it releases the engine at
+once. Either way the cancellation token a call installed is put back before the engine is given
+up, so a call that starts next keeps its own token.
+
+`ConsultFile` and `ConsultText` return load diagnostics and a success flag. A path the process
+cannot load is a `PrologException` carrying `existence_error(source_sink, Path)`,
+`permission_error(open, source_sink, Culprit)`, or `system_error`, rather than an I/O exception.
+After a consult, `engine.SourcesRead` lists every file the sources read, including the targets of
+`include/1`; use it to decide when a loaded program must be loaded again.
 
 The parameterless constructor selects `PrologLanguageMode.Modern`, where double-quoted text reads
 as a list of characters. Pass `PrologLanguageMode.StrictIso` before consulting any source to

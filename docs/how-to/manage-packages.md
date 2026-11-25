@@ -82,7 +82,12 @@ Each execution prints `hello`. The application depends on `example/greeting`, wh
 requires `dotnet-prolog` on PATH with package support (either the native executable or a .NET tool shim); the source-tree command above
 uses the tool from this checkout. The NuGet-published DotProlog.Tool 0.18.0 also includes package
 support.
-SWI-Prolog works with its regular installed executable.
+SWI-Prolog works with its regular installed executable. `git`, `swipl` and `dotnet-prolog` are looked
+up in the absolute directories that `PATH` lists, never in the current directory, so a project folder
+cannot supply one of them. One that no absolute entry has is reported as not found; `propack` does not
+hand the bare name to the operating system, whose own search would look in the current directory.
+`propack run` gives the program its own input and output streams, so the
+program's output appears as the program produces it.
 
 Build a standalone executable for your platform, for example:
 
@@ -122,7 +127,7 @@ A dependency specifies exactly one source, or omits the source to use a catalog:
 |---|---|---|
 | Local directory | `path` | Relative to the declaring manifest; snapshot and verify its contents |
 | Git | `git`, `revision` | Local repository, HTTPS or SSH URL; explicit revision locked to its commit |
-| ZIP archive | `archive`, optional `sha256` | Local file or HTTPS URL; manifest must be at the archive root |
+| ZIP archive | `archive`, optional `sha256` | Local file or HTTPS URL; manifest must be at the archive root. An HTTPS URL may redirect, but only to another HTTPS URL |
 | Catalog | `version` only | Candidates come from the root project's `catalog` file |
 
 A root manifest can set `"catalog": "catalog.json"`. The local catalog maps package identities
@@ -204,7 +209,9 @@ are relative to the root project, so equivalent checkouts can reuse the lock. Lo
 must remain present and unchanged even when their snapshot is cached.
 
 The shared cache lives under the platform's local application data directory in `propack/cache-v1`.
-Override it with `PROPACK_CACHE` or `--cache DIR`. The cache must be outside the project. Cache
+Override it with `PROPACK_CACHE` or `--cache DIR`. The cache must be outside the project. On Linux and
+macOS, a cache directory that propack creates is accessible to its owner only; a directory that
+already exists keeps its permissions. Cache
 snapshots are checked before use; missing snapshots can be restored from locked sources. With
 all required snapshots present, locked restore does not contact Git/archive origins or the catalog.
 There is no separate `--offline` switch yet; a missing remote snapshot requires its origin.

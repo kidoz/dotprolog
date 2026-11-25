@@ -270,6 +270,31 @@ Writing them was worth it immediately: they found these real defects.
   compound, and rejects the `\d` and `\o` escapes. Both modes read spaced, commented, and quoted
   minus forms as negative numbers. `Modern` differs from the table only where it reads as SWI-Prolog
   does: bare operator atoms as operands, the `\e` and `\u` escapes, and back-quoted text.
+- `StrictIso` closes a single-character escape with a backslash, as the standard writes it
+  (`'\n\'`), beside the shorter spelling it has always accepted. `Modern` does not accept the
+  closing backslash, as SWI-Prolog does not.
+- `memberchk/2` follows SWI-Prolog: it is `member/2` committed to its first answer, an open tail is
+  accepted, and a search that runs off the end of an improper list raises `type_error(list, Tail)`.
+  It used to fail silently there. `length/2` keeps the result the conformity table lists for the
+  standard where SWI-Prolog raises a type error.
+- Loading a source is once per consult, also when a file is reached again through its own import
+  chain. An `initialization/1` goal calls the predicates of the module that declares it, so a
+  program in module form starts. Consulting a file again replaces the dynamic clauses its earlier
+  load added, and a `double_quotes` directive governs only its own file, also across the files
+  that file loads. A file is one file to the loader however its name is spelled: in another
+  letter case on a volume that does not tell them apart, such as a Windows drive or the usual macOS
+  volume, or through a directory that is a symbolic link. A build compiles a file that another of
+  its sources includes once, whichever the build lists first and however the include spells it. A file the
+  process cannot read is a catchable `existence_error`, `permission_error`, or `system_error`, and
+  `:- dynamic` on a static or built-in procedure is load diagnostic DPL1005.
+- Terms a program builds at run time keep no depth limit as data, and long lists, arguments, and
+  conjunction chains are lowered and written without recursion. When such a term is compiled by
+  `asserta/1`, `assertz/1`, or `call/1`, the control constructs it nests may be at most 512 deep,
+  where a chain of `,/2` or `;/2` read left to right is one level. For a grammar rule asserted at
+  run time, or a clause asserted with a module-qualified head, every goal of such a chain is a
+  level. Past the limit the goal raises `resource_error(stack)`, which `catch/3` sees.
+- An enumeration a host abandons without disposing it no longer keeps the engine unusable: the
+  call is released when the enumerator is collected.
 
 Beyond the conformance cases, the engine and toolchain are covered by more than 1,400 tests run
 through `dotnet test`, plus opt-in integration gates that build and run the C#, F#, and Visual Basic
@@ -323,6 +348,8 @@ samples and exercise NativeAOT.
 | Initial `double_quotes` | ISO leaves it implementation defined. `chars` in the default `Modern` mode, `codes` in `StrictIso`; any mode may be seeded with another ISO value through the `DotPrologFlags` project property or `dotnet prolog --flag`, and `double_quotes=codes` keeps a program written for code lists unchanged | Scryer, Trealla, ichiban, Flowlog, and Trilog default to `chars`; GNU Prolog and SICStus to `codes`; SWI to its own string type |
 | `[]` as text | `[]` is an atom, and `""` is `[]` under `chars`. Where a string predicate reads lists as text, `[]` is empty text, so `string_length('[]', N)` gives 0; where it does not, `[]` is the text `"[]"`; the term parsers read it as the atom and parse the empty list | SWI 7 makes `[]` a distinct constant that is not an atom: empty text where lists are text, `type_error(atom, [])` elsewhere |
 | `double_quotes` scope | Scoped to the load unit: a directive governs the rest of its own file, and the entering value is restored afterwards | SWI and Scryer also scope it per file |
+| `length/2` on an argument that is no list | `false`, the result the conformity table lists for the standard, also for an improper list such as `[_|2]` | SWI raises `type_error(list, Culprit)` |
+| A single-character escape closed by a backslash | `StrictIso` reads `'\n\'` as the newline atom; `Modern` rejects the closing backslash | SWI rejects it |
 
 ## Platforms
 

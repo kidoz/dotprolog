@@ -20,6 +20,12 @@ after the tree hash matches. A failure leaves the existing lock in place and doe
       "package": "demo/lib",
       "version": "1.2.0",
       "summary": "Known bad release."
+    },
+    {
+      "id": "PROPACK-2026-0003",
+      "package": "demo/http",
+      "versions": ">=1.0.0 <1.4.2",
+      "summary": "Every release before the fix."
     }
   ]
 }
@@ -29,8 +35,13 @@ The [format reference](../reference/propack-format.md) is the field contract. Un
 
 ## Vulnerabilities
 
-An advisory matches a locked package by name plus every version and tree hash you supply. One of
-those two is required. `advisoryFiles` points at extra `{ "schema": 1, "advisories": [] }` files
+An advisory matches a locked package by name plus every version, version range and tree hash you
+supply. At least one of those is required. `version` names one exact release. `versions` names a range
+and is written as comparators separated by spaces, such as `<1.4.2` or `>=1.0.0 <1.4.2`; a version is in
+the range when every comparator holds. A range that does not parse is rejected like any other invalid
+advisory field. `versions` is newer than the first stable release, so a propack version that predates it
+rejects a policy file that uses the field. `advisoryFiles` points at extra
+`{ "schema": 1, "advisories": [] }` files
 inside the project, so a feed can be vendored without mixing it into the allow list. `ignore`
 accepts an id only when that id is actually loaded. There is no network feed: the committed files
 are the whole database. The root application is included.
