@@ -516,4 +516,14 @@ public sealed class SwiLibraryTests
             "representation_error(cyclic_term)",
             PrologTestHost.RunGoal("X = f(X), catch(term_size(X, _), error(E, _), true), write(E)")
         );
+
+    // The end mark is appended on a line of its own, so text that ends in a line comment reaches it.
+    [Theory]
+    [InlineData("atom_to_term('foo % note', T, _), writeq(T)", "foo")]
+    [InlineData("read_term_from_atom('foo % note', T, []), writeq(T)", "foo")]
+    [InlineData("atom_to_term('foo. % note', T, _), writeq(T)", "foo")]
+    [InlineData("atom_to_term('foo /* note */', T, _), writeq(T)", "foo")]
+    [InlineData("atom_to_term('foo(X) % note', T, B), member('X'=X, B), arg(1, T, X), write(ok)", "ok")]
+    public void TextEndingInACommentReadsAsATerm(string goal, string expected) =>
+        Assert.Equal(expected, PrologTestHost.RunGoal(goal));
 }

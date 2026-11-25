@@ -976,7 +976,9 @@ internal static class StandardLibrary
                 ->  Term = end_of_file
                 ;   throw(error(syntax_error(end_of_string), _))
                 )
-            ;   atom_concat(Text, ' .', Clause),
+                % The end mark starts a new line, so text that ends in a line comment still
+                % reaches it: appended directly, the mark lay inside that comment.
+            ;   atom_concat(Text, '\n .', Clause),
                 '$read_from_atom'(Clause, Term, Options)
             ).
 
