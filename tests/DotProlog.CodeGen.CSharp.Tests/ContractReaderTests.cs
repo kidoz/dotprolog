@@ -293,8 +293,8 @@ public sealed class ContractReaderTests
 
     [Theory]
     [InlineData("Contoso.9rules")]
-    [InlineData("Contoso.class")]
     [InlineData("Contoso..Rules")]
+    [InlineData("Contoso.@Class")]
     public void ANamespaceThatIsNotDottedIdentifiersIsRejected(string name)
     {
         Assert.Equal(CodeGenDiagnosticIds.InvalidNamespace, ErrorId($":- clr_module('M').\n:- clr_namespace('{name}')."));

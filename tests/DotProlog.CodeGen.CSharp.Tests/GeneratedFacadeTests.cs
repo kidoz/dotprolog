@@ -779,7 +779,7 @@ public sealed class GeneratedFacadeTests
 
     private static FileStream OpenExclusive(string path) => new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
-    private static Assembly CompileGenerated(string source)
+    internal static Assembly CompileGenerated(string source)
     {
         var compilation = CSharpCompilation.Create(
             $"GeneratedFacade_{Guid.NewGuid():N}",

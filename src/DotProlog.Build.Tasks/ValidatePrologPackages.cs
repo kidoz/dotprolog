@@ -1,3 +1,4 @@
+using DotProlog.CodeGen.CSharp;
 using DotProlog.Packages;
 using Microsoft.Build.Framework;
 using Task = Microsoft.Build.Utilities.Task;
@@ -21,7 +22,8 @@ public sealed class ValidatePrologPackages : Task
         }
         catch (ArgumentException exception)
         {
-            Log.LogError($"Package configuration is invalid: {exception.Message}");
+            // Package-controlled text is in the message; one build line may not be forged into several.
+            Log.LogError(BuildLogText.SingleLine($"Package configuration is invalid: {exception.Message}"));
             return false;
         }
         catch (Exception exception)
@@ -32,7 +34,7 @@ public sealed class ValidatePrologPackages : Task
                         or System.Text.Json.JsonException
             )
         {
-            Log.LogError($"Package validation failed: {exception.Message}");
+            Log.LogError(BuildLogText.SingleLine($"Package validation failed: {exception.Message}"));
             return false;
         }
     }

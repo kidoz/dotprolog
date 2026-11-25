@@ -64,6 +64,18 @@ public sealed class GeneratePrologFacade : Task
     /// <inheritdoc />
     public override bool Execute()
     {
+        // The namespace is declared word for word in the generated C#, so it may be a namespace and nothing else.
+        if (!SyntaxFacts.IsDottedIdentifierSequence(RootNamespace))
+        {
+            Error(
+                $"RootNamespace '{RootNamespace}' is not a dot-separated sequence of C# identifiers, so generated code cannot declare it. "
+                    + "Set RootNamespace in the project to a valid namespace such as MyApp. MSBuild takes it from the project name unless the project sets it, and a name such as my-app is not an identifier.",
+                CodeGenDiagnosticIds.InvalidNamespace,
+                FindProjectFile()
+            );
+            return false;
+        }
+
         var relativeProject = Path.GetRelativePath(Path.GetFullPath(OutputPath), Path.GetFullPath(ProjectDirectory));
         if (
             !Path.IsPathRooted(relativeProject)
@@ -71,12 +83,12 @@ public sealed class GeneratePrologFacade : Task
             && !relativeProject.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
         )
         {
-            Log.LogError("DotPrologGeneratedPath must not be the project directory or one of its ancestors.");
+            Error("DotPrologGeneratedPath must not be the project directory or one of its ancestors.");
             return false;
         }
         if (Contracts.Length == 0 && !GenerateEntryPoint)
         {
-            Log.LogError(
+            Error(
                 "A Prolog library needs a PrologContract item declaring its .NET surface. "
                     + "Set OutputType to Exe to build an application instead."
             );
@@ -86,7 +98,7 @@ public sealed class GeneratePrologFacade : Task
 
         if (!PrologLanguageModes.TryParse(LanguageMode, out var languageMode))
         {
-            Log.LogError(
+            Error(
                 $"DotPrologLanguageMode '{LanguageMode}' is not a known Prolog language mode. "
                     + $"Expected one of: {PrologLanguageModes.Names}."
             );
@@ -96,13 +108,13 @@ public sealed class GeneratePrologFacade : Task
 
         if (!PrologFlagOverrides.TryParse(Flags, out var flagOverrides, out var flagsError))
         {
-            Log.LogError($"DotPrologFlags is invalid: {flagsError}");
+            Error($"DotPrologFlags is invalid: {flagsError}");
             return false;
         }
 
         if (languageMode == PrologLanguageMode.StrictIso && flagOverrides.DoubleQuotes == DoubleQuotesMode.String)
         {
-            Log.LogError("DotPrologFlags is invalid: double_quotes=string is not available in strict ISO mode.");
+            Error("DotPrologFlags is invalid: double_quotes=string is not available in strict ISO mode.");
             return false;
         }
 
@@ -119,7 +131,7 @@ public sealed class GeneratePrologFacade : Task
             }
             catch (ArgumentException exception)
             {
-                Log.LogError($"Package configuration is invalid: {exception.Message}");
+                Error($"Package configuration is invalid: {exception.Message}");
                 return false;
             }
             catch (Exception exception)
@@ -130,7 +142,7 @@ public sealed class GeneratePrologFacade : Task
                             or System.Text.Json.JsonException
                 )
             {
-                Log.LogError($"Package validation failed: {exception.Message}");
+                Error($"Package validation failed: {exception.Message}");
                 return false;
             }
         }
@@ -195,7 +207,7 @@ public sealed class GeneratePrologFacade : Task
             var target = Path.Combine(OutputPath, $"{result.Contract!.ClrTypeName}Module.g.cs");
             if (outputOwners.TryGetValue(target, out var existingContract))
             {
-                Log.LogError(
+                Error(
                     $"Contracts '{existingContract}' and '{contractPath}' both generate '{Path.GetFileName(target)}'. "
                         + "Give each contract a distinct clr_module/1 name."
                 );
@@ -298,7 +310,7 @@ public sealed class GeneratePrologFacade : Task
                 || !path.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
             )
             {
-                Log.LogError($"Generated output manifest contains an invalid path: {path}.");
+                Error($"Generated output manifest contains an invalid path: {path}.");
                 continue;
             }
             if (expected.Contains(path))
@@ -332,16 +344,10 @@ public sealed class GeneratePrologFacade : Task
                 continue;
             }
 
-            Log.LogError(
-                subcategory: null,
-                errorCode: CodeGenDiagnosticIds.MissingModuleDeclaration,
-                helpKeyword: null,
-                file: contractPath,
-                lineNumber: 0,
-                columnNumber: 0,
-                endLineNumber: 0,
-                endColumnNumber: 0,
-                message: $"Multiple PrologCompile items match '{expectedSource}'. Remove duplicate items so each contract has one source."
+            Error(
+                $"Multiple PrologCompile items match '{expectedSource}'. Remove duplicate items so each contract has one source.",
+                CodeGenDiagnosticIds.MissingModuleDeclaration,
+                contractPath
             );
             path = string.Empty;
             return false;
@@ -352,23 +358,41 @@ public sealed class GeneratePrologFacade : Task
             return true;
         }
 
-        Log.LogError(
-            subcategory: null,
-            errorCode: CodeGenDiagnosticIds.MissingModuleDeclaration,
-            helpKeyword: null,
-            file: contractPath,
-            lineNumber: 0,
-            columnNumber: 0,
-            endLineNumber: 0,
-            endColumnNumber: 0,
-            message: $"No PrologCompile item at '{expectedSource}' matches this contract. "
-                + "A source and contract with the same basename must have the same relative path."
+        Error(
+            $"No PrologCompile item at '{expectedSource}' matches this contract. "
+                + "A source and contract with the same basename must have the same relative path.",
+            CodeGenDiagnosticIds.MissingModuleDeclaration,
+            contractPath
         );
         return false;
     }
 
     private static StringComparer PathComparer =>
         OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    /// <summary>
+    /// The project being built, so an error in one of its properties can point at it. MSBuild gives
+    /// the task only the project directory, which normally holds exactly one project file.
+    /// </summary>
+    private string? FindProjectFile()
+    {
+        string[] projects = [.. Directory.EnumerateFiles(ProjectDirectory, "*.*proj")];
+        string[] prolog = [.. projects.Where(path => path.EndsWith(".dplproj", StringComparison.OrdinalIgnoreCase))];
+        return prolog.Length == 1 ? prolog[0]
+            : projects.Length == 1 ? projects[0]
+            : null;
+    }
+
+    /// <summary>
+    /// Reports an error. The message is the only free text in it, so a line break there, such as
+    /// one inside a name quoted from a contract, would print as a diagnostic of its own.
+    /// </summary>
+    private void Error(string message, string? code = null, string? file = null, int line = 0, int column = 0) =>
+        Log.LogError(null, code, null, file, line, column, 0, 0, BuildLogText.SingleLine(message));
+
+    /// <summary>Reports a warning; see <see cref="Error"/> for why the message is kept to one line.</summary>
+    private void Warning(string message, string? code, string? file, int line, int column) =>
+        Log.LogWarning(null, code, null, file, line, column, 0, 0, BuildLogText.SingleLine(message));
 
     private void ReportDiagnostics(IReadOnlyList<Diagnostic> diagnostics, string defaultFile)
     {
@@ -378,32 +402,12 @@ public sealed class GeneratePrologFacade : Task
 
             if (diagnostic.Severity == DiagnosticSeverity.Error)
             {
-                Log.LogError(
-                    null,
-                    diagnostic.Id,
-                    null,
-                    file,
-                    diagnostic.Span.Line,
-                    diagnostic.Span.Column,
-                    0,
-                    0,
-                    diagnostic.Message
-                );
-
-                continue;
+                Error(diagnostic.Message, diagnostic.Id, file, diagnostic.Span.Line, diagnostic.Span.Column);
             }
-
-            Log.LogWarning(
-                null,
-                diagnostic.Id,
-                null,
-                file,
-                diagnostic.Span.Line,
-                diagnostic.Span.Column,
-                0,
-                0,
-                diagnostic.Message
-            );
+            else
+            {
+                Warning(diagnostic.Message, diagnostic.Id, file, diagnostic.Span.Line, diagnostic.Span.Column);
+            }
         }
     }
 

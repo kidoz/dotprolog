@@ -35,11 +35,23 @@ public sealed class SyntaxFactsTests
     [InlineData("Contoso", true)]
     [InlineData("Contoso.Rules", true)]
     [InlineData("Contoso.9rules", false)]
-    [InlineData("Contoso.class", false)]
+    [InlineData("Contoso.class", true)]
+    [InlineData("Contoso.@Class", false)]
     [InlineData("Contoso..Rules", false)]
     public void IsDottedIdentifierSequenceChecksEveryPart(string name, bool expected)
     {
         Assert.Equal(expected, SyntaxFacts.IsDottedIdentifierSequence(name));
+    }
+
+    [Theory]
+    [InlineData("Contoso.Rules", "Contoso.Rules")]
+    [InlineData("class", "@class")]
+    [InlineData("Contoso.class.Event", "Contoso.@class.Event")]
+    [InlineData("Contoso.Classes.Event", "Contoso.Classes.Event")]
+    [InlineData("__arglist", "@__arglist")]
+    public void NamespaceDeclarationEscapesAKeywordSegmentAndNothingElse(string name, string declared)
+    {
+        Assert.Equal(declared, SyntaxFacts.NamespaceDeclaration(name));
     }
 
     [Theory]

@@ -120,7 +120,7 @@ public static class ContractReader
             return new ContractReadResult(null, diagnostics);
         }
 
-        RejectClashingSignatures(exports, diagnostics, fileName);
+        RejectClashingSignatures(typeName, exports, diagnostics, fileName);
 
         var contract = new ModuleContract(typeName, declaredNamespace ?? defaultNamespace, exports);
         return new ContractReadResult(
@@ -137,12 +137,28 @@ public static class ContractReader
     /// <c>clr_export/4</c>. Catching it here makes that a contract error rather than a compile error
     /// in code the author never wrote.
     /// </remarks>
-    private static void RejectClashingSignatures(List<ContractExport> exports, List<Diagnostic> diagnostics, string? fileName)
+    private static void RejectClashingSignatures(
+        string typeName,
+        List<ContractExport> exports,
+        List<Diagnostic> diagnostics,
+        string? fileName
+    )
     {
         HashSet<string> methods = new(StringComparer.Ordinal) { "Create()", "Dispose()" };
         HashSet<string> resultTypes = new(StringComparer.Ordinal);
         HashSet<string> fields = new(StringComparer.Ordinal);
         HashSet<(string Name, int Arity)> predicates = [];
+
+        // Everything the facade class holds that is not a method. A clr_export/4 name is emitted
+        // verbatim, and C# also rejects a member named like its own class.
+        HashSet<string> nonMethods = new(StringComparer.Ordinal)
+        {
+            FacadeGenerator.CompiledModuleTypeName,
+            "_host",
+            "_ownedEngine",
+            typeName + "Module",
+        };
+        nonMethods.UnionWith(exports.Select(export => $"_{SyntaxFacts.Camel(export.PredicateName)}{export.Arity}"));
 
         foreach (var export in exports)
         {
@@ -163,6 +179,18 @@ public static class ContractReader
 
             var methodName = export.ClrName ?? SyntaxFacts.Pascal(export.PredicateName);
             var emittedName = export.Determinism == Determinism.Semidet && export.Outputs.Any() ? $"Try{methodName}" : methodName;
+            if (nonMethods.Contains(emittedName))
+            {
+                Report(
+                    diagnostics,
+                    CodeGenDiagnosticIds.EmittedNameCollision,
+                    $"{export.PredicateName}/{export.Arity} would generate the method {emittedName}, which collides with a field, the compiled program, "
+                        + "or the name of the generated class. Rename it with clr_export/4, or the module with clr_module/1.",
+                    SourceSpan.None,
+                    fileName
+                );
+            }
+
             var parameterTypes = export.Inputs.Select(input => input.Type.ClrTypeName).ToList();
             if (export.IsStreaming)
             {
@@ -212,6 +240,17 @@ public static class ContractReader
                         diagnostics,
                         CodeGenDiagnosticIds.EmittedNameCollision,
                         $"Output {output.Name} would generate the result member {member}, which collides with its result type or another member.",
+                        SourceSpan.None,
+                        fileName
+                    );
+                }
+
+                if (SyntaxFacts.IsRecordMember(member))
+                {
+                    Report(
+                        diagnostics,
+                        CodeGenDiagnosticIds.EmittedNameCollision,
+                        $"Output {output.Name} would generate the result member {member}, which collides with a member every record has. Give the output another name.",
                         SourceSpan.None,
                         fileName
                     );

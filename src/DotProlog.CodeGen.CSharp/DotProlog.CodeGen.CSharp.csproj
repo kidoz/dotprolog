@@ -9,6 +9,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="DotProlog.CodeGen.CSharp.Tests" />
+        <InternalsVisibleTo Include="DotProlog.Build.Tasks" />
         <InternalsVisibleTo Include="Integration.Tests" />
     </ItemGroup>
 </Project>

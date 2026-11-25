@@ -91,8 +91,27 @@ internal static class SyntaxFacts
         "while",
     };
 
+    private static readonly HashSet<string> RecordMembers = new(StringComparer.Ordinal)
+    {
+        "Clone",
+        "Deconstruct",
+        "Equals",
+        "GetHashCode",
+        "GetType",
+        "MemberwiseClone",
+        "PrintMembers",
+        "ToString",
+    };
+
     /// <summary>Whether <paramref name="name"/> is a C# keyword and so needs an <c>@</c> prefix.</summary>
     internal static bool IsKeyword(string name) => Keywords.Contains(name);
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is a member every positional record struct has: those it
+    /// inherits from <see cref="object"/> and those the compiler synthesizes. A positional
+    /// parameter of that name does not compile.
+    /// </summary>
+    internal static bool IsRecordMember(string name) => RecordMembers.Contains(name);
 
     /// <summary>Whether <paramref name="name"/> can be emitted verbatim as a C# identifier.</summary>
     internal static bool IsIdentifier(string name)
@@ -113,8 +132,20 @@ internal static class SyntaxFacts
         return true;
     }
 
-    /// <summary>Whether <paramref name="name"/> is a dot-separated sequence of C# identifiers.</summary>
-    internal static bool IsDottedIdentifierSequence(string name) => Array.TrueForAll(name.Split('.'), IsIdentifier);
+    /// <summary>
+    /// Whether <paramref name="name"/> can be declared as a namespace: a dot-separated sequence of
+    /// identifiers. A keyword is a legal segment, because <see cref="NamespaceDeclaration"/> escapes it.
+    /// </summary>
+    internal static bool IsDottedIdentifierSequence(string name) =>
+        Array.TrueForAll(name.Split('.'), segment => IsIdentifier(segment) || IsKeyword(segment));
+
+    /// <summary>
+    /// The declaration text for the namespace <paramref name="name"/>, which
+    /// <see cref="IsDottedIdentifierSequence"/> has accepted: each segment that is a keyword is
+    /// escaped with <c>@</c>, and every other segment is written as given.
+    /// </summary>
+    internal static string NamespaceDeclaration(string name) =>
+        string.Join('.', name.Split('.').Select(segment => IsKeyword(segment) ? "@" + segment : segment));
 
     /// <summary>
     /// Whether a Prolog name becomes a C# identifier once underscores fold into Pascal or camel
