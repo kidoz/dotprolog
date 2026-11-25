@@ -190,7 +190,7 @@ internal static class PackageLicenseExpression
             return _index;
         }
 
-        private InvalidDataException Error() => new($"Invalid license expression '{expression}'.");
+        private InvalidDataException Error() => new(PackageFiles.EscapeControl($"Invalid license expression '{expression}'."));
     }
 
     private enum Operator

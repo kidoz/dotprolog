@@ -111,7 +111,7 @@ internal static partial class PackagePolicyChecker
         try
         {
             if (!PackageLicenseExpression.Allows(expression, allowed.ToHashSet(StringComparer.Ordinal)))
-                failures.Add($"Package {package.Name} license '{expression}' is not allowed.");
+                failures.Add(PackageFiles.EscapeControl($"Package {package.Name} license '{expression}' is not allowed."));
         }
         catch (InvalidDataException exception)
         {

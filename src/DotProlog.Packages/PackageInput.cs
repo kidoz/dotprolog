@@ -57,7 +57,7 @@ internal static partial class PackageInput
                     : RuntimeInformation.ProcessArchitecture == Architecture.X64 ? status.LinuxX64Mode
                     : status.LinuxArm64Mode;
                 if ((mode & 0xF000) != 0x8000)
-                    throw new InvalidDataException($"Package input is not a regular file: {path}");
+                    throw new InvalidDataException(PackageFiles.EscapeControl($"Package input is not a regular file: {path}"));
             }
             var stream = new FileStream(file, FileAccess.Read);
             file = null;
@@ -88,7 +88,9 @@ internal static partial class PackageInput
                 || ((attributes & FileAttributes.Directory) != 0) != directory
                 || GetFileType(handle) != 1
             )
-                throw new InvalidDataException($"Package input is not a regular file or directory: {path}");
+                throw new InvalidDataException(
+                    PackageFiles.EscapeControl($"Package input is not a regular file or directory: {path}")
+                );
             return handle;
         }
         catch
@@ -105,14 +107,19 @@ internal static partial class PackageInput
             var error = Marshal.GetLastPInvokeError();
             // ENOTDIR also covers opening a symlink parent with DIRECTORY | NOFOLLOW.
             if (error == 20 || error == (OperatingSystem.IsMacOS() ? 62 : 40))
-                throw new InvalidDataException($"Symbolic links and non-directory parents are not package inputs: {path}");
+                throw new InvalidDataException(
+                    PackageFiles.EscapeControl($"Symbolic links and non-directory parents are not package inputs: {path}")
+                );
             throw Error(path);
         }
         return new SafeFileHandle(descriptor, ownsHandle: true);
     }
 
     private static IOException Error(string path) =>
-        new($"Cannot open regular package input: {path}", new Win32Exception(Marshal.GetLastPInvokeError()));
+        new(
+            PackageFiles.EscapeControl($"Cannot open regular package input: {path}"),
+            new Win32Exception(Marshal.GetLastPInvokeError())
+        );
 
     // The native structs fit in this buffer. Only the ABI-specific mode fields are consumed.
     // Darwin stat64: mode_t at 4; Linux stat: mode_t at 24 (x64), 16 (ARM64).

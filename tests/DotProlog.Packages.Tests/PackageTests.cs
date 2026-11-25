@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
 using DotProlog.Compiler;
@@ -345,7 +346,7 @@ public sealed class PackageTests : IDisposable
     }
 
     [Fact]
-    public void Standalone_SWI_adapter_runs_same_transitive_graph_when_requested()
+    public async Task Standalone_SWI_adapter_runs_same_transitive_graph_when_requested()
     {
         Assert.SkipUnless(
             Environment.GetEnvironmentVariable("DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS") == "1",
@@ -353,15 +354,23 @@ public sealed class PackageTests : IDisposable
         );
         PortableGraph();
         Workspace.Restore();
-        using var output = new StringWriter();
-        using var error = new StringWriter();
-        var code = PackageCommands.Execute(
-            ["run", "main.pl", "--engine", "swi", "--project", Root, "--cache", Cache],
-            output,
-            error
-        );
-        Assert.True(code == 0, error.ToString());
-        Assert.Equal("hello\n", output.ToString().Replace("\r", "", StringComparison.Ordinal));
+        // The engine inherits the streams of a real propack process, so its output is read from that process.
+        var start = new ProcessStartInfo("dotnet")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (
+            var argument in new[] { PropackCli.Dll(), "run", "main.pl", "--engine", "swi", "--project", Root, "--cache", Cache }
+        )
+            start.ArgumentList.Add(argument);
+        using var process = Process.Start(start)!;
+        var output = await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+        var error = await process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        Assert.True(process.ExitCode == 0, error);
+        Assert.Equal("hello\n", output.Replace("\r", "", StringComparison.Ordinal));
     }
 
     [Fact]

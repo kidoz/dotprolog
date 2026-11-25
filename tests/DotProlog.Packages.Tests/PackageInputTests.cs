@@ -57,7 +57,7 @@ public sealed class PackageInputTests : IDisposable
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        foreach (var argument in new[] { CliPath(), "restore", "--project", app, "--cache", cache })
+        foreach (var argument in new[] { PropackCli.Dll(), "restore", "--project", app, "--cache", cache })
             start.ArgumentList.Add(argument);
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
@@ -125,22 +125,4 @@ public sealed class PackageInputTests : IDisposable
 
     private static Task Write(string path, string text) =>
         File.WriteAllTextAsync(path, text, TestContext.Current.CancellationToken);
-
-    private static string CliPath()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "DotProlog.slnx")))
-            directory = directory.Parent;
-        if (directory is null)
-            throw new InvalidOperationException("Could not locate the package CLI in the repository.");
-        return Path.Combine(
-            directory.FullName,
-            "src",
-            "DotProlog.Packages.Cli",
-            "bin",
-            new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name,
-            "net10.0",
-            "propack.dll"
-        );
-    }
 }

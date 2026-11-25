@@ -102,7 +102,7 @@ public static partial class PackageCommands
                     return 0;
                 case "run":
                     RequireCount(args, 1);
-                    return Run(workspace, directory, args[0], engine ?? workspace.DefaultEngine, output, error, cache);
+                    return Run(workspace, directory, args[0], engine ?? workspace.DefaultEngine, cache);
                 default:
                     throw new ArgumentException($"Unknown package command: {command}");
             }
@@ -121,39 +121,29 @@ public static partial class PackageCommands
                         or NotSupportedException
             )
         {
-            error.WriteLine($"propack: {exception.Message}");
+            // Line breaks that separate several failures stay line breaks; every other control character is shown as an escape.
+            error.WriteLine("propack: " + string.Join('\n', exception.Message.Split('\n').Select(PackageFiles.EscapeControl)));
             return exception is ArgumentException ? 64 : 65;
         }
     }
 
-    private static int Run(
-        PackageWorkspace workspace,
-        string directory,
-        string file,
-        string engine,
-        TextWriter output,
-        TextWriter error,
-        string? cache
-    )
+    private static int Run(PackageWorkspace workspace, string directory, string file, string engine, string? cache)
     {
         var source = Path.GetFullPath(Path.Combine(directory, file));
         if (!File.Exists(source))
             throw new InvalidDataException($"Source file not found: {source}");
-        var start = new ProcessStartInfo
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = Path.GetFullPath(directory),
-        };
+        // The engine inherits the caller's streams, so a long-running program streams its output and input
+        // instead of propack holding all of it in memory until the engine exits.
+        var start = new ProcessStartInfo { UseShellExecute = false, WorkingDirectory = Path.GetFullPath(directory) };
         if (engine == "swi")
         {
-            var versionText = PackageFiles.ProcessOutput("swipl", ["--version"]);
+            var swipl = PackageFiles.ResolveExecutable("swipl");
+            var versionText = PackageFiles.ProcessOutput(swipl, ["--version"]);
             var version = VersionPattern().Match(versionText).Value;
             if (version.Length == 0)
                 throw new InvalidDataException("Could not determine SWI-Prolog version.");
             var modules = workspace.GetLibraries(engine, version);
-            start.FileName = "swipl";
+            start.FileName = swipl;
             foreach (var dir in modules.Values.Select(p => Path.GetDirectoryName(p)!).Distinct(StringComparer.Ordinal))
             {
                 start.ArgumentList.Add("-p");
@@ -165,7 +155,7 @@ public static partial class PackageCommands
         else if (engine == "dotprolog")
         {
             workspace.GetLibraries(engine);
-            start.FileName = "dotnet-prolog";
+            start.FileName = PackageFiles.ResolveExecutable("dotnet-prolog");
             foreach (var argument in new[] { "run", "--packages", Path.GetFullPath(directory), source })
                 start.ArgumentList.Add(argument);
             if (cache is not null)
@@ -174,11 +164,7 @@ public static partial class PackageCommands
         else
             throw new ArgumentException("Engine must be swi or dotprolog.");
         using var process = Process.Start(start) ?? throw new IOException("Could not start Prolog engine.");
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
         process.WaitForExit();
-        output.Write(stdout.GetAwaiter().GetResult());
-        error.Write(stderr.GetAwaiter().GetResult());
         return process.ExitCode;
     }
 

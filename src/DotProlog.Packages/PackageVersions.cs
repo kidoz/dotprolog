@@ -18,7 +18,9 @@ internal static class PackageVersions
             )
             || !Version.TryParse(value, out var version)
         )
-            throw new InvalidDataException($"Expected stable major.minor.patch version, got '{value}'.");
+            throw new InvalidDataException(
+                PackageFiles.EscapeControl($"Expected stable major.minor.patch version, got '{value}'.")
+            );
         return version;
     }
 

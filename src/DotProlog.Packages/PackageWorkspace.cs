@@ -38,7 +38,7 @@ public sealed partial class PackageWorkspace
         if (locked && update)
             throw new ArgumentException("Locked restore cannot update dependencies.");
         var manifest = ReadManifest(_root);
-        Directory.CreateDirectory(_cache);
+        PackageFiles.CreatePrivateDirectory(_cache);
         if (!update && File.Exists(LockPath))
         {
             ValidateLock(manifest, acquire: true);
@@ -67,113 +67,149 @@ public sealed partial class PackageWorkspace
         EnforcePolicy(manifest, result);
         PackageFiles.WriteAtomic(LockPath, JsonSerializer.Serialize(result, PackageJsonContext.Default.PackageLock) + "\n");
 
+        // A stack of frames replaces recursion. A frame holds what a recursive call kept on the thread stack:
+        // where a request list is being consumed, which candidates remain for the request at that position,
+        // and whether the frame above is testing one of them. An already-satisfied request therefore only
+        // advances a position instead of adding a call and copying the remaining requests.
         bool Solve(List<Request> requests, Dictionary<string, Candidate> graph)
         {
-            if (++steps > 10000 || graph.Count > 256)
-                throw new InvalidDataException("Dependency resolution exceeds 10000 steps or 256 packages.");
-            if (requests.Count == 0)
-                return true;
-            var request = requests[0];
-            var remaining = requests.Skip(1).ToList();
-            ValidateName(request.Name);
-            ValidateSourcePolicy(request.Source, request.AllowLocalSources, request.BaseDirectory);
-            if (graph.TryGetValue(request.Name, out var existing))
+            Stack<Frame> stack = new();
+            stack.Push(new Frame(requests));
+            while (stack.Count > 0)
             {
-                if (Satisfies(existing.Locked, request))
-                    return Solve(remaining, graph);
-                failure =
-                    $"Dependency conflict: {request.Parent} requires {request.Name} {request.Source.Version}, but selected {existing.Locked.Version} from another requirement/source.";
-                return false;
-            }
-            var explicitSource = HasSource(request.Source);
-            var candidates = explicitSource
-                ? new List<PackageSource> { Normalize(request.Source, request.BaseDirectory) }
-                : catalog
-                    .GetValueOrDefault(request.Name, [])
-                    .Where(s => PackageVersions.Matches(s.Version, request.Source.Version))
-                    .OrderByDescending(s => PackageVersions.Parse(s.Version))
-                    .ToList();
-            if (candidates.Count == 0)
-                failure = $"No candidate for {request.Name} {request.Source.Version}, required by {request.Parent}.";
-            foreach (var source in candidates)
-            {
-                if (!explicitSource)
-                    ValidateSourcePolicy(source, request.AllowLocalSources);
-                var key = JsonSerializer.Serialize(source, PackageJsonContext.Default.PackageSource);
-                if (!explicitSource && unavailable.TryGetValue(key, out var transportFailure))
+                var frame = stack.Peek();
+                if (!frame.Entered)
                 {
-                    failure = transportFailure;
-                    continue;
-                }
-                if (!acquired.TryGetValue(key, out var candidate))
-                {
-                    (string directory, PackageSource pinned) fetched;
-                    try
+                    frame.Entered = true;
+                    if (++steps > 10000 || graph.Count > 256)
+                        throw new InvalidDataException("Dependency resolution exceeds 10000 steps or 256 packages.");
+                    if (frame.Position == frame.Requests.Count)
+                        return true;
+                    var entry = frame.Requests[frame.Position];
+                    ValidateName(entry.Name);
+                    ValidateSourcePolicy(entry.Source, entry.AllowLocalSources, entry.BaseDirectory);
+                    if (graph.TryGetValue(entry.Name, out var existing))
                     {
-                        fetched = PackageFiles.Acquire(source, _cache);
-                    }
-                    catch (Exception exception)
-                        when (!explicitSource
-                            && exception
-                                is IOException
-                                    or HttpRequestException
-                                    or OperationCanceledException
-                                    or System.ComponentModel.Win32Exception
-                                    or UnauthorizedAccessException
-                        )
-                    {
-                        failure =
-                            $"Cannot acquire {request.Name} {source.Version}, required by {request.Parent}: {exception.Message}";
-                        unavailable.Add(key, failure);
+                        if (Satisfies(existing.Locked, entry))
+                        {
+                            frame.Entered = false;
+                            frame.Position++;
+                            continue;
+                        }
+                        failure = PackageFiles.EscapeControl(
+                            $"Dependency conflict: {entry.Parent} requires {entry.Name} {entry.Source.Version}, but selected {existing.Locked.Version} from another requirement/source."
+                        );
+                        stack.Pop();
                         continue;
                     }
-                    var (directory, pinned) = fetched;
-                    var package = ReadManifest(directory);
-                    ValidatePackageFiles(directory, package);
-                    if (package.Name != request.Name)
-                        throw new InvalidDataException($"Expected package {request.Name}, source declares {package.Name}.");
-                    if (!explicitSource && package.Version != source.Version)
-                        throw new InvalidDataException($"Catalog version disagrees with {package.Name} manifest.");
-                    var baseDirectory = source.Path ?? directory;
-                    candidate = new Candidate(
-                        package,
-                        new LockedPackage
+                    frame.Explicit = HasSource(entry.Source);
+                    frame.Candidates = frame.Explicit
+                        ? [Normalize(entry.Source, entry.BaseDirectory)]
+                        : catalog
+                            .GetValueOrDefault(entry.Name, [])
+                            .Where(s => PackageVersions.Matches(s.Version, entry.Source.Version))
+                            .OrderByDescending(s => PackageVersions.Parse(s.Version))
+                            .ToList();
+                    if (frame.Candidates.Count == 0)
+                        failure = PackageFiles.EscapeControl(
+                            $"No candidate for {entry.Name} {entry.Source.Version}, required by {entry.Parent}."
+                        );
+                }
+                else if (frame.Pushed)
+                {
+                    // The frame pushed for the selected candidate failed: withdraw that candidate and try the next one.
+                    graph.Remove(frame.Requests[frame.Position].Name);
+                    frame.Pushed = false;
+                    frame.Candidate++;
+                }
+                var request = frame.Requests[frame.Position];
+                for (; frame.Candidate < frame.Candidates.Count; frame.Candidate++)
+                {
+                    var source = frame.Candidates[frame.Candidate];
+                    if (!frame.Explicit)
+                        ValidateSourcePolicy(source, request.AllowLocalSources);
+                    var key = JsonSerializer.Serialize(source, PackageJsonContext.Default.PackageSource);
+                    if (!frame.Explicit && unavailable.TryGetValue(key, out var transportFailure))
+                    {
+                        failure = transportFailure;
+                        continue;
+                    }
+                    if (!acquired.TryGetValue(key, out var candidate))
+                    {
+                        (string directory, PackageSource pinned) fetched;
+                        try
                         {
-                            Name = package.Name,
-                            Version = package.Version,
-                            Source = Portable(pinned, explicitSource ? request.BaseDirectory : _root),
-                            RequestedRevision = source.Revision,
-                            Hash = PackageFiles.HashTree(directory, requireSnapshot: true),
-                        },
-                        baseDirectory
+                            fetched = PackageFiles.Acquire(source, _cache);
+                        }
+                        catch (Exception exception)
+                            when (!frame.Explicit
+                                && exception
+                                    is IOException
+                                        or HttpRequestException
+                                        or OperationCanceledException
+                                        or System.ComponentModel.Win32Exception
+                                        or UnauthorizedAccessException
+                            )
+                        {
+                            failure = PackageFiles.EscapeControl(
+                                $"Cannot acquire {request.Name} {source.Version}, required by {request.Parent}: {exception.Message}"
+                            );
+                            unavailable.Add(key, failure);
+                            continue;
+                        }
+                        var (directory, pinned) = fetched;
+                        var package = ReadManifest(directory);
+                        ValidatePackageFiles(directory, package);
+                        if (package.Name != request.Name)
+                            throw new InvalidDataException($"Expected package {request.Name}, source declares {package.Name}.");
+                        if (!frame.Explicit && package.Version != source.Version)
+                            throw new InvalidDataException($"Catalog version disagrees with {package.Name} manifest.");
+                        var baseDirectory = source.Path ?? directory;
+                        candidate = new Candidate(
+                            package,
+                            new LockedPackage
+                            {
+                                Name = package.Name,
+                                Version = package.Version,
+                                Source = Portable(pinned, frame.Explicit ? request.BaseDirectory : _root),
+                                RequestedRevision = source.Revision,
+                                Hash = PackageFiles.HashTree(directory, requireSnapshot: true),
+                            },
+                            baseDirectory
+                        );
+                        acquired.Add(key, candidate);
+                    }
+                    if (!PackageVersions.Matches(candidate.Manifest.Version, request.Source.Version))
+                    {
+                        failure = PackageFiles.EscapeControl(
+                            $"Dependency conflict: {request.Parent} requires {request.Name} {request.Source.Version}, source contains {candidate.Manifest.Version}."
+                        );
+                        continue;
+                    }
+                    if (candidate.Manifest.Engines.Count > 0 && !candidate.Manifest.Engines.ContainsKey(manifest.Engine))
+                    {
+                        failure = $"{request.Name} does not declare support for {manifest.Engine}.";
+                        continue;
+                    }
+                    graph.Add(request.Name, candidate);
+                    // The dependencies come first; the rest of this frame's requests follow them unchanged.
+                    stack.Push(
+                        new Frame([
+                            .. candidate.Manifest.Dependencies.Select(p => new Request(
+                                p.Key,
+                                p.Value,
+                                candidate.BaseDirectory,
+                                request.Name,
+                                request.AllowLocalSources && candidate.Locked.Source.Path is not null
+                            )),
+                            .. frame.Requests.Skip(frame.Position + 1),
+                        ])
                     );
-                    acquired.Add(key, candidate);
+                    frame.Pushed = true;
+                    break;
                 }
-                if (!PackageVersions.Matches(candidate.Manifest.Version, request.Source.Version))
-                {
-                    failure =
-                        $"Dependency conflict: {request.Parent} requires {request.Name} {request.Source.Version}, source contains {candidate.Manifest.Version}.";
-                    continue;
-                }
-                if (candidate.Manifest.Engines.Count > 0 && !candidate.Manifest.Engines.ContainsKey(manifest.Engine))
-                {
-                    failure = $"{request.Name} does not declare support for {manifest.Engine}.";
-                    continue;
-                }
-                graph.Add(request.Name, candidate);
-                var next = candidate
-                    .Manifest.Dependencies.Select(p => new Request(
-                        p.Key,
-                        p.Value,
-                        candidate.BaseDirectory,
-                        request.Name,
-                        request.AllowLocalSources && candidate.Locked.Source.Path is not null
-                    ))
-                    .Concat(remaining)
-                    .ToList();
-                if (Solve(next, graph))
-                    return true;
-                graph.Remove(request.Name);
+                if (!frame.Pushed)
+                    stack.Pop();
             }
             return false;
         }
@@ -415,7 +451,9 @@ public sealed partial class PackageWorkspace
         foreach (var file in PackageFiles.Files(directory).Where(p => p.EndsWith(".pl", StringComparison.OrdinalIgnoreCase)))
             if (!declared.Contains(PackageFiles.Inside(directory, file)))
                 throw new InvalidDataException(
-                    $"Package {manifest.Name} contains undeclared Prolog source {file}; declare each module explicitly."
+                    PackageFiles.EscapeControl(
+                        $"Package {manifest.Name} contains undeclared Prolog source {file}; declare each module explicitly."
+                    )
                 );
     }
 
@@ -435,12 +473,16 @@ public sealed partial class PackageWorkspace
         foreach (var (name, relative) in manifest.Modules.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
             if (!ModuleNamePattern().IsMatch(name))
-                throw new InvalidDataException($"Invalid module name '{name}'; use a lowercase identifier.");
+                throw new InvalidDataException(
+                    PackageFiles.EscapeControl($"Invalid module name '{name}'; use a lowercase identifier.")
+                );
             var file = PackageFiles.Inside(directory, relative);
             if (Path.GetRelativePath(directory, file).Replace('\\', '/').Split('/').Any(PackageFiles.IsExcludedName))
-                throw new InvalidDataException($"Module {name} uses an excluded package path: {relative}");
+                throw new InvalidDataException(
+                    PackageFiles.EscapeControl($"Module {name} uses an excluded package path: {relative}")
+                );
             if (Path.GetFileName(file) != name + ".pl" || !File.Exists(file))
-                throw new InvalidDataException($"Missing Prolog module {name}: {relative}");
+                throw new InvalidDataException(PackageFiles.EscapeControl($"Missing Prolog module {name}: {relative}"));
             if (!PackageModuleHeader.Matches(PackageFiles.ReadHeader(directory, relative), name))
                 throw new InvalidDataException(
                     $"Module {name} must begin with :- module({name}, ...), after optional comments, within the first 64 KiB."
@@ -512,7 +554,7 @@ public sealed partial class PackageWorkspace
     internal static void ValidateName(string name)
     {
         if (!PackageNamePattern().IsMatch(name))
-            throw new InvalidDataException($"Invalid package name '{name}'; expected owner/name.");
+            throw new InvalidDataException(PackageFiles.EscapeControl($"Invalid package name '{name}'; expected owner/name."));
     }
 
     [GeneratedRegex("^[a-z][a-z0-9_-]*/[a-z][a-z0-9_-]*$", RegexOptions.CultureInvariant)]
@@ -533,4 +575,17 @@ public sealed partial class PackageWorkspace
     );
 
     private sealed record Candidate(PackageManifest Manifest, LockedPackage Locked, string BaseDirectory);
+
+    // One dependency resolution step: the requests a recursive call received, how far they are consumed, and
+    // where the candidate loop of the request at that position stands.
+    private sealed class Frame(List<Request> requests)
+    {
+        public readonly List<Request> Requests = requests;
+        public int Position;
+        public bool Entered;
+        public bool Pushed;
+        public bool Explicit;
+        public List<PackageSource> Candidates = [];
+        public int Candidate;
+    }
 }
