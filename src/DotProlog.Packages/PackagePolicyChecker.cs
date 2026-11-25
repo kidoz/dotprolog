@@ -42,6 +42,8 @@ internal static partial class PackagePolicyChecker
                     continue;
                 if (advisory.Version is not null && advisory.Version != package.Version)
                     continue;
+                if (advisory.Versions is not null && !PackageVersions.MatchesRange(package.Version, advisory.Versions))
+                    continue;
                 if (advisory.Hash is not null)
                 {
                     hash ??= PackageFiles.HashTree(package.Directory, excludedFiles: package.Hash is null ? policyInputs : null);
@@ -71,10 +73,24 @@ internal static partial class PackagePolicyChecker
             PackageWorkspace.ValidateName(advisory.Package);
             if (string.IsNullOrWhiteSpace(advisory.Summary))
                 throw new InvalidDataException($"Advisory {advisory.Id} requires a summary.");
-            if (advisory.Version is null && advisory.Hash is null)
-                throw new InvalidDataException($"Advisory {advisory.Id} requires a version or a tree hash.");
+            if (advisory.Version is null && advisory.Versions is null && advisory.Hash is null)
+                throw new InvalidDataException($"Advisory {advisory.Id} requires a version, a version range or a tree hash.");
             if (advisory.Version is not null)
                 PackageVersions.Parse(advisory.Version);
+            if (advisory.Versions is not null)
+            {
+                try
+                {
+                    PackageVersions.MatchesRange("0.0.0", advisory.Versions);
+                }
+                catch (InvalidDataException exception)
+                {
+                    throw new InvalidDataException(
+                        $"Advisory {advisory.Id} has an invalid version range: {exception.Message}",
+                        exception
+                    );
+                }
+            }
             if (advisory.Hash is not null && (advisory.Hash.Length != 64 || advisory.Hash.Any(c => !Uri.IsHexDigit(c))))
                 throw new InvalidDataException($"Advisory {advisory.Id} hash must contain exactly 64 hexadecimal digits.");
         }

@@ -33,12 +33,51 @@ internal static class PackageVersions
             return true;
         if (!requirement.StartsWith('^'))
             return version == Parse(requirement);
-        var minimum = Parse(requirement[1..]);
-        return version >= minimum
-            && (
-                minimum.Major > 0 ? version.Major == minimum.Major
-                : minimum.Minor > 0 ? version.Major == 0 && version.Minor == minimum.Minor
-                : version == minimum
-            );
+        return WithinCaret(version, Parse(requirement[1..]));
     }
+
+    // Accepts the dependency requirement forms (`*`, an exact version, a caret range) and additionally
+    // space-separated comparators such as `<1.4.2` or `>=1.0.0 <1.4.2`. Every comparator must hold.
+    public static bool MatchesRange(string actual, string requirement)
+    {
+        if (string.IsNullOrWhiteSpace(requirement))
+            throw new InvalidDataException("A version range cannot be empty.");
+        var version = Parse(actual);
+        // Every comparator is parsed before any is evaluated, so an invalid one is rejected even when an
+        // earlier one already rules the version out.
+        List<(string Symbol, Version Operand)> comparators = [];
+        foreach (var comparator in requirement.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (comparator == "*")
+                continue;
+            var operation =
+                comparator.StartsWith(">=", StringComparison.Ordinal) || comparator.StartsWith("<=", StringComparison.Ordinal) ? 2
+                : comparator[0] is '<' or '>' or '=' or '^' ? 1
+                : 0;
+            comparators.Add((comparator[..operation], Parse(comparator[operation..])));
+        }
+        foreach (var (symbol, operand) in comparators)
+        {
+            var satisfied = symbol switch
+            {
+                ">=" => version >= operand,
+                "<=" => version <= operand,
+                ">" => version > operand,
+                "<" => version < operand,
+                "^" => WithinCaret(version, operand),
+                _ => version == operand,
+            };
+            if (!satisfied)
+                return false;
+        }
+        return true;
+    }
+
+    private static bool WithinCaret(Version version, Version minimum) =>
+        version >= minimum
+        && (
+            minimum.Major > 0 ? version.Major == minimum.Major
+            : minimum.Minor > 0 ? version.Major == 0 && version.Minor == minimum.Minor
+            : version == minimum
+        );
 }
