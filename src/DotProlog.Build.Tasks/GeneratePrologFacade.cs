@@ -61,6 +61,14 @@ public sealed class GeneratePrologFacade : Task
     [Output]
     public ITaskItem[] GeneratedFiles { get; private set; } = [];
 
+    /// <summary>
+    /// Files the sources read while compiling besides the sources themselves — the targets of
+    /// <c>include/1</c>, <c>ensure_loaded/1</c> and <c>use_module/1,2</c>. They are not in the
+    /// project's source glob, so the SDK records them as further inputs of generation.
+    /// </summary>
+    [Output]
+    public ITaskItem[] AdditionalInputs { get; private set; } = [];
+
     /// <inheritdoc />
     public override bool Execute()
     {
@@ -150,15 +158,13 @@ public sealed class GeneratePrologFacade : Task
         List<ITaskItem> generated = [];
         List<PrologLintSource>? analysisSources = null;
 
+        if (!ReadSources(out var sources))
+        {
+            return false;
+        }
+
         if (GenerateEntryPoint)
         {
-            var sources = new List<(string Name, string Text)>();
-            foreach (var source in Sources)
-            {
-                var path = source.GetMetadata("FullPath");
-                sources.Add((path, File.ReadAllText(path)));
-            }
-
             var entryPoint = Path.Combine(OutputPath, $"{EntryPointGenerator.TypeName}.g.cs");
             IReadOnlyList<Diagnostic> diagnostics;
             var sourceText = GenerateTestHost
@@ -243,10 +249,78 @@ public sealed class GeneratePrologFacade : Task
             Log.LogMessage(MessageImportance.Normal, $"Generated {target} from {Path.GetFileName(contractPath)}.");
         }
 
+        if (!Log.HasLoggedErrors)
+        {
+            RecordAdditionalInputs(sources, languageMode, flagOverrides, libraryFiles);
+        }
+
         RemoveStaleOutputs(generated);
 
         GeneratedFiles = [.. generated];
         return !Log.HasLoggedErrors;
+    }
+
+    private bool ReadSources(out List<(string Name, string Text)> sources)
+    {
+        sources = [];
+        foreach (var source in Sources)
+        {
+            var path = source.GetMetadata("FullPath");
+            try
+            {
+                sources.Add((path, File.ReadAllText(path)));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Log.LogError(BuildLogText.SingleLine($"Could not read Prolog source '{path}': {exception.Message}"));
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Records which files the sources read while compiling, so that the SDK can treat a change to
+    /// one of them as a reason to generate again. The list is rewritten only when it differs, so an
+    /// unchanged build stays incremental.
+    /// </summary>
+    private void RecordAdditionalInputs(
+        List<(string Name, string Text)> sources,
+        PrologLanguageMode languageMode,
+        PrologFlagOverrides flagOverrides,
+        IReadOnlyDictionary<string, string>? libraryFiles
+    )
+    {
+        List<string> read = [];
+        try
+        {
+            read.AddRange(PrologSourceDependencies.FilesRead(sources, languageMode, flagOverrides, libraryFiles));
+        }
+        catch (Exception exception)
+            when (exception
+                    is DotProlog.Runtime.PrologException
+                        or IOException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or InvalidOperationException
+            )
+        {
+            Log.LogWarning(
+                BuildLogText.SingleLine(
+                    $"Could not determine which files the Prolog sources read: {exception.Message} "
+                        + "A change to a file included or loaded by them may not regenerate the program."
+                )
+            );
+            return;
+        }
+
+        read.Sort(StringComparer.Ordinal);
+        WriteIfChanged(
+            Path.Combine(OutputPath, ".reads"),
+            read.Count == 0 ? string.Empty : string.Join(Environment.NewLine, read)
+        );
+        AdditionalInputs = [.. read.Select(file => new TaskItem(file))];
     }
 
     private List<PrologLintSource> LoadAnalysisSources(
@@ -280,10 +354,14 @@ public sealed class GeneratePrologFacade : Task
                 return;
             }
 
-            var loaded = PrologLintSourceLoader.Load(
+            // The project's directory is what the build was given; an include is followed inside it.
+            var loaded = PrologLintSourceLoader.LoadBounded(
                 fullPath,
                 File.ReadAllText(fullPath),
-                new BytecodeProgram(languageMode, flagOverrides)
+                new BytecodeProgram(languageMode, flagOverrides),
+                PrologLintSourceLoader.ReadBounded,
+                ProjectDirectory,
+                CancellationToken.None
             );
             sources.Add(loaded.Source);
         }

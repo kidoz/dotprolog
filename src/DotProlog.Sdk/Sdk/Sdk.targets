@@ -65,7 +65,7 @@
             OutputItemType="Analyzer"
             ReferenceOutputAssembly="false"
             PrivateAssets="all"
-            GlobalPropertiesToRemove="PublishAot;PublishTrimmed;PublishSingleFile;RuntimeIdentifier;SelfContained"
+            GlobalPropertiesToRemove="PublishAot;PublishTrimmed;PublishSingleFile;RuntimeIdentifier;SelfContained;OutputType"
         />
     </ItemGroup>
     <ItemGroup Condition="'$(_DotPrologForeignSourceGeneratorProject)' == ''">
@@ -139,6 +139,14 @@
         <ReadLinesFromFile File="$(DotPrologGeneratedPath).generated" Condition="Exists('$(DotPrologGeneratedPath).generated')">
             <Output TaskParameter="Lines" ItemName="_DotPrologExpectedGeneratedFile" />
         </ReadLinesFromFile>
+        <!--
+          The sources also read files while they compile: the targets of include/1, ensure_loaded/1
+          and use_module/1,2. None of those is in the source glob, so the generator lists them after
+          it runs and each becomes an input of the next comparison.
+        -->
+        <ReadLinesFromFile File="$(DotPrologGeneratedPath).reads" Condition="Exists('$(DotPrologGeneratedPath).reads')">
+            <Output TaskParameter="Lines" ItemName="_DotPrologReadInput" />
+        </ReadLinesFromFile>
         <ItemGroup>
             <_DotPrologMissingGeneratedFile Include="@(_DotPrologExpectedGeneratedFile)" Condition="!Exists('%(Identity)')" />
         </ItemGroup>
@@ -156,7 +164,7 @@
     <Target
         Name="GeneratePrologFacade"
         BeforeTargets="BeforeCompile;CoreCompile"
-        Inputs="@(_DotPrologPackageInput);@(PrologCompile);@(PrologContract);$(DotPrologTasksAssembly);$(MSBuildProjectFullPath);$(DotPrologGeneratedPath).inputs"
+        Inputs="@(_DotPrologPackageInput);@(PrologCompile);@(PrologContract);$(DotPrologTasksAssembly);$(MSBuildProjectFullPath);$(DotPrologGeneratedPath).inputs;$(DotPrologGeneratedPath).reads;@(_DotPrologReadInput)"
         Outputs="$(DotPrologGeneratedPath).generated"
         Condition="'$(DesignTimeBuild)' != 'true'"
     >
@@ -185,6 +193,7 @@
             PreviousGeneratedFiles="@(_DotPrologExpectedGeneratedFile)"
         >
             <Output TaskParameter="GeneratedFiles" ItemName="DotPrologGeneratedCompile" />
+            <Output TaskParameter="AdditionalInputs" ItemName="_DotPrologAdditionalInput" />
         </GeneratePrologFacade>
 
         <ItemGroup>
@@ -202,7 +211,7 @@
             WriteOnlyWhenDifferent="false"
         />
         <ItemGroup>
-            <FileWrites Include="$(DotPrologGeneratedPath).generated" />
+            <FileWrites Include="$(DotPrologGeneratedPath).generated;$(DotPrologGeneratedPath).reads" />
         </ItemGroup>
     </Target>
 
@@ -252,6 +261,6 @@
             />
         </ItemGroup>
         <Delete Files="@(_DotPrologCleanCandidate)" />
-        <Delete Files="$(DotPrologGeneratedPath).generated;$(DotPrologGeneratedPath).inputs" />
+        <Delete Files="$(DotPrologGeneratedPath).generated;$(DotPrologGeneratedPath).inputs;$(DotPrologGeneratedPath).reads" />
     </Target>
 </Project>

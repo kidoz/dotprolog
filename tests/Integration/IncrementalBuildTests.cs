@@ -546,6 +546,175 @@ public sealed class IncrementalBuildTests : IDisposable
         Assert.DoesNotContain("MSB4018", invalidLog, StringComparison.Ordinal);
     }
 
+    // A file the sources read while compiling — here through include/1 — is not in the source
+    // glob. Editing it must still regenerate the program, and an unchanged build must still skip.
+    [Fact]
+    public async Task EditingAFileASourceIncludesRegeneratesAndAnUnchangedBuildStillSkips()
+    {
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable(OptInVariable) == "1",
+            $"Set {OptInVariable}=1 to run the toolchain integration tests."
+        );
+        await BuildTaskAssembly();
+        WriteProjectFile();
+        await WriteExecutableProject();
+        WriteExecutable(
+            "z_main.pl",
+            ":- include('rules.inc').\n:- initialization(main).\nmain :- greeting(X), write(greeting=X), nl.\n"
+        );
+        var include = Path.Combine(_project, "rules.inc");
+        await File.WriteAllTextAsync(include, "greeting(v1).\n", TestContext.Current.CancellationToken);
+        var program = Path.Combine(_project, "obj", "prolog", "PrologProgram.g.cs");
+        var stamp = Path.Combine(_project, "obj", "prolog", ".generated");
+
+        (var firstExit, var firstLog) = await Build();
+        Assert.True(firstExit == 0, $"The first build failed:\n{firstLog}");
+        Assert.Contains("\"v1\"", await Read(program), StringComparison.Ordinal);
+        (var runExit, var output) = await RunProgram();
+        Assert.True(runExit == 0, $"The program failed:\n{output}");
+        Assert.Contains("greeting=v1", output, StringComparison.Ordinal);
+
+        // The include is unchanged, so nothing the generation target compares has moved.
+        var generatedAt = File.GetLastWriteTimeUtc(stamp);
+        (var sameExit, var sameLog) = await Build();
+        Assert.True(sameExit == 0, $"The unchanged build failed:\n{sameLog}");
+        Assert.Equal(generatedAt, File.GetLastWriteTimeUtc(stamp));
+
+        // Only the include changes. Its timestamp is set explicitly so the comparison does not
+        // depend on the file system's clock resolution.
+        await File.WriteAllTextAsync(include, "greeting(v2).\n", TestContext.Current.CancellationToken);
+        File.SetLastWriteTimeUtc(include, generatedAt.AddSeconds(2));
+        (var thirdExit, var thirdLog) = await Build();
+        Assert.True(thirdExit == 0, $"The build after editing the include failed:\n{thirdLog}");
+        var regenerated = await Read(program);
+        Assert.Contains("\"v2\"", regenerated, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"v1\"", regenerated, StringComparison.Ordinal);
+        (runExit, output) = await RunProgram();
+        Assert.True(runExit == 0, $"The program failed after regeneration:\n{output}");
+        Assert.Contains("greeting=v2", output, StringComparison.Ordinal);
+    }
+
+    // Every compiled source is also a unit of its own. One that another source loads or includes is
+    // part of that source, and compiling it again would define its clauses twice and run its
+    // initialization goals twice — whichever of the two the glob reaches first.
+    [Theory]
+    [InlineData(":- ensure_loaded(helpers).", true, false)]
+    [InlineData(":- ensure_loaded(helpers).", false, false)]
+    [InlineData(":- include('helpers.pl').", true, false)]
+    [InlineData(":- include('helpers.pl').", false, false)]
+    // The compiler takes the name without the extension too.
+    [InlineData(":- include(helpers).", true, false)]
+    [InlineData(":- include(helpers).", false, false)]
+    [InlineData(":- use_module(helpers).", true, true)]
+    [InlineData(":- use_module(helpers).", false, true)]
+    public async Task ASourceAnotherSourceLoadsIsCompiledOnce(string directive, bool mainFirst, bool moduleHelper)
+    {
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable(OptInVariable) == "1",
+            $"Set {OptInVariable}=1 to run the toolchain integration tests."
+        );
+        await BuildTaskAssembly();
+        WriteProjectFile();
+        await WriteExecutableProject();
+        WriteExecutable(
+            mainFirst ? "a_main.pl" : "z_main.pl",
+            $"{directive}\n:- initialization(main).\nmain :- findall(X, p(X), L), count(N), write(clauses=L), write(inits=N), nl.\n"
+        );
+        await WriteHelper("helpers.pl", moduleHelper);
+
+        (var exit, var log) = await Build();
+        Assert.True(exit == 0, $"The build failed:\n{log}");
+        (var runExit, var output) = await RunProgram();
+        Assert.True(runExit == 0, $"The program failed:\n{output}");
+        Assert.Contains("clauses=[1]inits=1", output, StringComparison.Ordinal);
+    }
+
+    // The included file may live in another directory of the project, spelled relative to the file
+    // that includes it. By name it sorts before the includer or after it.
+    [Theory]
+    [InlineData(":- include('../a_lib/b.pl').", true, true)]
+    [InlineData(":- include('../a_lib/b.pl').", true, false)]
+    // So may it be spelled in another letter case, where the volume does not tell them apart.
+    [InlineData(":- include('HELPERS.pl').", false, true)]
+    [InlineData(":- include('HELPERS.pl').", false, false)]
+    public async Task AnIncludedSourceIsCompiledOnceWhereverItLiesAndHoweverItIsSpelled(
+        string directive,
+        bool inOwnDirectory,
+        bool mainFirst
+    )
+    {
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable(OptInVariable) == "1",
+            $"Set {OptInVariable}=1 to run the toolchain integration tests."
+        );
+        Assert.SkipUnless(
+            inOwnDirectory || VolumeIgnoresCase(_project),
+            "This volume tells letter cases apart, so the two spellings are two files."
+        );
+        await BuildTaskAssembly();
+        WriteProjectFile();
+        await WriteExecutableProject();
+        // The includer sits beside the file it includes, or in a directory of its own beside a_lib/.
+        await WriteHelper(inOwnDirectory ? Path.Combine("a_lib", "b.pl") : "helpers.pl", module: false);
+
+        var main = Path.Combine(
+            _project,
+            inOwnDirectory ? (mainFirst ? "a_app" : "z_app") : "",
+            inOwnDirectory ? "main.pl"
+                : mainFirst ? "a_main.pl"
+                : "z_main.pl"
+        );
+        Directory.CreateDirectory(Path.GetDirectoryName(main)!);
+        await File.WriteAllTextAsync(
+            main,
+            $"{directive}\n:- initialization(main).\nmain :- findall(X, p(X), L), count(N), write(clauses=L), write(inits=N), nl.\n",
+            TestContext.Current.CancellationToken
+        );
+
+        (var exit, var log) = await Build();
+        Assert.True(exit == 0, $"The build failed:\n{log}");
+        (var runExit, var output) = await RunProgram();
+        Assert.True(runExit == 0, $"The program failed:\n{output}");
+        Assert.Contains("clauses=[1]inits=1", output, StringComparison.Ordinal);
+    }
+
+    private Task WriteHelper(string name, bool module)
+    {
+        var path = Path.Combine(_project, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        return File.WriteAllTextAsync(
+            path,
+            (module ? ":- module(helpers, [p/1, count/1]).\n" : "")
+                + ":- dynamic p/1.\n:- dynamic count/1.\np(1).\ncount(0).\n"
+                + ":- initialization((retract(count(N)), M is N + 1, assertz(count(M)))).\n",
+            TestContext.Current.CancellationToken
+        );
+    }
+
+    // Whether the volume under <paramref name="directory"/> tells Name.tmp and NAME.tmp apart.
+    private static bool VolumeIgnoresCase(string directory)
+    {
+        var path = Path.Combine(directory, "DotProlog-case-probe.tmp");
+        File.WriteAllText(path, string.Empty);
+        try
+        {
+            return File.Exists(Path.Combine(directory, "DOTPROLOG-CASE-PROBE.TMP"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    // The output type belongs in the project. Passed as a global property it would reach every
+    // referenced project, including the source generator, which is not a program.
+    private Task WriteExecutableProject() => WriteEffectiveProperties("<OutputType>Exe</OutputType>");
+
+    private void WriteExecutable(string name, string source) => File.WriteAllText(Path.Combine(_project, name), source);
+
+    private Task<(int ExitCode, string Log)> RunProgram() =>
+        Run("dotnet", [Path.Combine(_project, "bin", "Debug", "net10.0", "Incremental.dll")]);
+
     private static Task<string> Read(string path) => File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
 
     private static async Task BuildTaskAssembly()
