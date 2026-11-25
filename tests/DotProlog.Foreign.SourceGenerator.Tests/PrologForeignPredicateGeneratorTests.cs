@@ -3,6 +3,7 @@ using DotProlog.Compiler;
 using DotProlog.Runtime;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 
 namespace DotProlog.Foreign.SourceGenerator.Tests;
 
@@ -201,6 +202,85 @@ public sealed class PrologForeignPredicateGeneratorTests
         Assert.Equal(firstOutput, secondOutput);
     }
 
+    private const string Duplicates = """
+        using DotProlog.Runtime;
+        internal static class Predicates
+        {
+            [PrologPredicate(Name = "same", Arity = 0)]
+            internal static bool First(ref PrologContext context) => true;
+
+            [PrologPredicate(Name = "same", Arity = 0)]
+            internal static bool Second(ref PrologContext context) => false;
+        }
+        """;
+
+    [Fact]
+    public void RenamingOneOfTwoDuplicateRegistrationsKeepsTheOtherRegistered()
+    {
+        // The second run edits one attribute the way an editor does: one text change, and a
+        // compilation derived from the first.
+        var tree = Parse(Duplicates);
+        var compilation = Compilation(tree);
+        GeneratorDriver driver = Driver();
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out _, TestContext.Current.CancellationToken);
+        Assert.Equal(2, driver.GetRunResult().Diagnostics.Length);
+
+        var secondName = Duplicates.LastIndexOf("\"same\"", StringComparison.Ordinal);
+        var text = tree.GetText(TestContext.Current.CancellationToken)
+            .WithChanges(new TextChange(new TextSpan(secondName, 6), "\"other\""));
+        driver = driver.RunGeneratorsAndUpdateCompilation(
+            compilation.ReplaceSyntaxTree(tree, tree.WithChangedText(text)),
+            out _,
+            out _,
+            TestContext.Current.CancellationToken
+        );
+
+        var result = driver.GetRunResult();
+        Assert.Empty(result.Diagnostics);
+        var generated = Assert.Single(result.GeneratedTrees).ToString();
+        Assert.Contains("registry.Register(\"same\", 0, static machine =>", generated, StringComparison.Ordinal);
+        Assert.Contains("registry.Register(\"other\", 0, static machine =>", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACandidateFromARunWithDuplicatesIsRegisteredWhenItComesBackWithoutOne()
+    {
+        // Roslyn caches transform results, so a candidate it kept from a run where it was one of
+        // two duplicates can come back in a later run beside a registration that was renamed.
+        var duplicated = Candidates(Parse(Duplicates));
+        var secondName = Duplicates.LastIndexOf("\"same\"", StringComparison.Ordinal);
+        var renamed = Candidates(Parse(Duplicates.Remove(secondName, 6).Insert(secondName, "\"other\"")));
+        Assert.Equal(["same/0", "same/0"], duplicated.Select(candidate => candidate.Identity).Order(StringComparer.Ordinal));
+        Assert.Equal(["other/0", "same/0"], renamed.Select(candidate => candidate.Identity).Order(StringComparer.Ordinal));
+
+        var text = PrologForeignPredicateGenerator.Emit(
+            [
+                duplicated.First(candidate => candidate.Identity == "same/0"),
+                renamed.First(candidate => candidate.Identity == "other/0"),
+            ],
+            static _ => { }
+        );
+
+        Assert.Contains("registry.Register(\"same\", 0, static machine =>", text, StringComparison.Ordinal);
+        Assert.Contains("registry.Register(\"other\", 0, static machine =>", text, StringComparison.Ordinal);
+    }
+
+    private static PrologForeignPredicateGenerator.Candidate[] Candidates(SyntaxTree tree)
+    {
+        GeneratorDriver driver = Driver();
+        driver = driver.RunGeneratorsAndUpdateCompilation(Compilation(tree), out _, out _, TestContext.Current.CancellationToken);
+        return
+        [
+            .. driver
+                .GetRunResult()
+                .Results[0]
+                .TrackedSteps.SelectMany(step => step.Value)
+                .SelectMany(run => run.Outputs)
+                .Select(output => output.Value)
+                .OfType<PrologForeignPredicateGenerator.Candidate>(),
+        ];
+    }
+
     [Fact]
     public void UnchangedDriverRunUsesCachedGeneratedOutput()
     {
@@ -242,12 +322,17 @@ public sealed class PrologForeignPredicateGeneratorTests
             driverOptions: new GeneratorDriverOptions(trackIncrementalGeneratorSteps: true)
         );
 
-    private static CSharpCompilation Compilation(string source)
+    private static CSharpCompilation Compilation(string source) => Compilation(Parse(source));
+
+    private static SyntaxTree Parse(string source) =>
+        CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), path: "Foreign.cs");
+
+    private static CSharpCompilation Compilation(SyntaxTree tree)
     {
         var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         return CSharpCompilation.Create(
             $"ForeignGenerator_{Guid.NewGuid():N}",
-            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), path: "Foreign.cs")],
+            [tree],
             [
                 MetadataReference.CreateFromFile(Path.Combine(runtime, "System.Private.CoreLib.dll")),
                 MetadataReference.CreateFromFile(Path.Combine(runtime, "System.Runtime.dll")),

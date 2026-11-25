@@ -64,12 +64,28 @@ public sealed class PrologForeignPredicateGenerator : IIncrementalGenerator
 
     private static void Emit(SourceProductionContext context, IEnumerable<Candidate> candidates)
     {
+        context.AddSource(
+            "DotPrologForeignPredicates.g.cs",
+            SourceText.From(Emit(candidates, context.ReportDiagnostic), Encoding.UTF8)
+        );
+    }
+
+    /// <summary>
+    /// The registry source for <paramref name="candidates"/>, reporting each invalid one through
+    /// <paramref name="report"/>. Internal so a test can hand it a candidate an earlier run produced.
+    /// </summary>
+    /// <remarks>
+    /// Nothing is written back to a candidate. Roslyn caches transform results, so a candidate seen
+    /// in one run can come back unchanged in the next, and a duplicate here may be alone there.
+    /// </remarks>
+    internal static string Emit(IEnumerable<Candidate> candidates, Action<Diagnostic> report)
+    {
         List<Candidate> valid = [];
         foreach (var candidate in candidates)
         {
             if (candidate.Diagnostic is not null)
             {
-                context.ReportDiagnostic(candidate.Diagnostic);
+                report(candidate.Diagnostic);
             }
             else
             {
@@ -77,13 +93,15 @@ public sealed class PrologForeignPredicateGenerator : IIncrementalGenerator
             }
         }
 
-        foreach (var duplicate in valid.GroupBy(candidate => candidate.Identity).Where(group => group.Count() > 1))
+        Dictionary<string, int> registrations = new(StringComparer.Ordinal);
+        foreach (var candidate in valid)
         {
-            foreach (var candidate in duplicate)
-            {
-                context.ReportDiagnostic(Diagnostic.Create(DuplicateRegistration, candidate.Location, duplicate.Key));
-                candidate.Suppress = true;
-            }
+            registrations[candidate.Identity] = registrations.TryGetValue(candidate.Identity, out var count) ? count + 1 : 1;
+        }
+
+        foreach (var candidate in valid.Where(candidate => registrations[candidate.Identity] > 1))
+        {
+            report(Diagnostic.Create(DuplicateRegistration, candidate.Location, candidate.Identity));
         }
 
         var text = new StringBuilder();
@@ -101,7 +119,7 @@ public sealed class PrologForeignPredicateGenerator : IIncrementalGenerator
 
         foreach (
             var candidate in valid
-                .Where(candidate => !candidate.Suppress)
+                .Where(candidate => registrations[candidate.Identity] == 1)
                 .OrderBy(candidate => candidate.Identity, StringComparer.Ordinal)
                 .ThenBy(candidate => candidate.Method, StringComparer.Ordinal)
         )
@@ -129,10 +147,10 @@ public sealed class PrologForeignPredicateGenerator : IIncrementalGenerator
 
         text.AppendLine("    }");
         text.AppendLine("}");
-        context.AddSource("DotPrologForeignPredicates.g.cs", SourceText.From(text.ToString(), Encoding.UTF8));
+        return text.ToString();
     }
 
-    private sealed class Candidate
+    internal sealed class Candidate
     {
         private Candidate(
             string name,
@@ -168,8 +186,6 @@ public sealed class PrologForeignPredicateGenerator : IIncrementalGenerator
         internal Location Location { get; }
 
         internal Diagnostic? Diagnostic { get; }
-
-        internal bool Suppress { get; set; }
 
         internal static Candidate Create(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
         {
