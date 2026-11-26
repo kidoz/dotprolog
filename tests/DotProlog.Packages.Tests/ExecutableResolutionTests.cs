@@ -18,10 +18,16 @@ public sealed class ExecutableResolutionTests : IDisposable
         var planted = Executable("planted");
         // An empty entry and a relative entry both denote the current directory, which holds a planted executable.
         // PATH is "<empty><separator>tools<separator>." : neither the empty nor the relative entry may be used.
+        // Windows spells the extension as PATHEXT does, which can differ from the file's name in letter case.
         RunInside(
             Path.GetDirectoryName(planted)!,
             Path.PathSeparator + Path.GetDirectoryName(tools) + Path.PathSeparator + ".",
-            () => Assert.Equal(tools, PackageFiles.ResolveExecutable(Tool))
+            () =>
+                Assert.Equal(
+                    tools,
+                    PackageFiles.ResolveExecutable(Tool),
+                    OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
+                )
         );
     }
 
