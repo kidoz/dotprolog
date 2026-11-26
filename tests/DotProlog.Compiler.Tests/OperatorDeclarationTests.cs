@@ -209,12 +209,14 @@ public sealed class OperatorDeclarationTests
         // replacement's version at the same index, or past its end.
         var file = Path.Combine(Path.GetTempPath(), "dotprolog-operators-" + Guid.NewGuid().ToString("N") + ".pl");
         File.WriteAllText(file, ":- module(operator_probe, []).\n");
+        // Inside a quoted atom a backslash starts an escape, and a Windows path has one between every two names.
+        var atom = file.Replace("\\", "\\\\", StringComparison.Ordinal);
         try
         {
             Assert.Equal(
                 "done",
                 PrologTestHost.RunGoal(
-                    $"op(900, fx, zzprobe), ( current_op(P, T, N), ( N == ':-' -> consult('{file}') ; true ), fail ; true ), write(done)"
+                    $"op(900, fx, zzprobe), ( current_op(P, T, N), ( N == ':-' -> consult('{atom}') ; true ), fail ; true ), write(done)"
                 )
             );
         }

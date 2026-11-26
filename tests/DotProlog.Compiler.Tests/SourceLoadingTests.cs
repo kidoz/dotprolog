@@ -47,7 +47,9 @@ public sealed class SourceLoadingTests : IDisposable
         }
     }
 
-    private static string Quote(string path) => $"'{path.Replace("'", "\\'", StringComparison.Ordinal)}'";
+    // Inside a quoted atom a backslash starts an escape, and a Windows path has one between every two names.
+    private static string Quote(string path) =>
+        $"'{path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal)}'";
 
     [Fact]
     public void ConsultingAnUnreadableFileIsACatchablePermissionError()

@@ -200,13 +200,15 @@ public sealed class CharacterConversionTests
         // the end of the replacement and end the process.
         var file = Path.Combine(Path.GetTempPath(), "dotprolog-conversions-" + Guid.NewGuid().ToString("N") + ".pl");
         File.WriteAllText(file, ":- module(conversion_probe, []).\n");
+        // Inside a quoted atom a backslash starts an escape, and a Windows path has one between every two names.
+        var atom = file.Replace("\\", "\\\\", StringComparison.Ordinal);
         try
         {
             Assert.Equal(
                 "done",
                 PrologTestHost.RunGoal(
                     "set_prolog_flag(char_conversion, on), char_conversion(a, b), char_conversion(c, d), "
-                        + $"( current_char_conversion(I, O), ( I == a -> consult('{file}') ; true ), fail ; true ), write(done)"
+                        + $"( current_char_conversion(I, O), ( I == a -> consult('{atom}') ; true ), fail ; true ), write(done)"
                 )
             );
         }
