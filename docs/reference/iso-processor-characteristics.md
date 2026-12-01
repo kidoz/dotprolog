@@ -27,14 +27,19 @@ here is not, by itself, a claim that ISO permits alternatives or that a setting 
 ## Strict ISO language mode
 
 `PrologLanguageMode.StrictIso` is an immutable, program-owned language mode. It admits the
-explicitly inventoried predefined surface from ISO/IEC 13211 Parts 1, 2, and 3 and rejects known
-predefined DotProlog extensions. Source preparation reports `DPL1018`; a runtime-constructed
-meta-goal or host binding raises the catchable term
-`permission_error(access, implementation_specific_feature, Name/Arity)`.
+explicitly inventoried predefined surface from ISO/IEC 13211 Parts 1, 2, and 3 and rejects
+implementation-specific syntax, directives, flags, options, and control constructs. Where source
+preparation can name the feature it reports `DPL1018`; runtime rejection is a catchable Prolog
+error.
 
-The bundled implementation library is trusted below this boundary so it may use private helpers
-to implement standardized predicates. User-defined predicate names are unrestricted. The default
-mode is `Modern`, which keeps the documented extensions.
+An extension predicate name is not reserved. With no user definition it names an undefined strict
+procedure and follows the `unknown` flag; a static or dynamic user definition replaces the Modern
+predefined meaning. The bundled implementation library is trusted below this boundary so it may
+use private helpers to implement standardized predicates. Names beginning with `$` are reserved for
+those implementation-specific helpers and are not a supported user surface. StrictIso rejects
+user definitions, declarations, calls, meta-calls, and database operations on these predicates;
+resolver-generated calls remain trusted implementation code. The
+default mode is `Modern`, which keeps the documented extensions and modifications.
 
 ## Source depth
 
@@ -89,6 +94,13 @@ literal that overflows binary64 is a `syntax_error(float_overflow)`, in source t
 `number_chars/2` and `number_codes/2` input alike; underflow rounds to signed
 zero.
 
+Integer-to-float conversion uses round-to-nearest, ties-to-even, with sign symmetry and consistent
+scaling. Basic binary64 arithmetic uses the host IEEE operation with one final rounding; this is
+DotProlog's documented approximate-addition choice. Underflow in the basic arithmetic operations
+returns the rounded value, including signed zero. The mathematical functions whose ISO error lists
+include underflow instead raise `evaluation_error(underflow)` for a nonzero mathematical result
+too small to represent.
+
 ## Required division result
 
 ISO/IEC 13211-1 9.1.1 and 9.1.5 require `/2` on two integer operands to produce a float.
@@ -118,23 +130,26 @@ implementation-defined examples as follows:
 | `-16 >> 2` | −4 |
 
 Right shift is sign-extending. A left shift promotes past the tagged range instead of
-overflowing.
+overflowing. A negative shift count reverses the direction: `16 >> -2` gives 64 and `16 << -2`
+gives 4.
 
 ## Text and syntax
 
-Atoms and source text use .NET Unicode strings, and what counts as one character depends on the
-mode. In `Modern`, a character is a Unicode code point: a code from 0 to 0x10FFFF outside the
-surrogate range 0xD800–0xDFFF. A character outside the Basic Multilingual Plane is therefore one
-character with one code, although .NET stores it as two UTF-16 code units, and an unpaired
-surrogate arriving in a host string is read as U+FFFD. In `StrictIso`, a character is a UTF-16
-code unit, 0 to 0xFFFF with the surrogates included, so the same character is two. Character
-predicates require a one-character atom in the mode's sense, and a code outside the mode's range
-raises `representation_error(character_code)`.
+Atoms and source text use .NET Unicode strings. In both modes, a character is a Unicode scalar
+value: a code point in U+0000–U+10FFFF outside the surrogate range U+D800–U+DFFF. A character
+outside the Basic Multilingual Plane is therefore one character with one code, although .NET stores
+it as two UTF-16 code units. An unpaired surrogate arriving in a host string is read as U+FFFD.
+Character predicates require a one-character atom, and a code outside that range raises
+`representation_error(character_code)`. Diagnostic source spans and editor coordinates continue to
+use UTF-16 units.
 
-The reader accepts Unicode source characters and ISO's numeric escapes; `\x…\` reaches 0x10FFFF in
-`Modern` and 0xFFFF in `StrictIso`. `Modern` also reads SWI-Prolog's `\e`, `\uXXXX`, and
-`\UXXXXXXXX` escapes, and a surrogate escape is a syntax error there. Neither mode has a `\d` or
-`\o` escape; octal is `\101\`. `StrictIso` also closes a single-character escape with a backslash,
+The reader accepts Unicode source characters and ISO's numeric escapes; `\x…\` reaches 0x10FFFF
+in both modes, with surrogate values rejected. `Modern` also reads SWI-Prolog's `\e`, `\uXXXX`,
+and `\UXXXXXXXX` escapes, and a surrogate escape is a syntax error there. Neither mode has a `\d` or
+`\o` escape; octal is `\101\`. The control escapes have their usual ASCII collating integers: `\a` 7, `\b` 8, `\t` 9,
+`\n` 10, `\v` 11, `\f` 12, and `\r` 13. Space, tab, line feed, vertical tab, form feed, and
+carriage return are layout in StrictIso; Modern additionally uses the host Unicode whitespace
+classification. `StrictIso` also closes a single-character escape with a backslash,
 as the standard writes it: `'\n\'` is the newline atom, and a backslash that begins the next escape
 is not a closing one. `Modern` does not accept the closing backslash, as SWI-Prolog does not.
 
@@ -160,19 +175,17 @@ Unicode letters begin unquoted atoms, ASCII digits begin numbers, and other supp
 is classified by the explicit graphic, solo, layout, and meta-character tables. `Modern` extends
 the classes along Unicode's identifier properties: letter numbers also begin atoms, combining marks
 and superscript digits continue them, and a symbol or punctuation character outside ASCII, other
-than a bracket or quotation mark, is a solo character. `StrictIso` keeps the letter classes alone
-and rejects every other character outside ASCII. Atom and character
-collation is by character code: code-point order in `Modern` and code-unit order in `StrictIso`.
-The two orders differ only where a character outside the Basic Multilingual Plane meets one from
-U+E000 to U+FFFF. The byte sequence associated with a character is its UTF-8 encoding for a text
+than a bracket or quotation mark, is a solo character. `StrictIso` keeps the standard lexical classes alone
+and rejects the additional Modern classes outside ASCII. Atom and character
+collation is by Unicode code point in both modes.
+The byte sequence associated with a character is its UTF-8 encoding for a text
 file; binary streams do not perform character conversion.
 
 ISO/IEC 13211-1 leaves the initial `double_quotes` value implementation defined (7.11.2.5), and
-this page is where DotProlog defines it: `chars` in the default `Modern` language mode, as in the
-newer Prolog systems, and `codes` in `StrictIso`, as in the older ISO-oriented ones. Both come
-from the flag's ISO domain. A host may move the initial value to any of the three ISO values in
-any mode — through the `DotPrologFlags` project property, `dotnet prolog --flag`, or the engine
-constructor's flag overrides — and the chosen value then plays the role the mode default
+this page is where DotProlog defines it: `chars` in both language modes. Selecting StrictIso does
+not change this processor characteristic. A host may move the initial value to any of the three
+ISO values in either mode — through the `DotPrologFlags` project property, `dotnet prolog --flag`,
+or the engine constructor's flag overrides — and the chosen value then plays the role the default
 otherwise would. The value is scoped to the load unit: a `set_prolog_flag(double_quotes, _)`
 directive governs the rest of the file that issued it, and the entering value is restored when
 that file finishes loading.
@@ -268,6 +281,9 @@ as host results, while bindings are exposed as solution values.
 
 `include/1` inserts text at the directive position, resolves relative names from the containing
 file, and shares the containing reader's operator, flag, and character-conversion state.
+Modern permits arbitrary goals as preparation-time directives. Their database changes take effect
+at that source position: later clauses are prepared against the resulting database, while clauses
+already prepared retain their logical-update view. StrictIso rejects such additional directives.
 `ensure_loaded/1` also acts at its directive position, but canonical file identity ensures that a
 source unit is prepared only once. Initialization goals execute in source order after successful
 preparation. A failing ordinary directive prints a warning and preparation continues; an error it
@@ -282,7 +298,10 @@ loaded units. `set_prolog_flag/2` directives likewise change program state, exce
 ## Procedures, errors, and streams
 
 The initial `unknown` flag is `error`, so calling an undefined procedure raises
-`existence_error(procedure, Name/Arity)`. Dynamic predicates use the logical update view.
+`existence_error(procedure, Name/Arity)`. In unbracketed `user` text DotProlog retains this
+unqualified Part 1 culprit; a procedure called from an ISO module body uses the qualified Part 2
+form. This records the processor's choice where the two publications' examples conflict. Dynamic
+predicates use the logical update view.
 
 The `debug` flag starts as `off`. Setting it to `on` records the requested state but does not alter
 goal execution; DotProlog currently has no processor debugger. The error context in
@@ -290,9 +309,11 @@ goal execution; DotProlog currently has no processor debugger. The error context
 tested argument and option validation order of the affected predicate determines which error is
 reported.
 
-`halt/0` requests process status zero. `halt/1` passes its bounded integer argument to the host
-process status after validating it. Embedding hosts observe the halt request through the engine
-rather than having the runtime terminate the CLR process directly.
+`halt/0` requests process status zero. `halt/1` accepts the tagged integer representation, narrows
+it to a signed 32-bit host status, and validates other inputs before requesting termination. The
+command-line host returns that signed value to the operating system; on Unix-like systems the
+observable process status is its low eight bits. Embedding hosts observe the halt request through
+the engine rather than having the runtime terminate the CLR process directly.
 
 Text streams use the host .NET text readers and writers; binary streams use raw bytes. File-system
 names, invalid paths, permissions, seekability, and durable I/O failures follow the host operating
@@ -314,8 +335,11 @@ requested bytes and appends no padding bytes.
 
 Disk streams are repositionable by default. An explicit `reposition(false)` prevents
 `set_stream_position/2` even when the host file is seekable. Text positions are opaque logical
-character positions and binary positions are byte offsets. The permanent standard streams and
-in-memory capture streams are not repositionable.
+character positions and binary positions are byte offsets. A position captured at or past EOF stays
+a ground opaque value and can be reused while that stream remains open; positions have no numeric
+or cross-stream meaning. Non-seekable inputs such as pipes report `reposition(false)`, expose no
+position property, and reject an explicit `reposition(true)` open option. The permanent standard
+streams and in-memory capture streams are not repositionable.
 
 The default EOF action is `eof_code`. The default stream type is `text`, and the default close
 option is `force(false)`. A text stream reports its original file-system atom as `file_name/1` and
@@ -331,19 +355,28 @@ Unbracketed module text belongs to `user`; another body may be embedded in that 
 
 Selected imports and re-exports must name exported procedures. Malformed selections, duplicate
 interfaces, imported local definitions, and two modules supplying the same
-visible predicate are rejected during source preparation.
+visible predicate are rejected during source preparation. A direct export must name a procedure
+defined in a body of that module; imported procedures use `reexport/1,2`. An interface prepared on
+its own defers the definition check because its body may arrive in a later module text.
+
+Compiled module procedure keys are distinct from source atom text. A reversible private encoding
+keeps a module's `h/1` separate from a user procedure whose atom is literally `'m:h'`, including
+when names contain the private marker or escape character. Reflection, test discovery, and error
+terms decode these keys and expose source names; ordinary Prolog terms never interpret a colon in
+an atom as implicit module qualification.
 
 `colon_sets_calling_context` is fixed to `true`. Explicit qualification therefore sets the context
 of the Part 2 metapredicates, controls, reflection, database operations, operator and flag access,
 and term I/O. DotProlog provides no optional mechanism for hiding a module procedure from explicit
 qualification, so procedures in ISO modules report `public`; export remains a separate property.
 
-An exported predicate is also published under its plain name when that name is still free. The
-first loaded export therefore owns a plain-name alias; later modules remain reachable through
-qualification or an unambiguous import. Because a call from `user` then reaches the export without
-an import, the alias changes the result of conforming goals. It is GAP-41 in the
-[ISO conformance tracker](iso-conformance-tracker.md) and CHG-07 in the
-[Modern mode tracker](modern-mode-tracker.md), not a Part 2 extension. Loading source and its relationship to files are DotProlog
+In Modern, an exported predicate is also published under its plain name when that name is still
+free. The first loaded export therefore owns a plain-name alias; later modules remain reachable
+through qualification or an unambiguous import. This changes the result of conforming goals and is
+CHG-07 in the [Modern mode tracker](modern-mode-tracker.md). StrictIso has no such alias: an
+exported procedure requires qualification or import. A .NET host may still bind a contract to a
+uniquely exported strict-module predicate through `PrologHost.Bind`; that host lookup does not make
+an unqualified Prolog call valid. Loading source and its relationship to files are DotProlog
 extensions rather than claims about the Part 2 filesystem model.
 
 Modern mode additionally accepts the Quintus-family `module/2`, `use_module/1,2`, and
@@ -364,4 +397,7 @@ grammar control constructs or that expand to a predefined procedure are rejected
 `phrase/2` reports `type_error(list, Culprit)` when its sequence cannot be a terminal sequence.
 `phrase/3` selects the specification's implementation-defined unchecked option for its
 second and third arguments. A partial terminal list inside the grammar body raises
-`instantiation_error`; an improper terminal list raises `type_error(list, Culprit)`.
+`instantiation_error`; an improper terminal list raises `type_error(list, Culprit)`. An invalid
+semicontext is rejected during source preparation. Barred alternatives are recognized as part of a
+complete if-then-else body, including a body built at run time, rather than being split by the
+condition. Negation and standalone if-then are provided as the optional grammar controls.

@@ -17,21 +17,21 @@ DotProlog has two language modes.
 | Mode | Predefined surface | Initial `double_quotes` | Character |
 |---|---|---|---|
 | `Modern` (default) | ISO Parts 1–3 plus documented DotProlog extensions and a few documented modifications | `chars` | Unicode code point |
-| `StrictIso` | ISO Parts 1–3 inventory | `codes` | UTF-16 code unit |
+| `StrictIso` | ISO Parts 1–3 inventory, with the same implementation-defined processor characteristics | `chars` | Unicode code point |
 
-With `chars`, `"abc"` reads as `[a,b,c]`; with `codes`, it reads as `[97,98,99]`.
-In `Modern`, `"😀"` is one character, `atom_length('😀', 1)` holds, and `0'😀` is 128512; in
-`StrictIso`, the same text is two code units, as .NET stores it.
+With `chars`, `"abc"` reads as `[a,b,c]`; with an explicit `codes` override, it reads as
+`[97,98,99]`. In both modes, `"😀"` contains one character, `atom_length('😀', 1)` holds, and
+`0'😀` is 128512.
 `double_quotes` also accepts `atom`, and outside strict mode, `string`. No mode defaults to
 `string`; it produces a distinct string term with its own `string_*` predicates.
 
 The opt-in `StrictIso` mode restricts predefined language features to the explicit ISO Parts 1–3
-inventory and starts `double_quotes` at `codes`. A source call to a known predefined extension is
-rejected with diagnostic `DPL1018`. Runtime-constructed meta-goals and host bindings reject the
-same extensions with a catchable
-`permission_error(access, implementation_specific_feature, Name/Arity)`. Arbitrarily named
-predicates defined by the program remain valid, including a user definition whose name matches an
-extended library predicate.
+inventory without changing implementation-defined defaults. An unreplaced extension predicate name
+is absent from the strict database: calling it follows `unknown`, including
+`existence_error(procedure, Name/Arity)` under the default flag. A program may define that name as
+a static or dynamic procedure, in the same or another source unit. Implementation-specific syntax,
+directives, flags, options, and control constructs are rejected; source preparation uses `DPL1018`
+where that diagnostic applies, and runtime rejection is catchable.
 
 Strict mode starts from the standardized operator table rather than the additional predefined
 operators of Modern mode. A program may still define any operator permitted by `op/3`.

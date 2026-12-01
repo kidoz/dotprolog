@@ -12,11 +12,13 @@ From the repository root:
 dotnet run --project src/DotProlog.Tool -- run --mode strict-iso path/to/program.pl
 ```
 
-Replace the path with your file. A known predefined extension is rejected with `DPL1018` during
-source compilation. User-defined predicates remain available. With the packaged tool installed,
-use `dotnet prolog run` followed by the same options.
+Replace the path with your file. StrictIso shares the default `double_quotes=chars` and Unicode
+character model with Modern. Implementation-specific syntax, directives, flags, options, and
+controls are rejected. An unreplaced extension predicate name is instead an undefined strict
+procedure and follows the `unknown` flag; user-defined static and dynamic predicates remain
+available. With the packaged tool installed, use `dotnet prolog run` followed by the same options.
 
-## Keep code-list text in Modern mode
+## Keep code-list text in either mode
 
 For source written to read `"abc"` as `[97,98,99]`, run:
 

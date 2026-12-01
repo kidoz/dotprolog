@@ -165,10 +165,11 @@ line uses `number_chars/2`, which converts between a number and its characters, 
 handy way to write those three digits. The grammar rules in DotProlog's
 [language guide](../language-guide.md) put character lists to serious use.
 
-Be warned that Prolog systems disagree about what double quotes should mean. Older systems — and
-DotProlog's strict ISO mode — make `"abc"` the list of character *codes* `[97,98,99]`, the numbers
-you just met with `char_code`; SWI-Prolog makes it a string, a type of its own. A program written
-for codes asks for them with `:- set_prolog_flag(double_quotes, codes).` at the top of its file.
+Be warned that Prolog systems disagree about what double quotes should mean. Older systems make
+`"abc"` the list of character *codes* `[97,98,99]`, the numbers you just met with `char_code`;
+SWI-Prolog makes it a string, a type of its own. DotProlog uses character lists in both modes. A
+program written for codes asks for them with `:- set_prolog_flag(double_quotes, codes).` at the
+top of its file, or with the `double_quotes=codes` project or command-line override.
 Hence this book's rule, which you can now adopt knowingly: **text is atoms, in single quotes when
 needed; double quotes mean a list of characters.**
 

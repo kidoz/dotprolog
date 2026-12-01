@@ -20,6 +20,32 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- `StrictIso` now preserves the processor's implementation-defined characteristics instead of
+  selecting a second dialect. Both modes start with `double_quotes=chars` and Unicode scalar
+  characters. Code-list source should select `double_quotes=codes` explicitly.
+
+- Strict extension predicate names follow ordinary ISO procedure semantics: an unreplaced name is
+  undefined and follows `unknown`, while static, dynamic, asserted, module, and grammar definitions
+  may use the name. Implementation-specific directives, controls, flags, options, and syntax remain
+  rejected. Strict module exports no longer create unqualified user aliases; generated .NET façades
+  bind uniquely exported module predicates explicitly.
+
+- ISO conformance corrections cover unknown-procedure `retractall/1`, predicate-indicator errors,
+  bound-term `=../2` list validation, fixed-flag permission errors, and negative non-terminal
+  arities. All 71 recorded findings in the conformance tracker now have focused regressions. The
+  compatibility documentation declares ISO conformance as an explicit product goal without claiming
+  independent certification or correctness for every program.
+
+- Module procedure keys no longer collide with ordinary colon-bearing atoms or leak through
+  reflection and errors. Module database errors use source culprits, qualified meta-calls validate
+  the whole goal before side effects, and direct exports reject imported or undefined procedures.
+  StrictIso rejects reserved `$` implementation predicates while trusted module helpers continue to
+  execute through an internal resolved-call path.
+
+- Non-seekable binary inputs report `reposition(false)` and reject `reposition(true)`. Static grammar
+  rules and runtime `phrase/2,3` now agree on qualified non-terminals: StrictIso uses the literal
+  Part 3 expansion, while Modern retains qualification as a documented grammar extension.
+
 - `.dplproj` builds treat the files the Prolog sources read as inputs: the targets of `include/1`,
   `ensure_loaded/1`, `use_module/1,2`, and library aliases. Editing an included file regenerates
   the program, and an unchanged build still skips generation.

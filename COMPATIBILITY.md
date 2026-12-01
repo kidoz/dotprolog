@@ -2,9 +2,10 @@
 
 ## The claim
 
-DotProlog's opt-in `StrictIso` mode targets ISO/IEC 13211-1:1995 with Technical Corrigenda
+DotProlog aims to conform to ISO/IEC 13211-1:1995 with Technical Corrigenda
 1:2007, 2:2012, and 3:2017, ISO/IEC 13211-2:2000 modules, and ISO/IEC TS 13211-3:2025 definite
-clause grammars. Support is partial: known deviations and unverified requirements remain.
+clause grammars. This is an explicit product goal, not a claim that conformance is already complete:
+known deviations and unverified requirements remain.
 The [Part 1 ledger](docs/reference/iso-part1-conformance.md),
 [Parts 2 and 3 ledger](docs/reference/iso-parts2-3-conformance.md), and
 [conformance tracker](docs/reference/iso-conformance-tracker.md) describe the evidence and gaps.
@@ -340,12 +341,12 @@ samples and exercise NativeAOT.
 | `\+ 4` | `type_error(callable, 4)` — the inner goal | Same |
 | Negative numeric terms and operator atoms | Both modes read `- 1`, `'-'1`, and `- /* c */ 1` as −1, as ISO does. `Modern` accepts a bare operator atom as an operand, as SWI does; `StrictIso` requires `X = (-)` | SWI reads `- 1` as `-(1)` and rejects `'-'1` |
 | `writeq(-(1))` | `- (1)`, and `- (1^2)` for `-(1^2)`, as Corrigendum 3 writes them | SWI writes `- 1` and `- 1^2`, which ISO reads as −1 and `(-1)^2` |
-| A character in `StrictIso` | A UTF-16 code unit, so a character outside the Basic Multilingual Plane is two codes and `atom_length/2` counts it as two. `Modern` counts code points | SWI counts code points |
+| Character model | Both modes use Unicode scalar values: a character outside the Basic Multilingual Plane is one character with one code, and `atom_length/2` counts it as one. UTF-16 remains storage and source-coordinate representation | SWI counts code points |
 | Character-code numeric lists | `number_chars/2` and `number_codes/2` reject `0''`; use ISO `0'''` or `0'\'`. ISO `0'\0\` denotes zero | SWI 10.0.2 accepts `0''` and rejects the terminated octal-zero form in numeric lists |
-| Two modules exporting the same name | The first loaded gets the unqualified name | SWI reports a conflict |
+| Two modules exporting the same name | In Modern, the first loaded gets the unqualified name. StrictIso has no unqualified export alias; use qualification or import | SWI reports a conflict |
 | Clause selection | First-argument indexed in the bytecode VM and direct IL; linear in build-time generated C# | Indexed |
 | Arithmetic extensions | Evaluable `integer/1`, `e/0`, `inf/0`, `nan/0`, and several utility functions remain available in Modern mode and are rejected in strict mode | Not part of the ISO core |
-| Initial `double_quotes` | ISO leaves it implementation defined. `chars` in the default `Modern` mode, `codes` in `StrictIso`; any mode may be seeded with another ISO value through the `DotPrologFlags` project property or `dotnet prolog --flag`, and `double_quotes=codes` keeps a program written for code lists unchanged | Scryer, Trealla, ichiban, Flowlog, and Trilog default to `chars`; GNU Prolog and SICStus to `codes`; SWI to its own string type |
+| Initial `double_quotes` | ISO leaves it implementation defined. Both modes start at `chars`; either may be seeded with another ISO value through the `DotPrologFlags` project property or `dotnet prolog --flag`, and `double_quotes=codes` keeps a program written for code lists unchanged | Scryer, Trealla, ichiban, Flowlog, and Trilog default to `chars`; GNU Prolog and SICStus to `codes`; SWI to its own string type |
 | `[]` as text | `[]` is an atom, and `""` is `[]` under `chars`. Where a string predicate reads lists as text, `[]` is empty text, so `string_length('[]', N)` gives 0; where it does not, `[]` is the text `"[]"`; the term parsers read it as the atom and parse the empty list | SWI 7 makes `[]` a distinct constant that is not an atom: empty text where lists are text, `type_error(atom, [])` elsewhere |
 | `double_quotes` scope | Scoped to the load unit: a directive governs the rest of its own file, and the entering value is restored afterwards | SWI and Scryer also scope it per file |
 | `length/2` on an argument that is no list | `false`, the result the conformity table lists for the standard, also for an improper list such as `[_|2]` | SWI raises `type_error(list, Culprit)` |

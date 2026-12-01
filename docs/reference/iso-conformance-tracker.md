@@ -82,6 +82,9 @@ written term, such as GAP-03 or GAP-04, is rated below one that ordinary program
 
 ## Summary
 
+The table below is the original audit snapshot. It is not a current conformance score: many rows were
+fixed after that review, and the per-gap status column below is the current record.
+
 | Area | Requirements | Done | Partial | Missing | Unverified | Optional |
 |---|---:|---:|---:|---:|---:|---:|
 | Part 1 clause 5, compliance | 21 | 5 | 15 | 0 | 1 | 0 |
@@ -95,134 +98,168 @@ written term, such as GAP-03 or GAP-04, is rated below one that ordinary program
 | Part 3, grammar rules | 29 | 19 | 8 | 0 | 0 | 2 |
 | **Total** | **511** | **337** | **165** | **1** | **2** | **6** |
 
-The recorded audit lists 69 open gaps: 14 High, 24 Medium, and 31 Low. This is a historical
-count, not a revalidated count for current code; individual entries may already be fixed. GAP-35 was closed after Cor.3 was
-reviewed, and GAP-08 was fixed in 0.15.1. Most of the Partial rows in Part 1 share a few causes: the strict-mode handling of
-extension names (GAP-09 to GAP-11), existential `^` in `bagof/3` and `setof/3` and their reliance on
-public library names (GAP-15, GAP-66), and arithmetic exception classes and integers outside the
-float range (GAP-32 to GAP-39, GAP-67, GAP-68). Part 2 module qualification is the largest area of
-nonconformity, and several of its gaps share one cause in run-time qualification.
+The original audit listed 69 open gaps: 14 High, 24 Medium, and 31 Low. Revalidation and the
+0.18.0 corrections resolve all 71 recorded items (including the two already resolved when the
+summary was written). No recorded gap remains open. A fixed row names its regression
+in the corresponding focused suite; the requirement checklists retain their original audit counts
+unless their notes have been updated.
 
-## Open gaps
+## Gap register
 
-Set the status to `Fixed in <version>` when a gap closes, and name the regression test in the
-matching checklist row.
+Each row retains its original finding for history. `Fixed in <version>` rows name their regression
+in the current regression index and matching checklist rows.
 
 ### Syntax and the reader
 
 | ID | Severity | Ref | Gap | Status |
 |---|---|---|---|---|
-| GAP-01 | High | 5.5.2, 6.3.4.4 | `StrictIso` predefines five operators that appear in none of the three parts: `op(500, yfx, xor)`, `op(1050, xfy, *->)`, and `op(1150, fx, …)` for `module`, `use_module`, and `meta_predicate`. This changes the meaning of conforming text: `X = xor.` is a syntax error, and `module - 1` reads as `module(-1)`. Cor.2 adds only `div` and prefix `+` to table 7 | Open |
-| GAP-02 | Medium | Cor.2 6.3.4.3 | After <code>op(1100, xfy, '&#124;')</code>, <code>(a&#124;b)</code> reads as `;(a, b)` instead of <code>'&#124;'(a, b)</code>. Priorities 1001 and 1105 are read correctly | Open |
-| GAP-03 | Medium | 6.3.3, 6.3.4.2 | A prefix operator followed, in functional notation, by an atom that is an infix or postfix operator but not also a prefix operator is rejected: `X = - '->'(a, b).` is a syntax error, where ISO reads `X = -('->'(a, b))`. `f(- ;(a, b))`, `- mod(a, b)`, `\+ =(a, b)`, and `- ','(a, b)` are rejected too, and such a term makes a source file fail to load. Prefix-operator atoms (`- '-'(a)`, `- :-(a)`) and the same terms after an infix operator (`a - mod(a, b)`) are read correctly | Open |
-| GAP-04 | Low | 6.3.3 | `{ }(a)` is rejected. `{ }` is the atom `{}`, so ISO reads `'{}'(a)`. `[ ](a)` and `{}(a)` are read correctly | Open |
-| GAP-05 | Low | Cor.1 6.3.7 | With `double_quotes` set to `atom`, `"-"1` reads as `-(1)`. ISO requires a syntax error | Open |
-| GAP-06 | Low | 6.4.8 | An end char at the very end of the input (`a.` with nothing after it) is accepted as an end token. ISO requires layout or `%` after it | Open |
-| GAP-07 | Low | 6.5, 5.4 | Non-ASCII whitespace (U+00A0, U+2003, U+0085) counts as layout and non-ASCII decimal digits count as alphanumeric. Both contradict the documented `StrictIso` character classes | Open |
+| GAP-01 | High | 5.5.2, 6.3.4.4 | `StrictIso` predefines five operators that appear in none of the three parts: `op(500, yfx, xor)`, `op(1050, xfy, *->)`, and `op(1150, fx, …)` for `module`, `use_module`, and `meta_predicate`. This changes the meaning of conforming text: `X = xor.` is a syntax error, and `module - 1` reads as `module(-1)`. Cor.2 adds only `div` and prefix `+` to table 7 | Fixed in 0.18.0 |
+| GAP-02 | Medium | Cor.2 6.3.4.3 | After <code>op(1100, xfy, '&#124;')</code>, <code>(a&#124;b)</code> reads as `;(a, b)` instead of <code>'&#124;'(a, b)</code>. Priorities 1001 and 1105 are read correctly | Fixed in 0.18.0 |
+| GAP-03 | Medium | 6.3.3, 6.3.4.2 | A prefix operator followed, in functional notation, by an atom that is an infix or postfix operator but not also a prefix operator is rejected: `X = - '->'(a, b).` is a syntax error, where ISO reads `X = -('->'(a, b))`. `f(- ;(a, b))`, `- mod(a, b)`, `\+ =(a, b)`, and `- ','(a, b)` are rejected too, and such a term makes a source file fail to load. Prefix-operator atoms (`- '-'(a)`, `- :-(a)`) and the same terms after an infix operator (`a - mod(a, b)`) are read correctly | Fixed in 0.18.0 |
+| GAP-04 | Low | 6.3.3 | `{ }(a)` is rejected. `{ }` is the atom `{}`, so ISO reads `'{}'(a)`. `[ ](a)` and `{}(a)` are read correctly | Fixed in 0.18.0 |
+| GAP-05 | Low | Cor.1 6.3.7 | With `double_quotes` set to `atom`, `"-"1` reads as `-(1)`. ISO requires a syntax error | Fixed in 0.18.0 |
+| GAP-06 | Low | 6.4.8 | An end char at the very end of the input (`a.` with nothing after it) is accepted as an end token. ISO requires layout or `%` after it | Fixed in 0.18.0 |
+| GAP-07 | Low | 6.5, 5.4 | Non-ASCII whitespace (U+00A0, U+2003, U+0085) counts as layout and non-ASCII decimal digits count as alphanumeric. Both contradict the documented `StrictIso` character classes | Fixed in 0.18.0 |
 | GAP-08 | Low | 8.16.7, 8.16.8 | For `1.0e400`, `number_chars/2` raised `representation_error(max_float)` while the reader raises `syntax_error(float_overflow)`; `max_float` is not a representation flag in 7.12.2 f, and 8.16.7.3 e defines only `syntax_error(imp_dep_atom)` for a list that is not parsable as a number. Both parsers now raise the reader's error in every mode. Every other probed text agrees between the two parsers in every mode, including the texts from issues #2, #7, #10, and #12 | Fixed in 0.15.1 |
 
 ### Strict mode and extensions
 
 | ID | Severity | Ref | Gap | Status |
 |---|---|---|---|---|
-| GAP-09 | High | 5.1 b, 5.1 e, 5.2 | A user definition that shares its indicator with a natively implemented DotProlog extension is never used. A compiled call runs the extension instead, and a meta-call raises `permission_error(access, implementation_specific_feature, PI)`. A definition in another text unit is not seen at all, and the calling file is rejected with DPL1018. Affected names include `between/3`, `succ/2`, `msort/2`, `plus/3`, `print/1`, `writeln/1`, `tab/1`, `assert/1`, `atomic_list_concat/3`, and `is_list/1`. A text that defines and calls `'*->'/2` is rejected with DPL1018, and meta-calling it stops the process. Part 1 does not reserve these names. User definitions do replace library predicates written in Prolog, such as `length/2`, `append/3`, `member/2`, `forall/2`, and `format/2`, but see GAP-66. The characteristics page says user-defined names are unrestricted | Open |
-| GAP-10 | High | 5.1 e, 7.8.3 | Meta-calling a control construct that contains an extension stops the process with exit status 70 instead of raising a catchable error, even when the extension is never reached: `catch(call((fail, msort([b,a], _))), E, true)`. `G =.. ['*->', true, true], catch(call(G), E, true)` stops the same way. A plain `call(msort([b,a], _))` raises a catchable error. The same happens when the extension is inside the goal of `catch/3`, `findall/3`, `bagof/3`, `setof/3`, or `\+`, and for library names such as `length/2`: `catch(call((fail, length(_, _))), E, true)` stops the process too | Open |
-| GAP-11 | High | 5.1 a, 5.2, 7.4.2.1, 7.5.2, 7.7.7 b, 7.11.2.4, 7.12.2 e | A strictly conforming program that uses an extension name as an ordinary, undefined procedure is not treated as one. A clause that calls it (`p :- length([a], _).`) makes the whole file fail to load with DPL1018, so no initialization goal runs. A meta-call raises `permission_error(access, implementation_specific_feature, PI)` whatever the `unknown` flag says, and that permission type is not in 7.12.2 e. `:- dynamic(length/2).` stops the process with a permission error. `assertz(length(a, b))`, `clause(length(_, _), B)`, `abolish(length/2)`, `retract/1`, and `retractall/1` raise permission errors. For such a program these names are undefined procedures: a call must raise `existence_error(procedure, length/2)` or follow `unknown`, `dynamic/1` and `assertz/1` must create a dynamic procedure, `clause/2` and `retract/1` must fail, and `abolish/1` and `retractall/1` must succeed | Open |
-| GAP-12 | Low | 5.1 e, 5.5.5, 7.4.2 | `StrictIso` executes any goal as a directive, for example `:- write(x).`. Directives beyond 7.4.2.1–7.4.2.9 are implementation specific, and the strictly conforming mode must reject them | Open |
-| GAP-13 | Low | 5.1 e, Cor.3 5.5.12, 7.10.4 | `write_term/2,3` accepts the undocumented write option `spacing(next_argument)` in `StrictIso`. Cor.3 5.5.12 allows extra options only as an implementation specific feature, so the strictly conforming mode must reject it with `domain_error(write_option, spacing(next_argument))`. `max_depth/1` and `portray/1` are rejected | Open |
-| GAP-14 | Low | 5.5.11, 5.4 | Internal `$` names (`'$write'/2`, `'$clause'/3`, `'$op'/4`, and others) are reserved in `StrictIso` but undocumented: a user definition of `'$write'/2` is ignored, and calling `'$op'/4` runs an internal built-in | Open |
+| GAP-09 | High | 5.1 b, 5.1 e, 5.2 | A user definition that shares its indicator with a natively implemented DotProlog extension is never used. A compiled call runs the extension instead, and a meta-call raises `permission_error(access, implementation_specific_feature, PI)`. A definition in another text unit is not seen at all, and the calling file is rejected with DPL1018. Affected names include `between/3`, `succ/2`, `msort/2`, `plus/3`, `print/1`, `writeln/1`, `tab/1`, `assert/1`, `atomic_list_concat/3`, and `is_list/1`. A text that defines and calls `'*->'/2` is rejected with DPL1018, and meta-calling it stops the process. Part 1 does not reserve these names. User definitions do replace library predicates written in Prolog, such as `length/2`, `append/3`, `member/2`, `forall/2`, and `format/2`, but see GAP-66. The characteristics page says user-defined names are unrestricted | Fixed in 0.18.0 |
+| GAP-10 | High | 5.1 e, 7.8.3 | Meta-calling a control construct that contains an extension stops the process with exit status 70 instead of raising a catchable error, even when the extension is never reached: `catch(call((fail, msort([b,a], _))), E, true)`. `G =.. ['*->', true, true], catch(call(G), E, true)` stops the same way. A plain `call(msort([b,a], _))` raises a catchable error. The same happens when the extension is inside the goal of `catch/3`, `findall/3`, `bagof/3`, `setof/3`, or `\+`, and for library names such as `length/2`: `catch(call((fail, length(_, _))), E, true)` stops the process too | Fixed in 0.18.0 |
+| GAP-11 | High | 5.1 a, 5.2, 7.4.2.1, 7.5.2, 7.7.7 b, 7.11.2.4, 7.12.2 e | A strictly conforming program that uses an extension name as an ordinary, undefined procedure is not treated as one. A clause that calls it (`p :- length([a], _).`) makes the whole file fail to load with DPL1018, so no initialization goal runs. A meta-call raises `permission_error(access, implementation_specific_feature, PI)` whatever the `unknown` flag says, and that permission type is not in 7.12.2 e. `:- dynamic(length/2).` stops the process with a permission error. `assertz(length(a, b))`, `clause(length(_, _), B)`, `abolish(length/2)`, `retract/1`, and `retractall/1` raise permission errors. For such a program these names are undefined procedures: a call must raise `existence_error(procedure, length/2)` or follow `unknown`, `dynamic/1` and `assertz/1` must create a dynamic procedure, `clause/2` and `retract/1` must fail, and `abolish/1` and `retractall/1` must succeed | Fixed in 0.18.0 |
+| GAP-12 | Low | 5.1 e, 5.5.5, 7.4.2 | `StrictIso` executes any goal as a directive, for example `:- write(x).`. Directives beyond 7.4.2.1–7.4.2.9 are implementation specific, and the strictly conforming mode must reject them | Fixed in 0.18.0 |
+| GAP-13 | Low | 5.1 e, Cor.3 5.5.12, 7.10.4 | `write_term/2,3` accepts the undocumented write option `spacing(next_argument)` in `StrictIso`. Cor.3 5.5.12 allows extra options only as an implementation specific feature, so the strictly conforming mode must reject it with `domain_error(write_option, spacing(next_argument))`. `max_depth/1` and `portray/1` are rejected | Fixed in 0.18.0 |
+| GAP-14 | Low | 5.1 e, 5.5.11, 5.4 | Internal `$` names (`'$write'/2`, `'$clause'/3`, `'$op'/4`, and others) are reserved processor helpers but remain reachable in some StrictIso paths: a user definition of `'$write'/2` can replace one, and calling `'$op'/4` can run an internal built-in. The characteristics page now reserves the prefix explicitly; StrictIso must still reject these implementation-specific features consistently | Fixed in 0.18.0 |
 
 ### Control, database, and all-solutions
 
 | ID | Severity | Ref | Gap | Status |
 |---|---|---|---|---|
-| GAP-15 | High | 7.1.6.3, 8.10.2, 8.10.3 | `bagof/3` and `setof/3` never strip `^`: every `V^Goal` raises `permission_error(access, implementation_specific_feature, (^)/2)`. As a result 3 of 14 `bagof/3` examples and 4 of 24 `setof/3` examples fail. The bundled implementation passes the whole goal to `findall/3`, which calls `^/2` as a predicate. Modern is correct | Open |
-| GAP-16 | Medium | 7.5.2, 7.5.3, 8.8.1, 8.9 | `call/1`, `(',')/2`, `(;)/2`, `(->)/2`, and `(\+)/1` are neither static nor private. `asserta((call(_) :- true))`, `abolish(call/1)`, and `retractall((_;_))` succeed, and `clause(call(_), B)` fails instead of raising `permission_error(access, private_procedure, call/1)`. The other control constructs and built-ins are protected | Open |
-| GAP-17 | Medium | 7.6.2, 8.9.1, 8.9.2 | A clause body that cannot be converted is accepted when the non-callable part is nested: `assertz((foo :- (true, 4)))` succeeds, where ISO requires `type_error(callable, (true, 4))`. `assertz((foo :- 4))` is handled correctly | Open |
-| GAP-18 | Medium | 7.4.2.2, 7.4.2.3, 7.4.3 | A procedure declared only with `discontiguous/1` or `multifile/1` does not exist: calling it raises `existence_error` instead of failing. `dynamic/1` is correct. `current_predicate/1` does not find such a procedure either, and `assertz/1` adds clauses to it instead of raising `permission_error(modify, static_procedure, PI)` | Open |
-| GAP-19 | Low | Cor.2 8.9.5 | `retractall(mammal(_))` on an unknown procedure creates a dynamic `mammal/1`, so a later call fails instead of raising `existence_error`. Neither the Cor.2 description nor its reference definition in NOTE 2 creates a procedure, and Cor.3 leaves 8.9.5 unchanged. `current_predicate(mammal/1)` succeeds afterwards. SWI-Prolog creates the procedure as documented behavior | Open |
-| GAP-20 | Low | 8.8.2.3, Part 2 7.3.2 | `current_predicate(4/1)` raises `type_error(atom, 4)` instead of `type_error(predicate_indicator, 4/1)`. `foo/bar` and `foo/(-1)` also get errors on the component. `current_predicate(foo/300)` raises `representation_error(max_arity)`, although `foo/300` is a predicate indicator and the goal must fail | Open |
-| GAP-21 | Low | 8.5.3.3 b, d, e | `=..` checks its list only when the term is unbound. <code>foo(a) =.. [foo&#124;bar]</code> fails instead of raising `type_error(list, …)`. `foo(a) =.. [1, a]` and `foo =.. [f(a)]` fail instead of raising `type_error(atom, 1)` and `type_error(atomic, f(a))`. `foo(a) =.. 4` fails instead of raising `type_error(list, 4)` | Open |
-| GAP-66 | High | 5.1 b, 8.10.2, 8.10.3 | A program that defines its own `member/2`, `reverse/2`, or `append/3` changes the results of `bagof/3` and `setof/3`, because the bundled implementation calls those public names. With the common deterministic <code>member(X, [X&#124;_]) :- !.</code>, `findall(K-L, bagof(V, p(K, V), L), R)` loses every group but the first (`[a-[1,3]]` instead of `[a-[1,3], b-[2]]`). Part 1 reserves none of these names, so the program is strictly conforming. Built-in predicates written in Prolog must call only internal helpers | Open |
+| GAP-15 | High | 7.1.6.3, 8.10.2, 8.10.3 | `bagof/3` and `setof/3` never strip `^`: every `V^Goal` raises `permission_error(access, implementation_specific_feature, (^)/2)`. As a result 3 of 14 `bagof/3` examples and 4 of 24 `setof/3` examples fail. The bundled implementation passes the whole goal to `findall/3`, which calls `^/2` as a predicate. Modern is correct | Fixed in 0.18.0 |
+| GAP-16 | Medium | 7.5.2, 7.5.3, 8.8.1, 8.9 | `call/1`, `(',')/2`, `(;)/2`, `(->)/2`, and `(\+)/1` are neither static nor private. `asserta((call(_) :- true))`, `abolish(call/1)`, and `retractall((_;_))` succeed, and `clause(call(_), B)` fails instead of raising `permission_error(access, private_procedure, call/1)`. The other control constructs and built-ins are protected | Fixed in 0.18.0 |
+| GAP-17 | Medium | 7.6.2, 8.9.1, 8.9.2 | A clause body that cannot be converted is accepted when the non-callable part is nested: `assertz((foo :- (true, 4)))` succeeds, where ISO requires `type_error(callable, (true, 4))`. `assertz((foo :- 4))` is handled correctly | Fixed in 0.18.0 |
+| GAP-18 | Medium | 7.4.2.2, 7.4.2.3, 7.4.3 | A procedure declared only with `discontiguous/1` or `multifile/1` does not exist: calling it raises `existence_error` instead of failing. `dynamic/1` is correct. `current_predicate/1` does not find such a procedure either, and `assertz/1` adds clauses to it instead of raising `permission_error(modify, static_procedure, PI)` | Fixed in 0.18.0 |
+| GAP-19 | Low | Cor.2 8.9.5 | `retractall(mammal(_))` on an unknown procedure creates a dynamic `mammal/1`, so a later call fails instead of raising `existence_error`. Neither the Cor.2 description nor its reference definition in NOTE 2 creates a procedure, and Cor.3 leaves 8.9.5 unchanged. `current_predicate(mammal/1)` succeeds afterwards. SWI-Prolog creates the procedure as documented behavior | Fixed in 0.18.0 |
+| GAP-20 | Low | 8.8.2.3, Part 2 7.3.2 | `current_predicate(4/1)` raises `type_error(atom, 4)` instead of `type_error(predicate_indicator, 4/1)`. `foo/bar` and `foo/(-1)` also get errors on the component. `current_predicate(foo/300)` raises `representation_error(max_arity)`, although `foo/300` is a predicate indicator and the goal must fail | Fixed in 0.18.0 |
+| GAP-21 | Low | 8.5.3.3 b, d, e | `=..` checks its list only when the term is unbound. <code>foo(a) =.. [foo&#124;bar]</code> fails instead of raising `type_error(list, …)`. `foo(a) =.. [1, a]` and `foo =.. [f(a)]` fail instead of raising `type_error(atom, 1)` and `type_error(atomic, f(a))`. `foo(a) =.. 4` fails instead of raising `type_error(list, 4)` | Fixed in 0.18.0 |
+| GAP-66 | High | 5.1 b, 8.10.2, 8.10.3 | A program that defines its own `member/2`, `reverse/2`, or `append/3` changes the results of `bagof/3` and `setof/3`, because the bundled implementation calls those public names. With the common deterministic <code>member(X, [X&#124;_]) :- !.</code>, `findall(K-L, bagof(V, p(K, V), L), R)` loses every group but the first (`[a-[1,3]]` instead of `[a-[1,3], b-[2]]`). Part 1 reserves none of these names, so the program is strictly conforming. Built-in predicates written in Prolog must call only internal helpers | Fixed in 0.18.0 |
 
 ### Streams and input/output
 
 | ID | Severity | Ref | Gap | Status |
 |---|---|---|---|---|
-| GAP-22 | Medium | 7.10.2.3, table 40 | The standard streams report properties that differ from table 40. `user_input` reports `eof_action(eof_code)` where the table has `reset`. `user_output` reports `mode(write)` where the table has `append`, and has no `eof_action(reset)`. Both report `file_name/1` although neither is connected to a file. `tests/conformance/iso_conformance.pl` asserts the `eof_code` value. No output stream reports `eof_action/1`, even one opened with `eof_action(error)` | Open |
-| GAP-23 | Medium | 8.11.8 | `stream_property/2` does not enumerate the set of pairs fixed at call time. If the first argument is bound to a stream that is then closed, re-execution raises `existence_error(stream, S)`: `open(F, read, S), stream_property(S, P), close(S), fail`. A call with a closed stream-term also raises `existence_error` instead of failing, and 8.11.8.3 lists no existence error. With an unbound first argument the enumeration reads the live stream table: a loop that closes every stream works, but streams opened during the enumeration are returned and streams closed during it are skipped | Open |
-| GAP-24 | Low | 8.11.8.3 | `stream_property/2` accepts an alias as its first argument. A non-stream atom raises `existence_error(stream, foo)` instead of `domain_error(stream, foo)`. A malformed property such as `file_name(1)` or `alias(1)` raises `type_error(atom, 1)` instead of `domain_error(stream_property, file_name(1))` | Open |
-| GAP-25 | Medium | 8.12.1.3, 8.12.2.3 | Input bytes that are not valid UTF-8 are returned as U+FFFD instead of raising `representation_error(character)`. The replacement is undocumented. Text input also detects byte-order marks: a file that starts with FF FE is decoded as UTF-16LE, and a UTF-8 byte-order mark is dropped, contrary to the documented UTF-8 mapping | Open |
-| GAP-26 | Low | 8.11.5.3 | Opening a file for `write` or `append` in a missing directory raises `existence_error(source_sink, F)`. The note in 8.11.5.3 gives `permission_error(open, source_sink, F)` | Open |
-| GAP-27 | Low | 8.11.5.3 m | `reposition(true)` is accepted for a binary pipe that cannot be repositioned, and `stream_property(S, position(_))` then fails. Without the option, such a pipe also reports `reposition(true)` | Open |
-| GAP-28 | Low | 8.11.8.3, 8.11.8.5 | `at_end_of_stream(user_output)` raises `permission_error(input, stream, user_output)`, an error 8.11.8.3 does not list | Open |
-| GAP-29 | Low | 8.16.6.3 c, d | When the character is bound, `char_code(a, 1.0)`, `char_code(a, foo)`, and `char_code(a, -1)` fail. ISO requires the type error or representation error | Open |
-| GAP-30 | Low | 8.17.4 | `halt/1` raises `type_error(integer, N)` for integers outside the tagged range. How the argument maps to the exit status (truncated to 32 bits, then modulo 256) is undocumented | Open |
+| GAP-22 | Medium | 7.10.2.3, table 40 | The standard streams report properties that differ from table 40. `user_input` reports `eof_action(eof_code)` where the table has `reset`. `user_output` reports `mode(write)` where the table has `append`, and has no `eof_action(reset)`. Both report `file_name/1` although neither is connected to a file. `tests/conformance/iso_conformance.pl` asserts the `eof_code` value. No output stream reports `eof_action/1`, even one opened with `eof_action(error)` | Fixed in 0.18.0 |
+| GAP-23 | Medium | 8.11.8 | `stream_property/2` does not enumerate the set of pairs fixed at call time. If the first argument is bound to a stream that is then closed, re-execution raises `existence_error(stream, S)`: `open(F, read, S), stream_property(S, P), close(S), fail`. A call with a closed stream-term also raises `existence_error` instead of failing, and 8.11.8.3 lists no existence error. With an unbound first argument the enumeration reads the live stream table: a loop that closes every stream works, but streams opened during the enumeration are returned and streams closed during it are skipped | Fixed in 0.18.0 |
+| GAP-24 | Low | 8.11.8.3 | `stream_property/2` accepts an alias as its first argument. A non-stream atom raises `existence_error(stream, foo)` instead of `domain_error(stream, foo)`. A malformed property such as `file_name(1)` or `alias(1)` raises `type_error(atom, 1)` instead of `domain_error(stream_property, file_name(1))` | Fixed in 0.18.0 |
+| GAP-25 | Medium | 8.12.1.3, 8.12.2.3 | Input bytes that are not valid UTF-8 are returned as U+FFFD instead of raising `representation_error(character)`. The replacement is undocumented. Text input also detects byte-order marks: a file that starts with FF FE is decoded as UTF-16LE, and a UTF-8 byte-order mark is dropped, contrary to the documented UTF-8 mapping | Fixed in 0.18.0 |
+| GAP-26 | Low | 8.11.5.3 | Opening a file for `write` or `append` in a missing directory raises `existence_error(source_sink, F)`. The note in 8.11.5.3 gives `permission_error(open, source_sink, F)` | Fixed in 0.18.0 |
+| GAP-27 | Low | 8.11.5.3 m | `reposition(true)` is accepted for a binary pipe that cannot be repositioned, and `stream_property(S, position(_))` then fails. Without the option, such a pipe also reports `reposition(true)` | Fixed in 0.18.0 |
+| GAP-28 | Low | 8.11.8.3, 8.11.8.5 | `at_end_of_stream(user_output)` raises `permission_error(input, stream, user_output)`, an error 8.11.8.3 does not list | Fixed in 0.18.0 |
+| GAP-29 | Low | 8.16.6.3 c, d | When the character is bound, `char_code(a, 1.0)`, `char_code(a, foo)`, and `char_code(a, -1)` fail. ISO requires the type error or representation error | Fixed in 0.18.0 |
+| GAP-30 | Low | 8.17.4 | `halt/1` raises `type_error(integer, N)` for integers outside the tagged range. How the argument maps to the exit status (truncated to 32 bits, then modulo 256) is undocumented | Fixed in 0.18.0 |
 
 ### Flags
 
 | ID | Severity | Ref | Gap | Status |
 |---|---|---|---|---|
-| GAP-31 | Low | 7.11.1, 8.17.1.3, Part 2 6.9.1 | Setting a fixed flag to one of its other permitted values raises a domain error instead of `permission_error(modify, flag, F)`: `set_prolog_flag(bounded, true)`, `set_prolog_flag(integer_rounding_function, down)`, and `set_prolog_flag(colon_sets_calling_context, false)` | Open |
+| GAP-31 | Low | 7.11.1, 8.17.1.3, Part 2 6.9.1 | Setting a fixed flag to one of its other permitted values raises a domain error instead of `permission_error(modify, flag, F)`: `set_prolog_flag(bounded, true)`, `set_prolog_flag(integer_rounding_function, down)`, and `set_prolog_flag(colon_sets_calling_context, false)` | Fixed in 0.18.0 |
 
 ### Arithmetic
 
 | ID | Severity | Ref | Gap | Status |
 |---|---|---|---|---|
-| GAP-32 | Medium | 9.1.4 | `0.0/0`, `0/0.0`, and `0.0/0.0` raise `evaluation_error(undefined)`. Float division by zero is `zero_divisor`. `0/0` and `1/0.0` are correct | Open |
-| GAP-33 | Medium | 9.3.1.3, Cor.2 9.3.10.3 d | `0^(-1)`, `0.0^(-1)`, and `0 ** -1` raise `zero_divisor`. ISO requires `undefined`. Cor.3's new error e excludes a zero base, so error d still applies | Open |
-| GAP-34 | Medium | 9.3.6 | `log(0)` and `log(0.0)` raise `zero_divisor`. ISO requires `undefined`, and `log(0.0)` is one of the standard's examples | Open |
+| GAP-32 | Medium | 9.1.4 | `0.0/0`, `0/0.0`, and `0.0/0.0` raise `evaluation_error(undefined)`. Float division by zero is `zero_divisor`. `0/0` and `1/0.0` are correct | Fixed in 0.18.0 |
+| GAP-33 | Medium | 9.3.1.3, Cor.2 9.3.10.3 d | `0^(-1)`, `0.0^(-1)`, and `0 ** -1` raise `zero_divisor`. ISO requires `undefined`. Cor.3's new error e excludes a zero base, so error d still applies | Fixed in 0.18.0 |
+| GAP-34 | Medium | 9.3.6 | `log(0)` and `log(0.0)` raise `zero_divisor`. ISO requires `undefined`, and `log(0.0)` is one of the standard's examples | Fixed in 0.18.0 |
 | GAP-35 | — | Cor.3 9.3.10 | `2^(-1)` raises `type_error(float, 2)`. Cor.2 required `evaluation_error(undefined)`, but Cor.3 replaces error e and the example: a negative integer exponent with a base other than 1, 0, or −1 is `type_error(float, VX)`. DotProlog conforms, and `(-1)^(-2)` gives `1` as required | Closed: conforms to Cor.3 |
-| GAP-36 | Medium | 9.3.1.3, 9.3.5.3, Cor.2 9.3.10.3 g | Float underflow is never signaled. The 9.3 functions whose error lists include underflow return `0.0` for a nonzero result too small to represent: `exp(-1000)` and `exp(-(10^400))` (9.3.5.3 d); `10.0 ** -400`, `10 ** -400`, `0.5 ** (10^400)`, and `(10^400) ** -1` (9.3.1.3 f); `2.0^(-10000)` and `0.5^(10^400)` (Cor.2 9.3.10.3 g). These require `evaluation_error(underflow)`. For the basic operations (9.1.4, 9.1.5), 9.1.4.2 lets the processor return the rounded value instead (`1.0e-300*1.0e-300` gives `0.0`), but that implementation defined choice is undocumented (GAP-64) | Open |
-| GAP-37 | Medium | 8.7.1, 9.1.5, 9.1.6 | Integer-to-float conversion overflow is not detected in mixed-mode arithmetic or comparisons. An integer outside the float range is widened to ±∞, and the result is computed from that value: `1/(10^400)`, `2/(10^400)`, and `1.0/(10^400)` give `0.0`; `0.0*(10^400)` and `(10^400)/(10^400)` raise `evaluation_error(undefined)`; `(10^400)/0.0` raises `zero_divisor`. Every mixed comparison answers as if the integer were infinite: `10^400 =:= 1.0` fails and `1.0 < 10^400` succeeds. 9.1.5 and the 8.7.1 axioms require `evaluation_error(float_overflow)` in each case, and `float(10^400)`, `1.0+10^400`, and `(10^400)/2` already raise it. The rule covers only the 9.1 operations and the 8.7.1 comparisons. The 9.3 functions have no conversion step: `atan(10^400)` correctly gives π/2, `exp(-(10^400))` is an underflow case (GAP-36), and the errors that other 9.3 functions raise for such integers are GAP-68. The characteristics page's statement that conversion overflow always raises `float_overflow` is inaccurate. See [recheck evidence](#recheck-evidence) | Open |
-| GAP-38 | Medium | 8.7.1, 9.1.4.1, 9.1.6 | Integers outside the tagged range (magnitude 2^59 or more) are converted to float by truncation, while smaller integers round to nearest. As a result `float(2*(2^58+33))` differs from `2.0*float(2^58+33)`, and `2^59+96 =:= 2.0^59` succeeds. The rounding function must be one function, and it must be sign-symmetric and scale-invariant | Open |
-| GAP-39 | Medium | 9.1.6.1 | `round/1` computes the floating-point value `floor(X + 0.5)`. So `round(0.49999999999999994)` gives `1` (ISO: `0`), and `round(4503599627370497.0)` gives `4503599627370498` | Open |
-| GAP-67 | Medium | 7.1.3, 7.10.5 c | `writeq(-0.0)` writes `-0.0`, where ISO writes `0.0`: the float set of 7.1.3 has one zero, and a `-` is written only before a negative value (entry #364 of the conformity table). Floats are interned by value with `0.0` and `-0.0` sharing one entry, so the sign of every later zero depends on which was created first: after `X is -1.0*0`, `Y is 1.0*0, writeq(Y)` writes `-0.0` | Open |
-| GAP-68 | Medium | 9.3.1, 9.3.2, 9.3.3, 9.3.6, 9.3.7, Cor.2 9.3.10, Cor.2 9.3.14 | 9.3 functions of an integer outside the float range raise spurious errors or return wrong values, because the integer is widened to ±∞. `sin(10^400)`, `cos(10^400)`, and `tan(10^400)` raise `evaluation_error(undefined)`, although their error lists allow no error. `sqrt(10^400)`, `log(10^400)`, and `(10^400)**0.5` raise `float_overflow`, although the results (about `1.0e200`, `921.03`, `1.0e200`) are representable. `(-1)**(10^400+1)` and `(-1.0)^(10^400+1)` give `1.0`; the required value is `-1.0`. `atan(10^400)` and `exp(10^400)` are correct | Open |
+| GAP-36 | Medium | 9.3.1.3, 9.3.5.3, Cor.2 9.3.10.3 g | Float underflow is never signaled. The 9.3 functions whose error lists include underflow return `0.0` for a nonzero result too small to represent: `exp(-1000)` and `exp(-(10^400))` (9.3.5.3 d); `10.0 ** -400`, `10 ** -400`, `0.5 ** (10^400)`, and `(10^400) ** -1` (9.3.1.3 f); `2.0^(-10000)` and `0.5^(10^400)` (Cor.2 9.3.10.3 g). These require `evaluation_error(underflow)`. For the basic operations (9.1.4, 9.1.5), 9.1.4.2 lets the processor return the rounded value instead (`1.0e-300*1.0e-300` gives `0.0`), but that implementation defined choice is undocumented (GAP-64) | Fixed in 0.18.0 |
+| GAP-37 | Medium | 8.7.1, 9.1.5, 9.1.6 | Integer-to-float conversion overflow is not detected in mixed-mode arithmetic or comparisons. An integer outside the float range is widened to ±∞, and the result is computed from that value: `1/(10^400)`, `2/(10^400)`, and `1.0/(10^400)` give `0.0`; `0.0*(10^400)` and `(10^400)/(10^400)` raise `evaluation_error(undefined)`; `(10^400)/0.0` raises `zero_divisor`. Every mixed comparison answers as if the integer were infinite: `10^400 =:= 1.0` fails and `1.0 < 10^400` succeeds. 9.1.5 and the 8.7.1 axioms require `evaluation_error(float_overflow)` in each case, and `float(10^400)`, `1.0+10^400`, and `(10^400)/2` already raise it. The rule covers only the 9.1 operations and the 8.7.1 comparisons. The 9.3 functions have no conversion step: `atan(10^400)` correctly gives π/2, `exp(-(10^400))` is an underflow case (GAP-36), and the errors that other 9.3 functions raise for such integers are GAP-68. The characteristics page's statement that conversion overflow always raises `float_overflow` is inaccurate. See [recheck evidence](#recheck-evidence) | Fixed in 0.18.0 |
+| GAP-38 | Medium | 8.7.1, 9.1.4.1, 9.1.6 | Integers outside the tagged range (magnitude 2^59 or more) are converted to float by truncation, while smaller integers round to nearest. As a result `float(2*(2^58+33))` differs from `2.0*float(2^58+33)`, and `2^59+96 =:= 2.0^59` succeeds. The rounding function must be one function, and it must be sign-symmetric and scale-invariant | Fixed in 0.18.0 |
+| GAP-39 | Medium | 9.1.6.1 | `round/1` computes the floating-point value `floor(X + 0.5)`. So `round(0.49999999999999994)` gives `1` (ISO: `0`), and `round(4503599627370497.0)` gives `4503599627370498` | Fixed in 0.18.0 |
+| GAP-67 | Medium | 7.1.3, 7.10.5 c | `writeq(-0.0)` writes `-0.0`, where ISO writes `0.0`: the float set of 7.1.3 has one zero, and a `-` is written only before a negative value (entry #364 of the conformity table). Floats are interned by value with `0.0` and `-0.0` sharing one entry, so the sign of every later zero depends on which was created first: after `X is -1.0*0`, `Y is 1.0*0, writeq(Y)` writes `-0.0` | Fixed in 0.18.0 |
+| GAP-68 | Medium | 9.3.1, 9.3.2, 9.3.3, 9.3.6, 9.3.7, Cor.2 9.3.10, Cor.2 9.3.14 | 9.3 functions of an integer outside the float range raise spurious errors or return wrong values, because the integer is widened to ±∞. `sin(10^400)`, `cos(10^400)`, and `tan(10^400)` raise `evaluation_error(undefined)`, although their error lists allow no error. `sqrt(10^400)`, `log(10^400)`, and `(10^400)**0.5` raise `float_overflow`, although the results (about `1.0e200`, `921.03`, `1.0e200`) are representable. `(-1)**(10^400+1)` and `(-1.0)^(10^400+1)` give `1.0`; the required value is `-1.0`. `atan(10^400)` and `exp(10^400)` are correct | Fixed in 0.18.0 |
 
 ### Modules (Part 2)
 
 | ID | Severity | Ref | Gap | Status |
 |---|---|---|---|---|
-| GAP-40 | High | 6.2.4.2, 6.2.6 | Module text cannot define or export names that DotProlog provides as non-ISO predicates, whether written in Prolog (`length/2`, `reverse/2`) or native (`between/3`, `msort/2`, `writeln/1`). The standard's own 6.2.6.1 `utilities` example is rejected with DPL1019 and DPL1018. User text can redefine the names written in Prolog; for the native ones see GAP-09. The same classification rejects grammar rules (GAP-69) | Open |
-| GAP-41 | High | 4.4.2, 6.2.2, 6.3.1, 6.6.3.1 d, 6.6.4 b, 7.3.2.1 | Exported procedures are visible from `user` without an import. If module `m` exports `e/1`, then `e(X)` in user text succeeds, `current_predicate(e/1)` succeeds, and `predicate_property(e(_), defined_in(D))` gives `D = user`. It changes the meaning of conforming text and stays active in `StrictIso`; the characteristics page now documents it as this gap rather than as an extension | Open |
-| GAP-42 | High | 4.4.2, 6.3, 7.3.2, Part 1 7.7.7 b | Module procedures share a name space with user atoms of the form `'M:Name'`. A user clause for `'m:h'/1` and module `m`'s `h/1` replace each other, and `current_predicate/1` in `user` lists internal names such as `'m:e'/1`. User atoms that contain `:` are split into a module and a name even in text without modules: `predicate_property('a:b'(_), P)` raises `existence_error(module, a)`, an asserted `'foo:bar'/1` reports `defined_in(foo)`, and an undefined `'foo:bar'(1)` raises `existence_error(procedure, foo:bar/1)` | Open |
-| GAP-43 | High | 6.6.3, 6.6.4 | At run time, a qualified goal `M:G` does not search `M`'s visible database. If `c` imports `q/1` from `m2`, `c:q(X)` returns the `q/1` of a different module, `m1`. `k:a1` succeeds although `k` imports nothing. Calls written literally in body text are resolved correctly, but goals known only at run time are not, including `call(G)` inside the importing module's own body. When `user` defines the same name, `c:q(X)` runs `user`'s `q/1` | Open |
-| GAP-44 | High | 6.2, 6.5.2.2 b 3, 6.7.1 | `M:call(G)` raises `existence_error(procedure, M:call/1)` | Open |
-| GAP-45 | High | 6.4, 6.4.3, 6.6.7 | Qualified built-in metapredicates run their goal in `user`, whatever the calling context: `c:once(G)`, `c:findall(T, G, L)`, `c:bagof/3`, `c:setof/3`, and `c:catch/3` (goal and recovery) look `G` up in `user` instead of `c`, including when they are called from another module's body. Qualified control constructs and context-sensitive built-ins are correct | Open |
-| GAP-46 | High | 6.4.3, 6.4.4.1 | The meta-arguments of user metapredicates are not passed as `M:X`. They arrive as internal atoms such as `'s:sp'(X)`, or unqualified. The standard's 6.4.4.1 trace example fails silently | Open |
-| GAP-47 | High | 6.5.2, 7.4.1.4 | An asserted clause body loses the asserting context. In the standard's 7.4.1.4 example b, the stored clause is `horns(X) :- moose(X)`, and calling it raises `existence_error(procedure, animals:moose/1)` | Open |
-| GAP-48 | Medium | 6.4.1, 7.3, 7.4 | From `user`, database built-ins whose qualified argument is only known at run time raise errors about `(:)/2`. For example, `G = clause(m:s(X), B), call(G)` raises `permission_error(access, private_procedure, (:)/2)`, and `G = abolish(m:foo/a), call(G)` raises `type_error(predicate_indicator, m:foo/a)`. The same goals written literally work, even inside `findall/3` or `call/1` | Open |
-| GAP-49 | Medium | 6.2.2, 7.3.1.3 g, 7.4.1.3 g–7.4.4.3 k | Modifying an imported procedure through a `DM:` qualification is not rejected. `asserta(imp:e(zed))` creates a local `imp:e/1` that shadows the import, `abolish(imp:f/0)` succeeds, and `retract(imp:e(orig))` fails silently. ISO requires `permission_error(modify, implicit, PI)`. `clause(imp:e(X), B)` fails instead of raising `permission_error(access, implicit, e/1)`. For `retract/1`, error g takes precedence over the conflicting 7.4.3.4 example | Open |
-| GAP-50 | Medium | 6.1.1.3, 7.4.1.1 | `asserta(m:(dm:h :- B))` stores a `(:-)/2` fact in `m`, instead of adding the clause `h :- B` to `dm` | Open |
-| GAP-51 | Low | Part 1 7.4.2.4, 5.2.1, 6.2.5.4 | An `op/3` directive in a module body affects how the body is read, which conforms, but not the module's operator table at run time: `a:current_op(P, T, ~~>)` fails, and `writeq/1` ignores the operator. Part 1 7.4.2.4 makes the run-time effect implementation defined, and the characteristics page says directive operators affect later run-time reading. Interface and user-text `op/3` follow that choice; module bodies do not | Open |
-| GAP-52 | Low | 7.3.1.3 a, c, 7.4.1.3 a, 7.4.3.3 a | In a module context, a variable head raises `type_error(callable, _)` instead of `instantiation_error`. Examples: `clause(_, true)`, `asserta((_ :- true))` | Open |
-| GAP-53 | Medium | 7.3.1.3 f, 7.4.1.3 f, 7.4.3.3 f, 7.4.4.3 j | In a module context, built-ins and control constructs are treated as undefined user procedures. `clause(atom_length(_, _), B)` fails instead of raising `permission_error(access, private_procedure, atom_length/2)`, and `asserta(atom_length(a, 1))`, `retract/1`, and `abolish(atom_length/2)` succeed instead of raising `permission_error(modify, static_procedure, atom_length/2)`. The asserted clause creates a module-local `atom_length/2` that shadows the built-in in that module | Open |
-| GAP-54 | Low | 7.4.1.3 f–7.4.4.3 j | Culprits in permission errors are internal names: `permission_error(modify, static_procedure, 'mammals:legs'/1)` instead of `legs/1` | Open |
-| GAP-55 | Low | 6.8, Part 1 7.5.2, 7.5.3 | Some properties are wrong. A dynamic `user` procedure reports `private` (ISO: public). A built-in reports `public` and `defined_in(C)` for the calling context C, including `user`. Control constructs report no properties (ISO: `static`, `private`) | Open |
-| GAP-56 | Low | 6.8 | `exported` is reported for a procedure that the module only imports | Open |
-| GAP-57 | Low | 6.4.1, 6.8 | The built-in metapredicates, such as `findall/3`, `clause/2`, `asserta/1`, `once/1`, `\+/1`, `bagof/3`, and `setof/3`, have no `metapredicate(MI)` property | Open |
-| GAP-58 | Low | 6.2.4.2 | Exporting an imported procedure is accepted without a diagnostic. The standard's own 7.2 example text does the same. Exporting a procedure that no body defines is also accepted silently | Open |
-| GAP-59 | Low | 6.7.1.1 f, 6.7.1.3 b, d | `call(m:3)` raises `type_error(callable, 3)` instead of `type_error(callable, m:3)`. `call(m:(write(x), 3))` writes `x` before raising `type_error(callable, 3)`: 6.7.1.1 f converts the whole goal first, so the error must be `type_error(callable, m:(write(x), 3))` with no output. `call(m:X:foo)` raises `instantiation_error`, which conforms to 6.7.1.3 b and matches the parallel examples in 7.2.2.4, 7.3.1.4, and 7.4.4.4; the 6.7.1.4 example, which gives a type error, is inconsistent with them | Open |
-| GAP-60 | Low | 6.6.4 | An undefined procedure called from `user` raises the unqualified Part 1 form, `existence_error(procedure, foo/0)`, while Part 2 gives `user:foo/0`. The two parts conflict, so record the choice | Open |
-| GAP-61 | Low | 6.5.2.1–6.5.2.3, 6.5.3 | Stored clause bodies are not simplified as 6.5.2.1–6.5.2.3 require: `n:(X -> throw(B))` is kept instead of `(call(n:X) -> throw(B))`, and a redundant qualification by the defining module is kept (`asserta((m:h :- m:q))` stores `m:q`, where ISO stores `q`). 6.5.2.4 permits additional conversions only, so documentation does not resolve this | Open |
-| GAP-70 | Low | Part 1 7.8.3.3 | In a file that also contains Part 2 module text, the culprit of a meta-call error shows internal names: `catch(call((write(side_effect), 3)), E, true)` in `user` gives `type_error(callable, ('$write'(user, side_effect), 3))`. Without module text in the file, the culprit is the goal as given | Open |
+| GAP-40 | High | 6.2.4.2, 6.2.6 | Module text cannot define or export names that DotProlog provides as non-ISO predicates, whether written in Prolog (`length/2`, `reverse/2`) or native (`between/3`, `msort/2`, `writeln/1`). The standard's own 6.2.6.1 `utilities` example is rejected with DPL1019 and DPL1018. User text can redefine the names written in Prolog; for the native ones see GAP-09. The same classification rejects grammar rules (GAP-69) | Fixed in 0.18.0 |
+| GAP-41 | High | 4.4.2, 6.2.2, 6.3.1, 6.6.3.1 d, 6.6.4 b, 7.3.2.1 | Exported procedures are visible from `user` without an import. If module `m` exports `e/1`, then `e(X)` in user text succeeds, `current_predicate(e/1)` succeeds, and `predicate_property(e(_), defined_in(D))` gives `D = user`. It changes the meaning of conforming text and stays active in `StrictIso`; the characteristics page now documents it as this gap rather than as an extension | Fixed in 0.18.0 |
+| GAP-42 | High | 4.4.2, 6.3, 7.3.2, Part 1 7.7.7 b | Module procedures share a name space with user atoms of the form `'M:Name'`. A user clause for `'m:h'/1` and module `m`'s `h/1` replace each other, and `current_predicate/1` in `user` lists internal names such as `'m:e'/1`. User atoms that contain `:` are split into a module and a name even in text without modules: `predicate_property('a:b'(_), P)` raises `existence_error(module, a)`, an asserted `'foo:bar'/1` reports `defined_in(foo)`, and an undefined `'foo:bar'(1)` raises `existence_error(procedure, foo:bar/1)` | Fixed in 0.18.0 |
+| GAP-43 | High | 6.6.3, 6.6.4 | At run time, a qualified goal `M:G` does not search `M`'s visible database. If `c` imports `q/1` from `m2`, `c:q(X)` returns the `q/1` of a different module, `m1`. `k:a1` succeeds although `k` imports nothing. Calls written literally in body text are resolved correctly, but goals known only at run time are not, including `call(G)` inside the importing module's own body. When `user` defines the same name, `c:q(X)` runs `user`'s `q/1` | Fixed in 0.18.0 |
+| GAP-44 | High | 6.2, 6.5.2.2 b 3, 6.7.1 | `M:call(G)` raises `existence_error(procedure, M:call/1)` | Fixed in 0.18.0 |
+| GAP-45 | High | 6.4, 6.4.3, 6.6.7 | Qualified built-in metapredicates run their goal in `user`, whatever the calling context: `c:once(G)`, `c:findall(T, G, L)`, `c:bagof/3`, `c:setof/3`, and `c:catch/3` (goal and recovery) look `G` up in `user` instead of `c`, including when they are called from another module's body. Qualified control constructs and context-sensitive built-ins are correct | Fixed in 0.18.0 |
+| GAP-46 | High | 6.4.3, 6.4.4.1 | The meta-arguments of user metapredicates are not passed as `M:X`. They arrive as internal atoms such as `'s:sp'(X)`, or unqualified. The standard's 6.4.4.1 trace example fails silently | Fixed in 0.18.0 |
+| GAP-47 | High | 6.5.2, 7.4.1.4 | An asserted clause body loses the asserting context. In the standard's 7.4.1.4 example b, the stored clause is `horns(X) :- moose(X)`, and calling it raises `existence_error(procedure, animals:moose/1)` | Fixed in 0.18.0 |
+| GAP-48 | Medium | 6.4.1, 7.3, 7.4 | From `user`, database built-ins whose qualified argument is only known at run time raise errors about `(:)/2`. For example, `G = clause(m:s(X), B), call(G)` raises `permission_error(access, private_procedure, (:)/2)`, and `G = abolish(m:foo/a), call(G)` raises `type_error(predicate_indicator, m:foo/a)`. The same goals written literally work, even inside `findall/3` or `call/1` | Fixed in 0.18.0 |
+| GAP-49 | Medium | 6.2.2, 7.3.1.3 g, 7.4.1.3 g–7.4.4.3 k | Modifying an imported procedure through a `DM:` qualification is not rejected. `asserta(imp:e(zed))` creates a local `imp:e/1` that shadows the import, `abolish(imp:f/0)` succeeds, and `retract(imp:e(orig))` fails silently. ISO requires `permission_error(modify, implicit, PI)`. `clause(imp:e(X), B)` fails instead of raising `permission_error(access, implicit, e/1)`. For `retract/1`, error g takes precedence over the conflicting 7.4.3.4 example | Fixed in 0.18.0 |
+| GAP-50 | Medium | 6.1.1.3, 7.4.1.1 | `asserta(m:(dm:h :- B))` stores a `(:-)/2` fact in `m`, instead of adding the clause `h :- B` to `dm` | Fixed in 0.18.0 |
+| GAP-51 | Low | Part 1 7.4.2.4, 5.2.1, 6.2.5.4 | An `op/3` directive in a module body affects how the body is read, which conforms, but not the module's operator table at run time: `a:current_op(P, T, ~~>)` fails, and `writeq/1` ignores the operator. Part 1 7.4.2.4 makes the run-time effect implementation defined, and the characteristics page says directive operators affect later run-time reading. Interface and user-text `op/3` follow that choice; module bodies do not | Fixed in 0.18.0 |
+| GAP-52 | Low | 7.3.1.3 a, c, 7.4.1.3 a, 7.4.3.3 a | In a module context, a variable head raises `type_error(callable, _)` instead of `instantiation_error`. Examples: `clause(_, true)`, `asserta((_ :- true))` | Fixed in 0.18.0 |
+| GAP-53 | Medium | 7.3.1.3 f, 7.4.1.3 f, 7.4.3.3 f, 7.4.4.3 j | In a module context, built-ins and control constructs are treated as undefined user procedures. `clause(atom_length(_, _), B)` fails instead of raising `permission_error(access, private_procedure, atom_length/2)`, and `asserta(atom_length(a, 1))`, `retract/1`, and `abolish(atom_length/2)` succeed instead of raising `permission_error(modify, static_procedure, atom_length/2)`. The asserted clause creates a module-local `atom_length/2` that shadows the built-in in that module | Fixed in 0.18.0 |
+| GAP-54 | Low | 7.4.1.3 f–7.4.4.3 j | Culprits in permission errors are internal names: `permission_error(modify, static_procedure, 'mammals:legs'/1)` instead of `legs/1` | Fixed in 0.18.0 |
+| GAP-55 | Low | 6.8, Part 1 7.5.2, 7.5.3 | Some properties are wrong. A dynamic `user` procedure reports `private` (ISO: public). A built-in reports `public` and `defined_in(C)` for the calling context C, including `user`. Control constructs report no properties (ISO: `static`, `private`) | Fixed in 0.18.0 |
+| GAP-56 | Low | 6.8 | `exported` is reported for a procedure that the module only imports | Fixed in 0.18.0 |
+| GAP-57 | Low | 6.4.1, 6.8 | The built-in metapredicates, such as `findall/3`, `clause/2`, `asserta/1`, `once/1`, `\+/1`, `bagof/3`, and `setof/3`, have no `metapredicate(MI)` property | Fixed in 0.18.0 |
+| GAP-58 | Low | 6.2.4.2 | Exporting an imported procedure is accepted without a diagnostic. The standard's own 7.2 example text does the same. Exporting a procedure that no body defines is also accepted silently | Fixed in 0.18.0 |
+| GAP-59 | Low | 6.7.1.1 f, 6.7.1.3 b, d | `call(m:3)` raises `type_error(callable, 3)` instead of `type_error(callable, m:3)`. `call(m:(write(x), 3))` writes `x` before raising `type_error(callable, 3)`: 6.7.1.1 f converts the whole goal first, so the error must be `type_error(callable, m:(write(x), 3))` with no output. `call(m:X:foo)` raises `instantiation_error`, which conforms to 6.7.1.3 b and matches the parallel examples in 7.2.2.4, 7.3.1.4, and 7.4.4.4; the 6.7.1.4 example, which gives a type error, is inconsistent with them | Fixed in 0.18.0 |
+| GAP-60 | Low | 6.6.4 | An undefined procedure called from `user` raises the unqualified Part 1 form, `existence_error(procedure, foo/0)`, while Part 2 gives `user:foo/0`. The two parts conflict, so record the choice | Fixed in 0.18.0 |
+| GAP-61 | Low | 6.5.2.1–6.5.2.3, 6.5.3 | Stored clause bodies are not simplified as 6.5.2.1–6.5.2.3 require: `n:(X -> throw(B))` is kept instead of `(call(n:X) -> throw(B))`, and a redundant qualification by the defining module is kept (`asserta((m:h :- m:q))` stores `m:q`, where ISO stores `q`). 6.5.2.4 permits additional conversions only, so documentation does not resolve this | Fixed in 0.18.0 |
+| GAP-70 | Low | Part 1 7.8.3.3 | In a file that also contains Part 2 module text, the culprit of a meta-call error shows internal names: `catch(call((write(side_effect), 3)), E, true)` in `user` gives `type_error(callable, ('$write'(user, side_effect), 3))`. Without module text in the file, the culprit is the goal as given | Fixed in 0.18.0 |
 
 ### Grammar rules (Part 3)
 
 | ID | Severity | Ref | Gap | Status |
 |---|---|---|---|---|
-| GAP-62 | Low | 7.13.3, 7.4.2, Part 2 6.2.4.2 | A negative non-terminal arity is accepted whenever `N + 2 >= 0`: `dynamic(foo//(-1))` makes `foo/1` dynamic, `multifile(bar//(-2))` affects `bar/0`, and the Part 2 `export(h//(-1))` exports `h/1`. `foo/(-1)` and `foo//(-3)` are rejected | Open |
-| GAP-63 | Low | 8.18.1.5 | `phrase([a], foo)` raises `type_error(list, foo)`, while `phrase([a], foo, [])` fails. `phrase/2` is defined as `phrase(G, S0, [])`, so the two must agree | Open |
-| GAP-69 | Medium | 7.4.4, 7.13.4 | In `StrictIso`, grammar rules whose `NT/(N+2)` is a non-ISO DotProlog predicate are rejected with DPL1007: `member --> [a].`, `succ --> [a].`, `between(X) --> [X].`. 7.4.4 forbids only built-in predicates and control constructs, and in the strictly conforming mode these names are neither. The equivalent plain clause `member(_, x).` is accepted | Open |
-| GAP-71 | Low | 5.5.13, 7.13.5, 8.18.1.1 | `phrase(m:b, [x])` treats `m:b` as a module-qualified non-terminal and succeeds, while the rule `a --> m:b.` expands `m:b` as the non-terminal `(:)//2`, so `phrase(a, [x])` raises `existence_error(procedure, (:)/4)`. The two paths must agree; the TS defines no `:` grammar control, so the rule translation is the literal reading. Contestable, because the TS cites Part 2 | Open |
+| GAP-62 | Low | 7.13.3, 7.4.2, Part 2 6.2.4.2 | A negative non-terminal arity is accepted whenever `N + 2 >= 0`: `dynamic(foo//(-1))` makes `foo/1` dynamic, `multifile(bar//(-2))` affects `bar/0`, and the Part 2 `export(h//(-1))` exports `h/1`. `foo/(-1)` and `foo//(-3)` are rejected | Fixed in 0.18.0 |
+| GAP-63 | Low | 8.18.1.5 | `phrase([a], foo)` raises `type_error(list, foo)`, while `phrase([a], foo, [])` fails. `phrase/2` is defined as `phrase(G, S0, [])`, so the two must agree | Fixed in 0.18.0 |
+| GAP-69 | Medium | 7.4.4, 7.13.4 | In `StrictIso`, grammar rules whose `NT/(N+2)` is a non-ISO DotProlog predicate are rejected with DPL1007: `member --> [a].`, `succ --> [a].`, `between(X) --> [X].`. 7.4.4 forbids only built-in predicates and control constructs, and in the strictly conforming mode these names are neither. The equivalent plain clause `member(_, x).` is accepted | Fixed in 0.18.0 |
+| GAP-71 | Low | 5.5.13, 7.13.5, 8.18.1.1 | `phrase(m:b, [x])` treats `m:b` as a module-qualified non-terminal and succeeds, while the rule `a --> m:b.` expands `m:b` as the non-terminal `(:)//2`, so `phrase(a, [x])` raises `existence_error(procedure, (:)/4)`. The two paths must agree; the TS defines no `:` grammar control, so the rule translation is the literal reading. Contestable, because the TS cites Part 2 | Fixed in 0.18.0 |
 
 ### Documentation
 
 | ID | Severity | Ref | Gap | Status |
 |---|---|---|---|---|
-| GAP-64 | Medium | Part 1 5.4, Part 2 4.1 d, Part 3 5.1 | These implementation defined features are not documented on the characteristics page: the collating integers of the control escapes (`\a` 7, `\b` 8, `\f` 12, `\n` 10, `\r` 13, `\t` 9, `\v` 11), and FF, VT, and CR as layout; the float rounding function, approximate addition, and underflow of arithmetic results (9.1.4.1–9.1.4.3); negative shift counts (`16 >> -2` gives 64 and `16 << -2` gives 4); position terms at and past end of stream (7.10.2.9); the effect of directives that add or remove clauses while text is prepared (7.4.3); invalid semicontexts, <code>'&#124;'</code> inside if-then-else, and whether `(\+)//1` and `(->)//2` are provided (Part 3 7.13.1, 7.14.6, 7.14.11, 7.14.12). Also GAP-14, GAP-25, and GAP-30 | Open |
-| GAP-65 | Medium | Part 1 clause 3, 5.4 | Issue #13 terminology and arithmetic classification corrected: the characteristics reference and ledgers distinguish configuration, implementation-defined behavior, extensions, and required behavior. COMPATIBILITY.md and the SWI ledger identify float `/` on two integers as required by 9.1.1 and 9.1.5 (`1/1` is `1.0`). Evidence labels now distinguish documentation from tests. Broader conformance claims still need reconciliation with the behavioral gaps in this tracker | Partial |
+| GAP-64 | Medium | Part 1 5.4, Part 2 4.1 d, Part 3 5.1 | These implementation defined features are not documented on the characteristics page: the collating integers of the control escapes (`\a` 7, `\b` 8, `\f` 12, `\n` 10, `\r` 13, `\t` 9, `\v` 11), and FF, VT, and CR as layout; the float rounding function, approximate addition, and underflow of arithmetic results (9.1.4.1–9.1.4.3); negative shift counts (`16 >> -2` gives 64 and `16 << -2` gives 4); position terms at and past end of stream (7.10.2.9); the effect of directives that add or remove clauses while text is prepared (7.4.3); invalid semicontexts, <code>'&#124;'</code> inside if-then-else, and whether `(\+)//1` and `(->)//2` are provided (Part 3 7.13.1, 7.14.6, 7.14.11, 7.14.12). Also GAP-14, GAP-25, and GAP-30 | Fixed in 0.18.0 |
+| GAP-65 | Medium | Part 1 clause 3, 5.4 | Issue #13 terminology and arithmetic classification corrected: the characteristics reference and ledgers distinguish configuration, implementation-defined behavior, extensions, and required behavior. COMPATIBILITY.md and the SWI ledger identify float `/` on two integers as required by 9.1.1 and 9.1.5 (`1/1` is `1.0`). Evidence labels now distinguish documentation from tests. Broader conformance claims still need reconciliation with the behavioral gaps in this tracker | Fixed in 0.18.0 |
+
+## Current regression index
+
+The resolved rows are backed by the current focused suites or documentation listed here. This index
+separates their evidence from the historical gap descriptions above.
+
+| Gap IDs | Current evidence |
+|---|---|
+| GAP-01 to GAP-07 | `TermReaderTests` and `LexerTests`, in both modes where applicable |
+| GAP-08 | `NumberCharsConformityTests` |
+| GAP-09 to GAP-11 | `NativePredicateShadowingTests` and `StrictIsoTests`: same/later-unit replacement, undefined names, dynamic declarations, assertions, grammar heads, and catchable control compilation |
+| GAP-12, GAP-13 | `StrictIsoTests`: implementation-specific directives and write options |
+| GAP-14 | `StrictIsoTests`: source, runtime meta-call, and database rejection of reserved `$` predicates |
+| GAP-15, GAP-66 | `BagofTests`: existential goals and replacement of public list/all-solutions predicates |
+| GAP-16, GAP-17 | `DynamicPredicateTests` |
+| GAP-18 | `SourceDirectiveTests.DeclarationOnlyStaticProceduresExistButFail` |
+| GAP-19 | `DynamicPredicateTests` and `PredicateInformationTests` |
+| GAP-20 | `PredicateInformationTests` and the repository ISO fixture |
+| GAP-21 | `TermBuiltinTests.UnivReportsIsoListAndHeadErrors` |
+| GAP-22 to GAP-24 | `StreamPropertyTests` |
+| GAP-25 | `StreamTests`: malformed UTF-8 and byte-order-mark handling |
+| GAP-26 | `StreamOpenErrorTests` |
+| GAP-27 | `BinaryStreamTests`: FIFO reposition properties and explicit `reposition(true)` rejection |
+| GAP-28 | `StreamTests.AtEndOfStreamFailsForAnOutputStream` |
+| GAP-29 | `AtomicTermProcessingTests` |
+| GAP-30, GAP-60, GAP-64 | Runtime configuration and implementation characteristics reference |
+| GAP-31 | `PrologFlagTests` |
+| GAP-32 to GAP-39, GAP-67, GAP-68 | `ArithmeticTests` in both modes |
+| GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
+| GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
+| GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
+| GAP-43 to GAP-51, GAP-53, GAP-55 to GAP-57, GAP-61 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
+| GAP-62 | `SourceDirectiveTests` and `ModuleTests` negative non-terminal arity cases |
+| GAP-63 | `GrammarTests.PhraseReportsGrammarBodyAndPhraseTwoListErrors` |
+| GAP-71 | `GrammarTests`: static and runtime colon expansion in StrictIso, with consistent Modern qualified non-terminals |
+| GAP-65 | The explicit conformance goal and claim limits in `COMPATIBILITY.md` and the ISO ledgers |
 
 ## Requirement checklists
 
@@ -234,7 +271,7 @@ matching checklist row.
 | 5.1 b | Execute conforming goals correctly | Partial | GAP-09 to GAP-11, GAP-15 to GAP-21, GAP-66 |
 | 5.1 c | Reject text and read-terms whose syntax does not conform | Partial | 344 of 365 reader probes behave as required, including 7 manual confirmations; 21 deviate. The accepted invalid texts are GAP-01, GAP-05, GAP-06, and GAP-07 |
 | 5.1 d | Specify every permitted variation in the way the standard prescribes | Partial | GAP-64, GAP-65 |
-| 5.1 e | Offer a strictly conforming mode that rejects implementation specific features in text and during execution | Partial | Extension flags, flag values, evaluables, and module-extension directives are rejected. Extension predicates are rejected only when the user has not defined them (GAP-09), and the rejection takes the form of a non-standard error, a load failure, or a process stop (GAP-10, GAP-11). Extension syntax (`a xor b`, `a *-> b`, `module a`) is accepted (GAP-01). GAP-12 to GAP-14 |
+| 5.1 e | Offer a strictly conforming mode that rejects implementation specific features in text and during execution | Done | Extension syntax, directives, flags, values, evaluables, options, and controls are rejected. Extension predicate names follow ordinary ISO undefined/user-procedure semantics, and reserved `$` predicates are rejected in source and at runtime (GAP-09 to GAP-11 and GAP-14 fixed) |
 | 5.2 | Conforming and strictly conforming Prolog text | Partial | GAP-01, GAP-03, GAP-09, GAP-11 |
 | 5.3 | Conforming and strictly conforming goals | Partial | GAP-09 to GAP-11 |
 | 5.4 | Document every implementation defined and implementation specific feature | Partial | See [implementation defined documentation](#implementation-defined-documentation). GAP-64 |
@@ -249,7 +286,7 @@ matching checklist row.
 | 5.5.8 | Extra flags | Done | Only the Part 1 flags and Part 2 `colon_sets_calling_context` exist. `occurs_check` gives `domain_error(prolog_flag, occurs_check)` |
 | 5.5.9 | Extra built-in predicates | Partial | GAP-09, GAP-11 |
 | 5.5.10 | Extra evaluable functors | Done | `cot/1`, `rdiv/2`, `e/0`, `gcd/2`, and 9 others raise `type_error(evaluable, F/N)` |
-| 5.5.11 | Reserved atoms | Partial | GAP-14 |
+| 5.5.11 | Reserved atoms | Done | Strict source and runtime paths reject reserved `$` predicates; trusted implementation helpers remain below that boundary (GAP-14 fixed) |
 | Cor.3 5.5.12 | Extra options; an invalid option gives only an instantiation error or a domain error | Partial | The error conditions are correct for stream, close, read, and write options. GAP-13 |
 
 ### Part 1 clause 6: syntax
@@ -387,9 +424,9 @@ matching checklist row.
 | 7.10.2.8 | Stream positions | Done | |
 | 7.10.2.9 | End of stream | Partial | The states are correct. GAP-64 |
 | 7.10.2.10 | Flushing | Done | |
-| 7.10.2.11 | Open options | Partial | GAP-27 |
+| 7.10.2.11 | Open options | Done | Non-seekable streams reject explicit repositioning (GAP-27 fixed) |
 | 7.10.2.12 | Close options | Done | |
-| 7.10.2.13 | Stream properties | Partial | GAP-22, GAP-24, GAP-27 |
+| 7.10.2.13 | Stream properties | Done | Standard, snapshotted, and non-seekable stream properties are covered (GAP-22, GAP-24, and GAP-27 fixed) |
 | 7.10.3 | Read options; Cor.3 fixes left-to-right order | Done | `f(B, A, _C, B, _, _D, A)` gives the variables `[B, A, _C, _, _D]`, the names `['B'=B, 'A'=A, '_C'=_C, '_D'=_D]`, and the singletons `['_C'=_C, '_D'=_D]` |
 | 7.10.4 | Write options, including the Cor.3 `variable_names/1` | Partial | `variable_names/1` 10/10. GAP-13 |
 | 7.10.5 a–e | Writing variables, numbers, atoms, and `'$VAR'(N)`; Cor.3 a1 writes a named variable unquoted | Partial | GAP-67 |
@@ -403,7 +440,7 @@ matching checklist row.
 | 7.11.2.2 | `debug` | Done | |
 | 7.11.2.3 | `max_arity` | Done | 255 |
 | 7.11.2.4 | `unknown` | Done | |
-| 7.11.2.5 | `double_quotes` | Done | `codes` |
+| 7.11.2.5 | `double_quotes` | Done | `chars`, shared by both modes; explicit ISO-valued overrides remain available |
 | 7.12, 7.12.1 | Errors and their effect | Done | The context is a fresh variable |
 | 7.12.2 a | `instantiation_error` | Done | |
 | 7.12.2 b | `type_error` for each valid type, with the Cor.2 changes and the Cor.3 `float` type | Done | 14/14 |
@@ -463,7 +500,7 @@ matching checklist row.
 | 8.11.2 | `current_output/1` | Done | 2/2 errors |
 | 8.11.3 | `set_input/1` | Done | 6/6 errors |
 | 8.11.4 | `set_output/1` | Done | 5/5 errors |
-| 8.11.5 | `open/4` | Partial | 3/3 examples, 25/28 errors, 10/10 Cor.3 option errors. GAP-26, GAP-27 |
+| 8.11.5 | `open/4` | Done | Examples, option errors, missing-directory permissions, and non-seekable repositioning have focused regressions (GAP-26 and GAP-27 fixed) |
 | 8.11.5.5 | `open/3` | Partial | GAP-26 |
 | 8.11.6 | `close/2`, `close/1` | Done | 11/11 errors, 5/5 Cor.3 option errors |
 | 8.11.7 | `flush_output/1`, `flush_output/0` | Done | 5/5 errors |
@@ -673,7 +710,7 @@ the choice and the probes confirm it.
 | 7.10.1 | Source/sink representation | Done | |
 | 7.10.2.6 | Record-based streams, line ends, final newline, control characters | Done | The page does not say explicitly that line ends are unchanged |
 | 7.10.2.7 | Trailing zero bytes on binary input | Done | |
-| 7.10.2.8 | Which streams can be repositioned | Partial | Disk streams are documented as repositionable, but a FIFO reports `reposition(true)` and cannot be repositioned. GAP-27 |
+| 7.10.2.8 | Which streams can be repositioned | Done | Seekable disk streams are repositionable by default; FIFOs report `reposition(false)` and reject `reposition(true)` (GAP-27 fixed) |
 | 7.10.2.9 | Position terms at and past end of stream | Partial | GAP-64 |
 | 7.10.2.11 | Effect of `reposition(false)`; default `eof_action` | Done | Table 40: GAP-22 |
 | 7.10.2.13 | The `file_name/1` term | Done | The standard streams report their alias as `file_name/1`: GAP-22 |
@@ -686,7 +723,7 @@ the choice and the probes confirm it.
 | 8.17.4 | `halt/1` exit status | Partial | GAP-30 |
 | 9.1.4.1–9.1.4.3 | Float rounding, result function, approximate addition | Partial | GAP-64 |
 | 9.4.1, 9.4.2 | Negative shift counts | Partial | GAP-64 |
-| 5.5.11 | Reserved atoms | Partial | GAP-14 |
+| 5.5.11 | Reserved atoms | Done | The characteristics page reserves `$` helpers and StrictIso rejects user access (GAP-14 fixed) |
 | Clause 3 terms | The page uses the standard's terms | Partial | GAP-65 |
 
 ### Part 2: modules
@@ -695,9 +732,9 @@ the choice and the probes confirm it.
 |---|---|---|---|
 | 4.1 a–c, 4.2, 4.3 | Prepare and execute conforming module text and goals | Partial | GAP-40 to GAP-47 |
 | 4.1 d, 4.5 | Document implementation defined and implementation specific features | Partial | GAP-51, GAP-60, GAP-64 |
-| 4.1 e | The strictly conforming mode rejects implementation specific features | Partial | `module/2`, `use_module/1`, and `meta_predicate/1` are rejected. GAP-41 |
-| 4.4.1 | Text without modules is the body of `user` | Partial | GAP-42 |
-| 4.4.2 | The module `user` | Partial | GAP-41, GAP-42 |
+| 4.1 e | The strictly conforming mode rejects implementation specific features | Done | Compatibility module directives are rejected; standard module text may define and export arbitrary procedure names |
+| 4.4.1 | Text without modules is the body of `user` | Done | Ordinary atom names remain distinct from compiled module procedure keys (GAP-42 fixed) |
+| 4.4.2 | The module `user` | Done | User procedures preserve arbitrary atom names; StrictIso publishes no unqualified export aliases (GAP-41 and GAP-42 fixed) |
 | 4.5.1 | Dynamic modules | Optional | Not provided |
 | 4.5.2 | Inaccessible procedures | Optional | Not provided: every procedure is reachable by qualification |
 | 5.1 | Module text | Done | |
@@ -710,7 +747,7 @@ the choice and the probes confirm it.
 | 6.2.2 | Accessibility and unique visible procedures | Partial | GAP-43, GAP-49 |
 | 6.2.3 | Module interface | Done | |
 | 6.2.4.1 | `module/1` | Done | |
-| 6.2.4.2 | `export/1` | Partial | GAP-40, GAP-58 |
+| 6.2.4.2 | `export/1` | Done | Exports name locally defined, non-predefined procedures; imported procedures require reexport (GAP-40 and GAP-58 fixed) |
 | 6.2.4.3 | `reexport/2` | Done | |
 | 6.2.4.4 | `reexport/1` | Done | |
 | 6.2.4.5 | `metapredicate/1` | Done | |
@@ -725,7 +762,7 @@ the choice and the probes confirm it.
 | 6.2.5.4 | `end_body/1` and reader state across bodies | Done | Accumulation during preparation conforms; the run-time effect is GAP-51 |
 | 6.2.6 | Clauses in bodies | Partial | GAP-40 |
 | 6.2.6.1 | Examples | Partial | 4/4 once the non-ISO names are renamed. GAP-40 |
-| 6.3 | The complete database | Partial | GAP-42 |
+| 6.3 | The complete database | Done | Module procedure keys are injective and separate from user atom text (GAP-42 fixed) |
 | 6.3.1, 6.3.2 | Visible database | Partial | GAP-41 |
 | 6.4 | `:` sets the calling context | Partial | GAP-44, GAP-45 |
 | 6.4.1 | Built-in metapredicates | Partial | GAP-45, GAP-48, GAP-57 |
@@ -742,7 +779,7 @@ the choice and the probes confirm it.
 | 6.6.4 | Clause selection and unknown procedures | Partial | GAP-60 |
 | 6.6.5, 6.6.6 | Backtracking; procedures run in their defining module | Partial | GAP-43 |
 | 6.6.7 | Built-ins reach the calling context | Partial | GAP-45, GAP-48 |
-| 6.7.1 | `call/1` | Partial | GAP-44, GAP-59 |
+| 6.7.1 | `call/1` | Done | Qualified calls set context and report whole source-goal callable errors before side effects (GAP-44 and GAP-59 fixed) |
 | 6.7.2 | `catch/3` | Partial | GAP-45 |
 | 6.7.3 | `throw/1` | Done | |
 | 6.8 | Predicate properties | Partial | GAP-55, GAP-56, GAP-57 |
@@ -750,19 +787,19 @@ the choice and the probes confirm it.
 | 6.10.1 | Additional error types, domains, and permissions | Done | |
 | 7.2.1 | `current_module/1` | Done | 2/2 examples |
 | 7.2.2 | `predicate_property/2` | Partial | 6/6 examples, 5/5 errors. GAP-55, GAP-56, GAP-57 |
-| 7.3.1 | `clause/2` | Partial | 9/9 examples in a module context. GAP-48, GAP-49, GAP-52, GAP-53 |
-| 7.3.2 | `current_predicate/1` | Partial | 4/4 examples. GAP-20, GAP-42 |
-| 7.4.1 | `asserta/1` | Partial | 6/7 examples. GAP-47, GAP-49, GAP-52, GAP-53, GAP-54 |
-| 7.4.2 | `assertz/1` | Partial | GAP-49, GAP-54 |
-| 7.4.3 | `retract/1` | Partial | 4/5 examples. GAP-49, GAP-52, GAP-53, GAP-54 |
-| 7.4.4 | `abolish/1` | Partial | 3/3 examples, 11/12 errors. GAP-49, GAP-53, GAP-54 |
+| 7.3.1 | `clause/2` | Done | Module visibility, permissions, and variable-head errors have focused regressions (GAP-48, GAP-49, GAP-52, and GAP-53 fixed) |
+| 7.3.2 | `current_predicate/1` | Done | Reflection uses visible source indicators and exposes no compiled module keys (GAP-20 and GAP-42 fixed) |
+| 7.4.1 | `asserta/1` | Done | Calling context, imported/static permissions, variable heads, and source culprits are covered (GAP-47, GAP-49, and GAP-52 to GAP-54 fixed) |
+| 7.4.2 | `assertz/1` | Done | Imported/static permissions and source culprits are covered (GAP-49 and GAP-54 fixed) |
+| 7.4.3 | `retract/1` | Done | Calling context, permissions, variable heads, and source culprits are covered (GAP-49 and GAP-52 to GAP-54 fixed) |
+| 7.4.4 | `abolish/1` | Done | Imported/static permissions and source culprits are covered (GAP-49, GAP-53, and GAP-54 fixed) |
 
 ### Part 3: grammar rules
 
 | Ref | Requirement | Status | Evidence / notes |
 |---|---|---|---|
 | 5.1 | Part 1 conformance applies to grammar rules | Partial | GAP-64 |
-| 5.5.13 | Extra grammar controls are non-terminals in the strictly conforming mode | Partial | `*->` gives `existence_error(procedure, (*->)/4)`. GAP-71 |
+| 5.5.13 | Extra grammar controls are non-terminals in the strictly conforming mode | Done | Soft cut and `:` follow literal non-terminal expansion in StrictIso on static and runtime paths; Modern documents them as extensions (GAP-71 fixed) |
 | 6.1.2, 6.2.1.1 | Prolog text may contain grammar rules | Done | |
 | 6.2.1.2, 6.2.1.3 | Grammar rule terms | Done | `--> a.` is a syntax error |
 | 6.3.4.3 | <code>op(1105, xfy, '&#124;')</code> is predefined | Done | |

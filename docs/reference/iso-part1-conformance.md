@@ -1,8 +1,9 @@
 # ISO/IEC 13211-1 conformance
 
-DotProlog's `StrictIso` language mode targets ISO/IEC 13211-1:1995 and Technical Corrigenda
-1:2007, 2:2012, and 3:2017. Support is partial; this ledger records tested behavior and does not
-declare complete Part 1 conformance. Parts 2 and 3 have separate evidence ledgers.
+DotProlog aims to conform to ISO/IEC 13211-1:1995 and Technical Corrigenda
+1:2007, 2:2012, and 3:2017. This ledger records tested behavior and remaining gaps; the goal is
+not a declaration that Part 1 conformance is already complete. Parts 2 and 3 have separate evidence
+ledgers.
 
 This page is an original traceability summary. It deliberately paraphrases the requirements and
 does not reproduce the licensed standard. The authoritative text remains the ISO publication.
@@ -102,10 +103,10 @@ certification or proof of correctness for every program and platform.
 | 5.1 processor preparation | Conforming source is prepared through the same reader and semantic loader in every execution path | R/I/C/CB/BC/A |
 | 5.1 processor execution | Prepared goals preserve success, failure, bindings, solution order, errors, and side effects | R/D/I/C/CB/BC/A |
 | 5.1 rejection | Invalid source and read terms produce source diagnostics or catchable syntax errors | R/D/I/A |
-| 5.1 strict mode | `StrictIso` rejects known predefined implementation-specific features in source, meta-calls, assertions, host bindings, generated code, and NativeAOT | R/C/CB/BC/A |
+| 5.1 strict mode | `StrictIso` rejects implementation-specific syntax, directives, flags, options, controls, and reserved internal predicates; unreplaced extension predicate names follow `unknown`, while conforming user definitions remain valid | R/C/CB/BC/A |
 | 5.2 conforming text | Standard syntax and documented implementation-defined features are accepted | R/D/I/C/A |
 | 5.3 conforming goals | Standard controls and predicates execute under the Part 1 contract | R/D/I/C/CB/BC/A |
-| 5.4 documentation | Numeric, text, stream, error, flag, and ordering behavior is documented in the characteristics reference; outstanding items are tracked in GAP-64 | P |
+| 5.4 documentation | Numeric, text, stream, error, flag, and ordering behavior is documented in the characteristics reference | P |
 | 5.5.1 syntax extensions | Extended syntax cannot change the meaning of a Part 1 term in `StrictIso` | R/I/C/A |
 | 5.5.2 operator extensions | The ISO operator table and `op/3` restrictions take precedence over extended operators | R/D/I/A |
 | 5.5.3 character conversion | Program-owned conversion is gated by the ISO flag and applied before unquoted lexical classification | R/D/I/C/A |
@@ -116,7 +117,7 @@ certification or proof of correctness for every program and platform.
 | 5.5.8 flag extensions | Only the nine Part 1 flags and the Part 2 `colon_sets_calling_context` flag enumerate; extension settings are not exposed as ISO flags | R/D/I/A |
 | 5.5.9 predicate extensions | User predicates may use arbitrary names, while predefined extensions are excluded by strict mode | R/C/A |
 | 5.5.10 evaluable extensions | Only Part 1 evaluable functors are admitted by strict arithmetic evaluation | R/D/I/C/A |
-| 5.5.11 reserved atoms | Error, option, mode, and flag atoms keep their standardized meanings | R/D/I/A |
+| 5.5.11 reserved atoms | Error, option, mode, and flag atoms keep their standardized meanings; StrictIso rejects user access to reserved `$` implementation predicates | R/D/I/A |
 | Cor.3 5.5.12 options | Option names, rightmost precedence, list validation, and unknown-option errors share one contract | R/D/C/A |
 | 6.1 notation | Concrete tokens lower to the specified abstract term forms | R/D/I |
 | 6.2 Prolog text | Directives, clauses, and ordinary data are distinguished before semantic preparation | R/I/C/A |
@@ -138,7 +139,7 @@ certification or proof of correctness for every program and platform.
 | 6.4.7 back quoted strings | A back quoted string is a token with no term, so `StrictIso` reports a syntax error; `Modern` reads it as an atom; delimiters, escapes, and continuations are covered | R/D/I/A/P |
 | 6.4.8 other tokens | punctuation, end token, and Corrigendum 2 bar-token behavior are covered | R/D/I |
 | 6.5 character set | Required characters and the documented Unicode extension classes are recognized explicitly | R/D/I/P |
-| 6.6 collating sequence | Character codes and atom ordering follow the documented per-mode policy: code points in `Modern`, UTF-16 code units in `StrictIso` | R/D/I/P |
+| 6.6 collating sequence | Character codes and atom ordering use the shared Unicode code-point model in both modes | R/D/I/P |
 
 ## Clause 7 language concepts and semantics
 

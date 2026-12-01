@@ -11,20 +11,19 @@ SWI behavior feature by feature, as recorded in the
 ## Text representation is a separate choice
 
 Modern starts `double_quotes` at `chars`, so `"abc"` is a list of one-character atoms:
-`[a,b,c]`. This lets grammar terminals and ordinary list processing work on the same character
-representation. StrictIso starts it at `codes`, producing `[97,98,99]`. The ISO standard leaves
-the initial value implementation-defined, so a character-list default alone does not imply a
-nonstandard language.
+`[a,b,c]`. StrictIso starts with the same implementation-defined value: selecting the strictly
+conforming profile rejects implementation-specific features, but does not select another processor
+characteristic. A program that prefers code lists can explicitly select `codes` in either mode,
+producing `[97,98,99]`.
 
 The flag can also select an atom, or a distinct string term outside strict mode. These are
 different term kinds, not interchangeable labels for the same value. In particular, string
 predicates are not aliases for atom predicates. Strings are interned for the program's lifetime,
 so a long-running host that creates unbounded distinct strings must account for their storage.
 
-What a character is also differs by mode. Modern counts Unicode code points, as SWI-Prolog does,
-so an emoji is one character wherever text is measured, split, read, or sorted. StrictIso keeps the
-UTF-16 code units .NET stores, which ISO permits and which earlier DotProlog releases used in every
-mode.
+Both modes count Unicode code points, so an emoji is one character wherever text is measured,
+split, read, or sorted. .NET storage and diagnostic source coordinates remain UTF-16; they do not
+change the Prolog character model.
 
 ## Some text reads differently
 

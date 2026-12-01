@@ -24,17 +24,17 @@ required ISO behavior. Known deviations are recorded in the [conformance tracker
 | 4.4, 6.2.1 module `user` | Unbracketed text is prepared as `user`; an explicit interface may precede its bodies | M/P |
 | 5.1, 6.2.3–6.2.5 module text | Interfaces and multiple bodies are bracketed, paired, ordered per module, non-contiguous, and nestable only through `user` | M/C/A |
 | 5.2.1 module syntax | `:/2` is predefined at priority 600 and module-local operator tables govern reading and writing | M/P |
-| 6.2.4 interface directives | `export/1`, `reexport/1,2`, `metapredicate/1`, `op/3`, `char_conversion/2`, and `set_prolog_flag/2` prepare body state without changing subsequent interface parsing | M/C/A |
+| 6.2.4 interface directives | `export/1`, `reexport/1,2`, `metapredicate/1`, `op/3`, `char_conversion/2`, and `set_prolog_flag/2` prepare body state without changing subsequent interface parsing; direct exports require local definitions rather than imports | M/C/A |
 | 6.2.5 body directives | `import/1,2` implement whole and selective import; body reader state accumulates across bodies | M/C |
 | 6.2.6 clauses | Heads belong to their body module; imported definitions and predefined heads are rejected | M |
-| 6.3 visible database | Local definitions, imports, and transitive re-exports resolve without ambiguous visible predicates | M/C |
+| 6.3 visible database | Local definitions, imports, and transitive re-exports resolve without ambiguous visible predicates; encoded procedure keys do not collide with colon-bearing user atoms | M/C |
 | 6.4 calling context | Static and runtime qualification propagates through meta-arguments and control constructs | M/C/A |
 | 6.4.2 context-sensitive built-ins | Operators, conversion, flags, term input/output, reflection, and database operations use module state | M/C/A |
 | 6.5 term/clause conversion | Static and dynamic module clauses retain inspectable terms with shared variables and source-level bodies | M/C |
 | 6.6–6.7 execution | Qualified calls select the qualifying module; missing modules and procedures carry qualified ISO errors | M/A |
 | 6.8 predicate properties | Static/dynamic, public/private, built-in, multifile, exported, metapredicate, imported-from, and defined-in properties are accepted | M/C |
 | 6.9.1 flag | `colon_sets_calling_context` is fixed to `true` | M/P |
-| 6.10 module errors | Module existence, implicit access/modification, property domain, and qualification type errors are catchable `error/2` terms | M |
+| 6.10 module errors | Module existence, implicit access/modification, property domain, and qualification type errors are catchable `error/2` terms with source-level culprits | M |
 | 7.2 module predicates | `current_module/1` and `predicate_property/2` enumerate the prepared module database | M/C |
 | 7.3 retrieval | Module-aware `clause/2` and `current_predicate/1` use the visible database and preserve re-execution | M/C |
 | 7.4 modification | `asserta/1`, `assertz/1`, `retract/1`, and `abolish/1` target the defining module and reject implicit imported modification | M/C/A |
@@ -42,8 +42,8 @@ required ISO behavior. Known deviations are recorded in the [conformance tracker
 Part 2 permits optional inaccessible-procedure and dynamic-module extensions. DotProlog implements
 neither: every ISO-module procedure is reachable by explicit qualification, and modules are created
 by preparing interfaces rather than by a runtime module-creation predicate. Filesystem loading is an
-extension. The plain-name alias assigned to the first free export is not: it changes the result of
-conforming goals (GAP-41 in the [ISO conformance tracker](iso-conformance-tracker.md)).
+extension. Modern's plain-name alias assigned to the first free export remains a documented
+modification (CHG-07); StrictIso has no alias and therefore preserves the Part 2 visibility rules.
 
 ## Part 3 definite clause grammars
 
@@ -64,7 +64,8 @@ DotProlog selects both implementation-defined sequence checks for `phrase/2`, pr
 `type_error(list, Sequence)` when no list instance exists. `phrase/3` selects the permitted
 unchecked option for its second and third arguments, while remaining steadfast in the third.
 An invalid semicontext is rejected during source preparation. Modern mode additionally recognizes
-soft cut as a grammar control extension; StrictIso treats it as an ordinary nonterminal.
+soft cut and module-qualified non-terminals as grammar control extensions; StrictIso treats both as
+ordinary non-terminals on static and runtime `phrase/2,3` paths.
 
 The [ISO standards review](iso-part1-conformance.md#iso-standards-review) records the
 interface-reader and runtime grammar defects found in the local PDFs and their regression paths.

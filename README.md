@@ -321,7 +321,7 @@ A program runs in one of two modes, fixed when its engine is created:
 | Mode | Surface | `"abc"` reads as | A character is |
 |---|---|---|---|
 | `modern` (default) | ISO Parts 1–3 plus the documented extensions and a few documented modifications, SWI-Prolog-aligned | `[a,b,c]` | a Unicode code point |
-| `strict-iso` | Only the ISO/IEC 13211 Parts 1–3 surface | `[97,98,99]` | a UTF-16 code unit |
+| `strict-iso` | Only the ISO/IEC 13211 Parts 1–3 surface, with the same implementation-defined defaults | `[a,b,c]` | a Unicode code point |
 
 ```prolog
 ?- "abc" = [L|Ls].
@@ -567,8 +567,10 @@ reaches it, while normal control flow can leave it unevaluated.
 `call/2..8` checks the arity of the resulting goal; arity 255 is supported and 256 raises the
 catchable `representation_error(max_arity)`.
 
-DotProlog's `StrictIso` mode provides partial support for ISO/IEC 13211-1:1995 with Technical
-Corrigenda 1–3, ISO/IEC 13211-2:2000 modules, and ISO/IEC TS 13211-3:2025 definite clause grammars.
+DotProlog aims to conform to ISO/IEC 13211-1:1995 with Technical Corrigenda 1–3,
+ISO/IEC 13211-2:2000 modules, and ISO/IEC TS 13211-3:2025 definite clause grammars. `StrictIso`
+is the opt-in conformance profile; current support remains partial and the goal is not a claim of
+completed conformance.
 The pinned independent Logtalk inventory has 759 executable cases and four audit-only declarations.
 Managed consulted and generated-C# gates, both cross-path directions, the generated NativeAOT
 matrix, and the standalone consulted NativeAOT gate exercise the executable subset. The four
