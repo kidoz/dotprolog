@@ -124,190 +124,180 @@ internal sealed class DcgTranslator
     {
         goal = element;
 
-        switch (element)
+        // The right-hand side of a sequence, a choice, or a condition continues the body. It is
+        // followed by this loop rather than by a recursive call, so a body of any length costs a
+        // bounded number of frames. What each link contributes is closed over the links after it.
+        Stack<(string Name, SyntaxTerm First, SourceSpan Span)> links = new();
+        var follows = true;
+
+        while (follows)
         {
-            // A variable non-terminal is only known at run time, so it goes through phrase/3.
-            case VariableTerm:
-                goal = new CompoundTerm("phrase", [element, start, end], element.Span);
-                return true;
+            follows = false;
 
-            case StringTerm text:
-                return TryTranslateBody(TermNormalizer.Normalize(text, codePoints: true), start, end, out goal);
-
-            // A string literal in a grammar body matches its code list even when double_quotes
-            // is string — SWI-Prolog 10's probed behavior.
-            case StringValueTerm text:
-                return TryTranslateBody(
-                    TermNormalizer.Normalize(new StringTerm(text.Value, text.Span), codePoints: true),
-                    start,
-                    end,
-                    out goal
-                );
-
-            case AtomTerm { Name: "[]" }:
-                goal = Unify(start, end, element.Span);
-                return true;
-
-            case AtomTerm { Name: "!" }:
-                goal = Conjunction(element, Unify(start, end, element.Span), element.Span);
-                return true;
-
-            case CompoundTerm { Name: "{}", Arity: 1 } braced:
-                goal = Conjunction(braced.Arguments[0], Unify(start, end, element.Span), element.Span);
-                return true;
-
-            case CompoundTerm { Name: ".", Arity: 2 }:
-                return TryTranslateTerminals(element, start, end, out goal);
-
-            case CompoundTerm { Name: ",", Arity: 2 } conjunction:
+            switch (element)
             {
-                var middle = NewVariable(element.Span);
-                if (
-                    !TryTranslateBody(conjunction.Arguments[0], start, middle, out var first)
-                    || !TryTranslateBody(conjunction.Arguments[1], middle, end, out var second)
-                )
+                // A variable non-terminal is only known at run time, so it goes through phrase/3.
+                case VariableTerm:
+                    goal = new CompoundTerm("phrase", [element, start, end], element.Span);
+                    break;
+
+                case StringTerm text:
+                    element = TermNormalizer.Normalize(text, codePoints: true);
+                    follows = true;
+                    break;
+
+                // A string literal in a grammar body matches its code list even when double_quotes
+                // is string — SWI-Prolog 10's probed behavior.
+                case StringValueTerm text:
+                    element = TermNormalizer.Normalize(new StringTerm(text.Value, text.Span), codePoints: true);
+                    follows = true;
+                    break;
+
+                case AtomTerm { Name: "[]" }:
+                    goal = Unify(start, end, element.Span);
+                    break;
+
+                case AtomTerm { Name: "!" }:
+                    goal = Conjunction(element, Unify(start, end, element.Span), element.Span);
+                    break;
+
+                case CompoundTerm { Name: "{}", Arity: 1 } braced:
+                    goal = Conjunction(braced.Arguments[0], Unify(start, end, element.Span), element.Span);
+                    break;
+
+                case CompoundTerm { Name: ".", Arity: 2 }:
+                    if (!TryTranslateTerminals(element, start, end, out goal))
+                    {
+                        return false;
+                    }
+
+                    break;
+
+                case CompoundTerm { Name: ",", Arity: 2 } conjunction:
                 {
-                    return false;
+                    var middle = NewVariable(element.Span);
+                    if (!TryTranslateBody(conjunction.Arguments[0], start, middle, out var first))
+                    {
+                        return false;
+                    }
+
+                    links.Push((",", first, element.Span));
+                    (element, start) = (conjunction.Arguments[1], middle);
+                    follows = true;
+                    break;
                 }
 
-                goal = Conjunction(first, second, element.Span);
-                return true;
+                case CompoundTerm
+                {
+                    Name: ";",
+                    Arity: 2,
+                    Arguments: [CompoundTerm { Name: "*->", Arity: 2 } softIfThen, SyntaxTerm alternative],
+                } when !_strictIso:
+                {
+                    var middle = NewVariable(element.Span);
+                    if (
+                        !TryTranslateBody(softIfThen.Arguments[0], start, middle, out var condition)
+                        || !TryTranslateBody(softIfThen.Arguments[1], middle, end, out var then)
+                    )
+                    {
+                        return false;
+                    }
+
+                    // Both branches of the disjunction consume the same input.
+                    links.Push((";", new CompoundTerm("*->", [condition, then], element.Span), element.Span));
+                    element = alternative;
+                    follows = true;
+                    break;
+                }
+
+                // Both branches of a disjunction consume the same input and leave the same remainder.
+                case CompoundTerm { Name: ";" or "|", Arity: 2 } alternatives:
+                {
+                    if (!TryTranslateBody(alternatives.Arguments[0], start, end, out var left))
+                    {
+                        return false;
+                    }
+
+                    links.Push((";", left, element.Span));
+                    element = alternatives.Arguments[1];
+                    follows = true;
+                    break;
+                }
+
+                case CompoundTerm { Name: "->", Arity: 2 } ifThen:
+                {
+                    var middle = NewVariable(element.Span);
+                    if (!TryTranslateBody(ifThen.Arguments[0], start, middle, out var condition))
+                    {
+                        return false;
+                    }
+
+                    links.Push(("->", condition, element.Span));
+                    (element, start) = (ifThen.Arguments[1], middle);
+                    follows = true;
+                    break;
+                }
+
+                case CompoundTerm { Name: "*->", Arity: 2 } softIfThen when !_strictIso:
+                {
+                    var middle = NewVariable(element.Span);
+                    if (!TryTranslateBody(softIfThen.Arguments[0], start, middle, out var condition))
+                    {
+                        return false;
+                    }
+
+                    links.Push(("*->", condition, element.Span));
+                    (element, start) = (softIfThen.Arguments[1], middle);
+                    follows = true;
+                    break;
+                }
+
+                // Negation consumes nothing, whether or not the goal inside it would have.
+                case CompoundTerm { Name: "\\+", Arity: 1 } negation:
+                {
+                    if (!TryTranslateBody(negation.Arguments[0], start, NewVariable(element.Span), out var inner))
+                    {
+                        return false;
+                    }
+
+                    goal = Conjunction(
+                        new CompoundTerm("\\+", [inner], element.Span),
+                        Unify(start, end, element.Span),
+                        element.Span
+                    );
+                    break;
+                }
+
+                case CompoundTerm { Name: "call", Arity: 1 } call:
+                    goal = new CompoundTerm("call", [.. call.Arguments, start, end], element.Span);
+                    break;
+
+                case CompoundTerm { Name: "phrase", Arity: 1 } phrase:
+                    goal = new CompoundTerm("phrase", [.. phrase.Arguments, start, end], element.Span);
+                    break;
+
+                case CompoundTerm { Name: ":", Arity: 2 } qualified when !_strictIso:
+                    links.Push((":", qualified.Arguments[0], element.Span));
+                    element = qualified.Arguments[1];
+                    follows = true;
+                    break;
+
+                case AtomTerm
+                or CompoundTerm:
+                    goal = AddArguments(element, start, end);
+                    break;
+
+                default:
+                    Report(element, "A grammar rule body may not contain a number.");
+                    return false;
             }
-
-            case CompoundTerm
-            {
-                Name: ";",
-                Arity: 2,
-                Arguments: [CompoundTerm { Name: "*->", Arity: 2 } softIfThen, SyntaxTerm alternative],
-            } when !_strictIso:
-                return TryTranslateSoftIf(
-                    softIfThen.Arguments[0],
-                    softIfThen.Arguments[1],
-                    alternative,
-                    start,
-                    end,
-                    element.Span,
-                    out goal
-                );
-
-            // Both branches of a disjunction consume the same input and leave the same remainder.
-            case CompoundTerm { Name: ";", Arity: 2 }
-            or CompoundTerm { Name: "|", Arity: 2 }:
-            {
-                var alternatives = (CompoundTerm)element;
-                if (
-                    !TryTranslateBody(alternatives.Arguments[0], start, end, out var left)
-                    || !TryTranslateBody(alternatives.Arguments[1], start, end, out var right)
-                )
-                {
-                    return false;
-                }
-
-                goal = new CompoundTerm(";", [left, right], element.Span);
-                return true;
-            }
-
-            case CompoundTerm { Name: "->", Arity: 2 } ifThen:
-            {
-                var middle = NewVariable(element.Span);
-                if (
-                    !TryTranslateBody(ifThen.Arguments[0], start, middle, out var condition)
-                    || !TryTranslateBody(ifThen.Arguments[1], middle, end, out var then)
-                )
-                {
-                    return false;
-                }
-
-                goal = new CompoundTerm("->", [condition, then], element.Span);
-                return true;
-            }
-
-            case CompoundTerm { Name: "*->", Arity: 2 } softIfThen when !_strictIso:
-                return TryTranslateSoftIf(
-                    softIfThen.Arguments[0],
-                    softIfThen.Arguments[1],
-                    alternative: null,
-                    start,
-                    end,
-                    element.Span,
-                    out goal
-                );
-
-            // Negation consumes nothing, whether or not the goal inside it would have.
-            case CompoundTerm { Name: "\\+", Arity: 1 } negation:
-            {
-                if (!TryTranslateBody(negation.Arguments[0], start, NewVariable(element.Span), out var inner))
-                {
-                    return false;
-                }
-
-                goal = Conjunction(new CompoundTerm("\\+", [inner], element.Span), Unify(start, end, element.Span), element.Span);
-
-                return true;
-            }
-
-            case CompoundTerm { Name: "call", Arity: 1 } call:
-                goal = new CompoundTerm("call", [.. call.Arguments, start, end], element.Span);
-                return true;
-
-            case CompoundTerm { Name: "phrase", Arity: 1 } phrase:
-                goal = new CompoundTerm("phrase", [.. phrase.Arguments, start, end], element.Span);
-                return true;
-
-            case CompoundTerm { Name: ":", Arity: 2 } qualified when !_strictIso:
-                if (!TryTranslateBody(qualified.Arguments[1], start, end, out var qualifiedBody))
-                {
-                    return false;
-                }
-
-                goal = new CompoundTerm(":", [qualified.Arguments[0], qualifiedBody], element.Span);
-                return true;
-
-            case AtomTerm
-            or CompoundTerm:
-                goal = AddArguments(element, start, end);
-                return true;
-
-            default:
-                Report(element, "A grammar rule body may not contain a number.");
-                return false;
-        }
-    }
-
-    private bool TryTranslateSoftIf(
-        SyntaxTerm conditionBody,
-        SyntaxTerm thenBody,
-        SyntaxTerm? alternative,
-        SyntaxTerm start,
-        SyntaxTerm end,
-        SourceSpan span,
-        out SyntaxTerm goal
-    )
-    {
-        var middle = NewVariable(span);
-        if (
-            !TryTranslateBody(conditionBody, start, middle, out var condition)
-            || !TryTranslateBody(thenBody, middle, end, out var then)
-        )
-        {
-            goal = conditionBody;
-            return false;
-        }
-
-        var soft = new CompoundTerm("*->", [condition, then], span);
-        if (alternative is null)
-        {
-            goal = soft;
-            return true;
         }
 
-        if (!TryTranslateBody(alternative, start, end, out var otherwise))
+        while (links.TryPop(out var link))
         {
-            goal = alternative;
-            return false;
+            goal = new CompoundTerm(link.Name, [link.First, goal], link.Span);
         }
 
-        goal = new CompoundTerm(";", [soft, otherwise], span);
         return true;
     }
 

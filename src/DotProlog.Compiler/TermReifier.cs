@@ -207,6 +207,10 @@ internal static class TermReifier
     /// Builds a heap term from a <see cref="SyntaxTerm"/>, sharing a cell per variable name and
     /// optionally recording every distinct variable in first-occurrence order.
     /// </summary>
+    /// <remarks>
+    /// The walk is iterative. Source may hold a list or a chain of goals of any length, and the
+    /// same conversion runs over a term a running program builds.
+    /// </remarks>
     internal static Cell ToHeap(
         Machine machine,
         SyntaxTerm term,
@@ -214,67 +218,108 @@ internal static class TermReifier
         List<Cell>? variableOrder = null
     )
     {
-        switch (term)
+        List<ToHeapWork> work = [new(term, false)];
+        List<Cell> results = [];
+
+        while (work.Count > 0)
         {
-            case VariableTerm variable:
+            var current = work[^1];
+            work.RemoveAt(work.Count - 1);
+
+            if (current.Leaving)
             {
-                // '_' never shares, so each occurrence gets its own cell.
-                if (variable.IsAnonymous)
-                {
-                    var anonymous = machine.CreateVariable();
-                    variableOrder?.Add(anonymous);
-                    return anonymous;
-                }
-
-                if (!variables.TryGetValue(variable.Name, out var cell))
-                {
-                    cell = machine.CreateVariable();
-                    variables[variable.Name] = cell;
-                    variableOrder?.Add(cell);
-                }
-
-                return cell;
-            }
-
-            case AtomTerm atom:
-                return Cell.Atom(machine.Symbols.InternAtom(atom.Name));
-
-            case IntegerTerm integer when Cell.FitsInteger(integer.Value):
-                return Cell.Integer60(integer.Value);
-
-            case IntegerTerm integer:
-                return Cell.Big(machine.Symbols.InternBig(integer.Value));
-
-            case BigIntegerTerm big:
-                return Cell.Big(machine.Symbols.InternBig(big.Value));
-
-            case RationalTerm rational:
-                return ArithmeticEvaluator.ToCell(machine, PrologNumber.FromRational(rational.Numerator, rational.Denominator));
-
-            case FloatTerm number:
-                return Cell.Float(machine.Symbols.InternFloat(number.Value));
-
-            case StringValueTerm text:
-                return Cell.String(machine.Symbols.InternAtom(text.Value));
-
-            case CompoundTerm compound:
-            {
-                if (compound.Arity >= Machine.ArgumentRegisterCount)
-                {
-                    throw PrologErrors.Representation(machine, "max_arity");
-                }
-
+                var compound = (CompoundTerm)current.Term;
                 var arguments = new Cell[compound.Arity];
+                var first = results.Count - compound.Arity;
                 for (var i = 0; i < compound.Arity; i++)
                 {
-                    arguments[i] = ToHeap(machine, compound.Arguments[i], variables, variableOrder);
+                    arguments[i] = results[first + i];
                 }
 
-                return machine.CreateStructure(machine.Symbols.InternFunctor(compound.Name, compound.Arity), arguments);
+                results.RemoveRange(first, compound.Arity);
+                results.Add(machine.CreateStructure(machine.Symbols.InternFunctor(compound.Name, compound.Arity), arguments));
+                continue;
             }
 
-            default:
-                throw new PrologException($"type_error(callable, {term.GetType().Name})");
+            switch (current.Term)
+            {
+                case VariableTerm variable:
+                {
+                    // '_' never shares, so each occurrence gets its own cell.
+                    if (variable.IsAnonymous)
+                    {
+                        var anonymous = machine.CreateVariable();
+                        variableOrder?.Add(anonymous);
+                        results.Add(anonymous);
+                        break;
+                    }
+
+                    if (!variables.TryGetValue(variable.Name, out var cell))
+                    {
+                        cell = machine.CreateVariable();
+                        variables[variable.Name] = cell;
+                        variableOrder?.Add(cell);
+                    }
+
+                    results.Add(cell);
+                    break;
+                }
+
+                case AtomTerm atom:
+                    results.Add(Cell.Atom(machine.Symbols.InternAtom(atom.Name)));
+                    break;
+
+                case IntegerTerm integer when Cell.FitsInteger(integer.Value):
+                    results.Add(Cell.Integer60(integer.Value));
+                    break;
+
+                case IntegerTerm integer:
+                    results.Add(Cell.Big(machine.Symbols.InternBig(integer.Value)));
+                    break;
+
+                case BigIntegerTerm big:
+                    results.Add(Cell.Big(machine.Symbols.InternBig(big.Value)));
+                    break;
+
+                case RationalTerm rational:
+                    results.Add(
+                        ArithmeticEvaluator.ToCell(machine, PrologNumber.FromRational(rational.Numerator, rational.Denominator))
+                    );
+                    break;
+
+                case FloatTerm number:
+                    results.Add(Cell.Float(machine.Symbols.InternFloat(number.Value)));
+                    break;
+
+                case StringValueTerm text:
+                    results.Add(Cell.String(machine.Symbols.InternAtom(text.Value)));
+                    break;
+
+                case CompoundTerm compound:
+                {
+                    if (compound.Arity >= Machine.ArgumentRegisterCount)
+                    {
+                        throw PrologErrors.Representation(machine, "max_arity");
+                    }
+
+                    // Arguments are visited first to last, so a variable keeps the first position
+                    // it occurs at, and the compound is assembled once they are all built.
+                    work.Add(new ToHeapWork(compound, true));
+                    for (var i = compound.Arity - 1; i >= 0; i--)
+                    {
+                        work.Add(new ToHeapWork(compound.Arguments[i], false));
+                    }
+
+                    break;
+                }
+
+                default:
+                    throw new PrologException($"type_error(callable, {current.Term.GetType().Name})");
+            }
         }
+
+        return results[^1];
     }
+
+    private readonly record struct ToHeapWork(SyntaxTerm Term, bool Leaving);
 }

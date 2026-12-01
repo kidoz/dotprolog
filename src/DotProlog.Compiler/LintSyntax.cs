@@ -30,35 +30,35 @@ internal static class LintSyntax
         }
     }
 
+    // The spine is followed by a work stack rather than by nested enumerators, because a
+    // declaration may name any number of predicates.
     internal static IEnumerable<SyntaxTerm> SequenceItems(SyntaxTerm term)
     {
-        switch (term)
+        Stack<SyntaxTerm> pending = new();
+        pending.Push(term);
+
+        while (pending.TryPop(out var current))
         {
-            case CompoundTerm { Name: ",", Arity: 2 } sequence:
-                foreach (var item in SequenceItems(sequence.Arguments[0]))
-                {
-                    yield return item;
-                }
+            switch (current)
+            {
+                case CompoundTerm { Name: ",", Arity: 2 } sequence:
+                    // Later items are pushed first, so the sequence still yields left to right.
+                    pending.Push(sequence.Arguments[1]);
+                    pending.Push(sequence.Arguments[0]);
+                    break;
 
-                foreach (var item in SequenceItems(sequence.Arguments[1]))
-                {
-                    yield return item;
-                }
+                case CompoundTerm { Name: ".", Arity: 2 } cons:
+                    yield return cons.Arguments[0];
+                    pending.Push(cons.Arguments[1]);
+                    break;
 
-                break;
-            case CompoundTerm { Name: ".", Arity: 2 } cons:
-                yield return cons.Arguments[0];
-                foreach (var item in SequenceItems(cons.Arguments[1]))
-                {
-                    yield return item;
-                }
+                case AtomTerm { Name: "[]" }:
+                    break;
 
-                break;
-            case AtomTerm { Name: "[]" }:
-                break;
-            default:
-                yield return term;
-                break;
+                default:
+                    yield return current;
+                    break;
+            }
         }
     }
 
@@ -138,63 +138,84 @@ internal static class LintSyntax
         return text.ToString();
     }
 
+    // A compound is opened as it is met and closed once its arguments are written, so the work
+    // stack alternates between arguments and the punctuation that follows them. Terms are met in
+    // the same order as a recursive walk would meet them, which keeps variable numbering stable.
     private static void AppendCanonical(SyntaxTerm term, Dictionary<string, int> variables, ref int next, StringBuilder text)
     {
-        switch (term)
+        Stack<Piece> pending = new();
+        pending.Push(new Piece(term));
+
+        while (pending.TryPop(out var current))
         {
-            case VariableTerm variable:
-                if (variable.IsAnonymous)
-                {
-                    text.Append('?').Append(next++);
-                }
-                else
-                {
-                    if (!variables.TryGetValue(variable.Name, out var id))
+            if (current.Term is null)
+            {
+                text.Append(current.Punctuation);
+                continue;
+            }
+
+            switch (current.Term)
+            {
+                case VariableTerm variable:
+                    if (variable.IsAnonymous)
                     {
-                        id = next++;
-                        variables.Add(variable.Name, id);
+                        text.Append('?').Append(next++);
+                    }
+                    else
+                    {
+                        if (!variables.TryGetValue(variable.Name, out var id))
+                        {
+                            id = next++;
+                            variables.Add(variable.Name, id);
+                        }
+
+                        text.Append('V').Append(id);
                     }
 
-                    text.Append('V').Append(id);
-                }
+                    break;
+                case AtomTerm atom:
+                    AppendQuoted(text, "a", atom.Name);
+                    break;
+                case IntegerTerm integer:
+                    text.Append('i').Append(integer.Value.ToString(CultureInfo.InvariantCulture));
+                    break;
+                case BigIntegerTerm integer:
+                    text.Append('b').Append(integer.Value.ToString(CultureInfo.InvariantCulture));
+                    break;
+                case FloatTerm number:
+                    text.Append('f').Append(number.Value.ToString("R", CultureInfo.InvariantCulture));
+                    break;
+                case RationalTerm rational:
+                    text.Append('r')
+                        .Append(rational.Numerator.ToString(CultureInfo.InvariantCulture))
+                        .Append(':')
+                        .Append(rational.Denominator.ToString(CultureInfo.InvariantCulture));
+                    break;
+                case StringTerm value:
+                    AppendQuoted(text, "dq", value.Value);
+                    break;
+                case StringValueTerm value:
+                    AppendQuoted(text, "s", value.Value);
+                    break;
+                case CompoundTerm compound:
+                    AppendQuoted(text, "c", compound.Name);
+                    text.Append('/').Append(compound.Arity).Append('(');
+                    pending.Push(Piece.Mark(')'));
+                    for (var index = compound.Arguments.Count - 1; index >= 0; index--)
+                    {
+                        // Every argument is followed by a separator, the last one included.
+                        pending.Push(Piece.Mark(';'));
+                        pending.Push(new Piece(compound.Arguments[index]));
+                    }
 
-                break;
-            case AtomTerm atom:
-                AppendQuoted(text, "a", atom.Name);
-                break;
-            case IntegerTerm integer:
-                text.Append('i').Append(integer.Value.ToString(CultureInfo.InvariantCulture));
-                break;
-            case BigIntegerTerm integer:
-                text.Append('b').Append(integer.Value.ToString(CultureInfo.InvariantCulture));
-                break;
-            case FloatTerm number:
-                text.Append('f').Append(number.Value.ToString("R", CultureInfo.InvariantCulture));
-                break;
-            case RationalTerm rational:
-                text.Append('r')
-                    .Append(rational.Numerator.ToString(CultureInfo.InvariantCulture))
-                    .Append(':')
-                    .Append(rational.Denominator.ToString(CultureInfo.InvariantCulture));
-                break;
-            case StringTerm value:
-                AppendQuoted(text, "dq", value.Value);
-                break;
-            case StringValueTerm value:
-                AppendQuoted(text, "s", value.Value);
-                break;
-            case CompoundTerm compound:
-                AppendQuoted(text, "c", compound.Name);
-                text.Append('/').Append(compound.Arity).Append('(');
-                foreach (var argument in compound.Arguments)
-                {
-                    AppendCanonical(argument, variables, ref next, text);
-                    text.Append(';');
-                }
-
-                text.Append(')');
-                break;
+                    break;
+            }
         }
+    }
+
+    private readonly record struct Piece(SyntaxTerm? Term, char Punctuation = '\0')
+    {
+        internal static Piece Mark(char value) => new(null, value);
     }
 
     private static void AppendQuoted(StringBuilder target, string kind, string value)

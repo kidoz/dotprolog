@@ -92,3 +92,28 @@ dotnet_diagnostic.CA1031.severity = none
 # TryGetSourceEngine returns a borrowed cached engine through an out parameter. The engines
 # dictionary owns these instances and the run's finally block disposes every cached engine.
 dotnet_diagnostic.CA2000.severity = none
+
+[tests/DotProlog.CodeGen.CSharp.Tests/GeneratedFacadeTests.cs]
+# OnSmallStack runs work on a thread with a deliberately small stack and hands an exception back
+# to the test thread as a failure. Letting one escape the thread would end the test process.
+dotnet_diagnostic.CA1031.severity = none
+
+[tests/DotProlog.CodeGen.IL.Tests/SmallStack.cs]
+# Run hands an exception from the small-stack thread back to the test thread as a failure. Letting
+# one escape the thread would end the test process.
+dotnet_diagnostic.CA1031.severity = none
+
+[tests/DotProlog.Compiler.Tests/SourceSpineDepthTests.cs]
+# AssertSucceedsOnSmallStack hands an exception from the small-stack thread back to the test
+# thread as the failure of the test. Letting one escape would end the test process.
+dotnet_diagnostic.CA1031.severity = none
+
+[tests/DotProlog.Compiler.Tests/SourceSpineLintTests.cs]
+# OnSmallStack hands an exception from the small-stack thread back to the test thread as the
+# failure of the test. Letting one escape would end the test process.
+dotnet_diagnostic.CA1031.severity = none
+
+[tests/DotProlog.LanguageServer.Tests/SpineWorkspaceTests.cs]
+# OnSmallStack hands an exception from the small-stack thread back to the test thread as the
+# failure of the test. Letting one escape would end the test process.
+dotnet_diagnostic.CA1031.severity = none

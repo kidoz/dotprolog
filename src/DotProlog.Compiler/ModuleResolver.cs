@@ -157,7 +157,7 @@ internal sealed class ModuleResolver
         {
             // Control constructs are transparent: what matters is the goals inside them.
             case { Name: "," or ";" or "->" or "*->", Arity: 2 }:
-                return WithArguments(compound, ResolveGoal(compound.Arguments[0]), ResolveGoal(compound.Arguments[1]));
+                return ResolveControl(compound);
 
             case { Name: "\\+", Arity: 1 }:
                 var goal = ResolveGoal(compound.Arguments[0]);
@@ -184,6 +184,38 @@ internal sealed class ModuleResolver
         return name == compound.Name && ReferenceEquals(arguments, compound.Arguments)
             ? compound
             : new CompoundTerm(name, arguments, compound.Span);
+    }
+
+    // The right-hand side of a sequence or a choice continues the same chain. It is followed by
+    // this loop rather than by a recursive call, so a body of any length costs a bounded number of
+    // frames. Each link keeps its resolved first goal until the end of the chain is known.
+    private CompoundTerm ResolveControl(CompoundTerm spine)
+    {
+        List<(CompoundTerm Compound, SyntaxTerm First)> links = [];
+        var current = spine;
+        CompoundTerm resolved;
+
+        while (true)
+        {
+            var first = ResolveGoal(current.Arguments[0]);
+            var second = current.Arguments[1];
+
+            if (second is not CompoundTerm { Name: "," or ";" or "->" or "*->", Arity: 2 } continuation)
+            {
+                resolved = WithArguments(current, first, ResolveGoal(second));
+                break;
+            }
+
+            links.Add((current, first));
+            current = continuation;
+        }
+
+        for (var i = links.Count - 1; i >= 0; i--)
+        {
+            resolved = WithArguments(links[i].Compound, links[i].First, resolved);
+        }
+
+        return resolved;
     }
 
     private IReadOnlyList<SyntaxTerm> ResolveMetaArguments(CompoundTerm compound, int[] meta)

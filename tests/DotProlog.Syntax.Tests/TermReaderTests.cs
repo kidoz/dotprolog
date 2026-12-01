@@ -14,8 +14,6 @@ public sealed class TermReaderTests
     [InlineData("prefix")]
     [InlineData("right")]
     [InlineData("left")]
-    [InlineData("flat-list")]
-    [InlineData("string")]
     public void ExcessiveDepthProducesOnePositionedDiagnosticAndRecovers(string shape)
     {
         const int depth = 20_000;
@@ -28,8 +26,7 @@ public sealed class TermReaderTests
             "prefix" => string.Concat(Enumerable.Repeat("+ ", depth)) + "a",
             "right" => string.Concat(Enumerable.Repeat("a ^ ", depth)) + "a",
             "left" => string.Concat(Enumerable.Repeat("a + ", depth)) + "a",
-            "flat-list" => "[" + string.Join(",", Enumerable.Repeat("a", depth)) + "]",
-            _ => "\"" + new string('a', depth) + "\"",
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
 
         var parsed = TermReader.ReadProgram("\n" + source + ". recovered.", "deep.pl");
@@ -58,13 +55,34 @@ public sealed class TermReaderTests
         Assert.Single(parsed.Clauses);
     }
 
-    [Fact]
-    public void ListSpinesObserveTheResultingTermDepthBoundary()
+    [Theory]
+    [InlineData(DoubleQuotesMode.Codes)]
+    [InlineData(DoubleQuotesMode.Chars)]
+    public void LongListsAndListValuedQuotedTextDoNotConsumeTermDepth(DoubleQuotesMode mode)
     {
-        var accepted = "[" + string.Join(",", Enumerable.Repeat("a", TermReader.MaxTermDepth - 1)) + "]";
-        Assert.True(TermReader.ReadTerm(accepted).Success);
-        var rejected = "[" + string.Join(",", Enumerable.Repeat("a", TermReader.MaxTermDepth)) + "]";
-        Assert.Equal(DiagnosticIds.NestingLimitExceeded, Assert.Single(TermReader.ReadTerm(rejected).Diagnostics).Id);
+        const int length = 100_000;
+        var flags = new PrologFlags();
+        flags.SetDoubleQuotes(mode);
+
+        var list = TermReader.ReadTerm("[" + string.Join(",", Enumerable.Repeat("a", length)) + "]", flags: flags);
+        Assert.True(list.Success, string.Join("; ", list.Diagnostics));
+        Assert.Single(list.Clauses);
+
+        var text = TermReader.ReadTerm("\"" + new string('a', length) + "\"", flags: flags);
+        Assert.True(text.Success, string.Join("; ", text.Diagnostics));
+        Assert.Single(text.Clauses);
+    }
+
+    [Theory]
+    [InlineData(",")]
+    [InlineData(";")]
+    public void ALongChainOfGoalsOrAlternativesDoesNotConsumeTermDepth(string separator)
+    {
+        const int length = 20_000;
+
+        var chain = TermReader.ReadTerm(string.Join(separator, Enumerable.Repeat("a", length)));
+        Assert.True(chain.Success, string.Join("; ", chain.Diagnostics));
+        Assert.Single(chain.Clauses);
     }
 
     [Fact]

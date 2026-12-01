@@ -808,5 +808,28 @@ public sealed class IlAssemblyEmitterTests
         }
     }
 
+    // A list or a sequence of goals in source is one long spine. Emitting the program and running
+    // it must follow that spine without a frame per link, on the stack a new thread gets by
+    // default. A compiled block is one method, so a far longer literal needs a larger stack; that
+    // is a limit of compiled code rather than of the walks that read and lower it.
+    [Fact]
+    public void DirectIlHoldsALongListAndAChainOfGoals()
+    {
+        const int length = 20_000;
+        var list = "[" + string.Join(",", Enumerable.Repeat("a", length)) + "]";
+        var goals = string.Concat(Enumerable.Repeat("true, ", 5_000));
+        var source = $"big({list}).\nchain(X) :- {goals}last(X).\nlast(done).\n";
+
+        var proved = SmallStack.Run(() =>
+        {
+            using var compiled = new LoadedProgram(source);
+            using var engine = new PrologEngine();
+            compiled.Install(engine);
+            return engine.Query($"big(L), length(L, N), N == {length}, chain(X), X == done").Prove();
+        });
+
+        Assert.True(proved);
+    }
+
     private static string QuotedAtomText(string path) => path.Replace("\\", "\\\\", StringComparison.Ordinal);
 }

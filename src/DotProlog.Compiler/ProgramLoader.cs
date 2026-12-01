@@ -1850,39 +1850,37 @@ public sealed class ProgramLoader
     }
 
     /// <summary>The items of a comma sequence or a list, which is how these declarations are written.</summary>
+    /// <remarks>
+    /// The spine is followed by a work stack rather than by nested enumerators, because a
+    /// declaration may name any number of predicates.
+    /// </remarks>
     private static IEnumerable<SyntaxTerm> Indicators(SyntaxTerm term)
     {
-        switch (term)
+        Stack<SyntaxTerm> pending = new();
+        pending.Push(term);
+
+        while (pending.TryPop(out var current))
         {
-            case CompoundTerm { Name: ",", Arity: 2 } sequence:
-                foreach (var item in Indicators(sequence.Arguments[0]))
-                {
-                    yield return item;
-                }
+            switch (current)
+            {
+                case CompoundTerm { Name: ",", Arity: 2 } sequence:
+                    // Later items are pushed first, so the sequence still yields left to right.
+                    pending.Push(sequence.Arguments[1]);
+                    pending.Push(sequence.Arguments[0]);
+                    break;
 
-                foreach (var item in Indicators(sequence.Arguments[1]))
-                {
-                    yield return item;
-                }
+                case CompoundTerm { Name: ".", Arity: 2 } cons:
+                    yield return cons.Arguments[0];
+                    pending.Push(cons.Arguments[1]);
+                    break;
 
-                break;
+                case AtomTerm { Name: "[]" }:
+                    break;
 
-            case CompoundTerm { Name: ".", Arity: 2 } cons:
-                yield return cons.Arguments[0];
-
-                foreach (var item in Indicators(cons.Arguments[1]))
-                {
-                    yield return item;
-                }
-
-                break;
-
-            case AtomTerm { Name: "[]" }:
-                break;
-
-            default:
-                yield return term;
-                break;
+                default:
+                    yield return current;
+                    break;
+            }
         }
     }
 

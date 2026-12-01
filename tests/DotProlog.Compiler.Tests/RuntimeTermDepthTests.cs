@@ -19,6 +19,8 @@ public sealed class RuntimeTermDepthTests
     private const string Conjunction = "goals(0, G, G) :- !. goals(N, (true, G), X) :- M is N - 1, goals(M, G, X).\n";
     private const string Disjunction = "alts(0, G, G) :- !. alts(N, (fail ; G), X) :- M is N - 1, alts(M, G, X).\n";
     private const string Branching = "branch(0, G, G) :- !. branch(N, (true -> G), X) :- M is N - 1, branch(M, G, X).\n";
+    private const string Ladder =
+        "ladder(0, _, fail) :- !.\nladder(N, X, (X == N -> true ; G)) :- M is N - 1, ladder(M, X, G).\n";
 
     [Theory]
     [InlineData(20_000)]
@@ -76,15 +78,13 @@ public sealed class RuntimeTermDepthTests
         Assert.Equal("ok", QueryModule(goal));
     }
 
+    // Module resolution follows a chain of goals link by link, so its length costs no level.
     [Fact]
-    public void AModuleQualifiedBodyBeyondTheControlBudgetRaisesACatchableResourceError()
+    public void AModuleQualifiedBodyBeyondTheFormerControlBudgetIsLowered()
     {
-        var goal =
-            $"goals({Budget + 1}, B, true), "
-            + "catch(assertz((m:p :- B)), error(resource_error(stack), _), write(caught)), "
-            + "\\+ current_predicate('m:p' / 0)";
+        var goal = $"goals({Budget + 1}, B, true), assertz((m:p :- B)), clause(m:p, _), write(ok)";
 
-        Assert.Equal("caught", QueryModule(goal));
+        Assert.Equal("ok", QueryModule(goal));
     }
 
     [Fact]
@@ -96,15 +96,25 @@ public sealed class RuntimeTermDepthTests
         Assert.Equal("ok", PrologTestHost.Run(Conjunction + Goal(goal)));
     }
 
+    // A grammar rule is translated along its body, so the number of goals costs no level.
     [Fact]
-    public void AnAssertedGrammarRuleBeyondTheControlBudgetRaisesACatchableResourceError()
+    public void AnAssertedGrammarRuleBeyondTheFormerControlBudgetIsLowered()
     {
-        var goal =
-            $"goals({Budget}, B, true), "
-            + "catch(assertz((g --> {{B}})), error(resource_error(stack), _), write(caught)), "
-            + "\\+ current_predicate(g / 2)";
+        var goal = $"goals({Budget}, B, true), assertz((g --> {{B}})), phrase(g, [], []), write(ok)";
 
-        Assert.Equal("caught", PrologTestHost.Run(Conjunction + Goal(goal)));
+        Assert.Equal("ok", PrologTestHost.Run(Conjunction + Goal(goal)));
+    }
+
+    // Each rung of a ladder of if-then-elses opens its own choice point, so the rungs are laid out
+    // one after another rather than nested inside the else goal of the rung before.
+    [Theory]
+    [InlineData(600)]
+    [InlineData(20_000)]
+    public void ALadderOfIfThenElsesBuiltAtRunTimeIsMetaCalledWithoutRecursing(int length)
+    {
+        var goal = $"ladder({length}, X, G), X = {length}, call(G), write(ok)";
+
+        AssertSucceedsOnSmallStack(Ladder + Goal(goal), "ok");
     }
 
     // Helper clauses stay outside the directive that runs the goal.

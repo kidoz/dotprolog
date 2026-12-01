@@ -19,7 +19,10 @@ public sealed class TermReader
     /// <summary>Maximum number of nested parser calls accepted by the reader.</summary>
     public const int MaxNestingDepth = 512;
 
-    /// <summary>Maximum resulting term depth, including iteratively built lists and operators.</summary>
+    /// <summary>
+    /// Maximum resulting term depth. A list, a sequence of goals, a chain of alternatives, and
+    /// quoted text continue their level rather than nesting, so they may be of any length.
+    /// </summary>
     public const int MaxTermDepth = 512;
 
     private int _nestingDepth;
@@ -397,7 +400,12 @@ public sealed class TermReader
         }
     }
 
-    private SyntaxTerm? ParseTerm(int maxPriority, out int priority)
+    /// <summary>
+    /// Reads one term. An operand read with <paramref name="stopBefore"/> ends at that infix
+    /// operator instead of consuming it, which is how the loop that reads a right-associative
+    /// chain collects its operands without a nested call per link.
+    /// </summary>
+    private SyntaxTerm? ParseTerm(int maxPriority, out int priority, string? stopBefore = null)
     {
         priority = 0;
         if (_nestingDepth >= MaxNestingDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
@@ -409,7 +417,7 @@ public sealed class TermReader
         _nestingDepth++;
         try
         {
-            return ParseTermCore(maxPriority, out priority);
+            return ParseTermCore(maxPriority, out priority, stopBefore);
         }
         finally
         {
@@ -417,25 +425,18 @@ public sealed class TermReader
         }
     }
 
-    // Left-associative operators and list spines are built iteratively, but their consumers may
-    // recurse. Include those trees and quoted text that will become a list in the same budget.
+    // The parser builds lists and operator chains iteratively, so only their consumers could
+    // recurse on them. The compiler follows a list, a sequence of goals, and a chain of
+    // alternatives link by link, and quoted text becomes such a list, so none of those costs
+    // depth. Every other argument is one nesting level, which bounds an operator chain and a
+    // condition nested in another.
     private bool ValidateDepth(SyntaxTerm term)
     {
         var pending = new Stack<(SyntaxTerm Term, int Depth)>();
         pending.Push((term, 1));
         while (pending.TryPop(out var entry))
         {
-            var depth = entry.Depth;
-            if (
-                entry.Term is StringTerm text
-                && (_flags?.DoubleQuotes ?? DoubleQuotesMode.Codes) is DoubleQuotesMode.Codes or DoubleQuotesMode.Chars
-            )
-            {
-                var length = CodePointText.Of(text.Value, _flags?.CodePointCharacters ?? true).Length;
-                depth += length;
-            }
-
-            if (depth > MaxTermDepth)
+            if (entry.Depth > MaxTermDepth)
             {
                 ReportDepth(entry.Term.Span, MaxTermDepth);
                 return false;
@@ -443,9 +444,13 @@ public sealed class TermReader
 
             if (entry.Term is CompoundTerm compound)
             {
-                foreach (var argument in compound.Arguments)
+                var last = compound.Arguments.Count - 1;
+                for (var i = 0; i <= last; i++)
                 {
-                    pending.Push((argument, depth + 1));
+                    // The tail of a list, the rest of a sequence of goals, and the next alternative
+                    // continue this level rather than nesting.
+                    var continues = i == last && compound is { Name: "." or "," or ";", Arity: 2 };
+                    pending.Push((compound.Arguments[i], continues ? entry.Depth : entry.Depth + 1));
                 }
             }
         }
@@ -460,7 +465,7 @@ public sealed class TermReader
             span
         );
 
-    private SyntaxTerm? ParseTermCore(int maxPriority, out int priority)
+    private SyntaxTerm? ParseTermCore(int maxPriority, out int priority, string? stopBefore)
     {
         var left = ParsePrimary(maxPriority, out priority);
         if (left is null)
@@ -476,7 +481,7 @@ public sealed class TermReader
                 return left;
             }
 
-            if (op.Priority > maxPriority || priority > op.LeftPriority)
+            if (name == stopBefore || op.Priority > maxPriority || priority > op.LeftPriority)
             {
                 return left;
             }
@@ -491,6 +496,55 @@ public sealed class TermReader
                 continue;
             }
 
+            // The right operand of a right-associative operator continues the same chain. Each
+            // operand stops at the chain's operator and the chain is built from its end, so a
+            // sequence of goals or a chain of alternatives of any length costs one nesting level.
+            if (op.Type == OperatorType.Xfy)
+            {
+                var operand = ParseTerm(op.RightPriority, out var operandPriority, name);
+                if (operand is null || !FitsOperand(operand, operandPriority, op.RightPriority))
+                {
+                    return null;
+                }
+
+                // A chain of one link is the common case and needs no lists.
+                if (!Continues(name, op, operandPriority, out var chainSpan))
+                {
+                    left = new CompoundTerm(name, [left, operand], left.Span.To(operand.Span)) { NameSpan = operatorSpan };
+                    priority = op.Priority;
+                    continue;
+                }
+
+                // A longer chain is collected and built from its end.
+                List<SyntaxTerm> operands = [left, operand];
+                List<SourceSpan> operatorSpans = [operatorSpan];
+                do
+                {
+                    operatorSpans.Add(chainSpan);
+                    Advance();
+                    operand = ParseTerm(op.RightPriority, out operandPriority, name);
+                    if (operand is null || !FitsOperand(operand, operandPriority, op.RightPriority))
+                    {
+                        return null;
+                    }
+
+                    operands.Add(operand);
+                } while (Continues(name, op, operandPriority, out chainSpan));
+
+                SyntaxTerm chain = operands[^1];
+                for (var i = operands.Count - 2; i >= 0; i--)
+                {
+                    chain = new CompoundTerm(name, [operands[i], chain], operands[i].Span.To(chain.Span))
+                    {
+                        NameSpan = operatorSpans[i],
+                    };
+                }
+
+                left = chain;
+                priority = op.Priority;
+                continue;
+            }
+
             var right = ParseTerm(op.RightPriority, out var rightPriority);
             if (right is null || !FitsOperand(right, rightPriority, op.RightPriority))
             {
@@ -500,6 +554,16 @@ public sealed class TermReader
             left = new CompoundTerm(name, [left, right], left.Span.To(right.Span)) { NameSpan = operatorSpan };
             priority = op.Priority;
         }
+    }
+
+    /// <summary>
+    /// Whether the next token is the operator of the chain being read, so the term just read is
+    /// followed by another operand of the same chain.
+    /// </summary>
+    private bool Continues(string name, PrologOperator op, int priority, out SourceSpan span)
+    {
+        span = _current.Span;
+        return InfixName(_current) == name && priority <= op.LeftPriority;
     }
 
     private string? InfixName(Token token)

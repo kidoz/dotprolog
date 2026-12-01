@@ -397,7 +397,7 @@ internal sealed class ClauseCompiler
             case "->" when goal.Arity == 2:
                 // A bare if-then fails when its condition fails.
                 CreateVariablesBeforeBranching(goal);
-                CompileIfThenElse(goal.Arguments[0], goal.Arguments[1], elseGoal: null, soft: false, isLast);
+                CompileIfThen(goal.Arguments[0], goal.Arguments[1], soft: false, isLast);
                 return true;
 
             case "*->" when goal.Arity == 2:
@@ -429,41 +429,53 @@ internal sealed class ClauseCompiler
     {
         // '(C -> T ; E)' and '(C *-> T ; E)' are single constructs, not a disjunction of two goals.
         // A right-nested chain of alternatives is walked rather than recursed into, because a goal a
-        // running program assembles is not depth-bounded the way reader output is.
+        // running program assembles is not depth-bounded the way reader output is. A ladder of
+        // if-then-elses is such a chain: every rung opens its own choice point and commits only
+        // that one, so the rungs are laid out one after another and share one end.
         List<int> ends = [];
 
         while (true)
         {
-            if (left is CompoundTerm { Name: "->", Arity: 2 } ifThen)
+            if (left is CompoundTerm { Name: "->" or "*->", Arity: 2 } rung)
             {
-                CompileIfThenElse(ifThen.Arguments[0], ifThen.Arguments[1], right, soft: false, isLast: false);
-                break;
-            }
-
-            if (left is CompoundTerm { Name: "*->", Arity: 2 } softIfThen)
-            {
-                if (_enforceStrictIso)
+                var soft = rung.Name == "*->";
+                if (soft && _enforceStrictIso)
                 {
                     Report(
                         CompilerDiagnosticIds.StrictIsoViolation,
                         "*->/2 is an implementation-specific control construct and is not available in strict ISO mode.",
-                        softIfThen.Span
+                        rung.Span
                     );
                     break;
                 }
 
-                CompileIfThenElse(softIfThen.Arguments[0], softIfThen.Arguments[1], right, soft: true, isLast: false);
-                break;
+                var slot = AllocateTemporary();
+                var conditionSlot = AllocateTemporary();
+                var alternative = _program.Emit(OpCode.TryBranch, slot, 0) + 2;
+                _program.Emit(OpCode.MarkBarrier, conditionSlot);
+
+                CompileCondition(rung.Arguments[0], conditionSlot);
+
+                // A hard commit discards the condition's own alternatives; a soft cut keeps them and
+                // only removes the branch to the else goal.
+                _program.Emit(soft ? OpCode.SoftCut : OpCode.CutTo, slot);
+                CompileSequence(rung.Arguments[1], isTail: false);
+                ends.Add(_program.Emit(OpCode.Jump, 0) + 1);
+
+                _program.Patch(alternative, _program.CodeLength);
+                _program.Emit(OpCode.TrustMe);
             }
+            else
+            {
+                var slot = AllocateTemporary();
+                var alternative = _program.Emit(OpCode.TryBranch, slot, 0) + 2;
 
-            var slot = AllocateTemporary();
-            var alternative = _program.Emit(OpCode.TryBranch, slot, 0) + 2;
+                CompileSequence(left, isTail: false);
+                ends.Add(_program.Emit(OpCode.Jump, 0) + 1);
 
-            CompileSequence(left, isTail: false);
-            ends.Add(_program.Emit(OpCode.Jump, 0) + 1);
-
-            _program.Patch(alternative, _program.CodeLength);
-            _program.Emit(OpCode.TrustMe);
+                _program.Patch(alternative, _program.CodeLength);
+                _program.Emit(OpCode.TrustMe);
+            }
 
             if (right is not CompoundTerm { Name: ";", Arity: 2 } rest)
             {
@@ -483,7 +495,12 @@ internal sealed class ClauseCompiler
         EmitReturnIfLast(isLast);
     }
 
-    private void CompileIfThenElse(SyntaxTerm condition, SyntaxTerm then, SyntaxTerm? elseGoal, bool soft, bool isLast)
+    /// <summary>
+    /// Compiles an if-then with no else goal, which fails when its condition fails. Inside a
+    /// disjunction the else goal is the rest of the chain, which <see cref="CompileDisjunction"/>
+    /// lays out after the rung.
+    /// </summary>
+    private void CompileIfThen(SyntaxTerm condition, SyntaxTerm then, bool soft, bool isLast)
     {
         var slot = AllocateTemporary();
         var conditionSlot = AllocateTemporary();
@@ -500,15 +517,7 @@ internal sealed class ClauseCompiler
 
         _program.Patch(alternative, _program.CodeLength);
         _program.Emit(OpCode.TrustMe);
-
-        if (elseGoal is null)
-        {
-            _program.Emit(OpCode.Fail);
-        }
-        else
-        {
-            CompileSequence(elseGoal, isTail: false);
-        }
+        _program.Emit(OpCode.Fail);
 
         _program.Patch(end, _program.CodeLength);
         EmitReturnIfLast(isLast);

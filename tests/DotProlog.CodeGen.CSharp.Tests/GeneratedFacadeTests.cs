@@ -838,6 +838,34 @@ public sealed class GeneratedFacadeTests
     private static object? Call(object module, Type type, string method, params object?[] arguments) =>
         type.GetMethod(method)!.Invoke(module, arguments);
 
+    // The stack a new thread gets by default, rather than the larger one the test host runs on,
+    // unless a test needs a smaller one to expose a walk that recurses per link. An exception is
+    // carried back to the test thread rather than ending the process.
+    private static T OnStack<T>(Func<T> action, int bytes = 1024 * 1024)
+    {
+        T result = default!;
+        Exception? failure = null;
+        var worker = new Thread(
+            () =>
+            {
+                try
+                {
+                    result = action();
+                }
+                catch (Exception exception)
+                {
+                    failure = exception;
+                }
+            },
+            bytes
+        );
+
+        worker.Start();
+        Assert.True(worker.Join(TimeSpan.FromSeconds(60)), "The work did not finish on the thread.");
+        Assert.Null(failure);
+        return result;
+    }
+
     [Fact]
     public void GeneratedFacadeCompilesAndLoads()
     {
@@ -1190,6 +1218,69 @@ public sealed class GeneratedFacadeTests
         var exception = Assert.Throws<TargetInvocationException>(() => Call(module, type, "Answer"));
         var prologError = Assert.IsType<Runtime.PrologException>(exception.InnerException);
         Assert.Contains("existence_error(procedure, member/2)", prologError.Message, StringComparison.Ordinal);
+    }
+
+    // A list or a sequence of goals in source is one long spine. Generation and the running
+    // program must follow it without a frame per link, on the stack a new thread gets by default.
+    // A generated module is installed by one method whose frame grows with the module, so a far
+    // longer literal needs a larger stack and takes as long to compile; that is a limit of
+    // compiled code rather than of the walks that read and lower it.
+    [Fact]
+    public void GeneratedCodeHoldsALongListAndAChainOfGoals()
+    {
+        var contract = ContractReader.Read(
+            """
+            :- clr_module('Spine').
+            :- clr_namespace('Generated.Spine').
+            :- clr_export(count/1, det, [out(value, integer)]).
+            """,
+            "Generated.Spine",
+            "spine.dpli"
+        );
+        Assert.True(contract.Success, string.Join("; ", contract.Diagnostics));
+
+        const int length = 5_000;
+        var list = "[" + string.Join(",", Enumerable.Repeat("a", length)) + "]";
+        var goals = string.Concat(Enumerable.Repeat("true, ", 1_000));
+        var prolog = $"big({list}).\ncount(N) :- {goals}big(L), length(L, N).\n";
+
+        var source = OnStack(() => FacadeGenerator.Generate(contract.Contract!, prolog, "spine.pl"));
+        var type = CompileGenerated(source).GetType("Generated.Spine.SpineModule")!;
+
+        var count = OnStack(() =>
+        {
+            using var module = (IDisposable)type.GetMethod("Create", Type.EmptyTypes)!.Invoke(null, null)!;
+            return (long)Call(module, type, "Count")!;
+        });
+
+        Assert.Equal(length, count);
+    }
+
+    // A contracted predicate may be defined by a fact that holds a long list and by a rule guarded
+    // by a long body of ground goals. The contract checks that run during generation compare such
+    // arguments without a frame per link.
+    [Fact]
+    public void GenerationChecksAContractAgainstLongSpinesWithoutRecursing()
+    {
+        var contract = ContractReader.Read(
+            """
+            :- clr_module('Tables').
+            :- clr_namespace('Generated.Tables').
+            :- clr_export(table/1, det, [out(value, list(atom))]).
+            """,
+            "Generated.Tables",
+            "tables.dpli"
+        );
+        Assert.True(contract.Success, string.Join("; ", contract.Diagnostics));
+
+        const int length = 20_000;
+        var list = "[" + string.Join(",", Enumerable.Repeat("a", length)) + "]";
+        var guards = string.Concat(Enumerable.Repeat("true, ", length));
+        var prolog = $"table({list}).\nruled(X) :- {guards}X = [{string.Join(",", Enumerable.Repeat("a", 4))}].\n";
+
+        var source = OnStack(() => FacadeGenerator.Generate(contract.Contract!, prolog, "tables.pl"), 512 * 1024);
+
+        Assert.Contains("Generated.Tables", source, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -1289,7 +1289,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             throw PrologErrors.Representation(machine, "max_arity");
         }
 
-        RequireLowerableDepth(machine, body, control: false);
+        RequireLowerableDepth(machine, body);
 
         var headArguments = new SyntaxTerm[names.Length];
         for (var i = 0; i < names.Length; i++)
@@ -1559,7 +1559,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         // assertz((greeting --> [hello])) defines greeting//0 rather than a clause of -->/2.
         if (term is CompoundTerm { Name: "-->", Arity: 2 } grammarRule)
         {
-            RequireLowerableDepth(machine, grammarRule.Arguments[1], control: true);
+            RequireLowerableDepth(machine, grammarRule.Arguments[1]);
 
             if (!DcgTranslator.TryTranslate(grammarRule, diagnostics, null, Program.LanguageMode, out head, out var translated))
             {
@@ -1590,14 +1590,14 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             _modules.Define(module, indicator);
             if (body is not null)
             {
-                RequireLowerableDepth(machine, body, control: true);
+                RequireLowerableDepth(machine, body);
                 body = new ModuleResolver(_modules, module, [indicator], Program).ResolveGoal(body);
             }
         }
 
         if (body is not null)
         {
-            RequireLowerableDepth(machine, body, control: false);
+            RequireLowerableDepth(machine, body);
         }
 
         functorId = head switch
@@ -1628,11 +1628,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// Reader output already fits this budget; anything deeper arrives at run time, and an error
     /// ball is recoverable where a stack overflow would end the host process.
     /// </summary>
-    private static void RequireLowerableDepth(Machine machine, SyntaxTerm body, bool control)
+    private static void RequireLowerableDepth(Machine machine, SyntaxTerm body)
     {
-        var depth = control ? RuntimeTermDepth.Control(body) : RuntimeTermDepth.Branching(body);
-
-        if (depth > TermReader.MaxNestingDepth)
+        if (RuntimeTermDepth.Nesting(body) > TermReader.MaxNestingDepth)
         {
             throw PrologErrors.Resource(machine, "stack");
         }
