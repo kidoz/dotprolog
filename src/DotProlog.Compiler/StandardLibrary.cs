@@ -33,7 +33,7 @@ internal static class StandardLibrary
 
         % Module:Goal, resolved when it is called rather than when it is compiled: the module named
         % may not have been loaded at the point the call was read.
-        ':'(Module, Goal) :- '$qualify'(Module, Goal, Resolved), call(Resolved).
+        ':'(Module, Goal) :- '$qualify'(Module, Goal, Resolved), '$call_resolved'(Resolved).
 
         once(G) :- call(G), !.
         ignore(G) :- ( call(G) -> true ; true ).

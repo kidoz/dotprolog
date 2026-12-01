@@ -38,7 +38,8 @@ internal static class CompiledProgramEmitter
         PrologFlagOverrides flagOverrides,
         out IReadOnlyList<Diagnostic> diagnostics,
         IReadOnlyDictionary<string, string>? libraryFiles = null,
-        IReadOnlyList<ContractExport>? contractedExports = null
+        IReadOnlyList<ContractExport>? contractedExports = null,
+        bool allowReservedSourceNames = false
     )
     {
         var model = CompiledProgramBuilder.Compile(
@@ -48,7 +49,8 @@ internal static class CompiledProgramEmitter
             flagOverrides,
             out diagnostics,
             indexFirstArgument: true,
-            libraryFiles: libraryFiles
+            libraryFiles: libraryFiles,
+            allowReservedSourceNames: allowReservedSourceNames
         );
         if (model is null)
         {
@@ -92,7 +94,7 @@ internal static class CompiledProgramEmitter
         List<Diagnostic> diagnostics = [];
         foreach (var export in exports)
         {
-            if (defined.Contains((export.PredicateName, export.Arity)))
+            if (defined.Contains((export.PredicateName, export.Arity)) || HasUniqueModuleExport(model, defined, export))
             {
                 continue;
             }
@@ -109,6 +111,40 @@ internal static class CompiledProgramEmitter
         }
 
         return diagnostics;
+    }
+
+    private static bool HasUniqueModuleExport(
+        CompiledProgramModel model,
+        HashSet<(string Name, int Arity)> defined,
+        ContractExport export
+    )
+    {
+        var matches = 0;
+        foreach (var module in model.Modules)
+        {
+            if (
+                module.Name == "user"
+                || !defined.Contains((ModuleProcedureName.For(module.Name, export.PredicateName), export.Arity))
+            )
+            {
+                continue;
+            }
+
+            foreach (var predicate in module.Predicates)
+            {
+                if (
+                    predicate.Name == export.PredicateName
+                    && predicate.Arity == export.Arity
+                    && predicate.Defined
+                    && predicate.Exported
+                )
+                {
+                    matches++;
+                }
+            }
+        }
+
+        return matches == 1;
     }
 
     private static string Emit(

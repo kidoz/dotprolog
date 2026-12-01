@@ -248,14 +248,16 @@ public sealed class CleanupGoalTests
     }
 
     [Fact]
-    public void StrictModeRejectsCleanupGoals()
+    public void StrictModeTreatsCleanupGoalsAsUndefined()
     {
         using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
 
         var loaded = engine.ConsultText("p :- call_cleanup(true, true).\n", "strict.pl");
 
-        var diagnostic = Assert.Single(loaded.Diagnostics);
-        Assert.Equal(CompilerDiagnosticIds.StrictIsoViolation, diagnostic.Id);
-        Assert.Contains("call_cleanup/2", diagnostic.Message, StringComparison.Ordinal);
+        Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal("catch(p, error(existence_error(procedure, call_cleanup/2), _), true)", out _)
+        );
     }
 }

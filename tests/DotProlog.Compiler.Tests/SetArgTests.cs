@@ -89,14 +89,13 @@ public sealed class SetArgTests
         Assert.Equal("1r3", PrologTestHost.RunGoal("T = f(0), ( nb_setarg(1, T, 1r3), fail ; true ), arg(1, T, R), write(R)"));
 
     [Fact]
-    public void StrictModeRejectsDestructiveAssignment()
+    public void StrictModeTreatsDestructiveAssignmentAsUndefined()
     {
         using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
 
         var loaded = engine.ConsultText("p :- setarg(1, f(a), x).\n", "strict.pl");
 
-        var diagnostic = Assert.Single(loaded.Diagnostics);
-        Assert.Equal(CompilerDiagnosticIds.StrictIsoViolation, diagnostic.Id);
-        Assert.Contains("setarg/3", diagnostic.Message, StringComparison.Ordinal);
+        Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
+        Assert.Equal(RunResult.Success, engine.RunGoal("catch(p, error(existence_error(procedure, setarg/3), _), true)", out _));
     }
 }

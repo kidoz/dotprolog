@@ -95,7 +95,7 @@ public sealed class TextAcceptanceTests
         Assert.Equal(
             RunResult.Success,
             engine.RunGoal(
-                "catch(call(string_length, abc, _), error(E, _), true), E = permission_error(access, implementation_specific_feature, string_length/2)",
+                "catch(call(string_length, abc, _), error(E, _), true), E = existence_error(procedure, string_length/2)",
                 out _
             )
         );

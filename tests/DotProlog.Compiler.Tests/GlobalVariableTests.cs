@@ -115,15 +115,17 @@ public sealed class GlobalVariableTests
     }
 
     [Fact]
-    public void StrictModeRejectsGlobalVariables()
+    public void StrictModeTreatsGlobalVariablesAsUndefined()
     {
         using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
 
         var loaded = engine.ConsultText("p :- nb_setval(k, 1).\n", "strict.pl");
 
-        var diagnostic = Assert.Single(loaded.Diagnostics);
-        Assert.Equal(CompilerDiagnosticIds.StrictIsoViolation, diagnostic.Id);
-        Assert.Contains("nb_setval/2", diagnostic.Message, StringComparison.Ordinal);
+        Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal("catch(p, error(existence_error(procedure, nb_setval/2), _), true)", out _)
+        );
     }
 
     // nb_current/2 reads the same store as the getters but fails for an unset name instead of

@@ -76,16 +76,18 @@ public sealed class NativePredicateShadowingTests
         Assert.Equal(RunResult.Success, engine.RunGoal("msort([], user_sort), call(between(0, 0, zero))", out _));
     }
 
-    [Fact]
-    public void LaterUnitDefinitionReplacesPreviouslyCompiledNativeCalls()
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void LaterUnitDefinitionReplacesPreviouslyCompiledNativeCalls(PrologLanguageMode mode)
     {
-        using var engine = new PrologEngine();
+        using var engine = new PrologEngine(mode);
 
         var calls = engine.ConsultText(
             """
             direct(Sort, Value) :- msort([], Sort), between(1, 1, Value).
             meta(Sort, Value) :- call(msort([], Sort)), call(between(0, 0, Value)).
-            """,
+            """ + "\n",
             "calls.pl"
         );
         var definitions = engine.ConsultText(Definitions + "\n", "definitions.pl");
@@ -136,22 +138,27 @@ public sealed class NativePredicateShadowingTests
     }
 
     [Fact]
-    public void StrictModeStillRejectsAnUnreplacedNativeExtension()
+    public void StrictModeTreatsAnUnreplacedNativeExtensionNameAsUndefined()
     {
         using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
 
         var loaded = engine.ConsultText("direct :- msort([b, a], []).\n");
 
-        var diagnostic = Assert.Single(loaded.Diagnostics);
-        Assert.Equal(CompilerDiagnosticIds.StrictIsoViolation, diagnostic.Id);
-        Assert.Contains("msort/2", diagnostic.Message, StringComparison.Ordinal);
+        Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal("catch(direct, error(existence_error(procedure, msort/2), _), true)", out var diagnostics)
+        );
+        Assert.Empty(diagnostics);
 
         Assert.True(engine.ConsultText("invoke(Goal) :- call(Goal).\n").Success);
-        var exception = Assert.Throws<PrologException>(() => engine.RunGoal("invoke(msort([b, a], []))", out _));
-        Assert.Contains(
-            "permission_error(access, implementation_specific_feature, msort/2)",
-            exception.Message,
-            StringComparison.Ordinal
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal(
+                "catch(invoke(msort([b, a], [])), error(existence_error(procedure, msort/2), _), true)",
+                out diagnostics
+            )
         );
+        Assert.Empty(diagnostics);
     }
 }

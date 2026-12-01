@@ -18,5 +18,6 @@
         <InternalsVisibleTo Include="DotProlog.Benchmarks" />
         <InternalsVisibleTo Include="DotProlog.CodeGen.CSharp" />
         <InternalsVisibleTo Include="DotProlog.CodeGen.IL" />
+        <InternalsVisibleTo Include="Integration.Tests" />
     </ItemGroup>
 </Project>

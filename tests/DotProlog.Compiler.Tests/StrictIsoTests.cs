@@ -39,16 +39,18 @@ public sealed class StrictIsoTests
     }
 
     [Fact]
-    public void StrictModeRejectsAPredefinedLibraryExtension()
+    public void StrictModeTreatsAnUnreplacedLibraryExtensionNameAsUndefined()
     {
         using var engine = StrictEngine();
 
         var loaded = engine.ConsultText("p :- member(a, [a]).\n", "strict.pl");
 
-        var diagnostic = Assert.Single(loaded.Diagnostics);
-        Assert.Equal(CompilerDiagnosticIds.StrictIsoViolation, diagnostic.Id);
-        Assert.Contains("member/2", diagnostic.Message, StringComparison.Ordinal);
-        Assert.Equal("strict.pl", diagnostic.FileName);
+        Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal("catch(p, error(existence_error(procedure, member/2), _), true)", out var diagnostics)
+        );
+        Assert.Empty(diagnostics);
     }
 
     [Fact]
@@ -126,7 +128,7 @@ public sealed class StrictIsoTests
         );
 
         Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
-        Assert.Equal(RunResult.Success, engine.RunGoal("answer", out _));
+        Assert.Equal(RunResult.Success, engine.RunGoal("meta_example:answer", out _));
     }
 
     [Fact]
@@ -155,7 +157,7 @@ public sealed class StrictIsoTests
 
             Assert.True(libraryLoaded.Success, string.Join("; ", libraryLoaded.Diagnostics));
             Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
-            Assert.Equal(RunResult.Success, engine.RunGoal("result(42)", out _));
+            Assert.Equal(RunResult.Success, engine.RunGoal("main:result(42)", out _));
         }
         finally
         {
@@ -181,33 +183,94 @@ public sealed class StrictIsoTests
         );
 
         Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
-        Assert.Equal(RunResult.Success, engine.RunGoal("answer(42)", out _));
         Assert.Equal(RunResult.Success, engine.RunGoal("example:answer(42)", out _));
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal("catch(answer(42), error(existence_error(procedure, answer/1), _), true)", out _)
+        );
     }
 
     [Fact]
-    public void StrictModeRejectsAnExtensionInAHostTextualGoal()
+    public void StrictModeAllowsResolvedHelpersBehindQualifiedCalls()
+    {
+        var output = new StringWriter();
+        using var engine = StrictEngine();
+        engine.Output = output;
+        var loaded = engine.ConsultText(
+            ":- module(m).\n:- end_module(m).\n:- body(m).\n:- end_body(m).\n",
+            "resolved-helper-call.pl"
+        );
+
+        Assert.Empty(loaded.Diagnostics);
+        Assert.True(engine.Query("m:write(ok), catch(m:clause(_, true), error(instantiation_error, _), true)").Prove());
+        Assert.Equal("ok", output.ToString());
+    }
+
+    [Fact]
+    public void StrictModeRejectsReservedInternalPredicateNamesInSource()
     {
         using var engine = StrictEngine();
 
-        var exception = Assert.Throws<PrologException>(() => engine.Query("member(a, [a])"));
+        var definition = engine.ConsultText("'$private'(x).\n", "strict-private-definition.pl");
+        var call = engine.ConsultText("p :- '$write'(user, x).\n", "strict-private-call.pl");
+        var declaration = engine.ConsultText(":- dynamic('$other'/1).\n", "strict-private-declaration.pl");
 
-        Assert.Contains(CompilerDiagnosticIds.StrictIsoViolation, exception.Message, StringComparison.Ordinal);
+        Assert.Contains(definition.Diagnostics, diagnostic => diagnostic.Id == CompilerDiagnosticIds.StrictIsoViolation);
+        Assert.Contains(call.Diagnostics, diagnostic => diagnostic.Id == CompilerDiagnosticIds.StrictIsoViolation);
+        Assert.Contains(declaration.Diagnostics, diagnostic => diagnostic.Id == CompilerDiagnosticIds.StrictIsoViolation);
     }
 
     [Fact]
-    public void StrictModeRejectsARuntimeConstructedExtensionGoal()
+    public void StrictModeRejectsReservedInternalPredicateNamesAtRuntime()
     {
         using var engine = StrictEngine();
         Assert.True(engine.ConsultText("invoke(Goal) :- call(Goal).\n").Success);
 
-        var exception = Assert.Throws<PrologException>(() => engine.RunGoal("invoke(member(a, [a]))", out _));
-
-        Assert.Contains(
-            "permission_error(access, implementation_specific_feature, member/2)",
-            exception.Message,
-            StringComparison.Ordinal
+        var output = new StringWriter();
+        engine.Output = output;
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal(
+                "catch(invoke('$op'(user, 0, fx, name)), "
+                    + "error(permission_error(access, implementation_specific_feature, '$op'/4), _), write(meta)), "
+                    + "catch(assertz('$private'(x)), "
+                    + "error(permission_error(modify, implementation_specific_feature, '$private'/1), _), write(assert)), "
+                    + "catch(clause('$private'(_), _), "
+                    + "error(permission_error(access, implementation_specific_feature, '$private'/1), _), write(clause))",
+                out var diagnostics
+            )
         );
+
+        Assert.Empty(diagnostics);
+        Assert.Equal("metaassertclause", output.ToString());
+    }
+
+    [Fact]
+    public void StrictModeReportsAnExtensionNameInAHostTextualGoalAsUndefined()
+    {
+        using var engine = StrictEngine();
+
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal("catch(member(a, [a]), error(existence_error(procedure, member/2), _), true)", out var diagnostics)
+        );
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public void StrictModeReportsARuntimeConstructedExtensionNameAsUndefined()
+    {
+        using var engine = StrictEngine();
+        Assert.True(engine.ConsultText("invoke(Goal) :- call(Goal).\n").Success);
+
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal(
+                "catch(invoke(member(a, [a])), error(existence_error(procedure, member/2), _), true)",
+                out var diagnostics
+            )
+        );
+        Assert.Empty(diagnostics);
     }
 
     [Fact]
@@ -311,33 +374,23 @@ public sealed class StrictIsoTests
     }
 
     [Fact]
-    public void StrictHostBindingRejectsAPredefinedExtension()
+    public void StrictHostBindingReportsAPredefinedExtensionNameAsUndefined()
     {
         using var engine = StrictEngine();
         var host = new PrologHost(engine.Machine);
 
         var exception = Assert.Throws<PrologException>(() => host.Bind("member", 2));
 
-        Assert.Contains(
-            "permission_error(access, implementation_specific_feature, member/2)",
-            exception.Message,
-            StringComparison.Ordinal
-        );
+        Assert.Contains("existence_error(procedure, member/2)", exception.Message, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData(
-        "catch(call((fail, msort([b,a], _))), "
-            + "error(permission_error(access,implementation_specific_feature,msort/2), _), true)"
-    )]
+    [InlineData("catch(call(msort([b,a], _)), error(existence_error(procedure,msort/2), _), true)")]
     [InlineData(
         "G =.. ['*->', true, true], catch(call(G), "
             + "error(permission_error(access,implementation_specific_feature,'*->'/2), _), true)"
     )]
-    [InlineData(
-        "catch(call((write(unexpected), length(_, _))), "
-            + "error(permission_error(access,implementation_specific_feature,length/2), _), true)"
-    )]
+    [InlineData("catch(call(length(_, _)), error(existence_error(procedure,length/2), _), true)")]
     public void StrictMetaControlCompilationErrorsAreCatchableWithoutRunningSubgoals(string goal)
     {
         var output = new StringWriter();
@@ -346,6 +399,108 @@ public sealed class StrictIsoTests
         Assert.Equal(RunResult.Success, engine.RunGoal(goal, out var diagnostics));
         Assert.Empty(diagnostics);
         Assert.Equal("", output.ToString());
+    }
+
+    [Fact]
+    public void StrictUndefinedExtensionNamesFollowTheUnknownFlagAndControlFlow()
+    {
+        using var engine = StrictEngine();
+
+        Assert.Equal(RunResult.Failure, engine.RunGoal("call((fail, msort([b,a], _)))", out var diagnostics));
+        Assert.Empty(diagnostics);
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal(
+                "set_prolog_flag(unknown, fail), (length(_, _) -> fail ; true), " + "set_prolog_flag(unknown, error)",
+                out diagnostics
+            )
+        );
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public void StrictExtensionNamesCanBeDynamicUserProcedures()
+    {
+        using var engine = StrictEngine();
+        var loaded = engine.ConsultText(":- dynamic(length/2).\n", "dynamic-name.pl");
+
+        Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal(
+                "\\+ clause(length(_, _), _), "
+                    + "assertz(length(a, b)), clause(length(a, b), true), "
+                    + "retract(length(a, b)), \\+ clause(length(_, _), _), "
+                    + "assertz(length(a, b)), retractall(length(_, _)), "
+                    + "current_predicate(length/2), \\+ length(_, _), "
+                    + "abolish(length/2), \\+ current_predicate(length/2)",
+                out var diagnostics
+            )
+        );
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public void StrictGrammarRulesMayUseExtensionPredicateNames()
+    {
+        using var engine = StrictEngine();
+        var loaded = engine.ConsultText("member --> [a].\nsucc --> [b].\nbetween(X) --> [X].\n");
+
+        Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
+        Assert.Equal(RunResult.Success, engine.RunGoal("phrase(member, [a]), phrase(succ, [b]), phrase(between(c), [c])", out _));
+    }
+
+    [Theory]
+    [InlineData(":- write(unexpected).\n")]
+    [InlineData(":- initialization(true, after_load).\n")]
+    [InlineData(":- table(p/0).\n")]
+    public void StrictModeRejectsImplementationSpecificDirectives(string source)
+    {
+        using var engine = StrictEngine();
+
+        var loaded = engine.ConsultText(source, "strict-directive.pl");
+
+        Assert.False(loaded.Success);
+        Assert.Contains(loaded.Diagnostics, diagnostic => diagnostic.Id == CompilerDiagnosticIds.StrictIsoViolation);
+    }
+
+    [Theory]
+    [InlineData("spacing(standard)")]
+    [InlineData("spacing(next_argument)")]
+    public void StrictModeRejectsTheModernSpacingWriteOption(string option)
+    {
+        using var engine = StrictEngine();
+
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal(
+                $"catch(write_term(f(a,b), [{option}]), error(domain_error(write_option, {option}), _), true)",
+                out var diagnostics
+            )
+        );
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public void StrictModuleTextMayDefineAndExportExtensionNames()
+    {
+        using var engine = StrictEngine();
+        var loaded = engine.ConsultText(
+            """
+            :- module(utilities).
+            :- export(length/2).
+            :- export(between/3).
+            :- end_module(utilities).
+            :- body(utilities).
+            length([], 0).
+            length([_|T], N) :- length(T, M), N is M + 1.
+            between(L, _, L).
+            :- end_body(utilities).
+            """ + "\n"
+        );
+
+        Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
+        Assert.Equal(RunResult.Success, engine.RunGoal("utilities:length([a,b], 2), utilities:between(1, 3, X), X = 1", out _));
     }
 
     private static PrologEngine StrictEngine() => new(PrologLanguageMode.StrictIso);

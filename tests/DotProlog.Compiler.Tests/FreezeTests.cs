@@ -82,13 +82,13 @@ public sealed class FreezeTests
     }
 
     [Fact]
-    public void StrictIsoRejectsFreeze()
+    public void StrictIsoTreatsFreezeAsAnUndefinedProcedure()
     {
         using var engine = new PrologEngine(PrologLanguageMode.StrictIso) { Output = new StringWriter() };
 
-        var loaded = engine.ConsultText(":- initialization(freeze(_, true)).\n");
+        var loaded = engine.ConsultText("p :- freeze(_, true).\n");
 
-        Assert.False(loaded.Success);
-        Assert.Contains(loaded.Diagnostics, diagnostic => diagnostic.Id == "DPL1018");
+        Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
+        Assert.Equal(RunResult.Success, engine.RunGoal("catch(p, error(existence_error(procedure, freeze/2), _), true)", out _));
     }
 }

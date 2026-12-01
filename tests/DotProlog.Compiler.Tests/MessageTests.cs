@@ -257,15 +257,17 @@ public sealed class MessageTests
     }
 
     [Fact]
-    public void StrictModeRejectsPrintMessage()
+    public void StrictModeTreatsPrintMessageAsUndefined()
     {
         using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
 
         var loaded = engine.ConsultText("p :- print_message(error, foo).\n", "strict.pl");
 
-        var diagnostic = Assert.Single(loaded.Diagnostics);
-        Assert.Equal(CompilerDiagnosticIds.StrictIsoViolation, diagnostic.Id);
-        Assert.Contains("print_message/2", diagnostic.Message, StringComparison.Ordinal);
+        Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
+        Assert.Equal(
+            RunResult.Success,
+            engine.RunGoal("catch(p, error(existence_error(procedure, print_message/2), _), true)", out _)
+        );
     }
 
     [Fact]

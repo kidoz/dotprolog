@@ -65,6 +65,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         Program.Flags.DigitSeparators = true;
         LoadLibrary(BootstrapLibrary.Source, "bootstrap");
         LoadLibrary(StandardLibrary.Source, "library");
+        Program.HideStrictIsoExtensionEntryPoints();
         Program.Flags.DoubleQuotes = Program.InitialDoubleQuotes;
         Program.Flags.IsoReading = isoReading;
         Program.Flags.DigitSeparators = digitSeparators;
@@ -249,7 +250,19 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// <param name="fileName">File name used in diagnostics, when known.</param>
     public LoadResult ConsultText(string text, string? fileName = null) => ConsultText(text, fileName, 0);
 
-    private LoadResult ConsultText(string text, string? fileName, int sourceDepth)
+    internal LoadResult ConsultImplementationText(string text, string? fileName = null) =>
+        ConsultText(text, fileName, 0, implementation: true, allowReservedSourceNames: true);
+
+    internal LoadResult ConsultHarnessText(string text, string? fileName = null) =>
+        ConsultText(text, fileName, 0, allowReservedSourceNames: true);
+
+    private LoadResult ConsultText(
+        string text,
+        string? fileName,
+        int sourceDepth,
+        bool implementation = false,
+        bool allowReservedSourceNames = false
+    )
     {
         ArgumentNullException.ThrowIfNull(text);
 
@@ -260,7 +273,14 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             return new LoadResult(parsed.Diagnostics, [], []);
         }
 
-        var loader = new ProgramLoader(Program, Machine, _modules, userPredicates: true, libraryFiles: LibraryFiles)
+        var loader = new ProgramLoader(
+            Program,
+            Machine,
+            _modules,
+            userPredicates: !implementation,
+            libraryFiles: LibraryFiles,
+            allowReservedSourceNames: allowReservedSourceNames
+        )
         {
             SourceMap = SourceMap,
             SourceSiteOf = sourceSites.SiteOf,
@@ -311,7 +331,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         string? fileName,
         Action<int> directiveObserver,
         List<int> initialization,
-        List<int> mainInitialization
+        List<int> mainInitialization,
+        bool allowReservedSourceNames = false
     )
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -350,7 +371,14 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 _loadingSourceFiles.Add(absolute);
             }
 
-            var loader = new ProgramLoader(Program, Machine, _modules, userPredicates: true, libraryFiles: LibraryFiles)
+            var loader = new ProgramLoader(
+                Program,
+                Machine,
+                _modules,
+                userPredicates: true,
+                libraryFiles: LibraryFiles,
+                allowReservedSourceNames: allowReservedSourceNames
+            )
             {
                 SourceMap = SourceMap,
                 SourceSiteOf = sourceSites.SiteOf,
@@ -1067,7 +1095,10 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// </summary>
     /// <param name="goalText">A goal in Prolog syntax, with or without a trailing full stop.</param>
     /// <param name="diagnostics">Diagnostics raised while reading or compiling the goal.</param>
-    public int CompileGoal(string goalText, out IReadOnlyList<Diagnostic> diagnostics)
+    public int CompileGoal(string goalText, out IReadOnlyList<Diagnostic> diagnostics) =>
+        CompileGoal(goalText, out diagnostics, implementation: false);
+
+    private int CompileGoal(string goalText, out IReadOnlyList<Diagnostic> diagnostics, bool implementation)
     {
         ArgumentNullException.ThrowIfNull(goalText);
 
@@ -1079,7 +1110,13 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         }
 
         List<Diagnostic> compileDiagnostics = [];
-        var compiler = new ClauseCompiler(Program, new ConstantPool(Program), compileDiagnostics, null);
+        var compiler = new ClauseCompiler(
+            Program,
+            new ConstantPool(Program),
+            compileDiagnostics,
+            null,
+            allowImplementationHelpers: implementation
+        );
         var address = compiler.Compile(new AtomTerm("$goal", parsed.Clauses[0].Span), parsed.Clauses[0]);
         diagnostics = compileDiagnostics;
         return address;
@@ -1190,6 +1227,26 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         return address < 0 ? RunResult.Failure : Machine.Run(address);
     }
 
+    internal RunResult RunImplementationGoal(string goalText, out IReadOnlyList<Diagnostic> diagnostics)
+    {
+        var address = CompileGoal(goalText, out diagnostics, implementation: true);
+        if (address < 0)
+        {
+            return RunResult.Failure;
+        }
+
+        var previous = Machine.AllowImplementationGoals;
+        Machine.AllowImplementationGoals = true;
+        try
+        {
+            return Machine.Run(address);
+        }
+        finally
+        {
+            Machine.AllowImplementationGoals = previous;
+        }
+    }
+
     /// <inheritdoc />
     /// <remarks>
     /// This is the meta-called-control path. The anonymous clause receives the original live
@@ -1199,11 +1256,18 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// cached: anonymous control code stays pinned, and recompiling the same shape on every
     /// meta-call would grow it without bound.
     /// </remarks>
-    public int CompileControlGoal(Machine machine, Cell goal, Span<Cell> arguments, out int argumentCount)
+    public int CompileControlGoal(
+        Machine machine,
+        Cell goal,
+        Span<Cell> arguments,
+        out int argumentCount,
+        bool implementationResolved = false
+    )
     {
         ArgumentNullException.ThrowIfNull(machine);
 
-        var key = ControlGoalKey(machine, goal, out var goalVariables);
+        var allowImplementationHelpers = implementationResolved || machine.AllowImplementationGoals;
+        var key = (allowImplementationHelpers ? "R" : "U") + ControlGoalKey(machine, goal, out var goalVariables);
 
         if (_controlGoals.TryGetValue(key, out var cached))
         {
@@ -1241,7 +1305,13 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 : new CompoundTerm("$meta_control", headArguments, SourceSpan.None);
 
         List<Diagnostic> diagnostics = [];
-        var compiler = new ClauseCompiler(Program, new ConstantPool(Program), diagnostics, null);
+        var compiler = new ClauseCompiler(
+            Program,
+            new ConstantPool(Program),
+            diagnostics,
+            null,
+            allowImplementationHelpers: allowImplementationHelpers
+        );
         var address = compiler.Compile(head, body);
         argumentCount = names.Length;
 
@@ -1281,7 +1351,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             var name = current is AtomTerm atom ? atom.Name : ((CompoundTerm)current).Name;
             var arity = current is CompoundTerm compound ? compound.Arity : 0;
             var functor = Program.Symbols.InternFunctor(name, arity);
-            if (name == "*->" && arity == 2 || Program.IsStrictIsoExtension(functor))
+            if (name == "*->" && arity == 2 || name.StartsWith('$') && name != "$meta_control")
             {
                 return PrologErrors.Permission(machine, "access", "implementation_specific_feature", functor);
             }
@@ -1542,6 +1612,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             reclaimableCode ? null : new ConstantPool(Program),
             diagnostics,
             null,
+            allowImplementationHelpers: machine.AllowImplementationGoals,
             reclaimableCode: reclaimableCode
         );
         var address = compiler.Compile(head, body);

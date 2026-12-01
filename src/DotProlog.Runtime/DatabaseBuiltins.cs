@@ -303,6 +303,20 @@ internal static class DatabaseBuiltins
         }
 
         var indicator = new ModulePredicateIndicator(name, arity);
+        if (
+            !machine.AllowImplementationGoals
+            && machine.Program.LanguageMode == PrologLanguageMode.StrictIso
+            && name.StartsWith('$')
+        )
+        {
+            throw PrologErrors.Permission(
+                machine,
+                operation,
+                "implementation_specific_feature",
+                PredicateIndicator(machine, indicator)
+            );
+        }
+
         var definition = machine.Program.Modules.Declare(context);
         var locallyDefined =
             definition.TryPredicate(indicator, out var local)
@@ -326,6 +340,15 @@ internal static class DatabaseBuiltins
         value = Unqualify(machine, value, ref context);
         ValidatePredicateIndicator(machine, value, variablesAllowed: false, out var name, out var arity);
         var indicator = new ModulePredicateIndicator(machine.Symbols.AtomName(name.Index), (int)arity.Integer);
+        if (
+            !machine.AllowImplementationGoals
+            && machine.Program.LanguageMode == PrologLanguageMode.StrictIso
+            && indicator.Name.StartsWith('$')
+        )
+        {
+            throw PrologErrors.Permission(machine, operation, "implementation_specific_feature", value);
+        }
+
         var definition = machine.Program.Modules.Declare(context);
         var locallyDefined =
             definition.TryPredicate(indicator, out var local)
@@ -909,6 +932,7 @@ internal static class DatabaseBuiltins
             IsControlProcedure(machine, functorId)
             || (
                 !machine.Program.IsDynamic(functorId)
+                && !machine.Program.IsStrictIsoExtension(functorId)
                 && (machine.Program.IsDefined(functorId) || machine.Program.Builtins.TryGetId(functorId, out _))
             )
         )
@@ -924,6 +948,7 @@ internal static class DatabaseBuiltins
             IsControlProcedure(machine, functorId)
             || (
                 !machine.Program.IsDynamic(functorId)
+                && !machine.Program.IsStrictIsoExtension(functorId)
                 && (machine.Program.IsDefined(functorId) || machine.Program.Builtins.TryGetId(functorId, out _))
             )
         )

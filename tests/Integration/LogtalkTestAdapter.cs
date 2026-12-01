@@ -44,6 +44,8 @@ internal static class LogtalkTestAdapter
             set_output(Stream).
         """;
 
+    internal static string AdditionalSupport => TextInputAssertionSupport + "\n" + BinaryOutputSupport;
+
     /// <summary>
     /// Reads every enabled and explicitly disabled <c>iso_*</c> declaration in one source, plus the
     /// pinned suite's dedicated ISO directive fixtures whose identifiers name the directive instead.
@@ -347,16 +349,6 @@ internal static class LogtalkTestAdapter
         {
             program = string.Empty;
             return false;
-        }
-
-        if (source.Contains("^^text_input_assertion(", StringComparison.Ordinal))
-        {
-            support.Add(TextInputAssertionSupport);
-        }
-
-        if (source.Contains("^^set_binary_output(", StringComparison.Ordinal))
-        {
-            support.Add(BinaryOutputSupport);
         }
 
         program = string.Join('\n', support);

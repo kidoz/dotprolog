@@ -1164,7 +1164,7 @@ public sealed class GeneratedFacadeTests
     }
 
     [Fact]
-    public void StrictFacadeRejectsAnExtensionAtBuildTime()
+    public void StrictFacadeTreatsAnUnreplacedExtensionNameAsUndefinedAtRuntime()
     {
         var contract = ContractReader.Read(
             """
@@ -1177,16 +1177,19 @@ public sealed class GeneratedFacadeTests
         );
         Assert.True(contract.Success, string.Join("; ", contract.Diagnostics));
 
-        var exception = Assert.Throws<ArgumentException>(() =>
-            FacadeGenerator.Generate(
-                contract.Contract!,
-                "answer :- member(a, [a]).\n",
-                "strict.pl",
-                Runtime.PrologLanguageMode.StrictIso
-            )
+        var source = FacadeGenerator.Generate(
+            contract.Contract!,
+            "answer :- member(a, [a]).\n",
+            "strict.pl",
+            Runtime.PrologLanguageMode.StrictIso
         );
+        var assembly = CompileGenerated(source);
+        var type = assembly.GetType("Generated.Strict.StrictModule")!;
+        using var module = (IDisposable)type.GetMethod("Create", Type.EmptyTypes)!.Invoke(null, null)!;
 
-        Assert.Contains(Compiler.CompilerDiagnosticIds.StrictIsoViolation, exception.Message, StringComparison.Ordinal);
+        var exception = Assert.Throws<TargetInvocationException>(() => Call(module, type, "Answer"));
+        var prologError = Assert.IsType<Runtime.PrologException>(exception.InnerException);
+        Assert.Contains("existence_error(procedure, member/2)", prologError.Message, StringComparison.Ordinal);
     }
 
     [Theory]

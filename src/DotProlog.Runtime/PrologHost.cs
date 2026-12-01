@@ -39,18 +39,56 @@ public sealed class PrologHost
             throw PrologErrors.Representation(_machine, "max_arity");
 
         var functorId = _machine.Symbols.InternFunctor(name, arity);
-        if (_machine.Program.IsStrictIsoExtension(functorId))
-        {
-            throw PrologErrors.Permission(_machine, "access", "implementation_specific_feature", functorId);
-        }
-
-        if (!_machine.Program.IsDefined(functorId) && _machine.Program.Flags.Unknown == UnknownProcedureAction.Error)
+        functorId = ResolveExportedHostPredicate(functorId, name, arity);
+        if (
+            (!_machine.Program.IsDefined(functorId) || _machine.Program.IsStrictIsoExtension(functorId))
+            && _machine.Program.Flags.Unknown == UnknownProcedureAction.Error
+        )
         {
             throw PrologErrors.UndefinedProcedure(_machine, functorId);
         }
 
         var canonicalName = _machine.Symbols.AtomName(_machine.Symbols.GetFunctor(functorId).NameAtom);
         return new PrologPredicate(functorId, canonicalName, arity) { Owner = _machine };
+    }
+
+    private int ResolveExportedHostPredicate(int functorId, string name, int arity)
+    {
+        if (_machine.Program.LanguageMode != PrologLanguageMode.StrictIso || _machine.Program.IsUserPredicate(functorId))
+        {
+            return functorId;
+        }
+
+        var resolved = -1;
+        var indicator = new ModulePredicateIndicator(name, arity);
+        foreach (var module in _machine.Program.Modules.Definitions)
+        {
+            if (
+                module.Name == "user"
+                || !module.TryPredicate(indicator, out var predicate)
+                || predicate is null
+                || !predicate.Defined
+                || !predicate.Exported
+            )
+            {
+                continue;
+            }
+
+            var qualified = _machine.Symbols.InternFunctor(ModuleProcedureName.For(module.Name, name), arity);
+            if (!_machine.Program.IsUserPredicate(qualified))
+            {
+                continue;
+            }
+
+            if (resolved >= 0 && resolved != qualified)
+            {
+                return functorId;
+            }
+
+            resolved = qualified;
+        }
+
+        return resolved >= 0 ? resolved : functorId;
     }
 
     /// <summary>Proves the predicate once and reports whether it succeeded, ignoring any outputs.</summary>

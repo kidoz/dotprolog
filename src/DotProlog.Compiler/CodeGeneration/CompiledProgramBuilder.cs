@@ -13,7 +13,8 @@ internal static class CompiledProgramBuilder
         out IReadOnlyList<Diagnostic> diagnostics,
         bool indexFirstArgument = false,
         IReadOnlyDictionary<string, string>? libraryFiles = null,
-        List<string>? sourcesRead = null
+        List<string>? sourcesRead = null,
+        bool allowReservedSourceNames = false
     )
     {
         using var engine = new PrologEngine(languageMode, flagOverrides)
@@ -51,7 +52,8 @@ internal static class CompiledProgramBuilder
                 name,
                 address => preparation.Add(new RawPreparationStep(address, SnapshotPredicates(engine.Program, codeStart))),
                 initialization,
-                mainInitialization
+                mainInitialization,
+                allowReservedSourceNames
             );
             allDiagnostics.AddRange(loaded.Diagnostics);
         }

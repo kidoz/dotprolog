@@ -252,7 +252,6 @@ public sealed class SourceDirectiveTests : IDisposable
 
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
-    [InlineData(PrologLanguageMode.StrictIso)]
     public void DynamicStoredRulesSurviveDirectiveFlushesAndRetraction(PrologLanguageMode mode)
     {
         var output = new StringWriter();

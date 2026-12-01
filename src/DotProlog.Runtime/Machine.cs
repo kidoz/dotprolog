@@ -1057,7 +1057,9 @@ public sealed class Machine : IDisposable
             _machine._continuation = next;
             _machine._b0 = _machine._b;
             if (
-                !_machine._program.IsUserPredicate(functorId) && _machine._program.Builtins.TryGetId(functorId, out var builtinId)
+                !_machine._program.IsUserPredicate(functorId)
+                && !_machine._program.IsStrictIsoExtension(functorId)
+                && _machine._program.Builtins.TryGetId(functorId, out var builtinId)
             )
             {
                 return CallBuiltin(builtinId, arity, next);
@@ -1077,7 +1079,9 @@ public sealed class Machine : IDisposable
             _machine._argumentCount = arity;
             _machine._b0 = _machine._b;
             if (
-                !_machine._program.IsUserPredicate(functorId) && _machine._program.Builtins.TryGetId(functorId, out var builtinId)
+                !_machine._program.IsUserPredicate(functorId)
+                && !_machine._program.IsStrictIsoExtension(functorId)
+                && _machine._program.Builtins.TryGetId(functorId, out var builtinId)
             )
             {
                 return CallBuiltin(builtinId, arity, _machine._continuation);
@@ -1502,7 +1506,7 @@ public sealed class Machine : IDisposable
 
             if (goal.Tag != CellTag.Structure)
             {
-                throw PrologErrors.Type(this, "callable", whole);
+                throw PrologErrors.Callable(this, whole);
             }
 
             var functorId = _heap[goal.Index].Index;
@@ -1553,13 +1557,18 @@ public sealed class Machine : IDisposable
     /// </summary>
     internal void ValidateCallable(Cell goal)
     {
+        ValidateCallable(goal, goal);
+    }
+
+    internal void ValidateCallable(Cell goal, Cell whole)
+    {
         goal = Dereference(goal);
         if (goal.Tag == CellTag.Reference)
         {
             throw PrologErrors.Instantiation(this);
         }
 
-        RequireCallable(goal, goal);
+        RequireCallable(goal, whole);
     }
 
     /// <summary>Wraps <paramref name="term"/> as a thrown ball, detached from the heap.</summary>
@@ -1864,7 +1873,7 @@ public sealed class Machine : IDisposable
     /// Resolves the goal in argument register zero and transfers control to it. Chains of
     /// <c>call/1</c> wrappers are unwrapped first, so <c>call(call(G))</c> costs nothing extra.
     /// </summary>
-    private bool MetaCall()
+    private bool MetaCall(bool implementationResolved = false)
     {
         var goal = Dereference(_x[0]);
 
@@ -1886,7 +1895,7 @@ public sealed class Machine : IDisposable
 
         if (IsControlGoal(goal) && _program.RuntimeCompiler is not null)
         {
-            var entry = _program.RuntimeCompiler.CompileControlGoal(this, goal, _x, out var controlArity);
+            var entry = _program.RuntimeCompiler.CompileControlGoal(this, goal, _x, out var controlArity, implementationResolved);
             _argumentCount = controlArity;
             _continuation = _pc;
             _b0 = _b;
@@ -1925,14 +1934,24 @@ public sealed class Machine : IDisposable
                 throw PrologErrors.Type(this, "callable", goal);
         }
 
-        _argumentCount = arity;
-
-        if (_program.IsStrictIsoExtension(functorId))
+        var procedureName = _symbols.AtomName(_symbols.GetFunctor(functorId).NameAtom);
+        if (
+            !implementationResolved
+            && !AllowImplementationGoals
+            && _program.LanguageMode == PrologLanguageMode.StrictIso
+            && procedureName.StartsWith('$')
+        )
         {
             throw PrologErrors.Permission(this, "access", "implementation_specific_feature", functorId);
         }
 
-        if (!_program.IsUserPredicate(functorId) && _program.Builtins.TryGetId(functorId, out var builtinId))
+        _argumentCount = arity;
+
+        if (
+            !_program.IsUserPredicate(functorId)
+            && !_program.IsStrictIsoExtension(functorId)
+            && _program.Builtins.TryGetId(functorId, out var builtinId)
+        )
         {
             _currentBuiltin = builtinId;
             return _program.Builtins.Implementation(builtinId)(this);
@@ -1942,6 +1961,10 @@ public sealed class Machine : IDisposable
         _b0 = _b;
         return TryEntryPoint(functorId, out _pc);
     }
+
+    internal bool MetaCallResolved() => MetaCall(implementationResolved: true);
+
+    internal bool AllowImplementationGoals { get; set; }
 
     /// <summary>
     /// Whether <paramref name="goal"/> needs the clause compiler's inline control lowering to give

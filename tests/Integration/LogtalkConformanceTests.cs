@@ -638,10 +638,17 @@ public sealed class LogtalkConformanceTests
 
     private static bool BackendConditionHolds(string condition)
     {
-        using var engine = new PrologEngine(PrologLanguageMode.StrictIso) { Input = TextReader.Null, Output = TextWriter.Null };
+        using var engine = new PrologEngine(
+            PrologLanguageMode.StrictIso,
+            new PrologFlagOverrides { DoubleQuotes = DoubleQuotesMode.Codes }
+        )
+        {
+            Input = TextReader.Null,
+            Output = TextWriter.Null,
+        };
         RequireStrictIso(engine);
         condition = condition.Replace("current_logtalk_flag", "'$logtalk_current_flag'", StringComparison.Ordinal);
-        var adapter = engine.ConsultText(
+        var adapter = engine.ConsultImplementationText(
             "'$logtalk_current_flag'(prolog_dialect, dotprolog).\n'$logtalk_is_windows' :- fail.\n",
             "logtalk-conditions.pl"
         );
@@ -651,7 +658,7 @@ public sealed class LogtalkConformanceTests
         // is the applicable one everywhere, including Windows hosts.
         try
         {
-            var result = engine.RunGoal(condition, out var diagnostics);
+            var result = engine.RunImplementationGoal(condition, out var diagnostics);
             if (diagnostics.Count > 0)
             {
                 throw new InvalidOperationException(
@@ -815,15 +822,29 @@ public sealed class LogtalkConformanceTests
         PrologLanguageMode languageMode = PrologLanguageMode.StrictIso
     )
     {
-        var engine = new PrologEngine(languageMode) { Input = TextReader.Null, Output = TextWriter.Null };
+        var engine = new PrologEngine(
+            languageMode,
+            languageMode == PrologLanguageMode.StrictIso
+                ? new PrologFlagOverrides { DoubleQuotes = DoubleQuotesMode.Codes }
+                : null
+        )
+        {
+            Input = TextReader.Null,
+            Output = TextWriter.Null,
+        };
         if (languageMode == PrologLanguageMode.StrictIso)
         {
             RequireStrictIso(engine);
         }
-        var loaded = engine.ConsultText(AdapterSupport(filesRoot), "logtalk_adapter.pl");
+        var loaded = engine.ConsultImplementationText(
+            AdapterSupport(filesRoot) + "\n" + LogtalkTestAdapter.AdditionalSupport + "\n",
+            "logtalk_adapter.pl"
+        );
         Require(loaded.Success, $"Strict adapter did not compile: {string.Join("; ", loaded.Diagnostics)}");
         return engine;
     }
+
+    internal static void AllowAdapterExecution(PrologEngine engine) => engine.Machine.AllowImplementationGoals = true;
 
     internal static string AdapterSupport(string filesRoot)
     {
@@ -842,7 +863,7 @@ public sealed class LogtalkConformanceTests
         );
         Require(
             result == RunResult.Success && diagnostics.Count == 0,
-            $"The ISO corpus did not start with StrictIso reader defaults: {result}; {string.Join("; ", diagnostics)}"
+            $"The ISO corpus did not start with its explicit StrictIso reader configuration: {result}; {string.Join("; ", diagnostics)}"
         );
     }
 
@@ -1429,14 +1450,17 @@ public sealed class LogtalkConformanceTests
 
         try
         {
-            var loaded = engine.ConsultText($"'$dotprolog_iso_case' :- {assertion}.\n", $"{test.SourcePath}.assertion.pl");
+            var loaded = engine.ConsultImplementationText(
+                $"'dotprolog_iso_case' :- {assertion}.\n",
+                $"{test.SourcePath}.assertion.pl"
+            );
             if (!loaded.Success)
             {
                 failure = $"adapter goal did not compile: {string.Join("; ", loaded.Diagnostics)} | {assertion}";
                 return false;
             }
 
-            var result = engine.RunGoal("'$dotprolog_iso_case'", out _);
+            var result = engine.RunImplementationGoal("dotprolog_iso_case", out _);
             if (result != RunResult.Success)
             {
                 failure = $"expected {test.Outcome}, got {result} | {assertion}";
@@ -1492,7 +1516,7 @@ public sealed class LogtalkConformanceTests
             var goal = $"{property}({inputs[trial]})";
             try
             {
-                var result = engine.RunGoal(goal, out var diagnostics);
+                var result = engine.RunImplementationGoal(goal, out var diagnostics);
                 if (diagnostics.Count > 0)
                 {
                     failure = $"QuickCheck trial {trial + 1} did not compile: " + $"{string.Join("; ", diagnostics)} | {goal}";

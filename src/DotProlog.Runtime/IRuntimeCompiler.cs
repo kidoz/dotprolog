@@ -20,8 +20,15 @@ public interface IRuntimeCompiler
     /// Destination for the original heap variables that become arguments of the anonymous clause.
     /// </param>
     /// <param name="argumentCount">Number of cells written to <paramref name="arguments"/>.</param>
+    /// <param name="implementationResolved">Whether module resolution already produced the internal goal.</param>
     /// <returns>The bytecode address of the anonymous clause.</returns>
-    int CompileControlGoal(Machine machine, Cell goal, Span<Cell> arguments, out int argumentCount);
+    int CompileControlGoal(
+        Machine machine,
+        Cell goal,
+        Span<Cell> arguments,
+        out int argumentCount,
+        bool implementationResolved = false
+    );
 
     /// <summary>
     /// Compiles a clause term into the program and returns a pinned code address. The code and

@@ -337,6 +337,30 @@ public sealed class BytecodeProgram
         return Builtins.TryGetId(functorId, out _) || IsDefined(functorId);
     }
 
+    /// <summary>Removes predefined public extensions from the strict mode's callable database.</summary>
+    internal void HideStrictIsoExtensionEntryPoints()
+    {
+        if (LanguageMode != PrologLanguageMode.StrictIso)
+        {
+            return;
+        }
+
+        for (var functorId = 0; functorId < _entryPoints.Length; functorId++)
+        {
+            if (!IsDefined(functorId) || IsUserPredicate(functorId))
+            {
+                continue;
+            }
+
+            var functor = Symbols.GetFunctor(functorId);
+            var name = Symbols.AtomName(functor.NameAtom);
+            if (name.Length > 0 && name[0] != '$' && !IsoLanguageProfile.IsStandardPredicate(name, functor.Arity))
+            {
+                _entryPoints[functorId] = Undefined;
+            }
+        }
+    }
+
     /// <summary>
     /// The current clause generation. A goal snapshots this when it starts, and then sees exactly the
     /// clauses that existed at that moment — the logical update view.
@@ -365,7 +389,7 @@ public sealed class BytecodeProgram
             return existing;
         }
 
-        if (IsDefined(functorId) || Builtins.TryGetId(functorId, out _))
+        if (!IsStrictIsoExtension(functorId) && (IsDefined(functorId) || Builtins.TryGetId(functorId, out _)))
         {
             throw new PrologException($"permission_error(modify, static_procedure, {Symbols.DescribeFunctor(functorId)})");
         }

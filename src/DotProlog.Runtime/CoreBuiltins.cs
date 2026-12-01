@@ -161,6 +161,7 @@ public static class CoreBuiltins
 
         // Resolves Module:Goal to the predicate a module system compiled it to.
         registry.Register("$qualify", 3, Qualify);
+        registry.Register("$call_resolved", 1, static machine => machine.MetaCallResolved());
 
         TextBuiltins.Register(registry);
         StringBuiltins.Register(registry);

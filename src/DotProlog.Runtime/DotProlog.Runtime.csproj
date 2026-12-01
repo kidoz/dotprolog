@@ -15,5 +15,6 @@
         <InternalsVisibleTo Include="DotProlog.Benchmarks" />
         <InternalsVisibleTo Include="DotProlog.Syntax" />
         <InternalsVisibleTo Include="DotProlog.Syntax.Tests" />
+        <InternalsVisibleTo Include="Integration.Tests" />
     </ItemGroup>
 </Project>

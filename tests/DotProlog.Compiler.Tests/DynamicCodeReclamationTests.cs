@@ -135,7 +135,7 @@ public sealed class DynamicCodeReclamationTests
     }
 
     [Theory]
-    [InlineData(PrologLanguageMode.StrictIso, "assertz((broken(X) :- length(X,1)))")]
+    [InlineData(PrologLanguageMode.StrictIso, "assertz((broken(X) :- (true,4)))")]
     [InlineData(PrologLanguageMode.Modern, "assertz(fixed(2))")]
     public void FailedCompilationOrPublicationDoesNotConsumePrivateCodeOrConstants(PrologLanguageMode mode, string assertion)
     {
@@ -251,8 +251,13 @@ public sealed class DynamicCodeReclamationTests
         public int CompileClause(Machine machine, Cell clause, out int functorId) =>
             inner.CompileClause(machine, clause, out functorId);
 
-        public int CompileControlGoal(Machine machine, Cell goal, Span<Cell> arguments, out int argumentCount) =>
-            inner.CompileControlGoal(machine, goal, arguments, out argumentCount);
+        public int CompileControlGoal(
+            Machine machine,
+            Cell goal,
+            Span<Cell> arguments,
+            out int argumentCount,
+            bool implementationResolved = false
+        ) => inner.CompileControlGoal(machine, goal, arguments, out argumentCount, implementationResolved);
 
         public void ConsultFile(Machine machine, string path) => inner.ConsultFile(machine, path);
 

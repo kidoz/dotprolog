@@ -69,7 +69,7 @@ public sealed class IsoReadingTests
     public void PrefixAndPostfixOperatorsWithNoOperandAreSyntaxErrorsInStrictIso()
     {
         using var engine = new PrologEngine(PrologLanguageMode.StrictIso) { Output = new StringWriter() };
-        Assert.True(engine.ConsultText(":- op(9, fy, f), op(9, yf, f), op(9, fy, p), op(9, yfx, p).\n").Success);
+        Assert.True(engine.ConsultText(":- op(9, fy, f).\n:- op(9, yf, f).\n:- op(9, fy, p).\n:- op(9, yfx, p).\n").Success);
 
         foreach (var text in new[] { "f f .", "1 p p p 2 ." })
         {

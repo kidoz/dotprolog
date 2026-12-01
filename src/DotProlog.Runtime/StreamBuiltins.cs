@@ -1495,6 +1495,11 @@ internal static class StreamBuiltins
 
             if (name == "spacing")
             {
+                if (machine.Program.LanguageMode == PrologLanguageMode.StrictIso)
+                {
+                    throw PrologErrors.Domain(machine, "write_option", option);
+                }
+
                 if (value.Tag == CellTag.Reference)
                 {
                     throw PrologErrors.Instantiation(machine);

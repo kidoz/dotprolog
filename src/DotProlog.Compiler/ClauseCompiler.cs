@@ -23,6 +23,7 @@ internal sealed class ClauseCompiler
     private readonly string? _fileName;
     private readonly IReadOnlySet<int>? _unitDefinitions;
     private readonly bool _enforceStrictIso;
+    private readonly bool _allowImplementationHelpers;
     private readonly bool _allowQueryBindings;
     private readonly CompilationSourceMap? _sourceMap;
     private string? _sourceFileName;
@@ -40,6 +41,7 @@ internal sealed class ClauseCompiler
         string? fileName,
         IReadOnlySet<int>? unitDefinitions = null,
         bool trustedImplementation = false,
+        bool allowImplementationHelpers = false,
         bool allowQueryBindings = false,
         CompilationSourceMap? sourceMap = null,
         bool reclaimableCode = false
@@ -54,6 +56,7 @@ internal sealed class ClauseCompiler
         _fileName = fileName;
         _unitDefinitions = unitDefinitions;
         _enforceStrictIso = program.LanguageMode == PrologLanguageMode.StrictIso && !trustedImplementation;
+        _allowImplementationHelpers = allowImplementationHelpers;
         _allowQueryBindings = allowQueryBindings;
         _sourceMap = sourceMap;
     }
@@ -106,6 +109,22 @@ internal sealed class ClauseCompiler
         if (head is not (AtomTerm or CompoundTerm))
         {
             Report(CompilerDiagnosticIds.InvalidClauseHead, "A clause head must be an atom or a compound term.", head.Span);
+            return -1;
+        }
+
+        var headName = head is AtomTerm headAtom ? headAtom.Name : ((CompoundTerm)head).Name;
+        if (
+            _enforceStrictIso
+            && !_allowImplementationHelpers
+            && headName.StartsWith('$')
+            && headName is not ("$goal" or "$directive" or "$query" or "$meta_control")
+        )
+        {
+            Report(
+                CompilerDiagnosticIds.StrictIsoViolation,
+                $"The reserved implementation predicate {headName} is not available in strict ISO mode.",
+                head.Span
+            );
             return -1;
         }
 
@@ -288,6 +307,21 @@ internal sealed class ClauseCompiler
         var name = goal is CompoundTerm compound ? compound.Name : ((AtomTerm)goal).Name;
         var arity = goal is CompoundTerm withArguments ? withArguments.Arity : 0;
 
+        if (
+            _enforceStrictIso
+            && !_allowImplementationHelpers
+            && name.StartsWith('$')
+            && !(_allowQueryBindings && name == "$bindings" && arity == 1)
+        )
+        {
+            Report(
+                CompilerDiagnosticIds.StrictIsoViolation,
+                $"The reserved implementation predicate {name}/{arity} is not available in strict ISO mode.",
+                goal.Span
+            );
+            return;
+        }
+
         var functorId = _program.Symbols.InternFunctor(name, arity);
         var hasUserDefinition = HasUserDefinition(functorId);
 
@@ -310,17 +344,15 @@ internal sealed class ClauseCompiler
             EmitArguments(callable);
         }
 
-        if (IsStrictIsoExtension(functorId, name, arity))
-        {
-            Report(
-                CompilerDiagnosticIds.StrictIsoViolation,
-                $"{name}/{arity} is an implementation-specific feature and is not available in strict ISO mode.",
-                goal.Span
-            );
-            return;
-        }
-
-        if (!hasUserDefinition && _program.Builtins.TryGetId(functorId, out var builtinId))
+        if (
+            !hasUserDefinition
+            && (
+                !_enforceStrictIso
+                || !_program.IsStrictIsoExtension(functorId)
+                || (_allowQueryBindings && name == "$bindings" && arity == 1)
+            )
+            && _program.Builtins.TryGetId(functorId, out var builtinId)
+        )
         {
             _program.Emit(OpCode.CallBuiltin, builtinId, arity);
             EmitReturnIfLast(isLast);
@@ -705,34 +737,6 @@ internal sealed class ClauseCompiler
 
     private bool HasUserDefinition(int functorId) =>
         (_unitDefinitions?.Contains(functorId) ?? false) || _program.IsUserPredicate(functorId);
-
-    private bool IsStrictIsoExtension(int functorId, string name, int arity)
-    {
-        if (
-            !_enforceStrictIso
-            || (_allowQueryBindings && name == "$bindings" && arity == 1)
-            || (name == "$predicate_property" && arity == 3)
-            || (name == "$current_predicate" && arity == 2)
-            || ((name is "$op" or "$current_op") && arity == 4)
-            || (
-                (name is "$char_conversion" or "$current_char_conversion" or "$set_prolog_flag" or "$current_prolog_flag")
-                && arity == 3
-            )
-            || ((name is "$asserta" or "$assertz" or "$retract" or "$abolish") && arity == 2)
-            || (name == "$clause" && arity == 3)
-            || ((name is "$write" or "$writeq") && arity is 2 or 3)
-            || (name == "$write_term" && arity is 3 or 4)
-            || (name == "$read" && arity is 2 or 3)
-            || (name == "$read_term" && arity is 3 or 4)
-            || IsoLanguageProfile.IsStandardPredicate(name, arity)
-            || HasUserDefinition(functorId)
-        )
-        {
-            return false;
-        }
-
-        return _program.Builtins.TryGetId(functorId, out _) || _program.IsDefined(functorId);
-    }
 
     private bool ResolveSlot(VariableTerm variable, out int slot)
     {

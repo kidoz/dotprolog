@@ -241,15 +241,14 @@ public sealed class SwiLibraryTests
         );
 
     [Fact]
-    public void StrictModeRejectsTheSwiLibrarySurface()
+    public void StrictModeTreatsTheSwiLibrarySurfaceAsUndefined()
     {
         using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
 
         var loaded = engine.ConsultText("p :- must_be(integer, 1).\n", "strict.pl");
 
-        var diagnostic = Assert.Single(loaded.Diagnostics);
-        Assert.Equal(CompilerDiagnosticIds.StrictIsoViolation, diagnostic.Id);
-        Assert.Contains("must_be/2", diagnostic.Message, StringComparison.Ordinal);
+        Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
+        Assert.Equal(RunResult.Success, engine.RunGoal("catch(p, error(existence_error(procedure, must_be/2), _), true)", out _));
     }
 
     [Fact]

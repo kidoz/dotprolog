@@ -15,6 +15,7 @@ public sealed class ProgramLoader
     private readonly ModuleTable _modules;
     private readonly bool _userPredicates;
     private readonly IReadOnlyDictionary<string, string>? _libraryFiles;
+    private readonly bool _allowReservedSourceNames;
 
     internal CompilationSourceMap? SourceMap { get; set; }
 
@@ -50,7 +51,8 @@ public sealed class ProgramLoader
         Machine? machine,
         ModuleTable? modules,
         bool userPredicates,
-        IReadOnlyDictionary<string, string>? libraryFiles
+        IReadOnlyDictionary<string, string>? libraryFiles,
+        bool allowReservedSourceNames = false
     )
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -60,6 +62,7 @@ public sealed class ProgramLoader
         _modules = modules ?? new ModuleTable(program.Modules);
         _userPredicates = userPredicates;
         _libraryFiles = libraryFiles;
+        _allowReservedSourceNames = allowReservedSourceNames;
     }
 
     /// <summary>Lowers <paramref name="clauses"/> into the program.</summary>
@@ -136,7 +139,23 @@ public sealed class ProgramLoader
         Collect(clauses, unit, diagnostics, fileName);
         DeclareMultifilePredicates(unit, diagnostics, fileName);
 
-        var resolver = new ModuleResolver(_modules, unit.Module, unit.Defines, _program, isoContext: forcedModule is not null);
+        var resolver = new ModuleResolver(
+            _modules,
+            unit.Module,
+            unit.Defines,
+            _program,
+            isoContext: forcedModule is not null,
+            reservedName: _program.LanguageMode == PrologLanguageMode.StrictIso && _userPredicates && !_allowReservedSourceNames
+                ? term =>
+                    Report(
+                        diagnostics,
+                        CompilerDiagnosticIds.StrictIsoViolation,
+                        "Reserved implementation predicates are not available in strict ISO mode.",
+                        term.Span,
+                        fileName
+                    )
+                : null
+        );
         HashSet<int> unitDefinitions =
         [
             .. unit.Defines.Select(indicator =>
@@ -1109,7 +1128,10 @@ public sealed class ProgramLoader
         }
 
         var functor = _program.Symbols.InternFunctor(indicator.Name, indicator.Arity);
-        return _program.Builtins.TryGetId(functor, out _) || (_program.IsDefined(functor) && !_program.IsUserPredicate(functor));
+        return !_program.IsStrictIsoExtension(functor)
+            && (
+                _program.Builtins.TryGetId(functor, out _) || (_program.IsDefined(functor) && !_program.IsUserPredicate(functor))
+            );
     }
 
     private static void ReportInvalidIsoModuleText(
@@ -1130,17 +1152,16 @@ public sealed class ProgramLoader
     public string Module { get; private set; } = ModuleTable.UserModule;
 
     /// <summary>
-    /// Makes each exported predicate reachable by its plain name as well as its qualified one.
+    /// Makes each exported predicate reachable by its plain name in Modern, whose documented module
+    /// modification permits that convenience. StrictIso requires qualification or an explicit import.
     /// </summary>
     /// <remarks>
-    /// This is what keeps a generated facade, the command line tool, and a program that simply
-    /// consults a module working without knowing modules exist. The plain name is only claimed when
-    /// nothing else has it, so the first module to export a name gets it and a second one is reached
-    /// by qualifying it or by importing it.
+    /// The plain name is only claimed when nothing else has it, so the first module to export a name
+    /// gets it and a second one is reached by qualifying it or by importing it.
     /// </remarks>
     private void PublishExports(LoadUnit unit)
     {
-        if (unit.Module == ModuleTable.UserModule)
+        if (unit.Module == ModuleTable.UserModule || _program.LanguageMode == PrologLanguageMode.StrictIso)
         {
             return;
         }
@@ -1419,7 +1440,10 @@ public sealed class ProgramLoader
         }
 
         var functor = _program.Symbols.InternFunctor(name, arity);
-        return _program.Builtins.TryGetId(functor, out _) || (_program.IsDefined(functor) && !_program.IsUserPredicate(functor));
+        return !_program.IsStrictIsoExtension(functor)
+            && (
+                _program.Builtins.TryGetId(functor, out _) || (_program.IsDefined(functor) && !_program.IsUserPredicate(functor))
+            );
     }
 
     private static bool GrammarHeadIsReserved(SyntaxTerm head, bool strictIso, out SyntaxTerm culprit)
@@ -1988,6 +2012,23 @@ public sealed class ProgramLoader
                 continue;
             }
 
+            if (
+                _userPredicates
+                && !_allowReservedSourceNames
+                && _program.LanguageMode == PrologLanguageMode.StrictIso
+                && indicator.Name.StartsWith('$')
+            )
+            {
+                Report(
+                    diagnostics,
+                    CompilerDiagnosticIds.StrictIsoViolation,
+                    $"The reserved implementation predicate {indicator} is not available in strict ISO mode.",
+                    term.Span,
+                    fileName
+                );
+                continue;
+            }
+
             if (_machine is null)
             {
                 Report(
@@ -2004,7 +2045,11 @@ public sealed class ProgramLoader
 
             // assertz/1 reports the same condition with a catchable permission error; a load
             // reports it as a diagnostic, like every other rejected declaration.
-            if (!_program.IsDynamic(functorId) && (_program.IsDefined(functorId) || _program.Builtins.TryGetId(functorId, out _)))
+            if (
+                !_program.IsDynamic(functorId)
+                && !_program.IsStrictIsoExtension(functorId)
+                && (_program.IsDefined(functorId) || _program.Builtins.TryGetId(functorId, out _))
+            )
             {
                 Report(
                     diagnostics,
@@ -2054,6 +2099,7 @@ public sealed class ProgramLoader
                 fileName,
                 unitDefinitions,
                 trustedImplementation: !_userPredicates,
+                allowImplementationHelpers: true,
                 sourceMap: SourceMap,
                 reclaimableCode: _program.ReuseDynamicCode
             );
@@ -2147,6 +2193,31 @@ public sealed class ProgramLoader
         };
     }
 
+    private static bool IsStrictIsoDirective(SyntaxTerm goal) =>
+        goal is CompoundTerm directive
+        && (directive.Name, directive.Arity) switch
+        {
+            (
+                "dynamic"
+                    or "multifile"
+                    or "discontiguous"
+                    or "initialization"
+                    or "include"
+                    or "ensure_loaded"
+                    or "export"
+                    or "metapredicate"
+                    or "module"
+                    or "end_module"
+                    or "body"
+                    or "end_body",
+                1
+            ) => true,
+            ("import", 1 or 2) => true,
+            ("set_prolog_flag" or "char_conversion", 2) => true,
+            ("op", 3) => true,
+            _ => false,
+        };
+
     private int CompileDirective(
         SyntaxTerm goal,
         List<Diagnostic> diagnostics,
@@ -2155,6 +2226,19 @@ public sealed class ProgramLoader
         IReadOnlySet<int> unitDefinitions
     )
     {
+        if (_userPredicates && _program.LanguageMode == PrologLanguageMode.StrictIso && !IsStrictIsoDirective(goal))
+        {
+            Report(
+                diagnostics,
+                CompilerDiagnosticIds.StrictIsoViolation,
+                "This directive is an implementation-specific feature and is not available in strict ISO mode.",
+                goal.Span,
+                fileName
+            );
+            deferred = false;
+            return -1;
+        }
+
         deferred = goal is CompoundTerm { Name: "initialization", Arity: 1 };
         var actual = deferred ? ((CompoundTerm)goal).Arguments[0] : goal;
 
@@ -2165,6 +2249,7 @@ public sealed class ProgramLoader
             fileName,
             unitDefinitions,
             trustedImplementation: !_userPredicates,
+            allowImplementationHelpers: true,
             sourceMap: SourceMap
         );
         return compiler.Compile(new AtomTerm("$directive", actual.Span), actual);
@@ -2198,6 +2283,7 @@ public sealed class ProgramLoader
             fileName,
             unitDefinitions,
             trustedImplementation: !_userPredicates,
+            allowImplementationHelpers: true,
             sourceMap: SourceMap
         );
 
@@ -2250,6 +2336,7 @@ public sealed class ProgramLoader
             fileName,
             unitDefinitions,
             trustedImplementation: !_userPredicates,
+            allowImplementationHelpers: true,
             sourceMap: SourceMap
         );
 

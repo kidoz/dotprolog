@@ -27,6 +27,7 @@ internal sealed class ModuleResolver
     private readonly HashSet<PredicateIndicator> _local;
     private readonly BytecodeProgram? _program;
     private readonly bool _isoContext;
+    private readonly Action<SyntaxTerm>? _reservedName;
 
     /// <summary>Creates a resolver for clauses being loaded into <paramref name="module"/>.</summary>
     /// <param name="modules">The program's module table.</param>
@@ -34,18 +35,21 @@ internal sealed class ModuleResolver
     /// <param name="local">Every predicate the unit being loaded defines.</param>
     /// <param name="program">Program used to distinguish predefined global procedures from unknown local ones.</param>
     /// <param name="isoContext">Whether the source is an ISO module body, including the default <c>user</c> module.</param>
+    /// <param name="reservedName">Reports a reserved implementation predicate found in original source.</param>
     internal ModuleResolver(
         ModuleTable modules,
         string module,
         HashSet<PredicateIndicator> local,
         BytecodeProgram? program = null,
-        bool isoContext = false
+        bool isoContext = false,
+        Action<SyntaxTerm>? reservedName = null
     )
     {
         _modules = modules;
         _module = module;
         _local = local;
         _program = program;
+        _reservedName = reservedName;
         _isoContext = isoContext || (modules.Catalog.TryGet(module, out var definition) && definition!.InterfacePrepared);
     }
 
@@ -53,8 +57,18 @@ internal sealed class ModuleResolver
     internal bool IsIdentity => _module == ModuleTable.UserModule && _local.Count == 0;
 
     /// <summary>Rewrites a clause head to the name its predicate is compiled under.</summary>
-    internal SyntaxTerm ResolveHead(SyntaxTerm head) =>
-        _module == ModuleTable.UserModule
+    internal SyntaxTerm ResolveHead(SyntaxTerm head)
+    {
+        if (head is AtomTerm or CompoundTerm)
+        {
+            var name = head is AtomTerm atom ? atom.Name : ((CompoundTerm)head).Name;
+            if (name.StartsWith('$'))
+            {
+                _reservedName?.Invoke(head);
+            }
+        }
+
+        return _module == ModuleTable.UserModule
             ? head
             : head switch
             {
@@ -66,10 +80,20 @@ internal sealed class ModuleResolver
                 ),
                 _ => head,
             };
+    }
 
     /// <summary>Rewrites a goal, and every goal reachable from it, to the predicates they mean.</summary>
     internal SyntaxTerm ResolveGoal(SyntaxTerm goal)
     {
+        if (goal is AtomTerm or CompoundTerm)
+        {
+            var name = goal is AtomTerm atom ? atom.Name : ((CompoundTerm)goal).Name;
+            if (name.StartsWith('$'))
+            {
+                _reservedName?.Invoke(goal);
+            }
+        }
+
         return goal switch
         {
             // A variable goal is only known at run time, so it carries its module and is resolved then.
@@ -173,7 +197,7 @@ internal sealed class ModuleResolver
                 ModuleTable.ClauseArgument => ResolveClause(compound.Arguments[i]),
                 ModuleTable.HeadArgument => ResolveLocalHead(compound.Arguments[i]),
                 < 0 => compound.Arguments[i],
-                0 => ResolveGoal(compound.Arguments[i]),
+                0 => _isoContext ? Qualify(compound.Arguments[i]) : ResolveGoal(compound.Arguments[i]),
                 _ => Qualify(compound.Arguments[i]),
             };
             if (!ReferenceEquals(resolved, compound.Arguments[i]) && arguments is null)
@@ -266,5 +290,7 @@ internal sealed class ModuleResolver
 
     /// <summary>Wraps a term as <c>Module:Term</c>, for something resolved when it is called.</summary>
     private SyntaxTerm Qualify(SyntaxTerm term) =>
-        _module == ModuleTable.UserModule ? term : new CompoundTerm(":", [new AtomTerm(_module, term.Span), term], term.Span);
+        term is CompoundTerm { Name: ":", Arity: 2 } ? term
+        : _module == ModuleTable.UserModule && !_isoContext ? term
+        : new CompoundTerm(":", [new AtomTerm(_module, term.Span), term], term.Span);
 }
