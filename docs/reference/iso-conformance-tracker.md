@@ -693,7 +693,7 @@ the choice and the probes confirm it.
 
 | Ref | Feature | Status | Evidence / notes |
 |---|---|---|---|
-| 6.5 | Processor character set | Done | UTF-16 code units in `StrictIso` |
+| 6.5 | Processor character set | Done | Unicode scalar values in both modes; UTF-16 code units only for diagnostic spans and editor coordinates |
 | 6.5 | Classes of extended characters | Partial | GAP-07 |
 | 6.5.4 | Collating integers of control escapes; extra layout characters | Partial | GAP-64 |
 | 6.6, 7.2.4 | Collating sequence | Done | |
