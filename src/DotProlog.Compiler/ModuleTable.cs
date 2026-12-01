@@ -8,9 +8,9 @@ namespace DotProlog.Compiler;
 /// goals. This outlives a single load, because a module compiled now may be imported later.
 /// </summary>
 /// <remarks>
-/// A predicate <c>p/1</c> defined in module <c>m</c> is compiled under the name <c>m:p</c>, which is
-/// an ordinary functor as far as everything downstream is concerned. Nothing in the engine knows
-/// that modules exist; resolution is a rewrite performed while loading.
+/// A predicate <c>p/1</c> defined in module <c>m</c> uses an encoded compiled key distinct from
+/// source atom text. Ordinary machine dispatch stays module-unaware; resolution is a rewrite
+/// performed while loading.
 /// </remarks>
 public sealed class ModuleTable
 {
@@ -386,9 +386,8 @@ public sealed class ModuleTable
         return accumulated;
     }
 
-    /// <summary>The compiled name of <paramref name="predicate"/> inside <paramref name="module"/>.</summary>
-    public static string QualifiedName(string module, string predicate) =>
-        module == UserModule ? predicate : $"{module}:{predicate}";
+    /// <summary>The compiled key of <paramref name="predicate"/> inside <paramref name="module"/>.</summary>
+    public static string QualifiedName(string module, string predicate) => ModuleProcedureName.For(module, predicate);
 
     private static ModulePredicateIndicator ToRuntime(PredicateIndicator predicate) => new(predicate.Name, predicate.Arity);
 

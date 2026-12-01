@@ -148,7 +148,7 @@ internal static class ModuleBuiltins
 
     private static bool IsUserProcedure(Machine machine, string module, ModulePredicateIndicator indicator)
     {
-        var compiledName = module == "user" ? indicator.Name : $"{module}:{indicator.Name}";
+        var compiledName = ModuleProcedureName.For(module, indicator.Name);
         var functor = machine.Symbols.InternFunctor(compiledName, indicator.Arity);
         return machine.Program.IsUserPredicate(functor);
     }
@@ -279,13 +279,6 @@ internal static class ModuleBuiltins
                 throw PrologErrors.Type(machine, "callable", prototype);
         }
 
-        var separator = name.LastIndexOf(':');
-        if (separator > 0)
-        {
-            module = name[..separator];
-            name = name[(separator + 1)..];
-        }
-
         if (!machine.Program.Modules.TryGet(module, out var visibleModule))
         {
             var culprit = Cell.Atom(machine.Symbols.InternAtom(module));
@@ -311,7 +304,7 @@ internal static class ModuleBuiltins
             }
         }
 
-        var compiledName = defining == "user" ? name : $"{defining}:{name}";
+        var compiledName = ModuleProcedureName.For(defining, name);
         var functorId = machine.Symbols.InternFunctor(compiledName, arity);
         var builtinFunctor = machine.Symbols.InternFunctor(name, arity);
         var builtin = machine.Program.Builtins.TryGetId(builtinFunctor, out _);

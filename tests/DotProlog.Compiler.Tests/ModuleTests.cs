@@ -42,7 +42,7 @@ public sealed class ModuleTests : IDisposable
 
         Assert.NotSame(term, resolved);
         Assert.Equal("once", resolved.Name);
-        Assert.Equal("local:p", call.Name);
+        Assert.Equal(ModuleTable.QualifiedName("local", "p"), call.Name);
         Assert.Equal(originalCall.Span, call.Span);
         Assert.Equal(originalGoals.Span, goals.Span);
         Assert.Equal(term.Span, resolved.Span);
@@ -63,7 +63,7 @@ public sealed class ModuleTests : IDisposable
 
         Assert.Equal("findall", resolved.Name);
         Assert.Same(term.Arguments[0], resolved.Arguments[0]);
-        Assert.Equal("local:p", Assert.IsType<CompoundTerm>(resolved.Arguments[1]).Name);
+        Assert.Equal(ModuleTable.QualifiedName("local", "p"), Assert.IsType<CompoundTerm>(resolved.Arguments[1]).Name);
         Assert.Same(term.Arguments[2], resolved.Arguments[2]);
         Assert.Equal("p", Assert.IsType<CompoundTerm>(term.Arguments[1]).Name);
     }
@@ -1103,7 +1103,7 @@ public sealed class ModuleTests : IDisposable
     }
 
     [Fact]
-    public void ModernDynamicModuleClausesRetainTheirResolvedBodies()
+    public void ModernDynamicModuleClausesRemainInspectableAndRetractable()
     {
         using var engine = new PrologEngine();
         var loaded = engine.ConsultText(
@@ -1117,13 +1117,9 @@ public sealed class ModuleTests : IDisposable
         );
 
         Assert.Empty(loaded.Diagnostics);
-        Assert.Equal(
-            RunResult.Success,
-            engine.RunGoal(
-                "clause('memo:item'(Y), B), B == 'memo:local'(Y), " + "retract(('memo:item'(X) :- 'memo:local'(X))), \\+ item(_)",
-                out _
-            )
-        );
+        Assert.True(engine.Query("clause(memo:item(Y), B), call(B), Y == one").Prove());
+        Assert.True(engine.Query("retract((memo:item(X) :- _))").Prove());
+        Assert.False(engine.Query("memo:item(_)").Prove());
     }
 
     [Fact]
@@ -1652,5 +1648,146 @@ public sealed class ModuleTests : IDisposable
         Assert.Empty(loaded.Diagnostics);
         Assert.Equal(RunResult.Success, engine.RunPendingGoals());
         Assert.Equal("ok", output.ToString());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ModuleProcedureKeysDoNotShareUserAtomNames(PrologLanguageMode mode)
+    {
+        const string source = """
+            :- module(m).
+            :- export(h/1).
+            :- end_module(m).
+            :- body(m).
+            h(module).
+            :- end_body(m).
+
+            'm:h'(user).
+            'foo:bar'(plain).
+            :- initialization((
+                findall(X, m:h(X), ModuleResults),
+                findall(X, 'm:h'(X), UserResults),
+                write(ModuleResults), write(UserResults),
+                predicate_property('foo:bar'(_), defined_in(user)),
+                assertz('asserted:atom'(dynamic)),
+                predicate_property('asserted:atom'(_), defined_in(user)),
+                current_predicate('m:h'/1),
+                catch('no:such'(1), error(existence_error(procedure, 'no:such'/1), _), write(undefined)),
+                write(ok)
+            )).
+            """;
+
+        var output = new StringWriter();
+        using var engine = new PrologEngine(mode) { Output = output, Input = TextReader.Null };
+
+        var loaded = engine.ConsultText(source + "\n", "module-key-name-space.pl");
+
+        Assert.Empty(loaded.Diagnostics);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("[module][user]undefinedok", output.ToString());
+    }
+
+    [Fact]
+    public void ModuleProcedureKeysRemainDistinctForArbitraryAtomText()
+    {
+        const string marker = "\u001f";
+        var ordinary = ModuleProcedureName.For("user", marker + "m\\" + marker + ":p");
+        var qualified = ModuleProcedureName.For(marker + "m\\" + marker, ":p");
+
+        Assert.NotEqual(ordinary, qualified);
+        Assert.True(ModuleProcedureName.TryDecode(ordinary, out var ordinaryModule, out var ordinaryName));
+        Assert.Equal("user", ordinaryModule);
+        Assert.Equal(marker + "m\\" + marker + ":p", ordinaryName);
+        Assert.True(ModuleProcedureName.TryDecode(qualified, out var qualifiedModule, out var qualifiedName));
+        Assert.Equal(marker + "m\\" + marker, qualifiedModule);
+        Assert.Equal(":p", qualifiedName);
+    }
+
+    [Fact]
+    public void ModuleDatabaseErrorsUseSourceCulprits()
+    {
+        const string source = """
+            :- module(m).
+            :- end_module(m).
+            :- body(m).
+            fixed.
+            :- initialization((
+                catch(clause(_, true), error(instantiation_error, _), write(clause)),
+                catch(asserta((_ :- true)), error(instantiation_error, _), write(assert)),
+                catch(retract(_), error(instantiation_error, _), write(retract)),
+                catch(asserta(fixed), error(permission_error(modify, static_procedure, fixed/0), _), write(permission))
+            )).
+            :- end_body(m).
+            """;
+
+        var output = new StringWriter();
+        using var engine = new PrologEngine(PrologLanguageMode.StrictIso) { Output = output, Input = TextReader.Null };
+        var loaded = engine.ConsultText(source + "\n", "module-source-errors.pl");
+
+        Assert.Empty(loaded.Diagnostics);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("clauseassertretractpermission", output.ToString());
+    }
+
+    [Fact]
+    public void QualifiedMetaCallErrorsNameTheWholeSourceGoalWithoutSideEffects()
+    {
+        const string source = """
+            :- module(m).
+            :- end_module(m).
+
+            :- initialization((
+                catch(call(m:3), error(E1, _), true),
+                E1 == type_error(callable, m:3),
+                catch(call(m:(write(side_effect), 3)), error(E2, _), true),
+                E2 == type_error(callable, m:(write(side_effect), 3)),
+                catch(call((write(local_effect), 3)), error(E3, _), true),
+                E3 == type_error(callable, (write(local_effect), 3)),
+                write(ok)
+            )).
+            """;
+
+        var output = new StringWriter();
+        using var engine = new PrologEngine(PrologLanguageMode.StrictIso) { Output = output, Input = TextReader.Null };
+        var loaded = engine.ConsultText(source + "\n", "qualified-call-errors.pl");
+
+        Assert.Empty(loaded.Diagnostics);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("ok", output.ToString());
+    }
+
+    [Fact]
+    public void ExportRejectsImportedAndUndefinedProcedures()
+    {
+        const string source = """
+            :- module(provider).
+            :- export(p/0).
+            :- end_module(provider).
+            :- body(provider).
+            p.
+            :- end_body(provider).
+
+            :- module(imported_export).
+            :- export(p/0).
+            :- end_module(imported_export).
+            :- body(imported_export).
+            :- import(provider, p/0).
+            :- end_body(imported_export).
+
+            :- module(undefined_export).
+            :- export(missing/0).
+            :- end_module(undefined_export).
+            :- body(undefined_export).
+            :- end_body(undefined_export).
+            """;
+
+        using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
+        var loaded = engine.ConsultText(source + "\n", "invalid-exports.pl");
+
+        Assert.False(loaded.Success);
+        Assert.Equal(2, loaded.Diagnostics.Count(diagnostic => diagnostic.Id == "DPL1019"));
+        Assert.Contains(loaded.Diagnostics, diagnostic => diagnostic.Message.Contains("imported", StringComparison.Ordinal));
+        Assert.Contains(loaded.Diagnostics, diagnostic => diagnostic.Message.Contains("missing/0", StringComparison.Ordinal));
     }
 }

@@ -301,7 +301,7 @@ public static class CoreBuiltins
     /// <c>'$qualify'(+Module, +Goal, -Resolved)</c>: the predicate a goal names inside a module.
     /// </summary>
     /// <remarks>
-    /// A module's predicates are compiled under the name <c>module:predicate</c>.
+    /// A module's predicates use encoded compiled keys distinct from source atom text.
     /// Resolution follows local definitions, imports, and reexports. Predefined procedures keep their plain names, is
     /// and compatibility modules can fall back to a plain user procedure when no module procedure is visible.
     /// </remarks>
@@ -309,6 +309,7 @@ public static class CoreBuiltins
     {
         var module = machine.Argument(0);
         var goal = machine.Argument(1);
+        var qualifiedSource = machine.CreateStructure(machine.Symbols.InternFunctor(":", 2), [module, goal]);
 
         if (module.Tag == CellTag.Reference || goal.Tag == CellTag.Reference)
         {
@@ -344,9 +345,17 @@ public static class CoreBuiltins
             throw PrologErrors.Existence(machine, "module", module);
         }
 
+        RejectReservedGoal(machine, goal);
+        machine.ValidateCallable(goal, qualifiedSource);
+
         if (goal.Tag == CellTag.Atom)
         {
             var atomGoalName = machine.Symbols.AtomName(goal.Index);
+            if (ModuleProcedureName.IsModuleQualified(atomGoalName))
+            {
+                return machine.Unify(machine.Argument(2), goal);
+            }
+
             if (atomGoalName is "!" or "true" or "fail" or "false")
             {
                 return machine.Unify(machine.Argument(2), goal);
@@ -376,6 +385,11 @@ public static class CoreBuiltins
 
         var functor = machine.Symbols.GetFunctor(machine.HeapAt(goal.Index).Index);
         var goalName = machine.Symbols.AtomName(functor.NameAtom);
+        if (ModuleProcedureName.IsModuleQualified(goalName))
+        {
+            return machine.Unify(machine.Argument(2), goal);
+        }
+
         if (goalName is "," or ";" or "->" or "*->" && functor.Arity == 2)
         {
             return machine.Unify(
@@ -498,17 +512,57 @@ public static class CoreBuiltins
         return machine.Unify(machine.Argument(2), machine.CreateStructure(target, arguments));
     }
 
-    private static string DefiningModule(Machine machine, string context, ModulePredicateIndicator indicator)
+    private static void RejectReservedGoal(Machine machine, Cell goal)
     {
-        if (indicator.Name.Contains(':'))
+        if (machine.Program.LanguageMode != PrologLanguageMode.StrictIso)
         {
-            var resolved = machine.Symbols.InternFunctor(indicator.Name, indicator.Arity);
-            if (machine.Program.IsDefined(resolved) || machine.Program.IsDynamic(resolved))
-            {
-                return "user";
-            }
+            return;
         }
 
+        List<Cell> pending = [goal];
+        while (pending.Count > 0)
+        {
+            var current = machine.Dereference(pending[^1]);
+            pending.RemoveAt(pending.Count - 1);
+            if (current.Tag is not (CellTag.Atom or CellTag.Structure))
+            {
+                continue;
+            }
+
+            var functorId =
+                current.Tag == CellTag.Atom
+                    ? machine.Symbols.InternFunctor(current.Index, 0)
+                    : machine.HeapAt(current.Index).Index;
+            var functor = machine.Symbols.GetFunctor(functorId);
+            var name = machine.Symbols.AtomName(functor.NameAtom);
+            if (name.StartsWith('$'))
+            {
+                throw PrologErrors.Permission(machine, "access", "implementation_specific_feature", functorId);
+            }
+
+            if (current.Tag != CellTag.Structure)
+            {
+                continue;
+            }
+
+            if (functor.Arity == 2 && name is "," or ";" or "->" or "*->")
+            {
+                pending.Add(machine.HeapAt(current.Index + 2));
+                pending.Add(machine.HeapAt(current.Index + 1));
+            }
+            else if (functor.Arity == 1 && name == "\\+")
+            {
+                pending.Add(machine.HeapAt(current.Index + 1));
+            }
+            else if (functor.Arity == 2 && name == "^")
+            {
+                pending.Add(machine.HeapAt(current.Index + 2));
+            }
+        }
+    }
+
+    private static string DefiningModule(Machine machine, string context, ModulePredicateIndicator indicator)
+    {
         var current = context;
         HashSet<string> visited = [];
         while (visited.Add(current))
@@ -533,7 +587,7 @@ public static class CoreBuiltins
         return context;
     }
 
-    private static string QualifiedName(string module, string name) => module == "user" ? name : $"{module}:{name}";
+    private static string QualifiedName(string module, string name) => ModuleProcedureName.For(module, name);
 
     private static bool IsPredefined(Machine machine, int functor) =>
         ((machine.Program.IsDefined(functor) || machine.Program.IsDynamic(functor)) && !machine.Program.IsUserPredicate(functor))

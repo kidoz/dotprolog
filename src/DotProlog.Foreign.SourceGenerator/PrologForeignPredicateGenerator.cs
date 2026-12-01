@@ -124,9 +124,16 @@ public sealed class PrologForeignPredicateGenerator : IIncrementalGenerator
                 .ThenBy(candidate => candidate.Method, StringComparer.Ordinal)
         )
         {
-            var registeredName = candidate.Module.Length == 0 ? candidate.Name : candidate.Module + ":" + candidate.Name;
+            var registeredName =
+                candidate.Module.Length == 0
+                    ? SymbolDisplay.FormatLiteral(candidate.Name, quote: true)
+                    : "global::DotProlog.Runtime.ModuleProcedureName.For("
+                        + SymbolDisplay.FormatLiteral(candidate.Module, quote: true)
+                        + ", "
+                        + SymbolDisplay.FormatLiteral(candidate.Name, quote: true)
+                        + ")";
             text.Append("        registry.Register(");
-            text.Append(SymbolDisplay.FormatLiteral(registeredName, quote: true));
+            text.Append(registeredName);
             text.Append(", ");
             text.Append(candidate.Arity.ToString(System.Globalization.CultureInfo.InvariantCulture));
             text.AppendLine(", static machine =>");

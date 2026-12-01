@@ -1510,11 +1510,11 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             CompoundTerm compound => compound.Name,
             _ => string.Empty,
         };
-        var moduleSeparator = compiledHeadName.LastIndexOf(':');
-        if (moduleSeparator > 0)
+        if (
+            ModuleProcedureName.IsModuleQualified(compiledHeadName)
+            && ModuleProcedureName.TryDecode(compiledHeadName, out var module, out var sourceName)
+        )
         {
-            var module = compiledHeadName[..moduleSeparator];
-            var sourceName = compiledHeadName[(moduleSeparator + 1)..];
             var arity = head is CompoundTerm compound ? compound.Arity : 0;
             var indicator = new PredicateIndicator(sourceName, arity);
             _modules.Define(module, indicator);

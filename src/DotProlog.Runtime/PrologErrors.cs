@@ -34,6 +34,157 @@ public static class PrologErrors
         return Binary(machine, "type_error", expected, culprit);
     }
 
+    internal static PrologException Callable(Machine machine, Cell culprit)
+    {
+        culprit = machine.Dereference(culprit);
+        if (culprit.Tag == CellTag.Structure)
+        {
+            var functor = machine.Symbols.GetFunctor(machine.HeapAt(culprit.Index).Index);
+            if (
+                functor.Arity == 2
+                && machine.Symbols.AtomName(functor.NameAtom) == ":"
+                && machine.Dereference(machine.HeapAt(culprit.Index + 1)) is { Tag: CellTag.Atom } module
+                && machine.Symbols.AtomName(module.Index) == "user"
+            )
+            {
+                culprit = machine.HeapAt(culprit.Index + 2);
+            }
+        }
+
+        return Type(machine, "callable", SourceGoal(machine, culprit));
+    }
+
+    private static Cell SourceGoal(Machine machine, Cell culprit)
+    {
+        Dictionary<int, Cell> rewritten = [];
+        HashSet<int> active = [];
+        List<(Cell Goal, bool Leaving)> pending = [(culprit, false)];
+
+        while (pending.Count > 0)
+        {
+            (var current, var leaving) = pending[^1];
+            pending.RemoveAt(pending.Count - 1);
+            current = machine.Dereference(current);
+            if (current.Tag != CellTag.Structure)
+            {
+                continue;
+            }
+
+            var functor = machine.Symbols.GetFunctor(machine.HeapAt(current.Index).Index);
+            var name = machine.Symbols.AtomName(functor.NameAtom);
+            var binary = functor.Arity == 2 && name is "," or ";" or "->" or "*->";
+            var unary = functor.Arity == 1 && name == "\\+";
+            if (!binary && !unary)
+            {
+                if (TrySourcePredicate(machine, current, functor, name, out var source))
+                {
+                    rewritten[current.Index] = source;
+                }
+
+                continue;
+            }
+
+            if (leaving)
+            {
+                active.Remove(current.Index);
+                var arguments = new Cell[functor.Arity];
+                var changed = false;
+                for (var index = 0; index < arguments.Length; index++)
+                {
+                    var argument = machine.HeapAt(current.Index + index + 1);
+                    arguments[index] = SourceSubgoal(machine, argument, rewritten);
+                    changed |= !arguments[index].Equals(argument);
+                }
+
+                if (changed)
+                {
+                    rewritten[current.Index] = machine.CreateStructure(machine.HeapAt(current.Index).Index, arguments);
+                }
+
+                continue;
+            }
+
+            if (!active.Add(current.Index))
+            {
+                continue;
+            }
+
+            pending.Add((current, true));
+            for (var index = functor.Arity; index >= 1; index--)
+            {
+                pending.Add((machine.HeapAt(current.Index + index), false));
+            }
+        }
+
+        return SourceSubgoal(machine, culprit, rewritten);
+    }
+
+    private static Cell SourceSubgoal(Machine machine, Cell goal, Dictionary<int, Cell> rewritten)
+    {
+        goal = machine.Dereference(goal);
+        if (goal.Tag == CellTag.Atom)
+        {
+            var name = machine.Symbols.AtomName(goal.Index);
+            return ModuleProcedureName.TryDecode(name, out _, out var sourceName) && sourceName != name
+                ? Cell.Atom(machine.Symbols.InternAtom(sourceName))
+                : goal;
+        }
+
+        return goal.Tag == CellTag.Structure && rewritten.TryGetValue(goal.Index, out var source) ? source : goal;
+    }
+
+    private static bool TrySourcePredicate(Machine machine, Cell goal, Functor functor, string name, out Cell source)
+    {
+        var contextual = (name, functor.Arity) switch
+        {
+            ("$predicate_property", 3) => "predicate_property",
+            ("$current_predicate", 2) => "current_predicate",
+            ("$op", 4) => "op",
+            ("$current_op", 4) => "current_op",
+            ("$char_conversion", 3) => "char_conversion",
+            ("$current_char_conversion", 3) => "current_char_conversion",
+            ("$set_prolog_flag", 3) => "set_prolog_flag",
+            ("$current_prolog_flag", 3) => "current_prolog_flag",
+            ("$asserta", 2) => "asserta",
+            ("$assertz", 2) => "assertz",
+            ("$retract", 2) => "retract",
+            ("$clause", 3) => "clause",
+            ("$abolish", 2) => "abolish",
+            ("$write", 2 or 3) => "write",
+            ("$writeq", 2 or 3) => "writeq",
+            ("$write_term", 3 or 4) => "write_term",
+            ("$read", 2 or 3) => "read",
+            ("$read_term", 3 or 4) => "read_term",
+            _ => null,
+        };
+        if (contextual is not null)
+        {
+            var arguments = new Cell[functor.Arity - 1];
+            for (var index = 0; index < arguments.Length; index++)
+            {
+                arguments[index] = machine.HeapAt(goal.Index + index + 2);
+            }
+
+            source = machine.CreateStructure(machine.Symbols.InternFunctor(contextual, arguments.Length), arguments);
+            return true;
+        }
+
+        if (ModuleProcedureName.TryDecode(name, out _, out var sourceName) && sourceName != name)
+        {
+            var arguments = new Cell[functor.Arity];
+            for (var index = 0; index < arguments.Length; index++)
+            {
+                arguments[index] = machine.HeapAt(goal.Index + index + 1);
+            }
+
+            source = machine.CreateStructure(machine.Symbols.InternFunctor(sourceName, functor.Arity), arguments);
+            return true;
+        }
+
+        source = goal;
+        return false;
+    }
+
     /// <summary>A term was the right type but an unacceptable value: <c>domain_error(Domain, Culprit)</c>.</summary>
     public static PrologException Domain(Machine machine, string domain, Cell culprit)
     {
@@ -55,20 +206,17 @@ public static class PrologErrors
 
         var functor = machine.Symbols.GetFunctor(functorId);
         var compiledName = machine.Symbols.AtomName(functor.NameAtom);
-        var separator = compiledName.LastIndexOf(':');
+        _ = ModuleProcedureName.TryDecode(compiledName, out var module, out var name);
         var indicator = machine.CreateStructure(
             machine.Symbols.InternFunctor("/", 2),
-            [
-                Cell.Atom(machine.Symbols.InternAtom(separator > 0 ? compiledName[(separator + 1)..] : compiledName)),
-                Cell.Integer60(functor.Arity),
-            ]
+            [Cell.Atom(machine.Symbols.InternAtom(name)), Cell.Integer60(functor.Arity)]
         );
 
-        if (separator > 0)
+        if (module != "user")
         {
             indicator = machine.CreateStructure(
                 machine.Symbols.InternFunctor(":", 2),
-                [Cell.Atom(machine.Symbols.InternAtom(compiledName[..separator])), indicator]
+                [Cell.Atom(machine.Symbols.InternAtom(module)), indicator]
             );
         }
 
@@ -90,9 +238,11 @@ public static class PrologErrors
         ArgumentNullException.ThrowIfNull(machine);
 
         var functor = machine.Symbols.GetFunctor(functorId);
+        var compiledName = machine.Symbols.AtomName(functor.NameAtom);
+        _ = ModuleProcedureName.TryDecode(compiledName, out _, out var name);
         var indicator = machine.CreateStructure(
             machine.Symbols.InternFunctor("/", 2),
-            [Cell.Atom(functor.NameAtom), Cell.Integer60(functor.Arity)]
+            [Cell.Atom(machine.Symbols.InternAtom(name)), Cell.Integer60(functor.Arity)]
         );
 
         return Permission(machine, operation, type, indicator);

@@ -215,9 +215,11 @@ internal static class DatabaseBuiltins
 
         var functor = machine.Symbols.GetFunctor(functorId);
         var compiledName = machine.Symbols.AtomName(functor.NameAtom);
-        var separator = compiledName.LastIndexOf(':');
-        var module = separator > 0 ? compiledName[..separator] : "user";
-        var name = separator > 0 ? compiledName[(separator + 1)..] : compiledName;
+        if (!ModuleProcedureName.TryDecode(compiledName, out var module, out var name))
+        {
+            return false;
+        }
+
         return machine.Program.Modules.TryGet(module, out var definition)
             && definition!.InterfacePrepared
             && definition.TryPredicate(new ModulePredicateIndicator(name, functor.Arity), out predicate)
@@ -310,7 +312,7 @@ internal static class DatabaseBuiltins
             throw PrologErrors.Permission(machine, operation, "implicit", PredicateIndicator(machine, indicator));
         }
 
-        var qualifiedName = context == "user" ? name : $"{context}:{name}";
+        var qualifiedName = ModuleProcedureName.IsModuleQualified(name) ? name : ModuleProcedureName.For(context, name);
         if (arity == 0)
         {
             return Cell.Atom(machine.Symbols.InternAtom(qualifiedName));
@@ -333,7 +335,9 @@ internal static class DatabaseBuiltins
             throw PrologErrors.Permission(machine, operation, "implicit", value);
         }
 
-        var qualifiedName = context == "user" ? indicator.Name : $"{context}:{indicator.Name}";
+        var qualifiedName = ModuleProcedureName.IsModuleQualified(indicator.Name)
+            ? indicator.Name
+            : ModuleProcedureName.For(context, indicator.Name);
         return machine.CreateStructure(
             machine.Symbols.InternFunctor("/", 2),
             [Cell.Atom(machine.Symbols.InternAtom(qualifiedName)), arity]
@@ -381,9 +385,11 @@ internal static class DatabaseBuiltins
     {
         var functor = machine.Symbols.GetFunctor(functorId);
         var compiledName = machine.Symbols.AtomName(functor.NameAtom);
-        var separator = compiledName.LastIndexOf(':');
-        var module = separator > 0 ? compiledName[..separator] : "user";
-        var name = separator > 0 ? compiledName[(separator + 1)..] : compiledName;
+        if (!ModuleProcedureName.TryDecode(compiledName, out var module, out var name))
+        {
+            return;
+        }
+
         var metadata = machine.Program.Modules.Declare(module).Predicate(new ModulePredicateIndicator(name, functor.Arity));
         metadata.Defined = true;
         metadata.Dynamic = true;
@@ -565,12 +571,20 @@ internal static class DatabaseBuiltins
 
             var functor = machine.Symbols.GetFunctor(functorId);
             var name = machine.Symbols.AtomName(functor.NameAtom);
-            if (name.StartsWith('$'))
+            if (name.StartsWith('$') || ModuleProcedureName.IsModuleQualified(name))
             {
                 continue;
             }
 
-            var candidate = machine.CreateStructure(slash, [Cell.Atom(functor.NameAtom), Cell.Integer60(functor.Arity)]);
+            if (!ModuleProcedureName.TryDecode(name, out _, out var sourceName))
+            {
+                continue;
+            }
+
+            var candidate = machine.CreateStructure(
+                slash,
+                [Cell.Atom(machine.Symbols.InternAtom(sourceName)), Cell.Integer60(functor.Arity)]
+            );
 
             if (!machine.CanUnify(indicator, candidate))
             {

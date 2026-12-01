@@ -8,7 +8,7 @@ namespace DotProlog.Compiler;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A predicate defined in module <c>m</c> is compiled under the name <c>m:p</c>, and a call inside
+/// A predicate defined in module <c>m</c> uses an encoded compiled key, and a call inside
 /// <c>m</c> to something <c>m</c> defines is rewritten to that name. A call to anything else — a
 /// builtin, a library predicate, something in <c>user</c> — is left alone, so the fallback is always
 /// the global name.

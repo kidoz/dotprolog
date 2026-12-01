@@ -51,7 +51,11 @@ public sealed class PrologForeignPredicateGeneratorTests
             """;
 
         (var compilation, _, var generated) = Run(source);
-        Assert.Contains("registry.Register(\"customer:write_customer\", 1", generated, StringComparison.Ordinal);
+        Assert.Contains(
+            "registry.Register(global::DotProlog.Runtime.ModuleProcedureName.For(\"customer\", \"write_customer\"), 1",
+            generated,
+            StringComparison.Ordinal
+        );
         Assert.Contains(
             "CustomerPredicates.WriteCustomer(ref context, machine.Argument(0))",
             generated,

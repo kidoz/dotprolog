@@ -380,8 +380,7 @@ public sealed class ProgramLoader
             arity = functor.Arity;
         }
 
-        var separator = compiledName.LastIndexOf(':');
-        var name = separator >= 0 ? compiledName[(separator + 1)..] : compiledName;
+        _ = ModuleProcedureName.TryDecode(compiledName, out _, out var name);
         var metadata = _modules.Catalog.Declare(module).Predicate(new ModulePredicateIndicator(name, arity));
         metadata.AddStaticClause(term.Cells, root);
     }
@@ -611,6 +610,34 @@ public sealed class ProgramLoader
             Module = body.Module;
         }
 
+        foreach (var moduleInterface in interfaces)
+        {
+            var definition = _modules.Catalog.Declare(moduleInterface.Module);
+            if (!bodies.Any(body => body.Module == moduleInterface.Module))
+            {
+                continue;
+            }
+
+            foreach (var export in moduleInterface.DirectExports)
+            {
+                var indicator = new ModulePredicateIndicator(export.Indicator.Name, export.Indicator.Arity);
+                if (definition.TryPredicate(indicator, out var predicate) && predicate!.Defined)
+                {
+                    continue;
+                }
+
+                var imported = definition.Imports.ContainsKey(indicator);
+                ReportInvalidIsoModuleText(
+                    diagnostics,
+                    imported
+                        ? $"An imported procedure cannot be exported as {export.Indicator}; use reexport instead."
+                        : $"No body of {moduleInterface.Module} defines the exported procedure {export.Indicator}.",
+                    export.Location,
+                    fileName
+                );
+            }
+        }
+
         return new LoadResult(diagnostics, directives, initialization);
     }
 
@@ -628,7 +655,7 @@ public sealed class ProgramLoader
             switch (goal)
             {
                 case CompoundTerm { Name: "export", Arity: 1 } export:
-                    DeclareIsoExports(moduleInterface.Module, export.Arguments[0], diagnostics, fileName);
+                    DeclareIsoExports(moduleInterface.Module, export.Arguments[0], diagnostics, fileName, moduleInterface);
                     break;
 
                 case CompoundTerm { Name: "reexport", Arity: 2 } reexport:
@@ -845,7 +872,13 @@ public sealed class ProgramLoader
         return executable;
     }
 
-    private void DeclareIsoExports(string module, SyntaxTerm declarations, List<Diagnostic> diagnostics, string? fileName)
+    private void DeclareIsoExports(
+        string module,
+        SyntaxTerm declarations,
+        List<Diagnostic> diagnostics,
+        string? fileName,
+        IsoInterface? owner = null
+    )
     {
         List<PredicateIndicator> exports = [];
         foreach (var item in Indicators(declarations))
@@ -864,6 +897,7 @@ public sealed class ProgramLoader
                 }
 
                 exports.Add(indicator);
+                owner?.DirectExports.Add((indicator, item));
             }
             else
             {
@@ -1879,6 +1913,8 @@ public sealed class ProgramLoader
         internal SourceSpan Span { get; } = span;
 
         internal List<SyntaxTerm> Directives { get; } = [];
+
+        internal List<(PredicateIndicator Indicator, SyntaxTerm Location)> DirectExports { get; } = [];
     }
 
     private sealed class IsoBody(string module, SourceSpan span)
@@ -2285,7 +2321,7 @@ public sealed class ProgramLoader
     {
         var functor = _program.Symbols.GetFunctor(functorId);
         var compiledName = _program.Symbols.AtomName(functor.NameAtom);
-        var sourceName = module == ModuleTable.UserModule ? compiledName : compiledName[(module.Length + 1)..];
+        _ = ModuleProcedureName.TryDecode(compiledName, out _, out var sourceName);
         return new PredicateIndicator(sourceName, functor.Arity);
     }
 }

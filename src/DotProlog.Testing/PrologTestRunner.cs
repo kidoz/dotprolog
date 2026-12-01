@@ -124,8 +124,9 @@ public sealed class PrologTestRunner
                 continue;
             }
 
-            var name = engine.Program.Symbols.AtomName(functor.NameAtom);
-            var localName = name[(name.LastIndexOf(':') + 1)..];
+            var compiledName = engine.Program.Symbols.AtomName(functor.NameAtom);
+            var name = ModuleProcedureName.Display(compiledName);
+            _ = ModuleProcedureName.TryDecode(compiledName, out _, out var localName);
             if (localName.StartsWith(TestPrefix, StringComparison.Ordinal) && seen.Add(engine.Program.EntryPointOf(functorId)))
             {
                 tests.Add(new PrologTest(name, functorId));
@@ -228,7 +229,7 @@ public sealed class PrologTestRunner
     {
         try
         {
-            var functorId = engine.Program.Symbols.InternFunctor(test.Name, 0);
+            var functorId = FindTestFunctor(engine, test);
             var result = engine.Machine.Solve(functorId);
 
             return result switch
@@ -246,6 +247,24 @@ public sealed class PrologTestRunner
         {
             return PrologTestResult.Failed($"{test.Name} threw {thrown.Message}", output.ToString(), error.ToString());
         }
+    }
+
+    private static int FindTestFunctor(PrologEngine engine, PrologTest test)
+    {
+        for (var functorId = 0; functorId < engine.Program.Symbols.FunctorCount; functorId++)
+        {
+            var functor = engine.Program.Symbols.GetFunctor(functorId);
+            if (
+                functor.Arity == 0
+                && engine.Program.IsDefined(functorId)
+                && ModuleProcedureName.Display(engine.Program.Symbols.AtomName(functor.NameAtom)) == test.Name
+            )
+            {
+                return functorId;
+            }
+        }
+
+        return engine.Program.Symbols.InternFunctor(test.Name, 0);
     }
 
     private static TimeSpan ConfiguredTimeout() =>
