@@ -146,30 +146,14 @@ public sealed class IncrementalBuildTests : IDisposable
         Assert.True(fifthExit == 0, $"The build after the deletion failed:\n{fifthLog}");
         Assert.False(File.Exists(extraFacade), $"The stale facade {extraFacade} survived the deletion.");
 
-        // The language mode is an incremental input even when no project file or Prolog source
-        // timestamp changes. Strict generation rejects extensions and records the mode in the
-        // generated installer and engine construction.
-        await File.WriteAllTextAsync(
-            Path.Combine(_project, "pricing.pl"),
-            "value(one) :- member(one, [one]).\n",
-            TestContext.Current.CancellationToken
-        );
-        (var rejectedExit, var rejectedLog) = await Build("-p:DotPrologLanguageMode=strict-iso");
-        Assert.True(rejectedExit != 0, "Strict generation accepted a bundled extension.");
-        Assert.Contains("DPL1018", rejectedLog, StringComparison.Ordinal);
-
-        await File.WriteAllTextAsync(
-            Path.Combine(_project, "pricing.pl"),
-            "value(one).\n",
-            TestContext.Current.CancellationToken
-        );
+        // The language mode is an incremental input on its own: no project file or Prolog source
+        // timestamp changes between this build and the one before it, only the recorded property.
+        // Strict generation records the mode in the generated installer and engine construction.
+        var pricingFacade = Path.Combine(generatedPath, "PricingModule.g.cs");
+        Assert.DoesNotContain("PrologLanguageMode.StrictIso", await Read(pricingFacade), StringComparison.Ordinal);
         (var strictExit, var strictLog) = await Build("-p:DotPrologLanguageMode=strict-iso");
         Assert.True(strictExit == 0, $"The strict build failed:\n{strictLog}");
-        Assert.Contains(
-            "PrologLanguageMode.StrictIso",
-            await File.ReadAllTextAsync(Path.Combine(generatedPath, "PricingModule.g.cs"), TestContext.Current.CancellationToken),
-            StringComparison.Ordinal
-        );
+        Assert.Contains("PrologLanguageMode.StrictIso", await Read(pricingFacade), StringComparison.Ordinal);
 
         // A flag override is likewise an incremental input on its own: no file timestamp changes
         // between these builds, only the recorded property line. The override must reach the
@@ -182,6 +166,18 @@ public sealed class IncrementalBuildTests : IDisposable
         );
         Assert.Contains("DoubleQuotesMode.Atom", flaggedFacade, StringComparison.Ordinal);
         Assert.Contains("requires double_quotes to start at atom", flaggedFacade, StringComparison.Ordinal);
+
+        // In strict ISO an extension's name is an ordinary procedure name, undefined until a clause
+        // defines it, so generation rejects the implementation-specific features themselves. The
+        // tabling directive is one.
+        await File.WriteAllTextAsync(
+            Path.Combine(_project, "pricing.pl"),
+            "value(one).\n:- table(value/1).\n",
+            TestContext.Current.CancellationToken
+        );
+        (var rejectedExit, var rejectedLog) = await Build("-p:DotPrologLanguageMode=strict-iso");
+        Assert.True(rejectedExit != 0, "Strict generation accepted an implementation-specific directive.");
+        Assert.Contains("DPL1018", rejectedLog, StringComparison.Ordinal);
 
         // The removed extended mode is an unknown name, not a silent fallback.
         (var removedExit, var removedLog) = await Build("-p:DotPrologLanguageMode=extended");
