@@ -117,6 +117,11 @@ public static class CoreBuiltins
         registry.Register("$validate_proper_list", 1, ValidateProperList);
         registry.Register("$validate_terminal_sequence", 1, ValidateTerminalSequence);
         registry.Register("$grammar_soft_cut", 0, static machine => machine.Program.LanguageMode != PrologLanguageMode.StrictIso);
+        registry.Register(
+            "$grammar_literal_colon",
+            0,
+            static machine => machine.Program.LanguageMode == PrologLanguageMode.StrictIso
+        );
 
         // Records where a host query's variables live, so each solution can be read back. The engine
         // compiles '$bindings'(v(V1, ..., Vn)) as the first goal of a query it was handed.

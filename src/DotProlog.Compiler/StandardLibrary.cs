@@ -1134,6 +1134,8 @@ internal static class StandardLibrary
         '$phrase_goal'([H|T], S0, S, S0 = Terminals) :- !,
             '$validate_proper_list'([H|T]),
             '$terminal_sequence'([H|T], S, Terminals).
+        '$phrase_goal'(':'(Module, Body), S0, S, ':'(Module, Body, S0, S)) :-
+            '$grammar_literal_colon', !.
         '$phrase_goal'(Body, S0, S, Goal) :- '$add_args'(Body, [S0, S], Goal).
 
         '$terminal_sequence'([], Tail, Tail).

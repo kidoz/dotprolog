@@ -254,6 +254,15 @@ internal sealed class DcgTranslator
                 goal = new CompoundTerm("phrase", [.. phrase.Arguments, start, end], element.Span);
                 return true;
 
+            case CompoundTerm { Name: ":", Arity: 2 } qualified when !_strictIso:
+                if (!TryTranslateBody(qualified.Arguments[1], start, end, out var qualifiedBody))
+                {
+                    return false;
+                }
+
+                goal = new CompoundTerm(":", [qualified.Arguments[0], qualifiedBody], element.Span);
+                return true;
+
             case AtomTerm
             or CompoundTerm:
                 goal = AddArguments(element, start, end);

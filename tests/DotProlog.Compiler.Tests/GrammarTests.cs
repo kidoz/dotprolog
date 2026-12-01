@@ -292,6 +292,46 @@ public sealed class GrammarTests
     }
 
     [Fact]
+    public void StrictPhraseAndStaticRulesTreatQualificationAsAnOrdinaryNonTerminal()
+    {
+        using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
+        var loaded = engine.ConsultText("a --> m:b.\n", "strict-qualified-nonterminal.pl");
+
+        Assert.Empty(loaded.Diagnostics);
+        Assert.True(
+            engine
+                .Query(
+                    "catch(phrase(a, [x]), error(existence_error(procedure, _), _), true), "
+                        + "catch(phrase(m:b, [x]), error(existence_error(procedure, _), _), true)"
+                )
+                .Prove()
+        );
+    }
+
+    [Fact]
+    public void ModernPhraseAndStaticRulesRetainQualifiedNonTerminals()
+    {
+        const string source = """
+            :- module(m).
+            :- export(b//0).
+            :- end_module(m).
+            :- body(m).
+            b --> [x].
+            :- end_body(m).
+
+            a --> m:b.
+            :- initialization((phrase(a, [x]), phrase(m:b, [x]), write(ok))).
+            """;
+        var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output, Input = TextReader.Null };
+        var loaded = engine.ConsultText(source + "\n", "modern-qualified-nonterminal.pl");
+
+        Assert.Empty(loaded.Diagnostics);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("ok", output.ToString());
+    }
+
+    [Fact]
     public void ARuleHeadThatIsNotANonTerminalIsReported()
     {
         (var result, _, var diagnostics) = PrologTestHost.Execute("1 --> [a].\n");
