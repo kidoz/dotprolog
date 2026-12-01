@@ -1007,13 +1007,24 @@ public sealed class ToolCommandTests : IDisposable
         (var charsExit, _, var charsError) = Execute("lint", "--warnings-as-errors", path);
         (var codesExit, _, var codesError) = Execute("lint", "--warnings-as-errors", "--flag", "double_quotes=codes", path);
         (var strictExit, _, var strictError) = Execute("lint", "--warnings-as-errors", "--mode", "strict-iso", path);
+        (var strictCodesExit, _, var strictCodesError) = Execute(
+            "lint",
+            "--warnings-as-errors",
+            "--mode",
+            "strict-iso",
+            "--flag",
+            "double_quotes=codes",
+            path
+        );
 
         Assert.Equal(1, charsExit);
         Assert.Contains($"{path}(1,30): warning DPL3011", charsError, StringComparison.Ordinal);
         Assert.Equal(0, codesExit);
         Assert.Empty(codesError);
-        Assert.Equal(0, strictExit);
-        Assert.Empty(strictError);
+        Assert.Equal(1, strictExit);
+        Assert.Contains($"{path}(1,30): warning DPL3011", strictError, StringComparison.Ordinal);
+        Assert.Equal(0, strictCodesExit);
+        Assert.Empty(strictCodesError);
     }
 
     [Fact]

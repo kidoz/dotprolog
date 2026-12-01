@@ -38,13 +38,25 @@ internal static class NumberReader
         FloatOverflow,
     }
 
+    /// <summary>Reads <paramref name="text"/> as a number with Modern syntax additions.</summary>
+    internal static Outcome Read(string text, bool codePoints, bool rationals, bool digitSeparators, out PrologNumber number) =>
+        Read(text, codePoints, rationals, digitSeparators, modernSyntax: true, out number);
+
     /// <summary>Reads <paramref name="text"/> as a number.</summary>
     /// <param name="text">The characters of the list.</param>
-    /// <param name="codePoints">Whether characters are code points, as in the default mode.</param>
-    /// <param name="rationals">Whether <c>NrM</c> rational literals are read, as in the default mode.</param>
-    /// <param name="digitSeparators">Whether an underscore and following layout text separate digit groups, as in the default mode.</param>
+    /// <param name="codePoints">Whether characters are Unicode code points.</param>
+    /// <param name="rationals">Whether <c>NrM</c> rational literals are read.</param>
+    /// <param name="digitSeparators">Whether an underscore and following layout text separate digit groups.</param>
+    /// <param name="modernSyntax">Whether Modern's additional escape forms are read.</param>
     /// <param name="number">The number read, when the outcome is <see cref="Outcome.Number"/>.</param>
-    internal static Outcome Read(string text, bool codePoints, bool rationals, bool digitSeparators, out PrologNumber number)
+    internal static Outcome Read(
+        string text,
+        bool codePoints,
+        bool rationals,
+        bool digitSeparators,
+        bool modernSyntax,
+        out PrologNumber number
+    )
     {
         number = default;
         var position = 0;
@@ -68,7 +80,7 @@ internal static class NumberReader
         }
         else if (position < text.Length && text[position] == '\'')
         {
-            if (!TryReadQuoted(text, ref position, codePoints, out var name) || name != "-")
+            if (!TryReadQuoted(text, ref position, codePoints, modernSyntax, out var name) || name != "-")
             {
                 return Outcome.NotANumber;
             }
@@ -81,7 +93,7 @@ internal static class NumberReader
             return Outcome.NotANumber;
         }
 
-        var outcome = ReadNumberToken(text, ref position, codePoints, rationals, digitSeparators, out var value);
+        var outcome = ReadNumberToken(text, ref position, codePoints, rationals, digitSeparators, modernSyntax, out var value);
         if (outcome != Outcome.Number)
         {
             return outcome;
@@ -176,7 +188,7 @@ internal static class NumberReader
     }
 
     /// <summary>Reads a quoted name starting at the opening quote; false when it is malformed or unterminated.</summary>
-    private static bool TryReadQuoted(string text, ref int position, bool codePoints, out string name)
+    private static bool TryReadQuoted(string text, ref int position, bool codePoints, bool modernSyntax, out string name)
     {
         var builder = new StringBuilder();
         name = string.Empty;
@@ -201,7 +213,7 @@ internal static class NumberReader
 
             if (c == '\\')
             {
-                if (!TryReadEscape(text, ref position, codePoints, builder))
+                if (!TryReadEscape(text, ref position, codePoints, modernSyntax, builder))
                 {
                     return false;
                 }
@@ -225,7 +237,7 @@ internal static class NumberReader
     /// Reads the escape starting at the backslash, appending what it denotes: nothing for a line
     /// continuation. False for an escape the reader rejects.
     /// </summary>
-    private static bool TryReadEscape(string text, ref int position, bool codePoints, StringBuilder builder)
+    private static bool TryReadEscape(string text, ref int position, bool codePoints, bool modernSyntax, StringBuilder builder)
     {
         position++;
         if (position >= text.Length)
@@ -257,7 +269,7 @@ internal static class NumberReader
             case 'v':
                 builder.Append('\v');
                 return true;
-            case 'e' when codePoints:
+            case 'e' when modernSyntax:
                 builder.Append('\u001b');
                 return true;
             case '\\' or '\'' or '"' or '`':
@@ -267,9 +279,9 @@ internal static class NumberReader
                 return true;
             case 'x':
                 return TryReadNumericEscape(text, ref position, codePoints, 16, firstDigit: null, builder);
-            case 'u' when codePoints:
+            case 'u' when modernSyntax:
                 return TryReadFixedEscape(text, ref position, digits: 4, builder);
-            case 'U' when codePoints:
+            case 'U' when modernSyntax:
                 return TryReadFixedEscape(text, ref position, digits: 8, builder);
             case >= '0' and <= '7':
                 return TryReadNumericEscape(text, ref position, codePoints, 8, firstDigit: c - '0', builder);
@@ -351,6 +363,7 @@ internal static class NumberReader
         bool codePoints,
         bool rationals,
         bool separators,
+        bool modernSyntax,
         out PrologNumber number
     )
     {
@@ -363,7 +376,7 @@ internal static class NumberReader
         if (text[position] == '0' && position + 1 < text.Length && text[position + 1] == '\'')
         {
             position += 2;
-            if (!TryReadCharacterCode(text, ref position, codePoints, out var code))
+            if (!TryReadCharacterCode(text, ref position, codePoints, modernSyntax, out var code))
             {
                 return Outcome.NotANumber;
             }
@@ -463,7 +476,7 @@ internal static class NumberReader
     /// Reads the character after <c>0'</c>: an escape that denotes exactly one character, a doubled
     /// quote, or one character that is not a control or layout character other than the space.
     /// </summary>
-    private static bool TryReadCharacterCode(string text, ref int position, bool codePoints, out int code)
+    private static bool TryReadCharacterCode(string text, ref int position, bool codePoints, bool modernSyntax, out int code)
     {
         code = 0;
         if (position >= text.Length)
@@ -474,7 +487,7 @@ internal static class NumberReader
         if (text[position] == '\\')
         {
             var builder = new StringBuilder();
-            if (!TryReadEscape(text, ref position, codePoints, builder) || builder.Length == 0)
+            if (!TryReadEscape(text, ref position, codePoints, modernSyntax, builder) || builder.Length == 0)
             {
                 return false;
             }

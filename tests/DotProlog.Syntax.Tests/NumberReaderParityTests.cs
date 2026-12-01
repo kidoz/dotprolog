@@ -169,6 +169,7 @@ public sealed class NumberReaderParityTests
             flags.CodePointCharacters,
             flags.RationalLiterals,
             flags.DigitSeparators,
+            !flags.IsoReading,
             out var number
         );
 

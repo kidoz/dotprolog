@@ -39,10 +39,10 @@ public sealed class ModernModeTests
     }
 
     [Fact]
-    public void StrictIsoStartsDoubleQuotesAtCodes()
+    public void StrictIsoSharesTheDefaultDoubleQuotesValue()
     {
         using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
-        Assert.Equal(DoubleQuotesMode.Codes, engine.Program.InitialDoubleQuotes);
+        Assert.Equal(DoubleQuotesMode.Chars, engine.Program.InitialDoubleQuotes);
     }
 
     [Fact]
@@ -83,7 +83,13 @@ public sealed class ModernModeTests
     [Fact]
     public void DoubleQuotesDirectiveDoesNotEscapeItsLoadUnit()
     {
-        using var engine = new PrologEngine(PrologLanguageMode.StrictIso) { Output = new StringWriter() };
+        using var engine = new PrologEngine(
+            PrologLanguageMode.StrictIso,
+            new PrologFlagOverrides { DoubleQuotes = DoubleQuotesMode.Codes }
+        )
+        {
+            Output = new StringWriter(),
+        };
 
         Assert.True(
             engine

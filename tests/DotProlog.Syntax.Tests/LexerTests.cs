@@ -8,7 +8,7 @@ public sealed class LexerTests
     private static List<Token> Tokenize(string text, out List<Diagnostic> diagnostics) =>
         Tokenize(text, flags: null, out diagnostics);
 
-    /// <summary>Tokenizes as strict ISO mode does, where a character is a UTF-16 code unit.</summary>
+    /// <summary>Tokenizes with StrictIso's required ISO reading rules.</summary>
     private static List<Token> TokenizeStrict(string text, out List<Diagnostic> diagnostics) =>
         Tokenize(text, new BytecodeProgram(PrologLanguageMode.StrictIso).Flags, out diagnostics);
 
@@ -533,13 +533,21 @@ public sealed class LexerTests
     }
 
     [Theory]
-    [InlineData(@"'\x10000\'")]
     [InlineData(@"'\u00e9'")]
-    public void StrictModeKeepsItsCodeUnitEscapes(string text)
+    public void StrictModeRejectsModernFixedEscapes(string text)
     {
         TokenizeStrict(text, out var diagnostics);
 
         Assert.Equal(DiagnosticIds.InvalidEscape, Assert.Single(diagnostics).Id);
+    }
+
+    [Fact]
+    public void StrictModeReadsUnicodeNumericEscapes()
+    {
+        var tokens = TokenizeStrict(@"'\x10000\'", out var diagnostics);
+
+        Assert.Empty(diagnostics);
+        Assert.Equal("𐀀", tokens[0].Text);
     }
 
     [Theory]
@@ -609,11 +617,13 @@ public sealed class LexerTests
     }
 
     [Fact]
-    public void StrictModeReadsASupplementaryLetterAsTwoCodeUnits()
+    public void StrictModeReadsASupplementaryLetterAsOneCodePoint()
     {
-        TokenizeStrict("𝑎bc.", out var diagnostics);
+        var tokens = TokenizeStrict("𝑎bc.", out var diagnostics);
 
-        Assert.Equal(2, diagnostics.Count(diagnostic => diagnostic.Id == DiagnosticIds.UnexpectedCharacter));
+        Assert.Empty(diagnostics);
+        Assert.Equal("𝑎bc", tokens[0].Text);
+        Assert.Equal(TokenKind.Atom, tokens[0].Kind);
     }
 
     [Theory]

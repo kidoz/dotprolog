@@ -724,7 +724,9 @@ internal static class Program
         output.WriteLine(
             "  modern       ISO with DotProlog extensions and modifications, double_quotes starting at chars (default)"
         );
-        output.WriteLine("  strict-iso   only the standardized ISO/IEC 13211 surface, double_quotes starting at codes");
+        output.WriteLine(
+            "  strict-iso   only the standardized ISO/IEC 13211 surface, with the same implementation-defined defaults"
+        );
         output.WriteLine();
         output.WriteLine("Flag overrides (--flag, repeatable) layer an initial flag value over the mode:");
         output.WriteLine($"  {PrologFlagOverrides.Entries}");

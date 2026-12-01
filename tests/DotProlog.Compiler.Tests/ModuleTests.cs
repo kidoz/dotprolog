@@ -1010,9 +1010,9 @@ public sealed class ModuleTests : IDisposable
 
         Assert.Empty(loaded.Diagnostics);
         Assert.Equal(RunResult.Success, engine.RunPendingGoals());
-        Assert.Equal("alice likes bob-[a,b]-chars-(alice likes bob)\n[97,98]-no_likes-codes-chars", output.ToString());
+        Assert.Equal("alice likes bob-[a,b]-chars-(alice likes bob)\n[a,b]-no_likes-chars-chars", output.ToString());
         Assert.False(engine.Program.Operators.IsOperator("likes"));
-        Assert.Equal(DoubleQuotesMode.Codes, engine.Program.Flags.DoubleQuotes);
+        Assert.Equal(DoubleQuotesMode.Chars, engine.Program.Flags.DoubleQuotes);
     }
 
     [Fact]

@@ -24,7 +24,14 @@ public sealed class ConformanceTests
         try
         {
             var output = new StringWriter();
-            using var engine = new PrologEngine(PrologLanguageMode.StrictIso) { Output = output, Input = TextReader.Null };
+            using var engine = new PrologEngine(
+                PrologLanguageMode.StrictIso,
+                new PrologFlagOverrides { DoubleQuotes = DoubleQuotesMode.Codes }
+            )
+            {
+                Output = output,
+                Input = TextReader.Null,
+            };
             Assert.Equal(PrologLanguageMode.StrictIso, engine.Program.LanguageMode);
             Assert.Equal(DoubleQuotesMode.Codes, engine.Program.InitialDoubleQuotes);
 

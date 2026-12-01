@@ -18,8 +18,9 @@ public enum PrologLanguageMode
     Modern,
 
     /// <summary>
-    /// Only the standardized ISO/IEC 13211 Parts 1, 2, and 3 surface, with <c>double_quotes</c>
-    /// starting at <c>codes</c> and a character being a UTF-16 code unit.
+    /// Only the standardized ISO/IEC 13211 Parts 1, 2, and 3 surface. Implementation-defined
+    /// processor characteristics, including initial <c>double_quotes=chars</c> and Unicode scalar
+    /// characters, are shared with Modern mode.
     /// </summary>
     StrictIso,
 }

@@ -138,11 +138,11 @@ public sealed class BytecodeProgram
         }
 
         LanguageMode = languageMode;
-        InitialDoubleQuotes = flagOverrides?.DoubleQuotes ?? InitialDoubleQuotesOf(languageMode);
+        InitialDoubleQuotes = flagOverrides?.DoubleQuotes ?? DoubleQuotesMode.Chars;
         Flags.DoubleQuotes = InitialDoubleQuotes;
         Flags.CharConversion = languageMode == PrologLanguageMode.StrictIso;
         Flags.RationalLiterals = languageMode != PrologLanguageMode.StrictIso;
-        Flags.CodePointCharacters = languageMode != PrologLanguageMode.StrictIso;
+        Flags.CodePointCharacters = true;
         Flags.IsoReading = languageMode == PrologLanguageMode.StrictIso;
         Flags.DigitSeparators = languageMode != PrologLanguageMode.StrictIso;
         Symbols = new SymbolTable(Flags.CodePointCharacters);
@@ -167,15 +167,6 @@ public sealed class BytecodeProgram
     /// <c>set_prolog_flag/2</c> move the live flag away from it; this records where it started.
     /// </summary>
     public DoubleQuotesMode InitialDoubleQuotes { get; }
-
-    /// <summary>
-    /// The initial <c>double_quotes</c> value a mode carries. ISO/IEC 13211-1 leaves the initial
-    /// value implementation defined; DotProlog's documented choice is <c>chars</c> in the default
-    /// <see cref="PrologLanguageMode.Modern"/> mode and <c>codes</c> in
-    /// <see cref="PrologLanguageMode.StrictIso"/>.
-    /// </summary>
-    private static DoubleQuotesMode InitialDoubleQuotesOf(PrologLanguageMode languageMode) =>
-        languageMode == PrologLanguageMode.StrictIso ? DoubleQuotesMode.Codes : DoubleQuotesMode.Chars;
 
     /// <summary>
     /// Whether the loader dispatches multi-clause static predicates through a first-argument

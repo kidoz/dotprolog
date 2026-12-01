@@ -3,9 +3,9 @@ using DotProlog.Runtime;
 namespace DotProlog.Compiler.Tests;
 
 /// <summary>
-/// Characters are Unicode code points in the default mode, so a character outside the Basic
-/// Multilingual Plane is one character with one code, while strict ISO mode keeps its UTF-16
-/// code-unit characters unchanged. Agreement with SWI-Prolog is checked by the differential corpus.
+/// Characters are Unicode code points in both modes, so a character outside the Basic
+/// Multilingual Plane is one character with one code. Agreement with SWI-Prolog is checked by the
+/// differential corpus.
 /// </summary>
 public sealed class CodePointCharacterTests
 {
@@ -170,15 +170,15 @@ public sealed class CodePointCharacterTests
         Assert.Equal(expected, PrologTestHost.RunGoal(goal));
 
     [Theory]
-    [InlineData("writeq('𝑎bc')", "'𝑎bc'")]
-    [InlineData("atom_length('a😀b', N), write(N)", "4")]
-    [InlineData("atom_codes('😀', L), write(L)", "[55357,56832]")]
-    [InlineData("catch(char_code(_, 128512), error(E, _), true), writeq(E)", "representation_error(character_code)")]
+    [InlineData("writeq('𝑎bc')", "𝑎bc")]
+    [InlineData("atom_length('a😀b', N), write(N)", "3")]
+    [InlineData("atom_codes('😀', L), write(L)", "[128512]")]
+    [InlineData("char_code(C, 128512), write(C), atom_length(C, N), write(N)", "😀1")]
     [InlineData("findall(B-L, sub_atom('a😀b', B, L, _, _), All), All = [_|_], write(done)", "done")]
-    [InlineData("catch(put_code(65536), error(E, _), true), writeq(E)", "representation_error(character_code)")]
-    [InlineData("catch(get_code(65536), error(E, _), true), writeq(E)", "representation_error(in_character_code)")]
-    [InlineData("sort(['\uE000', '😀'], [F|_]), atom_length(F, N), write(N)", "2")]
-    public void StrictModeKeepsCodeUnitCharacters(string goal, string expected)
+    [InlineData("put_code(65536)", "𐀀")]
+    [InlineData("catch(atom_codes(_, [0xD800]), error(E, _), true), writeq(E)", "representation_error(character_code)")]
+    [InlineData("sort(['\uE000', '😀'], [F|_]), atom_length(F, N), write(N)", "1")]
+    public void StrictModeSharesUnicodeScalarCharacters(string goal, string expected)
     {
         var output = new StringWriter();
         using var engine = new PrologEngine(PrologLanguageMode.StrictIso) { Output = output };

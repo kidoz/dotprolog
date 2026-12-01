@@ -50,8 +50,8 @@ public sealed class TermOrderTests
 
     [Theory]
     [InlineData(PrologLanguageMode.Modern, 1)]
-    [InlineData(PrologLanguageMode.StrictIso, -1)]
-    public void AtomicFastPathRetainsModeSpecificTextOrdering(PrologLanguageMode mode, int sign)
+    [InlineData(PrologLanguageMode.StrictIso, 1)]
+    public void AtomicFastPathUsesSharedUnicodeTextOrdering(PrologLanguageMode mode, int sign)
     {
         using var machine = new Machine(new BytecodeProgram(mode));
         var supplementary = machine.Symbols.InternAtom("\U00010000");

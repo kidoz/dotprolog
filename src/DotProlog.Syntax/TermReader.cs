@@ -376,7 +376,7 @@ public sealed class TermReader
         }
     }
 
-    /// <summary>Whether an atom is one character: one code point, or in strict ISO mode one code unit.</summary>
+    /// <summary>Whether an atom is one Unicode code point in the program's character model.</summary>
     private bool IsCharacter(AtomTerm atom) =>
         atom.Name.Length == 1
         || ((_flags?.CodePointCharacters ?? true) && atom.Name.Length == 2 && CodePointText.IsPairAt(atom.Name, 0));

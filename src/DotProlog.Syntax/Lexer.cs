@@ -194,8 +194,11 @@ internal sealed class Lexer
 
     private static bool IsStructural(char c) => c is '(' or ')' or '[' or ']' or '{' or '}' or ',' or '|' or '!' or ';';
 
-    /// <summary>Whether characters are Unicode code points; strict ISO mode keeps UTF-16 code units.</summary>
+    /// <summary>Whether characters are Unicode code points rather than UTF-16 code units.</summary>
     private bool CodePoints => _flags?.CodePointCharacters ?? true;
+
+    /// <summary>Whether Modern's implementation-specific lexical additions are enabled.</summary>
+    private bool ModernSyntax => _flags?.IsoReading != true;
 
     /// <summary>Whether an underscore and following layout text separate digit groups in integer literals.</summary>
     private bool DigitSeparators => _flags?.DigitSeparators ?? true;
@@ -226,7 +229,7 @@ internal sealed class Lexer
         return code == '_'
             || CharacterClass.IsLetter(code)
             || code is >= '0' and <= '9'
-            || (CodePoints && code >= 0x80 && CharacterClass.IsIdentifierContinue(code));
+            || (ModernSyntax && code >= 0x80 && CharacterClass.IsIdentifierContinue(code));
     }
 
     /// <summary>
@@ -235,12 +238,12 @@ internal sealed class Lexer
     /// numbers too — and is not an uppercase letter, which starts a variable.
     /// </summary>
     private bool IsAtomStart(int code) =>
-        CharacterClass.IsLetter(code) || (CodePoints && code >= 0x80 && CharacterClass.IsIdentifierStart(code));
+        CharacterClass.IsLetter(code) || (ModernSyntax && code >= 0x80 && CharacterClass.IsIdentifierStart(code));
 
     /// <summary>Whether <paramref name="code"/> is a one-character atom by itself: a symbol outside ASCII in <c>Modern</c>.</summary>
-    private bool IsSolo(int code) => CodePoints && CharacterClass.IsSolo(code);
+    private bool IsSolo(int code) => ModernSyntax && CharacterClass.IsSolo(code);
 
-    private bool IsLayout(char c) => CodePoints ? char.IsWhiteSpace(c) : c is ' ' or '\t' or '\n' or '\v' or '\f' or '\r';
+    private bool IsLayout(char c) => ModernSyntax ? char.IsWhiteSpace(c) : c is ' ' or '\t' or '\n' or '\v' or '\f' or '\r';
 
     private char Peek(int offset) => InputAt(_position + offset);
 
@@ -705,7 +708,7 @@ internal sealed class Lexer
                 ReadSingleEscape(builder, '\v', quote);
                 return;
             // SWI-Prolog's escape character, which ISO does not have.
-            case 'e' when CodePoints:
+            case 'e' when ModernSyntax:
                 builder.Append('\u001b');
                 return;
             case '\\' or '\'' or '"' or '`':
@@ -716,10 +719,10 @@ internal sealed class Lexer
             case 'x':
                 ReadNumericEscape(builder, start, radix: 16, "hexadecimal");
                 return;
-            case 'u' when CodePoints:
+            case 'u' when ModernSyntax:
                 ReadFixedEscape(builder, start, 'u', digits: 4);
                 return;
-            case 'U' when CodePoints:
+            case 'U' when ModernSyntax:
                 ReadFixedEscape(builder, start, 'U', digits: 8);
                 return;
             case >= '0' and <= '7':

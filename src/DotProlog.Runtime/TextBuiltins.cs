@@ -629,6 +629,7 @@ internal static class TextBuiltins
                 machine.Symbols.CodePoints,
                 machine.Program.Flags.RationalLiterals,
                 machine.Program.Flags.DigitSeparators,
+                !machine.Program.Flags.IsoReading,
                 out var parsed
             );
             return outcome switch
@@ -1063,6 +1064,7 @@ internal static class TextBuiltins
             machine.Symbols.CodePoints,
             machine.Program.Flags.RationalLiterals,
             machine.Program.Flags.DigitSeparators,
+            !machine.Program.Flags.IsoReading,
             out number
         );
         if (outcome == NumberReader.Outcome.FloatOverflow)

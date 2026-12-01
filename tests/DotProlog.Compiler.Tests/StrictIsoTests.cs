@@ -325,7 +325,7 @@ public sealed class StrictIsoTests
     public void StrictModeReadsEveryDoubleQuotesValue()
     {
         using var engine = StrictEngine();
-        Assert.Equal(DoubleQuotesMode.Codes, engine.Program.InitialDoubleQuotes);
+        Assert.Equal(DoubleQuotesMode.Chars, engine.Program.InitialDoubleQuotes);
 
         var loaded = engine.ConsultText(
             """
@@ -340,14 +340,14 @@ public sealed class StrictIsoTests
         );
 
         Assert.True(loaded.Success, string.Join("; ", loaded.Diagnostics));
-        Assert.Equal(RunResult.Success, engine.RunGoal("entering([0'a, 0'b])", out _));
+        Assert.Equal(RunResult.Success, engine.RunGoal("entering([a, b])", out _));
         Assert.Equal(RunResult.Success, engine.RunGoal("characters([a, b])", out _));
         Assert.Equal(RunResult.Success, engine.RunGoal("no_characters([])", out _));
         Assert.Equal(RunResult.Success, engine.RunGoal("text(ab)", out _));
         Assert.Equal(RunResult.Success, engine.RunGoal("no_text('')", out _));
 
         // The unit left atom in force, so this also pins the load-unit scoping.
-        Assert.Equal(RunResult.Success, engine.RunGoal("current_prolog_flag(double_quotes, codes)", out _));
+        Assert.Equal(RunResult.Success, engine.RunGoal("current_prolog_flag(double_quotes, chars)", out _));
     }
 
     [Fact]
