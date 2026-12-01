@@ -548,8 +548,20 @@ internal static class DatabaseBuiltins
         head = QualifyHead(machine, "user", head, "modify");
         machine.SetArgument(0, head);
 
-        // retractall/1 leaves the predicate defined but empty, even if it did not exist before.
-        var predicate = FindPredicate(machine, head, declareIfMissing: true)!;
+        // An unknown procedure is not created by retractall/1.
+        var functorId = FunctorOf(machine, head);
+        RequireModifiable(machine, functorId);
+        var predicate = machine.Program.FindDynamic(functorId);
+        if (predicate is null)
+        {
+            if (!machine.Program.IsDefined(functorId))
+            {
+                throw PrologErrors.UndefinedProcedure(machine, functorId);
+            }
+
+            return true;
+        }
+
         var generation = machine.Program.Generation;
 
         for (var clause = predicate.First; clause is not null; clause = clause.Next)
@@ -580,6 +592,11 @@ internal static class DatabaseBuiltins
     private static bool CurrentPredicate(Machine machine, long state)
     {
         var indicator = machine.Argument(0);
+        if (!ValidateCurrentPredicateIndicator(machine, indicator))
+        {
+            return false;
+        }
+
         ValidatePredicateIndicator(machine, indicator, variablesAllowed: true, out _, out _);
 
         var count = machine.Symbols.FunctorCount;
@@ -635,6 +652,27 @@ internal static class DatabaseBuiltins
         RequireModifiable(machine, functorId);
         machine.Program.AbolishDynamic(functorId);
         return true;
+    }
+
+    private static bool ValidateCurrentPredicateIndicator(Machine machine, Cell indicator)
+    {
+        var slash = machine.Symbols.InternFunctor("/", 2);
+        if (indicator.Tag != CellTag.Structure || machine.HeapAt(indicator.Index).Index != slash)
+        {
+            return true;
+        }
+
+        var name = machine.Dereference(machine.HeapAt(indicator.Index + 1));
+        var arity = machine.Dereference(machine.HeapAt(indicator.Index + 2));
+        if (
+            (name.Tag != CellTag.Reference && name.Tag != CellTag.Atom)
+            || (arity.Tag != CellTag.Reference && arity.Tag != CellTag.Integer)
+        )
+        {
+            throw PrologErrors.Type(machine, "predicate_indicator", indicator);
+        }
+
+        return arity.Tag != CellTag.Integer || arity.Integer >= 0 && arity.Integer < Machine.ArgumentRegisterCount;
     }
 
     private static void ValidatePredicateIndicator(

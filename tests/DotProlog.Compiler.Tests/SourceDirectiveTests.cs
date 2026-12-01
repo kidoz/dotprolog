@@ -301,6 +301,9 @@ public sealed class SourceDirectiveTests : IDisposable
     [InlineData(":- discontiguous value/ -1.", CompilerDiagnosticIds.InvalidDiscontiguousDeclaration)]
     [InlineData(":- multifile value.", CompilerDiagnosticIds.InvalidMultifileDeclaration)]
     [InlineData(":- multifile value/256.", CompilerDiagnosticIds.InvalidMultifileDeclaration)]
+    [InlineData(":- dynamic value//(-1).", CompilerDiagnosticIds.InvalidDynamicDeclaration)]
+    [InlineData(":- multifile value//(-1).", CompilerDiagnosticIds.InvalidMultifileDeclaration)]
+    [InlineData(":- discontiguous value//(-1).", CompilerDiagnosticIds.InvalidDiscontiguousDeclaration)]
     public void PredicatePropertyDeclarationsValidateEveryIndicator(string source, string diagnosticId)
     {
         using var engine = new PrologEngine();

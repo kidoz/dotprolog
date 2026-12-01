@@ -255,6 +255,11 @@ public sealed class TermBuiltinTests
     [InlineData("T =.. [f|tail]", "type_error(list,[f|tail])")]
     [InlineData("T =.. [_]", "instantiation_error")]
     [InlineData("T =.. [f(a)]", "type_error(atomic,f(a))")]
+    [InlineData("foo(a) =.. 4", "type_error(list,4)")]
+    [InlineData("foo(a) =.. [foo|bar]", "type_error(list,[foo|bar])")]
+    [InlineData("foo(a) =.. [1,a]", "type_error(atom,1)")]
+    [InlineData("foo =.. [f(a)]", "type_error(atomic,f(a))")]
+    [InlineData("foo =.. []", "domain_error(non_empty_list,[])")]
     public void UnivReportsIsoListAndHeadErrors(string goal, string expected)
     {
         Assert.Equal(expected, PrologTestHost.RunGoal($"catch({goal}, error(E, _), write(E))"));

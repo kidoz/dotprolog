@@ -1902,7 +1902,7 @@ public sealed class ProgramLoader
         }
 
         var compiledArity = arity.Value + (slash.Name == "//" ? 2 : 0);
-        if (compiledArity is < 0 or >= Machine.ArgumentRegisterCount)
+        if (arity.Value < 0 || compiledArity < 0 || compiledArity >= Machine.ArgumentRegisterCount)
         {
             return false;
         }

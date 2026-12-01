@@ -574,12 +574,49 @@ internal static class TermBuiltins
         return true;
     }
 
+    private static void ValidateBoundUnivList(Machine machine, Cell list)
+    {
+        List<Cell> elements = [];
+        var tail = TermList.Read(machine, list, elements);
+        if (!TermList.IsEmpty(machine, tail) && tail.Tag != CellTag.Reference)
+        {
+            throw PrologErrors.Type(machine, "list", list);
+        }
+
+        if (elements.Count == 0)
+        {
+            if (TermList.IsEmpty(machine, tail))
+            {
+                throw PrologErrors.Domain(machine, "non_empty_list", list);
+            }
+
+            return;
+        }
+
+        var head = machine.Dereference(elements[0]);
+        if (head.Tag == CellTag.Reference)
+        {
+            return;
+        }
+
+        if (elements.Count == 1 && head.Tag == CellTag.Structure)
+        {
+            throw PrologErrors.Type(machine, "atomic", head);
+        }
+
+        if (elements.Count > 1 && head.Tag != CellTag.Atom)
+        {
+            throw PrologErrors.Type(machine, "atom", head);
+        }
+    }
+
     private static bool Univ(Machine machine, int emptyList)
     {
         var term = machine.Argument(0);
 
         if (term.Tag != CellTag.Reference)
         {
+            ValidateBoundUnivList(machine, machine.Argument(1));
             if (term.Tag == CellTag.Structure)
             {
                 var functor = machine.Symbols.GetFunctor(machine.HeapAt(term.Index).Index);

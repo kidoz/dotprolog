@@ -287,13 +287,13 @@ iso_case('8.8.1', clause(iso_absent(_), 4), error(type_error(callable, 4))).
 iso_case('8.8.2', current_predicate(repeat_guard/1), success).
 iso_case('8.8.2', current_predicate(write/1), failure).
 iso_case('8.8.2', (current_predicate(repeat_guard/A10), A10 == 1), success).
-iso_case('8.8.2', (retractall(iso_empty(_)), current_predicate(iso_empty/1)), success).
+iso_case('8.8.2', (assertz(iso_empty(a)), retractall(iso_empty(_)), current_predicate(iso_empty/1), \+ iso_empty(_)), success).
 iso_case('8.8.2', (assertz(iso_gone(a)), abolish(iso_gone/1), \+ current_predicate(iso_gone/1)), success).
 iso_case('8.8.2', current_predicate(4), error(type_error(predicate_indicator, 4))).
-iso_case('8.8.2', current_predicate(foo/a), error(type_error(integer, a))).
-iso_case('8.8.2', current_predicate(4/1), error(type_error(atom, 4))).
-iso_case('8.8.2', current_predicate(foo/(-1)), error(domain_error(not_less_than_zero, -1))).
-iso_case('8.8.2', current_predicate(foo/256), error(representation_error(max_arity))).
+iso_case('8.8.2', current_predicate(foo/a), error(type_error(predicate_indicator, foo/a))).
+iso_case('8.8.2', current_predicate(4/1), error(type_error(predicate_indicator, 4/1))).
+iso_case('8.8.2', current_predicate(foo/(-1)), failure).
+iso_case('8.8.2', current_predicate(foo/256), failure).
 
 % --- 8.9 Clause creation and destruction -------------------------------------
 iso_case('8.9.1', assertz(iso_scratch(1)), success).
@@ -306,7 +306,7 @@ iso_case('8.9.3', retract(_), error(instantiation_error)).
 iso_case('8.9.3', retract(iso_absent(_)), failure).
 iso_case('8.9.3', retract(repeat_guard(_)), error(permission_error(modify, static_procedure, repeat_guard/1))).
 iso_case('8.9.5', (assertz(iso_retractall(a)), retractall(iso_retractall(_)), \+ iso_retractall(_)), success).
-iso_case('8.9.5', retractall(iso_absent(_)), success).
+iso_case('8.9.5', retractall(iso_absent(_)), error(existence_error(procedure, iso_absent/1))).
 iso_case('8.9.5', retractall(_), error(instantiation_error)).
 iso_case('8.9.5', retractall(3), error(type_error(callable, 3))).
 iso_case('8.9.5', retractall(repeat_guard(_)), error(permission_error(modify, static_procedure, repeat_guard/1))).
@@ -504,7 +504,7 @@ iso_case('8.17.2', current_prolog_flag(integer_rounding_function, toward_zero), 
 iso_case('8.17.2', current_prolog_flag(max_arity, 255), success).
 iso_case('8.17.2', current_prolog_flag(char_conversion, on), success).
 iso_case('8.17.2', current_prolog_flag(debug, off), success).
-% StrictIso starts with code lists; the source directives below restore that value.
+% This suite explicitly selects code lists; the directives below restore that value.
 iso_case('8.17.2', current_prolog_flag(double_quotes, codes), success).
 iso_case('8.17.2', current_prolog_flag(unknown, error), success).
 iso_case('8.17.2', current_prolog_flag(not_a_flag, _), error(domain_error(prolog_flag, not_a_flag))).
@@ -515,7 +515,7 @@ iso_case('8.17.3', set_prolog_flag(double_quotes, _), error(instantiation_error)
 iso_case('8.17.3', set_prolog_flag(1, codes), error(type_error(atom, 1))).
 iso_case('8.17.3', set_prolog_flag(not_a_flag, value), error(domain_error(prolog_flag, not_a_flag))).
 iso_case('8.17.3', set_prolog_flag(double_quotes, strings), error(domain_error(flag_value, double_quotes+strings))).
-iso_case('8.17.3', set_prolog_flag(bounded, true), error(domain_error(flag_value, bounded+true))).
+iso_case('8.17.3', set_prolog_flag(bounded, true), error(permission_error(modify, flag, bounded))).
 iso_case('8.17.3', set_prolog_flag(bounded, false), error(permission_error(modify, flag, bounded))).
 iso_case('8.17.3', set_prolog_flag(max_integer, 0), error(domain_error(flag_value, max_integer+0))).
 iso_case('8.17.3', set_prolog_flag(min_integer, 0), error(domain_error(flag_value, min_integer+0))).
@@ -933,12 +933,12 @@ iso_case('8.16.8', number_codes(_, [49, 101, 50]), error(syntax_error(illegal_nu
 
 % --- StrictIso processor profile ----------------------------------------------
 iso_case('5.5', reads_as('"ab"', [0'a, 0'b]), success).
-iso_case('5.5', atom_length('😀', 2), success).
+iso_case('5.5', atom_length('😀', 1), success).
 iso_case(
     '5.5',
     catch(
         call(msort([b, a], _)),
-        error(permission_error(access, implementation_specific_feature, msort/2), _),
+        error(existence_error(procedure, msort/2), _),
         true
     ),
     success

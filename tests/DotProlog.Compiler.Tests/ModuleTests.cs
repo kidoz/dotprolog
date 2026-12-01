@@ -880,6 +880,7 @@ public sealed class ModuleTests : IDisposable
     [InlineData(":- char_conversion(ab, c).")]
     [InlineData(":- set_prolog_flag(bounded, false).")]
     [InlineData(":- metapredicate(once(:)).")]
+    [InlineData(":- export(h//(-1)).")]
     public void AnIsoInterfaceRejectsInvalidDeclarations(string declaration)
     {
         using var engine = new PrologEngine(PrologLanguageMode.StrictIso) { Output = TextWriter.Null };

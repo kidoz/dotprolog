@@ -125,16 +125,29 @@ internal static class PrologFlagBuiltins
                 name,
                 value
             ),
-            "bounded" => RejectReadOnly(machine, name, value, Cell.Atom(machine.Symbols.InternAtom("false"))),
+            "bounded" => RejectReadOnly(
+                machine,
+                name,
+                value,
+                Cell.Atom(machine.Symbols.InternAtom("false")),
+                Cell.Atom(machine.Symbols.InternAtom("true"))
+            ),
             "max_integer" or "min_integer" => throw InvalidValue(machine, name, value),
             "integer_rounding_function" => RejectReadOnly(
                 machine,
                 name,
                 value,
-                Cell.Atom(machine.Symbols.InternAtom("toward_zero"))
+                Cell.Atom(machine.Symbols.InternAtom("toward_zero")),
+                Cell.Atom(machine.Symbols.InternAtom("down"))
             ),
             "max_arity" => RejectReadOnly(machine, name, value, Cell.Integer60(Machine.ArgumentRegisterCount - 1)),
-            "colon_sets_calling_context" => RejectReadOnly(machine, name, value, Cell.Atom(machine.Symbols.InternAtom("true"))),
+            "colon_sets_calling_context" => RejectReadOnly(
+                machine,
+                name,
+                value,
+                Cell.Atom(machine.Symbols.InternAtom("true")),
+                Cell.Atom(machine.Symbols.InternAtom("false"))
+            ),
             _ => throw PrologErrors.Domain(machine, "prolog_flag", flag),
         };
     }
@@ -202,9 +215,15 @@ internal static class PrologFlagBuiltins
         throw InvalidValue(machine, flag, value);
     }
 
-    private static bool RejectReadOnly(Machine machine, string flag, Cell value, Cell permitted)
+    private static bool RejectReadOnly(Machine machine, string flag, Cell value, Cell permitted, params Cell[] alsoPermitted)
     {
-        if (!machine.CanUnify(value, permitted))
+        var permittedValue = machine.CanUnify(value, permitted);
+        for (var index = 0; !permittedValue && index < alsoPermitted.Length; index++)
+        {
+            permittedValue = machine.CanUnify(value, alsoPermitted[index]);
+        }
+
+        if (!permittedValue)
         {
             throw InvalidValue(machine, flag, value);
         }

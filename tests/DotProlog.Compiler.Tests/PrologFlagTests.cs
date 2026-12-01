@@ -204,7 +204,7 @@ public sealed class PrologFlagTests
     [InlineData("set_prolog_flag(1, codes)", "type_error(atom,1)")]
     [InlineData("set_prolog_flag(not_a_flag, value)", "domain_error(prolog_flag,not_a_flag)")]
     [InlineData("set_prolog_flag(double_quotes, strings)", "domain_error(flag_value,double_quotes+strings)")]
-    [InlineData("set_prolog_flag(bounded, true)", "domain_error(flag_value,bounded+true)")]
+    [InlineData("set_prolog_flag(bounded, true)", "permission_error(modify,flag,bounded)")]
     [InlineData("set_prolog_flag(bounded, false)", "permission_error(modify,flag,bounded)")]
     [InlineData("set_prolog_flag(max_integer, 0)", "domain_error(flag_value,max_integer+0)")]
     [InlineData("set_prolog_flag(min_integer, 0)", "domain_error(flag_value,min_integer+0)")]
@@ -212,6 +212,8 @@ public sealed class PrologFlagTests
         "set_prolog_flag(integer_rounding_function, toward_zero)",
         "permission_error(modify,flag,integer_rounding_function)"
     )]
+    [InlineData("set_prolog_flag(integer_rounding_function, down)", "permission_error(modify,flag,integer_rounding_function)")]
+    [InlineData("set_prolog_flag(colon_sets_calling_context, false)", "permission_error(modify,flag,colon_sets_calling_context)")]
     [InlineData("set_prolog_flag(max_arity, 255)", "permission_error(modify,flag,max_arity)")]
     public void ReportsIsoFlagErrors(string goal, string expected)
     {

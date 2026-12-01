@@ -24,11 +24,13 @@ public sealed class LogtalkConformanceTests
 
     private static readonly Dictionary<string, string> StrictAuditOnlyCases = new(StringComparer.Ordinal)
     {
-        ["iso_bagof_3_09"] = "StrictIso rejects the standard existential (^)/2 form with implementation_specific_feature.",
+        ["iso_bagof_3_09"] =
+            "Historically excluded for the existential (^)/2 defect; focused both-mode regressions now pass, but the pinned audit-only inventory is unchanged.",
         ["iso_bagof_3_13"] =
             "StrictIso does not terminate; the expected instantiation_error remains an unresolved production gap.",
         ["iso_open_4_03"] = "The fixture omits layout after the final full stop, which StrictIso rejects at end of file.",
-        ["iso_setof_3_11"] = "StrictIso rejects the standard existential (^)/2 form with implementation_specific_feature.",
+        ["iso_setof_3_11"] =
+            "Historically excluded for the existential (^)/2 defect; focused both-mode regressions now pass, but the pinned audit-only inventory is unchanged.",
     };
 
     [Fact]

@@ -130,9 +130,15 @@ public sealed class DynamicPredicateTests
     }
 
     [Fact]
-    public void RetractAllOnAnUnknownPredicateSucceedsAndDefinesIt()
+    public void RetractAllOnAnUnknownPredicateRaisesAndDoesNotDefineIt()
     {
-        Assert.Equal("[]\n", PrologTestHost.RunGoal("retractall(unheard(_)), findall(X, unheard(X), L), write(L), nl"));
+        Assert.Equal(
+            "existence_error(procedure,unheard/1)absent\n",
+            PrologTestHost.RunGoal(
+                "catch(retractall(unheard(_)), error(E, _), write(E)), "
+                    + "(current_predicate(unheard/1) -> write(present) ; write(absent)), nl"
+            )
+        );
     }
 
     [Fact]
