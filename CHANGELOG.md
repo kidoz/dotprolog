@@ -8,6 +8,11 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Added
 
+- `MachineLimits` (`MaxHeapCells`, `MaxStackCells`, `MaxTrailEntries`, `MaxChoicePoints`) on
+  `Machine.Limits` and `PrologEngine.Limits` lets hosts bound per-call execution areas. Each bound
+  is optional and defaults to `Array.MaxLength`; crossing one raises catchable ISO
+  `resource_error(memory)`.
+
 - `dotnet prolog lint --include-root DIR` widens the directory inside which `include/1` is
   followed. By default an include is followed only inside the directory that holds every named
   source, and the language server uses the directory of the project.
@@ -127,6 +132,12 @@ All notable changes to DotProlog are recorded here. The format follows
   list before it publishes.
 
 ### Fixed
+
+- Backing-array growth in `Machine`, `TermBuffer`, and `BytecodeProgram` now uses overflow-safe
+  64-bit capacity arithmetic capped at `Array.MaxLength`, validates growth before mutating live
+  bindings or undo state, translates allocation failures during machine growth to catchable
+  `resource_error(memory)`, and constructs `PrologErrors.Resource` balls directly in a detached
+  buffer without touching a full heap.
 
 - Reading, loading, compiling, linting, contract-checking, and serving editor navigation for
   ordinary long lists, quoted text, goal sequences, disjunctions, and if-then-else ladders no

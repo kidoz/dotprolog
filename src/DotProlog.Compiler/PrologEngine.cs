@@ -115,6 +115,16 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// <summary>The machine that executes the program.</summary>
     public Machine Machine { get; }
 
+    /// <summary>
+    /// Upper bounds on the machine's heap, environment stack, trail, and choice points. Crossing a
+    /// bound raises ISO <c>resource_error(memory)</c>. Set only while the engine is idle.
+    /// </summary>
+    public MachineLimits Limits
+    {
+        get => Machine.Limits;
+        set => Machine.Limits = value;
+    }
+
     /// <summary>Where the program's output goes.</summary>
     public TextWriter Output
     {

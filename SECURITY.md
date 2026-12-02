@@ -36,7 +36,9 @@ What matters is when the engine does something the program did not ask for:
 ## What does not count
 
 - A Prolog program that loops forever, exhausts memory, or grows the heap without bound. The engine
-  has no execution limits, and adding them is a feature request rather than a fix.
+  has no execution limits by default (hosts may configure `MachineLimits` on `Machine` or
+  `PrologEngine` for heap, stack, trail, and choice-point bounds and `CancellationToken` for
+  cancellation).
 - `consult/1` running the directives of the file it loads. That is what consulting means; do not
   consult files you do not trust.
 - A host that hands `user_input` or a writable stream to an untrusted program and is surprised by

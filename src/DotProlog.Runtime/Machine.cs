@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace DotProlog.Runtime;
 
 /// <summary>
@@ -91,6 +93,18 @@ public sealed class Machine : IDisposable
     private readonly int _wakePairFunctor;
     private readonly int _frozenAndFunctor;
     private readonly int _runCleanupsFunctor;
+    private readonly int _errorFunctor;
+    private readonly int _resourceErrorFunctor;
+    private readonly int _memoryAtom;
+    private MachineLimits _limits = MachineLimits.None;
+    private int _maxHeapCells = Array.MaxLength;
+    private int _maxStackCells = Array.MaxLength;
+    private int _maxTrailEntries = Array.MaxLength;
+    private int _maxChoicePoints = Array.MaxLength;
+    private int _heapLimit;
+    private int _stackLimit;
+    private int _trailLimit;
+    private int _choicePointLimit;
     private readonly List<Collection> _collections = [];
     private int _collectDepth;
 
@@ -106,11 +120,47 @@ public sealed class Machine : IDisposable
         _wakePairFunctor = _symbols.InternFunctor("-", 2);
         _frozenAndFunctor = _symbols.InternFunctor("$and", 2);
         _runCleanupsFunctor = _symbols.InternFunctor("$run_cleanups", 1);
+        _errorFunctor = _symbols.InternFunctor("error", 2);
+        _resourceErrorFunctor = _symbols.InternFunctor("resource_error", 1);
+        _memoryAtom = _symbols.InternAtom("memory");
+        RefreshLimits();
     }
 
     /// <summary>Cooperative cancellation checked between bytecode instructions and compiled blocks.</summary>
     /// <remarks>Set before running the machine. Blocking host predicates must observe cancellation themselves.</remarks>
     public CancellationToken CancellationToken { get; set; }
+
+    /// <summary>
+    /// Upper bounds on the heap, environment stack, trail, and choice points. Crossing a bound raises
+    /// ISO <c>resource_error(memory)</c>. Set only while the machine is idle.
+    /// </summary>
+    public MachineLimits Limits
+    {
+        get => _limits;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            EnsureHostCallAvailable();
+            EnsureNotRunning();
+            value.Validate();
+            _limits = value;
+            RefreshLimits();
+        }
+    }
+
+    internal int MaxHeapCells => _maxHeapCells;
+
+    private void RefreshLimits()
+    {
+        _maxHeapCells = _limits.EffectiveHeapLimit;
+        _maxStackCells = _limits.EffectiveStackLimit;
+        _maxTrailEntries = _limits.EffectiveTrailLimit;
+        _maxChoicePoints = _limits.EffectiveChoicePointLimit;
+        _heapLimit = Math.Min(_heap.Length, _maxHeapCells);
+        _stackLimit = Math.Min(_stack.Length, _maxStackCells);
+        _trailLimit = Math.Min(_trail.Length, _maxTrailEntries);
+        _choicePointLimit = Math.Min(_choicePoints.Length, _maxChoicePoints);
+    }
 
     /// <summary>Closes program-owned streams. Dispose only after execution has stopped.</summary>
     public void Dispose()
@@ -1542,9 +1592,9 @@ public sealed class Machine : IDisposable
 
     private void PushCallable(Cell goal, Cell whole)
     {
-        if (_callableTop + 2 > _callableStack.Length)
+        if (2 > _callableStack.Length - _callableTop)
         {
-            Array.Resize(ref _callableStack, _callableStack.Length * 2);
+            GrowArray(ref _callableStack, (long)_callableTop + 2, Array.MaxLength);
         }
 
         _callableStack[_callableTop++] = goal;
@@ -1579,6 +1629,23 @@ public sealed class Machine : IDisposable
         var ball = new TermBuffer();
         var root = ball.Copy(this, term, allowCycles: true);
         return new PrologException(description, ball, root);
+    }
+
+    // Builds error(resource_error(What), _) directly into a detached TermBuffer so raising a
+    // memory-limit error never allocates on a heap that is already at its ceiling.
+    internal PrologException CreateResourceError(string resource)
+    {
+        var resourceAtom = resource == "memory" ? _memoryAtom : _symbols.InternAtom(resource);
+        ReadOnlySpan<Cell> cells =
+        [
+            Cell.Structure(1),
+            Cell.Functor(_errorFunctor),
+            Cell.Structure(4),
+            Cell.Reference(3),
+            Cell.Functor(_resourceErrorFunctor),
+            Cell.Atom(resourceAtom),
+        ];
+        return new PrologException($"resource_error({resource})", TermBuffer.FromCells(cells), ballRoot: 0);
     }
 
     /// <summary>Starts collecting solutions, as <c>findall/3</c> does.</summary>
@@ -2216,7 +2283,11 @@ public sealed class Machine : IDisposable
 
         // A frame may not overwrite stack space a live choice point still needs.
         var frameBase = _b > 0 ? Math.Max(_stackTop, _choicePoints[_b - 1].StackTop) : _stackTop;
-        EnsureStack(frameBase + FrameHeaderSize + slots);
+        var needed = FrameHeaderSize + slots;
+        if (needed > _stackLimit - frameBase)
+        {
+            GrowStack((long)frameBase + needed);
+        }
 
         _stack[frameBase + FrameContinuation] = Cell.Integer60(_continuation);
         _stack[frameBase + FrameEnvironment] = Cell.Integer60(_e);
@@ -2224,7 +2295,7 @@ public sealed class Machine : IDisposable
         _stack[frameBase + FrameCutBarrier] = Cell.Integer60(_b0);
 
         _e = frameBase;
-        _stackTop = frameBase + FrameHeaderSize + slots;
+        _stackTop = frameBase + needed;
     }
 
     private void Deallocate()
@@ -2295,6 +2366,19 @@ public sealed class Machine : IDisposable
 
     private void Bind(int address, Cell value)
     {
+        // Only bindings older than the newest choice point need undoing; younger cells vanish with the
+        // heap. A tentative unification suspends that reasoning and trails everything. Trail capacity
+        // is ensured before mutating _heap so a trail-limit error leaves no untrailed binding behind.
+        if (_forceTrail || (_b > 0 && address < _choicePoints[_b - 1].HeapTop))
+        {
+            if (_tr >= _trailLimit)
+            {
+                GrowTrail();
+            }
+
+            _trail[_tr++] = address;
+        }
+
         _heap[address] = value;
 
         // Only recorded here: the goal runs at the next wake point, since a binding can happen while
@@ -2302,18 +2386,6 @@ public sealed class Machine : IDisposable
         if (_hasFrozen && _frozen.ContainsKey(address))
         {
             RecordWoken(address);
-        }
-
-        // Only bindings older than the newest choice point need undoing; younger cells vanish with the
-        // heap. A tentative unification suspends that reasoning and trails everything.
-        if (_forceTrail || (_b > 0 && address < _choicePoints[_b - 1].HeapTop))
-        {
-            if (_tr == _trail.Length)
-            {
-                Array.Resize(ref _trail, _trail.Length * 2);
-            }
-
-            _trail[_tr++] = address;
         }
     }
 
@@ -2389,18 +2461,10 @@ public sealed class Machine : IDisposable
     {
         if (backtrackable && _b > 0 && address < _choicePoints[_b - 1].HeapTop)
         {
+            EnsureTrail();
+            EnsureValueUndo();
             var sentinel = NewVariable();
-            if (_tr == _trail.Length)
-            {
-                Array.Resize(ref _trail, _trail.Length * 2);
-            }
-
             _trail[_tr++] = sentinel.Index;
-
-            if (_valueUndoTop == _valueUndo.Length)
-            {
-                Array.Resize(ref _valueUndo, _valueUndo.Length * 2);
-            }
 
             ref var undo = ref _valueUndo[_valueUndoTop++];
             undo.TrailMark = _tr;
@@ -2459,18 +2523,10 @@ public sealed class Machine : IDisposable
 
         // The sentinel gives this assignment its own trail position, so undo entries stay totally
         // ordered against choice-point trail tops even when nothing else was trailed in between.
+        EnsureTrail();
+        EnsureGlobalUndo();
         var sentinel = NewVariable();
-        if (_tr == _trail.Length)
-        {
-            Array.Resize(ref _trail, _trail.Length * 2);
-        }
-
         _trail[_tr++] = sentinel.Index;
-
-        if (_globalUndoTop == _globalUndo.Length)
-        {
-            Array.Resize(ref _globalUndo, _globalUndo.Length * 2);
-        }
 
         ref var undo = ref _globalUndo[_globalUndoTop++];
         undo.TrailMark = _tr;
@@ -2574,20 +2630,11 @@ public sealed class Machine : IDisposable
     internal void Freeze(int address, Cell goal)
     {
         var hadGoal = _frozen.TryGetValue(address, out var previous);
+        EnsureTrail();
+        EnsureFrozenUndo();
         var frozen = hadGoal ? CreateStructure(_frozenAndFunctor, [previous, goal]) : goal;
-
         var sentinel = NewVariable();
-        if (_tr == _trail.Length)
-        {
-            Array.Resize(ref _trail, _trail.Length * 2);
-        }
-
         _trail[_tr++] = sentinel.Index;
-
-        if (_frozenUndoTop == _frozenUndo.Length)
-        {
-            Array.Resize(ref _frozenUndo, _frozenUndo.Length * 2);
-        }
 
         ref var undo = ref _frozenUndo[_frozenUndoTop++];
         undo.TrailMark = _tr;
@@ -2609,7 +2656,7 @@ public sealed class Machine : IDisposable
     {
         if (_wokenCount == _woken.Length)
         {
-            Array.Resize(ref _woken, _woken.Length * 2);
+            GrowArray(ref _woken, (long)_wokenCount + 1, Array.MaxLength);
         }
 
         _woken[_wokenCount++] = address;
@@ -2706,14 +2753,14 @@ public sealed class Machine : IDisposable
 
     private void PushChoicePoint(int alternative)
     {
-        if (_b == _choicePoints.Length)
+        if (_b >= _choicePointLimit)
         {
-            Array.Resize(ref _choicePoints, _choicePoints.Length * 2);
+            GrowChoicePoints();
         }
 
-        if (_savedTop + _argumentCount > _savedArguments.Length)
+        if (_argumentCount > _savedArguments.Length - _savedTop)
         {
-            Array.Resize(ref _savedArguments, Math.Max(_savedArguments.Length * 2, _savedTop + _argumentCount));
+            GrowArray(ref _savedArguments, (long)_savedTop + _argumentCount, Array.MaxLength);
         }
 
         Array.Copy(_x, 0, _savedArguments, _savedTop, _argumentCount);
@@ -2815,9 +2862,9 @@ public sealed class Machine : IDisposable
 
     private void PushUnification(Cell left, Cell right)
     {
-        if (_unificationTop + 2 > _unificationStack.Length)
+        if (2 > _unificationStack.Length - _unificationTop)
         {
-            Array.Resize(ref _unificationStack, _unificationStack.Length * 2);
+            GrowArray(ref _unificationStack, (long)_unificationTop + 2, Array.MaxLength);
         }
 
         _unificationStack[_unificationTop++] = left;
@@ -2878,7 +2925,7 @@ public sealed class Machine : IDisposable
     {
         if (_occursCheckTop == _occursCheckStack.Length)
         {
-            Array.Resize(ref _occursCheckStack, _occursCheckStack.Length * 2);
+            GrowArray(ref _occursCheckStack, (long)_occursCheckTop + 1, Array.MaxLength);
         }
 
         _occursCheckStack[_occursCheckTop++] = cell;
@@ -2907,22 +2954,168 @@ public sealed class Machine : IDisposable
 
     private void EnsureHeap(int required)
     {
-        if (_h + required <= _heap.Length)
+        if (required <= _heapLimit - _h)
         {
             return;
         }
 
-        Array.Resize(ref _heap, Math.Max(_heap.Length * 2, _h + required));
-        Array.Resize(ref _occursCheckVisited, _heap.Length);
+        GrowHeap(required);
     }
 
-    private void EnsureStack(int required)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void GrowHeap(int required)
     {
-        if (required <= _stack.Length)
+        var capacity = MachineLimits.NextCapacity(_heap.Length, (long)_h + required, _maxHeapCells);
+        if (capacity < 0)
         {
-            return;
+            throw CreateResourceError("memory");
         }
 
-        Array.Resize(ref _stack, Math.Max(_stack.Length * 2, required));
+        if (capacity > _heap.Length)
+        {
+            try
+            {
+                // Allocate both arrays before replacing either so an allocation failure never
+                // leaves _heap and _occursCheckVisited with different lengths.
+                var nextHeap = new Cell[capacity];
+                var nextVisited = new int[capacity];
+                Array.Copy(_heap, nextHeap, _h);
+                Array.Copy(_occursCheckVisited, nextVisited, _h);
+                _heap = nextHeap;
+                _occursCheckVisited = nextVisited;
+            }
+            catch (OutOfMemoryException)
+            {
+                throw CreateResourceError("memory");
+            }
+        }
+
+        _heapLimit = Math.Min(_heap.Length, _maxHeapCells);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void GrowStack(long required)
+    {
+        var capacity = MachineLimits.NextCapacity(_stack.Length, required, _maxStackCells);
+        if (capacity < 0)
+        {
+            throw CreateResourceError("memory");
+        }
+
+        if (capacity > _stack.Length)
+        {
+            try
+            {
+                Array.Resize(ref _stack, capacity);
+            }
+            catch (OutOfMemoryException)
+            {
+                throw CreateResourceError("memory");
+            }
+        }
+
+        _stackLimit = Math.Min(_stack.Length, _maxStackCells);
+    }
+
+    private void EnsureTrail()
+    {
+        if (_tr >= _trailLimit)
+        {
+            GrowTrail();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void GrowTrail()
+    {
+        var capacity = MachineLimits.NextCapacity(_trail.Length, (long)_tr + 1, _maxTrailEntries);
+        if (capacity < 0)
+        {
+            throw CreateResourceError("memory");
+        }
+
+        if (capacity > _trail.Length)
+        {
+            try
+            {
+                Array.Resize(ref _trail, capacity);
+            }
+            catch (OutOfMemoryException)
+            {
+                throw CreateResourceError("memory");
+            }
+        }
+
+        _trailLimit = Math.Min(_trail.Length, _maxTrailEntries);
+    }
+
+    private void EnsureValueUndo()
+    {
+        if (_valueUndoTop == _valueUndo.Length)
+        {
+            GrowArray(ref _valueUndo, (long)_valueUndoTop + 1, _maxTrailEntries);
+        }
+    }
+
+    private void EnsureGlobalUndo()
+    {
+        if (_globalUndoTop == _globalUndo.Length)
+        {
+            GrowArray(ref _globalUndo, (long)_globalUndoTop + 1, _maxTrailEntries);
+        }
+    }
+
+    private void EnsureFrozenUndo()
+    {
+        if (_frozenUndoTop == _frozenUndo.Length)
+        {
+            GrowArray(ref _frozenUndo, (long)_frozenUndoTop + 1, _maxTrailEntries);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void GrowChoicePoints()
+    {
+        var capacity = MachineLimits.NextCapacity(_choicePoints.Length, (long)_b + 1, _maxChoicePoints);
+        if (capacity < 0)
+        {
+            throw CreateResourceError("memory");
+        }
+
+        if (capacity > _choicePoints.Length)
+        {
+            try
+            {
+                Array.Resize(ref _choicePoints, capacity);
+            }
+            catch (OutOfMemoryException)
+            {
+                throw CreateResourceError("memory");
+            }
+        }
+
+        _choicePointLimit = Math.Min(_choicePoints.Length, _maxChoicePoints);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void GrowArray<T>(ref T[] array, long required, int limit)
+    {
+        var capacity = MachineLimits.NextCapacity(array.Length, required, limit);
+        if (capacity < 0)
+        {
+            throw CreateResourceError("memory");
+        }
+
+        if (capacity > array.Length)
+        {
+            try
+            {
+                Array.Resize(ref array, capacity);
+            }
+            catch (OutOfMemoryException)
+            {
+                throw CreateResourceError("memory");
+            }
+        }
     }
 }

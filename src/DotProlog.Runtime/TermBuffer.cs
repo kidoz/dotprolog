@@ -52,8 +52,9 @@ internal sealed class TermBuffer
         _variables.Clear();
         _work.Clear();
         _active.Clear();
+        var limit = allowCycles ? Array.MaxLength : machine.MaxHeapCells;
 
-        var root = Reserve(1);
+        var root = Reserve(machine, 1, limit);
         _work.Add((term, root));
 
         while (_work.Count > 0)
@@ -75,7 +76,7 @@ internal sealed class TermBuffer
                 {
                     if (!_variables.TryGetValue(cell.Index, out var variable))
                     {
-                        variable = Reserve(1);
+                        variable = Reserve(machine, 1, limit);
                         _cells[variable] = Cell.Reference(variable);
                         _variables[cell.Index] = variable;
                     }
@@ -102,7 +103,7 @@ internal sealed class TermBuffer
                     _work.Add((cell, -1));
 
                     var arity = machine.Symbols.ArityOf(machine.HeapAt(cell.Index).Index);
-                    var structure = Reserve(arity + 1);
+                    var structure = Reserve(machine, arity + 1, limit);
                     _active.Add(cell.Index, structure);
                     _cells[structure] = machine.HeapAt(cell.Index);
                     _cells[slot] = Cell.Structure(structure);
@@ -149,11 +150,27 @@ internal sealed class TermBuffer
         return origin;
     }
 
-    private int Reserve(int count)
+    private int Reserve(Machine machine, int count, int limit)
     {
-        if (_count + count > _cells.Length)
+        if (count > _cells.Length - _count || count > limit - _count)
         {
-            Array.Resize(ref _cells, Math.Max(_cells.Length * 2, _count + count));
+            var capacity = MachineLimits.NextCapacity(_cells.Length, (long)_count + count, limit);
+            if (capacity < 0)
+            {
+                throw machine.CreateResourceError("memory");
+            }
+
+            if (capacity > _cells.Length)
+            {
+                try
+                {
+                    Array.Resize(ref _cells, capacity);
+                }
+                catch (OutOfMemoryException)
+                {
+                    throw machine.CreateResourceError("memory");
+                }
+            }
         }
 
         var slot = _count;

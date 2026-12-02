@@ -609,7 +609,13 @@ public sealed class BytecodeProgram
     {
         if (_constantCount == _constants.Length)
         {
-            Array.Resize(ref _constants, _constants.Length * 2);
+            var capacity = MachineLimits.NextCapacity(_constants.Length, (long)_constantCount + 1, Array.MaxLength);
+            if (capacity < 0)
+            {
+                throw new InvalidOperationException("Program constant pool reached the runtime array limit.");
+            }
+
+            Array.Resize(ref _constants, capacity);
         }
 
         _constants[_constantCount] = constant;
@@ -696,7 +702,13 @@ public sealed class BytecodeProgram
     {
         if (CodeLength == _code.Length)
         {
-            Array.Resize(ref _code, _code.Length * 2);
+            var capacity = MachineLimits.NextCapacity(_code.Length, (long)CodeLength + 1, Array.MaxLength);
+            if (capacity < 0)
+            {
+                throw new InvalidOperationException("Program bytecode buffer reached the runtime array limit.");
+            }
+
+            Array.Resize(ref _code, capacity);
         }
 
         var address = CodeLength;
@@ -712,10 +724,10 @@ public sealed class BytecodeProgram
             return;
         }
 
-        var capacity = _entryPoints.Length;
-        while (capacity < required)
+        var capacity = MachineLimits.NextCapacity(_entryPoints.Length, required, Array.MaxLength);
+        if (capacity < 0)
         {
-            capacity *= 2;
+            throw new InvalidOperationException("Program predicate table reached the runtime array limit.");
         }
 
         var previous = _entryPoints.Length;

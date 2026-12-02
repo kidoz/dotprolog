@@ -283,7 +283,8 @@ public static class PrologErrors
     public static PrologException Resource(Machine machine, string what)
     {
         ArgumentNullException.ThrowIfNull(machine);
-        return Unary(machine, "resource_error", what);
+        ArgumentNullException.ThrowIfNull(what);
+        return machine.CreateResourceError(what);
     }
 
     /// <summary>The host I/O system failed while carrying out a Prolog operation.</summary>

@@ -84,6 +84,7 @@ source graph, and existing cycle detection remains separate.
 | Maximum predicate and compound arity | 255 |
 | Float model | Finite IEEE 754 binary64 |
 | Integer division rounding | Toward zero |
+| Execution-area bounds | Unlimited up to `Array.MaxLength` by default; optional host `MachineLimits` (`MaxHeapCells`, `MaxStackCells`, `MaxTrailEntries`, `MaxChoicePoints`) raising `resource_error(memory)` |
 
 Integer arithmetic is unbounded: results outside the tagged fixnum range promote to an interned
 big-integer representation, results that re-enter the range normalize back, and source literals of

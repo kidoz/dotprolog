@@ -191,7 +191,11 @@ Reuse an engine for repeated calls over a bounded vocabulary. Synchronous `Prolo
 allocation-saving overload. Existing array overloads remain available. `CallAll` continues to use
 arrays for lazy enumeration. Detached output values still allocate as needed.
 
-The heap is reset between top-level calls, but the program has a longer lifetime:
+The heap is reset between top-level calls, and hosts that run untrusted or user-authored rules can
+bound per-call memory through `Machine.Limits` (or `PrologEngine.Limits`) with a `MachineLimits`
+record (`MaxHeapCells`, `MaxStackCells`, `MaxTrailEntries`, `MaxChoicePoints`). Every bound is
+optional and defaults to `Array.MaxLength`; crossing a bound raises ISO `resource_error(memory)`,
+which Prolog `catch/3` can handle and unwind. The program itself has a longer lifetime:
 
 - Distinct atoms, string texts, floats, big integers, and rationals stay interned. Arithmetic can
   create these entries even when a result is discarded. `SymbolTable.AtomCount`, `FloatCount`,

@@ -831,5 +831,30 @@ public sealed class IlAssemblyEmitterTests
         Assert.True(proved);
     }
 
+    [Fact]
+    public void DirectIlObservesMachineMemoryLimitsAndUnwindsCatch()
+    {
+        const string source = """
+            build(0, []) :- !.
+            build(N, [N|Rest]) :- N1 is N - 1, build(N1, Rest).
+            deep(0, 0) :- !.
+            deep(N, R) :- N1 is N - 1, deep(N1, R1), R is R1 + 1.
+            """;
+
+        using var compiled = new LoadedProgram(source);
+        using var engine = new PrologEngine();
+        compiled.Install(engine);
+
+        engine.Limits = new MachineLimits { MaxHeapCells = 500 };
+        var heapCaught = engine.Query("catch(build(1000, _), error(resource_error(R), _), true)").Solutions().FirstOrDefault();
+        Assert.NotNull(heapCaught);
+        Assert.Equal(new PrologAtom("memory"), heapCaught!["R"]);
+
+        engine.Limits = new MachineLimits { MaxStackCells = 200 };
+        var stackCaught = engine.Query("catch(deep(500, _), error(resource_error(R), _), true)").Solutions().FirstOrDefault();
+        Assert.NotNull(stackCaught);
+        Assert.Equal(new PrologAtom("memory"), stackCaught!["R"]);
+    }
+
     private static string QuotedAtomText(string path) => path.Replace("\\", "\\\\", StringComparison.Ordinal);
 }
