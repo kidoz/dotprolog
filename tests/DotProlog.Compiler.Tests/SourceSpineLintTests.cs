@@ -44,11 +44,14 @@ public sealed class SourceSpineLintTests
         var source = $"table({List("a", length)}).\n";
         source += $"text(\"{new string('a', 50_000)}\").\n";
         source += $"g --> {string.Join(", ", Enumerable.Repeat("[a]", 2_000))}.\n";
-        source += "step.\nlong_body.\n";
+        source += "step.\n";
         source += $":- dynamic([{indicators}]).\n";
-        source += $"tail_recursive :- {goals}long_body.\n";
+        source += $"tail_recursive :- {goals}tail_recursive, step.\n";
         source += $"final_cut :- {goals}!.\n";
         source += $"missing_else :- {goals}(step -> true).\n";
+        source += $"repeat_loop :- {goals}repeat.\n";
+        source += $"catch_all :- {goals}catch(step, _E, true).\n";
+        source += $"trivial_call :- table({List("b", length)}).\n";
         source += $"ladder(X, R) :- ({rungs} ; R = none).\n";
 
         var diagnostics = OnSmallStack(() => Lint(source));
@@ -56,6 +59,9 @@ public sealed class SourceSpineLintTests
         AssertCode(diagnostics, LintDiagnosticIds.PossibleNonTailRecursion);
         AssertCode(diagnostics, LintDiagnosticIds.PossibleFinalCut);
         AssertCode(diagnostics, LintDiagnosticIds.PossibleMissingElse);
+        AssertCode(diagnostics, LintDiagnosticIds.PossibleRepeatWithoutCut);
+        AssertCode(diagnostics, LintDiagnosticIds.PossibleCatchAll);
+        AssertCode(diagnostics, LintDiagnosticIds.TrivialCallFailure);
         AssertCode(diagnostics, LintDiagnosticIds.ExcessiveSubgoalCount);
     }
 

@@ -403,41 +403,46 @@ public static class PrologContractLinter
         return true;
     }
 
-    private static bool TryEvaluateGroundBody(SyntaxTerm body, Machine unificationMachine, out bool succeeds)
+    private static bool TryEvaluateGroundBody(SyntaxTerm root, Machine unificationMachine, out bool succeeds)
     {
-        if (body is CompoundTerm { Name: ",", Arity: 2 } conjunction)
+        var allSucceed = true;
+        Stack<SyntaxTerm> pending = new();
+        pending.Push(root);
+
+        while (pending.TryPop(out var body))
         {
-            if (
-                !TryEvaluateGroundBody(conjunction.Arguments[0], unificationMachine, out var leftSucceeds)
-                || !TryEvaluateGroundBody(conjunction.Arguments[1], unificationMachine, out var rightSucceeds)
-            )
+            if (body is CompoundTerm { Name: ",", Arity: 2 } conjunction)
             {
-                succeeds = false;
-                return false;
+                pending.Push(conjunction.Arguments[1]);
+                pending.Push(conjunction.Arguments[0]);
+                continue;
             }
 
-            succeeds = leftSucceeds && rightSucceeds;
-            return true;
+            if (body is AtomTerm { Name: "true" })
+            {
+                continue;
+            }
+
+            if (
+                body is CompoundTerm { Name: "=", Arity: 2 } unification
+                && ContractTermCompatibility.TryGroundValue(unification.Arguments[0], out var left)
+                && ContractTermCompatibility.TryGroundValue(unification.Arguments[1], out var right)
+            )
+            {
+                if (allSucceed)
+                {
+                    allSucceed = RuntimeUnifiable(left, right, unificationMachine);
+                }
+
+                continue;
+            }
+
+            succeeds = false;
+            return false;
         }
 
-        if (body is AtomTerm { Name: "true" })
-        {
-            succeeds = true;
-            return true;
-        }
-
-        if (
-            body is CompoundTerm { Name: "=", Arity: 2 } unification
-            && ContractTermCompatibility.TryGroundValue(unification.Arguments[0], out var left)
-            && ContractTermCompatibility.TryGroundValue(unification.Arguments[1], out var right)
-        )
-        {
-            succeeds = RuntimeUnifiable(left, right, unificationMachine);
-            return true;
-        }
-
-        succeeds = false;
-        return false;
+        succeeds = allSucceed;
+        return true;
     }
 
     private static bool EarlierInputUnifies(

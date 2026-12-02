@@ -359,30 +359,36 @@ internal static class PrologLiteralLinter
         }
     }
 
-    private static void CheckArithmeticExpression(SyntaxTerm term, string? fileName, List<Diagnostic> diagnostics)
+    private static void CheckArithmeticExpression(SyntaxTerm root, string? fileName, List<Diagnostic> diagnostics)
     {
-        switch (term)
+        Stack<SyntaxTerm> pending = new();
+        pending.Push(root);
+
+        while (pending.TryPop(out var term))
         {
-            case VariableTerm or IntegerTerm or BigIntegerTerm or FloatTerm or RationalTerm:
-                return;
-            case AtomTerm atom when ArithmeticEvaluator.IsKnownEvaluable(atom.Name, 0):
-                return;
-            case CompoundTerm compound when ArithmeticEvaluator.IsKnownEvaluable(compound.Name, compound.Arity):
-                if (compound.Name is "/" or "rdiv" or "//" or "div" or "mod" or "rem" && IsZero(compound.Arguments[1]))
-                {
-                    ArithmeticWarning(compound.Arguments[1], "has a zero divisor", fileName, diagnostics);
-                    return;
-                }
+            switch (term)
+            {
+                case VariableTerm or IntegerTerm or BigIntegerTerm or FloatTerm or RationalTerm:
+                    break;
+                case AtomTerm atom when ArithmeticEvaluator.IsKnownEvaluable(atom.Name, 0):
+                    break;
+                case CompoundTerm compound when ArithmeticEvaluator.IsKnownEvaluable(compound.Name, compound.Arity):
+                    if (compound.Name is "/" or "rdiv" or "//" or "div" or "mod" or "rem" && IsZero(compound.Arguments[1]))
+                    {
+                        ArithmeticWarning(compound.Arguments[1], "has a zero divisor", fileName, diagnostics);
+                        break;
+                    }
 
-                foreach (var argument in compound.Arguments)
-                {
-                    CheckArithmeticExpression(argument, fileName, diagnostics);
-                }
+                    for (var index = compound.Arguments.Count - 1; index >= 0; index--)
+                    {
+                        pending.Push(compound.Arguments[index]);
+                    }
 
-                return;
-            default:
-                ArithmeticWarning(term, "is not an evaluable arithmetic expression", fileName, diagnostics);
-                return;
+                    break;
+                default:
+                    ArithmeticWarning(term, "is not an evaluable arithmetic expression", fileName, diagnostics);
+                    break;
+            }
         }
     }
 
@@ -507,28 +513,71 @@ internal static class PrologLiteralLinter
             return null;
         }
 
-        return (left, right) switch
+        // Both sides are already known to be ground, so subterms are compared directly without
+        // re-scanning them at every link of a list spine.
+        Stack<(SyntaxTerm Left, SyntaxTerm Right)> pending = new();
+        pending.Push((left, right));
+
+        while (pending.TryPop(out var pair))
         {
-            (AtomTerm a, AtomTerm b) => a.Name == b.Name,
-            (IntegerTerm a, IntegerTerm b) => a.Value == b.Value,
-            (BigIntegerTerm a, BigIntegerTerm b) => a.Value == b.Value,
-            (FloatTerm a, FloatTerm b) => a.Value.Equals(b.Value),
-            (RationalTerm a, RationalTerm b) => a.Numerator == b.Numerator && a.Denominator == b.Denominator,
-            (StringValueTerm a, StringValueTerm b) => a.Value == b.Value,
-            (CompoundTerm a, CompoundTerm b) when a.Name == b.Name && a.Arity == b.Arity => a
-                .Arguments.Zip(b.Arguments)
-                .All(pair => GroundEquality(pair.First, pair.Second) == true),
-            _ => false,
-        };
+            if (pair.Left is CompoundTerm a && pair.Right is CompoundTerm b)
+            {
+                if (a.Name != b.Name || a.Arity != b.Arity)
+                {
+                    return false;
+                }
+
+                for (var index = a.Arity - 1; index >= 0; index--)
+                {
+                    pending.Push((a.Arguments[index], b.Arguments[index]));
+                }
+
+                continue;
+            }
+
+            var equal = (pair.Left, pair.Right) switch
+            {
+                (AtomTerm leftAtom, AtomTerm rightAtom) => leftAtom.Name == rightAtom.Name,
+                (IntegerTerm leftInt, IntegerTerm rightInt) => leftInt.Value == rightInt.Value,
+                (BigIntegerTerm leftBig, BigIntegerTerm rightBig) => leftBig.Value == rightBig.Value,
+                (FloatTerm leftFloat, FloatTerm rightFloat) => leftFloat.Value.Equals(rightFloat.Value),
+                (RationalTerm leftRat, RationalTerm rightRat) => leftRat.Numerator == rightRat.Numerator
+                    && leftRat.Denominator == rightRat.Denominator,
+                (StringValueTerm leftStr, StringValueTerm rightStr) => leftStr.Value == rightStr.Value,
+                _ => false,
+            };
+            if (!equal)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
-    private static bool IsGround(SyntaxTerm term) =>
-        term switch
+    private static bool IsGround(SyntaxTerm root)
+    {
+        Stack<SyntaxTerm> pending = new();
+        pending.Push(root);
+
+        while (pending.TryPop(out var term))
         {
-            VariableTerm or StringTerm => false,
-            CompoundTerm compound => compound.Arguments.All(IsGround),
-            _ => true,
-        };
+            switch (term)
+            {
+                case VariableTerm or StringTerm:
+                    return false;
+                case CompoundTerm compound:
+                    for (var index = compound.Arguments.Count - 1; index >= 0; index--)
+                    {
+                        pending.Push(compound.Arguments[index]);
+                    }
+
+                    break;
+            }
+        }
+
+        return true;
+    }
 
     private static bool IsFresh(VariableTerm variable, SyntaxTerm clause) =>
         variable.IsAnonymous || LintSyntax.Variables(clause).Count(item => item.Name == variable.Name) == 1;

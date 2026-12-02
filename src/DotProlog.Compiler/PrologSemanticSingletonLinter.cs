@@ -26,6 +26,15 @@ internal static class PrologSemanticSingletonLinter
                     {
                         var alternatives = Alternatives(compound);
                         CheckAlternatives(alternatives, clauseCounts, reported, fileName, diagnostics);
+
+                        // Descend into each flattened branch rather than the inner ';' nodes, so a
+                        // long chain of alternatives is walked once instead of once per tail.
+                        for (var index = alternatives.Count - 1; index >= 0; index--)
+                        {
+                            pending.Push(alternatives[index]);
+                        }
+
+                        continue;
                     }
 
                     for (var index = compound.Arguments.Count - 1; index >= 0; index--)
@@ -45,21 +54,47 @@ internal static class PrologSemanticSingletonLinter
         List<Diagnostic> diagnostics
     )
     {
-        List<Dictionary<string, int>> counts = [.. alternatives.Select(Counts)];
-        var names = counts.SelectMany(count => count.Keys).Distinct(StringComparer.Ordinal);
-        foreach (var name in names)
+        if (alternatives.Count < 2 || clauseCounts.Count == 0)
+        {
+            return;
+        }
+
+        // A variable that appears once in every branch must appear once in the first branch, and
+        // its total clause count must equal the branch count. Filtering here avoids counting every
+        // branch of a long ladder when nothing in the first branch qualifies.
+        var firstCounts = Counts(alternatives[0]);
+        List<string> candidates = [];
+        foreach ((var name, var count) in firstCounts)
         {
             if (
-                name.StartsWith('_')
-                || reported.Contains(name)
-                || counts.Any(count => count.GetValueOrDefault(name) != 1)
-                || clauseCounts.GetValueOrDefault(name) != alternatives.Count
-                || IntroducedInConditionalCondition(alternatives[0], name)
+                count == 1
+                && !name.StartsWith('_')
+                && !reported.Contains(name)
+                && clauseCounts.GetValueOrDefault(name) == alternatives.Count
+                && !IntroducedInConditionalCondition(alternatives[0], name)
             )
             {
-                continue;
+                candidates.Add(name);
             }
+        }
 
+        if (candidates.Count == 0)
+        {
+            return;
+        }
+
+        for (var index = 1; index < alternatives.Count; index++)
+        {
+            var branchCounts = Counts(alternatives[index]);
+            candidates.RemoveAll(name => branchCounts.GetValueOrDefault(name) != 1);
+            if (candidates.Count == 0)
+            {
+                return;
+            }
+        }
+
+        foreach (var name in candidates)
+        {
             var occurrence = LintSyntax.Variables(alternatives[0]).First(variable => variable.Name == name);
             diagnostics.Add(
                 Warning(

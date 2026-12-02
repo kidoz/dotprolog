@@ -98,17 +98,30 @@ internal static class PrologExcessiveSubgoalCountLinter
         );
     }
 
-    private static int CountGoals(SyntaxTerm goal, bool grammar)
+    private static int CountGoals(SyntaxTerm root, bool initialGrammar)
     {
-        switch (goal)
+        var count = 0;
+        Stack<(SyntaxTerm Goal, bool Grammar)> pending = new();
+        pending.Push((root, initialGrammar));
+
+        while (pending.TryPop(out var work))
         {
-            case CompoundTerm { Name: "{}", Arity: 1 } ordinary when grammar:
-                return CountGoals(ordinary.Arguments[0], grammar: false);
-            case CompoundTerm { Name: "," or ";" or "->" or "*->", Arity: 2 } control:
-                return CountGoals(control.Arguments[0], grammar) + CountGoals(control.Arguments[1], grammar);
-            default:
-                return 1;
+            switch (work.Goal)
+            {
+                case CompoundTerm { Name: "{}", Arity: 1 } ordinary when work.Grammar:
+                    pending.Push((ordinary.Arguments[0], false));
+                    break;
+                case CompoundTerm { Name: "," or ";" or "->" or "*->", Arity: 2 } control:
+                    pending.Push((control.Arguments[1], work.Grammar));
+                    pending.Push((control.Arguments[0], work.Grammar));
+                    break;
+                default:
+                    count++;
+                    break;
+            }
         }
+
+        return count;
     }
 
     private static string NextModule(CompoundTerm directive, string module) =>

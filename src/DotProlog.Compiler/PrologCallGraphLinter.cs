@@ -66,6 +66,48 @@ internal static class PrologCallGraphLinter
         PrologLintProgramModel model,
         string fileName,
         List<Diagnostic> diagnostics
+    ) => Analyze(new WalkItem(WalkKind.Goal, term, module), model, fileName, diagnostics);
+
+    private static void AnalyzeGrammarBody(
+        SyntaxTerm term,
+        string module,
+        PrologLintProgramModel model,
+        string fileName,
+        List<Diagnostic> diagnostics
+    ) => Analyze(new WalkItem(WalkKind.GrammarBody, term, module), model, fileName, diagnostics);
+
+    private static void Analyze(WalkItem root, PrologLintProgramModel model, string fileName, List<Diagnostic> diagnostics)
+    {
+        Stack<WalkItem> pending = new();
+        pending.Push(root);
+
+        while (pending.TryPop(out var item))
+        {
+            switch (item.Kind)
+            {
+                case WalkKind.Goal:
+                    StepGoal(item.Term, item.Module, model, fileName, diagnostics, pending);
+                    break;
+                case WalkKind.GrammarBody:
+                    StepGrammarBody(item.Term, item.Module, model, fileName, diagnostics, pending);
+                    break;
+                case WalkKind.Closure:
+                    StepClosure(item.Term, item.ExtraArguments, item.Module, model, fileName, diagnostics, pending);
+                    break;
+                case WalkKind.Nonterminal:
+                    StepNonterminal(item.Term, item.Module, model, fileName, diagnostics, pending);
+                    break;
+            }
+        }
+    }
+
+    private static void StepGoal(
+        SyntaxTerm term,
+        string module,
+        PrologLintProgramModel model,
+        string fileName,
+        List<Diagnostic> diagnostics,
+        Stack<WalkItem> pending
     )
     {
         switch (term)
@@ -82,40 +124,34 @@ internal static class PrologCallGraphLinter
             case CompoundTerm goal when goal.Name == ":" && goal.Arity == 2:
                 if (goal.Arguments[0] is AtomTerm qualified)
                 {
-                    AnalyzeGoal(goal.Arguments[1], qualified.Name, model, fileName, diagnostics);
+                    pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[1], qualified.Name));
                 }
 
                 return;
             case CompoundTerm goal when goal.Arity == 2 && goal.Name is "," or ";" or "|" or "->" or "*->":
-                AnalyzeGoal(goal.Arguments[0], module, model, fileName, diagnostics);
-                AnalyzeGoal(goal.Arguments[1], module, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[1], module));
+                pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[0], module));
                 return;
             case CompoundTerm goal when goal.Name == "\\+" && goal.Arity == 1:
-                AnalyzeGoal(goal.Arguments[0], module, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[0], module));
                 return;
             case CompoundTerm goal when goal.Name == "^" && goal.Arity == 2:
-                AnalyzeGoal(goal.Arguments[1], module, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[1], module));
                 return;
             case CompoundTerm goal:
                 CheckOrdinaryCall(goal, new PredicateIndicator(goal.Name, goal.Arity), module, model, fileName, diagnostics);
                 if (goal.Name == "phrase" && goal.Arity is 2 or 3)
                 {
-                    AnalyzeNonterminal(goal.Arguments[0], module, model, fileName, diagnostics);
+                    pending.Push(new WalkItem(WalkKind.Nonterminal, goal.Arguments[0], module));
                     return;
                 }
 
-                AnalyzeMetaArguments(goal, module, model, fileName, diagnostics);
+                PushMetaArguments(goal, module, model, pending);
                 return;
         }
     }
 
-    private static void AnalyzeMetaArguments(
-        CompoundTerm goal,
-        string module,
-        PrologLintProgramModel model,
-        string fileName,
-        List<Diagnostic> diagnostics
-    )
+    private static void PushMetaArguments(CompoundTerm goal, string module, PrologLintProgramModel model, Stack<WalkItem> pending)
     {
         var meta = model.MetaArgumentsOf(module, new PredicateIndicator(goal.Name, goal.Arity));
         if (meta is null)
@@ -123,26 +159,27 @@ internal static class PrologCallGraphLinter
             return;
         }
 
-        for (var index = 0; index < meta.Length; index++)
+        for (var index = meta.Length - 1; index >= 0; index--)
         {
             if (meta[index] == 0)
             {
-                AnalyzeGoal(goal.Arguments[index], module, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[index], module));
             }
             else if (meta[index] > 0)
             {
-                AnalyzeClosure(goal.Arguments[index], meta[index], module, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.Closure, goal.Arguments[index], module, meta[index]));
             }
         }
     }
 
-    private static void AnalyzeClosure(
+    private static void StepClosure(
         SyntaxTerm term,
         int extraArguments,
         string module,
         PrologLintProgramModel model,
         string fileName,
-        List<Diagnostic> diagnostics
+        List<Diagnostic> diagnostics,
+        Stack<WalkItem> pending
     )
     {
         switch (term)
@@ -161,7 +198,7 @@ internal static class PrologCallGraphLinter
                 );
                 return;
             case CompoundTerm { Name: ":", Arity: 2 } qualified when qualified.Arguments[0] is AtomTerm target:
-                AnalyzeClosure(qualified.Arguments[1], extraArguments, target.Name, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.Closure, qualified.Arguments[1], target.Name, extraArguments));
                 return;
             case CompoundTerm compound:
                 CheckOrdinaryCall(
@@ -177,12 +214,13 @@ internal static class PrologCallGraphLinter
         }
     }
 
-    private static void AnalyzeGrammarBody(
+    private static void StepGrammarBody(
         SyntaxTerm term,
         string module,
         PrologLintProgramModel model,
         string fileName,
-        List<Diagnostic> diagnostics
+        List<Diagnostic> diagnostics,
+        Stack<WalkItem> pending
     )
     {
         switch (term)
@@ -190,7 +228,7 @@ internal static class PrologCallGraphLinter
             case VariableTerm or StringTerm:
                 return;
             case CompoundTerm { Name: "{}", Arity: 1 } ordinary:
-                AnalyzeGoal(ordinary.Arguments[0], module, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.Goal, ordinary.Arguments[0], module));
                 return;
             case CompoundTerm { Name: ".", Arity: 2 }:
             case AtomTerm { Name: "!" or "[]" }:
@@ -199,17 +237,17 @@ internal static class PrologCallGraphLinter
                 CheckNonterminalCall(atom, module, model, fileName, diagnostics);
                 return;
             case CompoundTerm goal when goal.Arity == 2 && goal.Name is "," or ";" or "|" or "->" or "*->":
-                AnalyzeGrammarBody(goal.Arguments[0], module, model, fileName, diagnostics);
-                AnalyzeGrammarBody(goal.Arguments[1], module, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.GrammarBody, goal.Arguments[1], module));
+                pending.Push(new WalkItem(WalkKind.GrammarBody, goal.Arguments[0], module));
                 return;
             case CompoundTerm goal when goal.Name == "\\+" && goal.Arity == 1:
-                AnalyzeGrammarBody(goal.Arguments[0], module, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.GrammarBody, goal.Arguments[0], module));
                 return;
             case CompoundTerm { Name: "call", Arity: 1 } call:
-                AnalyzeClosure(call.Arguments[0], 2, module, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.Closure, call.Arguments[0], module, ExtraArguments: 2));
                 return;
             case CompoundTerm { Name: "phrase", Arity: 1 } phrase:
-                AnalyzeNonterminal(phrase.Arguments[0], module, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.Nonterminal, phrase.Arguments[0], module));
                 return;
             case CompoundTerm nonterminal:
                 CheckNonterminalCall(nonterminal, module, model, fileName, diagnostics);
@@ -217,12 +255,13 @@ internal static class PrologCallGraphLinter
         }
     }
 
-    private static void AnalyzeNonterminal(
+    private static void StepNonterminal(
         SyntaxTerm term,
         string module,
         PrologLintProgramModel model,
         string fileName,
-        List<Diagnostic> diagnostics
+        List<Diagnostic> diagnostics,
+        Stack<WalkItem> pending
     )
     {
         switch (term)
@@ -233,13 +272,23 @@ internal static class PrologCallGraphLinter
                 CheckNonterminalCall(atom, module, model, fileName, diagnostics);
                 return;
             case CompoundTerm { Name: ":", Arity: 2 } qualified when qualified.Arguments[0] is AtomTerm target:
-                AnalyzeNonterminal(qualified.Arguments[1], target.Name, model, fileName, diagnostics);
+                pending.Push(new WalkItem(WalkKind.Nonterminal, qualified.Arguments[1], target.Name));
                 return;
             case CompoundTerm compound:
                 CheckNonterminalCall(compound, module, model, fileName, diagnostics);
                 return;
         }
     }
+
+    private enum WalkKind : byte
+    {
+        Goal,
+        GrammarBody,
+        Closure,
+        Nonterminal,
+    }
+
+    private readonly record struct WalkItem(WalkKind Kind, SyntaxTerm Term, string Module, int ExtraArguments = 0);
 
     private static void CheckOrdinaryCall(
         SyntaxTerm site,

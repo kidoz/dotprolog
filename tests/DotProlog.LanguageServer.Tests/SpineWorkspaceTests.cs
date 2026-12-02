@@ -35,8 +35,8 @@ public sealed class SpineWorkspaceTests
         text += "caller :- table(L), ladder(1, R).\n";
         var uri = new Uri(Path.Combine(_directory, "spine.pl")).AbsoluteUri;
 
-        // The last line is `caller :- table(L), ladder(1, R).`: `table` starts at column 10.
-        var line = text.Count(c => c == '\n');
+        // The last clause is `caller :- table(L), ladder(1, R).`: `table` starts at column 10.
+        var line = text.Count(c => c == '\n') - 1;
 
         var outcome = OnSmallStack(() =>
         {

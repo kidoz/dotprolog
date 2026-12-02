@@ -80,59 +80,102 @@ internal static class PrologTrivialFailureLinter
 
     private static bool TermMatches(SyntaxTerm argument, SyntaxTerm pattern, Dictionary<string, SyntaxTerm> bindings)
     {
-        if (pattern is VariableTerm variable)
+        Stack<(SyntaxTerm Argument, SyntaxTerm Pattern)> pending = new();
+        pending.Push((argument, pattern));
+
+        while (pending.TryPop(out var pair))
         {
-            if (variable.IsAnonymous)
+            if (pair.Pattern is VariableTerm variable)
+            {
+                if (variable.IsAnonymous)
+                {
+                    continue;
+                }
+
+                if (bindings.TryGetValue(variable.Name, out var bound))
+                {
+                    if (LintSyntax.CanonicalForm(pair.Argument) != LintSyntax.CanonicalForm(bound))
+                    {
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                bindings.Add(variable.Name, pair.Argument);
+                continue;
+            }
+
+            if (pair.Pattern is CompoundTerm compound)
+            {
+                if (pair.Argument is not CompoundTerm value || compound.Name != value.Name || compound.Arity != value.Arity)
+                {
+                    return false;
+                }
+
+                for (var index = compound.Arity - 1; index >= 0; index--)
+                {
+                    pending.Push((value.Arguments[index], compound.Arguments[index]));
+                }
+
+                continue;
+            }
+
+            if (LintSyntax.CanonicalForm(pair.Argument) != LintSyntax.CanonicalForm(pair.Pattern))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsSupportedGround(SyntaxTerm root)
+    {
+        Stack<SyntaxTerm> pending = new();
+        pending.Push(root);
+
+        while (pending.TryPop(out var term))
+        {
+            switch (term)
+            {
+                case VariableTerm or StringTerm:
+                    return false;
+                case CompoundTerm compound:
+                    for (var index = compound.Arguments.Count - 1; index >= 0; index--)
+                    {
+                        pending.Push(compound.Arguments[index]);
+                    }
+
+                    break;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ContainsReaderDependentText(SyntaxTerm root)
+    {
+        Stack<SyntaxTerm> pending = new();
+        pending.Push(root);
+
+        while (pending.TryPop(out var term))
+        {
+            if (term is StringTerm)
             {
                 return true;
             }
 
-            if (bindings.TryGetValue(variable.Name, out var bound))
+            if (term is CompoundTerm compound)
             {
-                return LintSyntax.CanonicalForm(argument) == LintSyntax.CanonicalForm(bound);
-            }
-
-            bindings.Add(variable.Name, argument);
-            return true;
-        }
-
-        if (pattern is CompoundTerm compound)
-        {
-            if (argument is not CompoundTerm value || compound.Name != value.Name || compound.Arity != value.Arity)
-            {
-                return false;
-            }
-
-            for (var index = 0; index < compound.Arity; index++)
-            {
-                if (!TermMatches(value.Arguments[index], compound.Arguments[index], bindings))
+                for (var index = compound.Arguments.Count - 1; index >= 0; index--)
                 {
-                    return false;
+                    pending.Push(compound.Arguments[index]);
                 }
             }
-
-            return true;
         }
 
-        return LintSyntax.CanonicalForm(argument) == LintSyntax.CanonicalForm(pattern);
-    }
-
-    private static bool IsSupportedGround(SyntaxTerm term) =>
-        term switch
-        {
-            VariableTerm or StringTerm => false,
-            CompoundTerm compound => compound.Arguments.All(IsSupportedGround),
-            _ => true,
-        };
-
-    private static bool ContainsReaderDependentText(SyntaxTerm term)
-    {
-        if (term is StringTerm)
-        {
-            return true;
-        }
-
-        return term is CompoundTerm compound && compound.Arguments.Any(ContainsReaderDependentText);
+        return false;
     }
 
     private enum HeadMatch

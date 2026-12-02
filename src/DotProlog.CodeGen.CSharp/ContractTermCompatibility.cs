@@ -33,6 +33,54 @@ internal static class ContractTermCompatibility
     internal static bool TryGroundValue(SyntaxTerm term, out PrologValue value)
     {
         ArgumentNullException.ThrowIfNull(term);
+
+        if (term is not CompoundTerm root)
+        {
+            return TryGroundLeaf(term, out value);
+        }
+
+        Stack<GroundFrame> pending = new();
+        pending.Push(new GroundFrame(root));
+
+        while (true)
+        {
+            var frame = pending.Peek();
+
+            if (frame.Index < frame.Arguments.Count)
+            {
+                var argument = frame.Arguments[frame.Index];
+                if (argument is CompoundTerm compound)
+                {
+                    pending.Push(new GroundFrame(compound));
+                    continue;
+                }
+
+                if (!TryGroundLeaf(argument, out var leaf))
+                {
+                    value = null!;
+                    return false;
+                }
+
+                frame.Values[frame.Index++] = leaf;
+                continue;
+            }
+
+            pending.Pop();
+            var completed = new PrologCompound(frame.Name, frame.Values);
+
+            if (pending.Count == 0)
+            {
+                value = completed;
+                return true;
+            }
+
+            var parent = pending.Peek();
+            parent.Values[parent.Index++] = completed;
+        }
+    }
+
+    private static bool TryGroundLeaf(SyntaxTerm term, out PrologValue value)
+    {
         switch (term)
         {
             case AtomTerm atom:
@@ -54,25 +102,21 @@ internal static class ContractTermCompatibility
             case StringValueTerm text:
                 value = new PrologString(text.Value);
                 return true;
-            case CompoundTerm compound:
-                var arguments = new PrologValue[compound.Arity];
-                for (var index = 0; index < arguments.Length; index++)
-                {
-                    if (!TryGroundValue(compound.Arguments[index], out var argument))
-                    {
-                        value = null!;
-                        return false;
-                    }
-
-                    arguments[index] = argument;
-                }
-
-                value = new PrologCompound(compound.Name, arguments);
-                return true;
             default:
                 value = null!;
                 return false;
         }
+    }
+
+    private sealed class GroundFrame(CompoundTerm compound)
+    {
+        internal string Name { get; } = compound.Name;
+
+        internal IReadOnlyList<SyntaxTerm> Arguments { get; } = compound.Arguments;
+
+        internal PrologValue[] Values { get; } = new PrologValue[compound.Arity];
+
+        internal int Index { get; set; }
     }
 
     internal static string ShapeOf(PrologValue value)

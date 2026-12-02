@@ -127,47 +127,56 @@ internal static class PrologFinalCutLinter
     }
 
     private static void AnalyzeFinalCuts(
-        SyntaxTerm body,
+        SyntaxTerm root,
         PredicateIndicator indicator,
-        bool grammar,
+        bool initialGrammar,
         string? fileName,
         List<Diagnostic> diagnostics
     )
     {
-        switch (body)
-        {
-            case AtomTerm { Name: "!" } cut:
-                diagnostics.Add(
-                    new Diagnostic(
-                        LintDiagnosticIds.PossibleFinalCut,
-                        DiagnosticSeverity.Warning,
-                        $"Cut in a final position of the last supplied clause for {(grammar ? "nonterminal" : "predicate")} {LintSyntax.Display(indicator, grammar)}; review whether committing the remaining choice points is intentional.",
-                        cut.Span,
-                        fileName
-                    )
-                );
-                return;
-            case CompoundTerm { Name: "{}", Arity: 1 } ordinary when grammar:
-                AnalyzeFinalCuts(ordinary.Arguments[0], indicator, grammar: false, fileName, diagnostics);
-                return;
-            case CompoundTerm { Name: ",", Arity: 2 } conjunction:
-                AnalyzeFinalCuts(conjunction.Arguments[1], indicator, grammar, fileName, diagnostics);
-                return;
-            case CompoundTerm { Name: ";", Arity: 2 } disjunction:
-                if (disjunction.Arguments[0] is CompoundTerm { Name: "->" or "*->", Arity: 2 } ifConditional)
-                {
-                    AnalyzeFinalCuts(ifConditional.Arguments[1], indicator, grammar, fileName, diagnostics);
-                }
-                else
-                {
-                    AnalyzeFinalCuts(disjunction.Arguments[0], indicator, grammar, fileName, diagnostics);
-                }
+        Stack<(SyntaxTerm Body, bool Grammar)> pending = new();
+        pending.Push((root, initialGrammar));
 
-                AnalyzeFinalCuts(disjunction.Arguments[1], indicator, grammar, fileName, diagnostics);
-                return;
-            case CompoundTerm { Name: "->" or "*->", Arity: 2 } conditional:
-                AnalyzeFinalCuts(conditional.Arguments[1], indicator, grammar, fileName, diagnostics);
-                return;
+        while (pending.TryPop(out var work))
+        {
+            var body = work.Body;
+            var grammar = work.Grammar;
+
+            switch (body)
+            {
+                case AtomTerm { Name: "!" } cut:
+                    diagnostics.Add(
+                        new Diagnostic(
+                            LintDiagnosticIds.PossibleFinalCut,
+                            DiagnosticSeverity.Warning,
+                            $"Cut in a final position of the last supplied clause for {(grammar ? "nonterminal" : "predicate")} {LintSyntax.Display(indicator, grammar)}; review whether committing the remaining choice points is intentional.",
+                            cut.Span,
+                            fileName
+                        )
+                    );
+                    break;
+                case CompoundTerm { Name: "{}", Arity: 1 } ordinary when grammar:
+                    pending.Push((ordinary.Arguments[0], false));
+                    break;
+                case CompoundTerm { Name: ",", Arity: 2 } conjunction:
+                    pending.Push((conjunction.Arguments[1], grammar));
+                    break;
+                case CompoundTerm { Name: ";", Arity: 2 } disjunction:
+                    pending.Push((disjunction.Arguments[1], grammar));
+                    if (disjunction.Arguments[0] is CompoundTerm { Name: "->" or "*->", Arity: 2 } ifConditional)
+                    {
+                        pending.Push((ifConditional.Arguments[1], grammar));
+                    }
+                    else
+                    {
+                        pending.Push((disjunction.Arguments[0], grammar));
+                    }
+
+                    break;
+                case CompoundTerm { Name: "->" or "*->", Arity: 2 } conditional:
+                    pending.Push((conditional.Arguments[1], grammar));
+                    break;
+            }
         }
     }
 

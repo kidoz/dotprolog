@@ -63,29 +63,47 @@ internal static class PrologRepeatLoopLinter
         );
     }
 
-    private static SourceSpan? FirstRepeat(SyntaxTerm body, bool grammar)
+    private static SourceSpan? FirstRepeat(SyntaxTerm root, bool initialGrammar)
     {
-        switch (body)
-        {
-            case AtomTerm { Name: "repeat" } repeat:
-                return repeat.Span;
-            case CompoundTerm { Name: "{}", Arity: 1 } ordinary when grammar:
-                return FirstRepeat(ordinary.Arguments[0], grammar: false);
-            case CompoundTerm { Name: ",", Arity: 2 } conjunction:
-                return FirstRepeat(conjunction.Arguments[0], grammar) ?? FirstRepeat(conjunction.Arguments[1], grammar);
-            case CompoundTerm { Name: ";", Arity: 2 } disjunction:
-                if (disjunction.Arguments[0] is CompoundTerm { Name: "->" or "*->", Arity: 2 } ifConditional)
-                {
-                    return FirstRepeat(ifConditional.Arguments[0], grammar)
-                        ?? FirstRepeat(ifConditional.Arguments[1], grammar)
-                        ?? FirstRepeat(disjunction.Arguments[1], grammar);
-                }
+        Stack<(SyntaxTerm Body, bool Grammar)> pending = new();
+        pending.Push((root, initialGrammar));
 
-                return FirstRepeat(disjunction.Arguments[0], grammar) ?? FirstRepeat(disjunction.Arguments[1], grammar);
-            case CompoundTerm { Name: "->" or "*->", Arity: 2 } conditional:
-                return FirstRepeat(conditional.Arguments[0], grammar) ?? FirstRepeat(conditional.Arguments[1], grammar);
-            default:
-                return null;
+        while (pending.TryPop(out var work))
+        {
+            var body = work.Body;
+            var grammar = work.Grammar;
+
+            switch (body)
+            {
+                case AtomTerm { Name: "repeat" } repeat:
+                    return repeat.Span;
+                case CompoundTerm { Name: "{}", Arity: 1 } ordinary when grammar:
+                    pending.Push((ordinary.Arguments[0], false));
+                    break;
+                case CompoundTerm { Name: ",", Arity: 2 } conjunction:
+                    pending.Push((conjunction.Arguments[1], grammar));
+                    pending.Push((conjunction.Arguments[0], grammar));
+                    break;
+                case CompoundTerm { Name: ";", Arity: 2 } disjunction:
+                    pending.Push((disjunction.Arguments[1], grammar));
+                    if (disjunction.Arguments[0] is CompoundTerm { Name: "->" or "*->", Arity: 2 } ifConditional)
+                    {
+                        pending.Push((ifConditional.Arguments[1], grammar));
+                        pending.Push((ifConditional.Arguments[0], grammar));
+                    }
+                    else
+                    {
+                        pending.Push((disjunction.Arguments[0], grammar));
+                    }
+
+                    break;
+                case CompoundTerm { Name: "->" or "*->", Arity: 2 } conditional:
+                    pending.Push((conditional.Arguments[1], grammar));
+                    pending.Push((conditional.Arguments[0], grammar));
+                    break;
+            }
         }
+
+        return null;
     }
 }

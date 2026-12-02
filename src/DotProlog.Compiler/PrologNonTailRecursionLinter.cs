@@ -71,131 +71,90 @@ internal static class PrologNonTailRecursionLinter
     }
 
     private static void AnalyzeGoals(
-        SyntaxTerm goal,
-        string module,
+        SyntaxTerm root,
+        string initialModule,
         string definitionModule,
         PredicateIndicator self,
-        bool grammar,
+        bool initialGrammar,
         bool isTail,
         string? fileName,
         List<Diagnostic> diagnostics
     )
     {
-        switch (goal)
-        {
-            case AtomTerm atom when atom.Name != "!":
-                CheckSelfCall(
-                    atom,
-                    new PredicateIndicator(atom.Name, 0),
-                    module,
-                    definitionModule,
-                    self,
-                    grammar,
-                    isTail,
-                    fileName,
-                    diagnostics
-                );
-                return;
-            case CompoundTerm { Name: ":", Arity: 2 } qualified when qualified.Arguments[0] is AtomTerm target:
-                AnalyzeGoals(qualified.Arguments[1], target.Name, definitionModule, self, grammar, isTail, fileName, diagnostics);
-                return;
-            case CompoundTerm { Name: "{}", Arity: 1 } ordinary when grammar:
-                AnalyzeGoals(
-                    ordinary.Arguments[0],
-                    module,
-                    definitionModule,
-                    self,
-                    grammar: false,
-                    isTail,
-                    fileName,
-                    diagnostics
-                );
-                return;
-            case CompoundTerm { Name: ",", Arity: 2 } conjunction:
-                AnalyzeGoals(
-                    conjunction.Arguments[0],
-                    module,
-                    definitionModule,
-                    self,
-                    grammar,
-                    isTail: false,
-                    fileName,
-                    diagnostics
-                );
-                AnalyzeGoals(conjunction.Arguments[1], module, definitionModule, self, grammar, isTail, fileName, diagnostics);
-                return;
-            case CompoundTerm { Name: ";", Arity: 2 } disjunction:
-                if (disjunction.Arguments[0] is CompoundTerm { Name: "->" or "*->", Arity: 2 } ifConditional)
-                {
-                    AnalyzeGoals(
-                        ifConditional.Arguments[0],
-                        module,
-                        definitionModule,
-                        self,
-                        grammar,
-                        isTail: false,
-                        fileName,
-                        diagnostics
-                    );
-                    AnalyzeGoals(
-                        ifConditional.Arguments[1],
-                        module,
-                        definitionModule,
-                        self,
-                        grammar,
-                        isTail,
-                        fileName,
-                        diagnostics
-                    );
-                }
-                else
-                {
-                    AnalyzeGoals(
-                        disjunction.Arguments[0],
-                        module,
-                        definitionModule,
-                        self,
-                        grammar,
-                        isTail,
-                        fileName,
-                        diagnostics
-                    );
-                }
+        Stack<GoalWork> pending = new();
+        pending.Push(new GoalWork(root, initialModule, initialGrammar, isTail));
 
-                AnalyzeGoals(disjunction.Arguments[1], module, definitionModule, self, grammar, isTail, fileName, diagnostics);
-                return;
-            case CompoundTerm { Name: "->" or "*->", Arity: 2 } conditional:
-                AnalyzeGoals(
-                    conditional.Arguments[0],
-                    module,
-                    definitionModule,
-                    self,
-                    grammar,
-                    isTail: false,
-                    fileName,
-                    diagnostics
-                );
-                AnalyzeGoals(conditional.Arguments[1], module, definitionModule, self, grammar, isTail, fileName, diagnostics);
-                return;
-            case CompoundTerm { Name: "\\+" or "call" }:
-            case CompoundTerm { Name: "phrase", Arity: 1 } when grammar:
-            case CompoundTerm { Name: ".", Arity: 2 } when grammar:
-                return;
-            case CompoundTerm compound:
-                CheckSelfCall(
-                    compound,
-                    new PredicateIndicator(compound.Name, compound.Arity),
-                    module,
-                    definitionModule,
-                    self,
-                    grammar,
-                    isTail,
-                    fileName,
-                    diagnostics
-                );
-                return;
+        while (pending.TryPop(out var work))
+        {
+            var goal = work.Goal;
+            var module = work.Module;
+            var grammar = work.Grammar;
+            var inTail = work.IsTail;
+
+            switch (goal)
+            {
+                case AtomTerm atom when atom.Name != "!":
+                    CheckSelfCall(
+                        atom,
+                        new PredicateIndicator(atom.Name, 0),
+                        module,
+                        definitionModule,
+                        self,
+                        grammar,
+                        inTail,
+                        fileName,
+                        diagnostics
+                    );
+                    break;
+                case CompoundTerm { Name: ":", Arity: 2 } qualified when qualified.Arguments[0] is AtomTerm target:
+                    pending.Push(new GoalWork(qualified.Arguments[1], target.Name, grammar, inTail));
+                    break;
+                case CompoundTerm { Name: "{}", Arity: 1 } ordinary when grammar:
+                    pending.Push(new GoalWork(ordinary.Arguments[0], module, Grammar: false, inTail));
+                    break;
+                case CompoundTerm { Name: ",", Arity: 2 } conjunction:
+                    pending.Push(new GoalWork(conjunction.Arguments[1], module, grammar, inTail));
+                    pending.Push(new GoalWork(conjunction.Arguments[0], module, grammar, IsTail: false));
+                    break;
+                case CompoundTerm { Name: ";", Arity: 2 } disjunction:
+                    pending.Push(new GoalWork(disjunction.Arguments[1], module, grammar, inTail));
+                    if (disjunction.Arguments[0] is CompoundTerm { Name: "->" or "*->", Arity: 2 } ifConditional)
+                    {
+                        pending.Push(new GoalWork(ifConditional.Arguments[1], module, grammar, inTail));
+                        pending.Push(new GoalWork(ifConditional.Arguments[0], module, grammar, IsTail: false));
+                    }
+                    else
+                    {
+                        pending.Push(new GoalWork(disjunction.Arguments[0], module, grammar, inTail));
+                    }
+
+                    break;
+                case CompoundTerm { Name: "->" or "*->", Arity: 2 } conditional:
+                    pending.Push(new GoalWork(conditional.Arguments[1], module, grammar, inTail));
+                    pending.Push(new GoalWork(conditional.Arguments[0], module, grammar, IsTail: false));
+                    break;
+                case CompoundTerm { Name: "\\+" or "call" }:
+                case CompoundTerm { Name: "phrase", Arity: 1 } when grammar:
+                case CompoundTerm { Name: ".", Arity: 2 } when grammar:
+                    break;
+                case CompoundTerm compound:
+                    CheckSelfCall(
+                        compound,
+                        new PredicateIndicator(compound.Name, compound.Arity),
+                        module,
+                        definitionModule,
+                        self,
+                        grammar,
+                        inTail,
+                        fileName,
+                        diagnostics
+                    );
+                    break;
+            }
         }
     }
+
+    private readonly record struct GoalWork(SyntaxTerm Goal, string Module, bool Grammar, bool IsTail);
 
     private static void CheckSelfCall(
         SyntaxTerm site,

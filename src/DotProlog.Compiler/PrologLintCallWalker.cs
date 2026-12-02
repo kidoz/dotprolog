@@ -22,7 +22,38 @@ internal sealed class PrologLintCallWalker
 
     internal bool Incomplete { get; private set; }
 
-    internal void WalkGoal(SyntaxTerm term, string module, bool explicitlyQualified = false)
+    internal void WalkGoal(SyntaxTerm term, string module, bool explicitlyQualified = false) =>
+        Walk(new WalkItem(WalkKind.Goal, term, module, explicitlyQualified));
+
+    internal void WalkGrammarBody(SyntaxTerm term, string module, bool explicitlyQualified = false) =>
+        Walk(new WalkItem(WalkKind.GrammarBody, term, module, explicitlyQualified));
+
+    private void Walk(WalkItem root)
+    {
+        Stack<WalkItem> pending = new();
+        pending.Push(root);
+
+        while (pending.TryPop(out var item))
+        {
+            switch (item.Kind)
+            {
+                case WalkKind.Goal:
+                    StepGoal(item.Term, item.Module, item.ExplicitlyQualified, pending);
+                    break;
+                case WalkKind.GrammarBody:
+                    StepGrammarBody(item.Term, item.Module, item.ExplicitlyQualified, pending);
+                    break;
+                case WalkKind.Closure:
+                    StepClosure(item.Term, item.ExtraArguments, item.Module, item.ExplicitlyQualified, pending);
+                    break;
+                case WalkKind.Nonterminal:
+                    StepNonterminal(item.Term, item.Module, item.ExplicitlyQualified, pending);
+                    break;
+            }
+        }
+    }
+
+    private void StepGoal(SyntaxTerm term, string module, bool explicitlyQualified, Stack<WalkItem> pending)
     {
         switch (term)
         {
@@ -39,7 +70,7 @@ internal sealed class PrologLintCallWalker
             case CompoundTerm { Name: ":", Arity: 2 } qualified:
                 if (qualified.Arguments[0] is AtomTerm target)
                 {
-                    WalkGoal(qualified.Arguments[1], target.Name, explicitlyQualified: true);
+                    pending.Push(new WalkItem(WalkKind.Goal, qualified.Arguments[1], target.Name, ExplicitlyQualified: true));
                 }
                 else
                 {
@@ -48,14 +79,14 @@ internal sealed class PrologLintCallWalker
 
                 return;
             case CompoundTerm goal when goal.Arity == 2 && goal.Name is "," or ";" or "|" or "->" or "*->":
-                WalkGoal(goal.Arguments[0], module, explicitlyQualified);
-                WalkGoal(goal.Arguments[1], module, explicitlyQualified);
+                pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[1], module, explicitlyQualified));
+                pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[0], module, explicitlyQualified));
                 return;
             case CompoundTerm { Name: "\\+", Arity: 1 } negation:
-                WalkGoal(negation.Arguments[0], module, explicitlyQualified);
+                pending.Push(new WalkItem(WalkKind.Goal, negation.Arguments[0], module, explicitlyQualified));
                 return;
             case CompoundTerm { Name: "^", Arity: 2 } existential:
-                WalkGoal(existential.Arguments[1], module, explicitlyQualified);
+                pending.Push(new WalkItem(WalkKind.Goal, existential.Arguments[1], module, explicitlyQualified));
                 return;
             case CompoundTerm goal:
                 if (ChangesProgramOrLoadsSource(goal))
@@ -67,16 +98,16 @@ internal sealed class PrologLintCallWalker
                 _ordinaryCall(new PredicateIndicator(goal.Name, goal.Arity), module, explicitlyQualified);
                 if (goal.Name == "phrase" && goal.Arity is 2 or 3)
                 {
-                    WalkNonterminal(goal.Arguments[0], module, explicitlyQualified);
+                    pending.Push(new WalkItem(WalkKind.Nonterminal, goal.Arguments[0], module, explicitlyQualified));
                     return;
                 }
 
-                WalkMetaArguments(goal, module, explicitlyQualified);
+                PushMetaArguments(goal, module, explicitlyQualified, pending);
                 return;
         }
     }
 
-    internal void WalkGrammarBody(SyntaxTerm term, string module, bool explicitlyQualified = false)
+    private void StepGrammarBody(SyntaxTerm term, string module, bool explicitlyQualified, Stack<WalkItem> pending)
     {
         switch (term)
         {
@@ -86,7 +117,7 @@ internal sealed class PrologLintCallWalker
             case StringTerm:
                 return;
             case CompoundTerm { Name: "{}", Arity: 1 } ordinary:
-                WalkGoal(ordinary.Arguments[0], module, explicitlyQualified);
+                pending.Push(new WalkItem(WalkKind.Goal, ordinary.Arguments[0], module, explicitlyQualified));
                 return;
             case CompoundTerm { Name: ".", Arity: 2 }:
             case AtomTerm { Name: "!" or "[]" }:
@@ -95,17 +126,17 @@ internal sealed class PrologLintCallWalker
                 _nonterminalCall(new PredicateIndicator(atom.Name, 0), module, explicitlyQualified);
                 return;
             case CompoundTerm goal when goal.Arity == 2 && goal.Name is "," or ";" or "|" or "->" or "*->":
-                WalkGrammarBody(goal.Arguments[0], module, explicitlyQualified);
-                WalkGrammarBody(goal.Arguments[1], module, explicitlyQualified);
+                pending.Push(new WalkItem(WalkKind.GrammarBody, goal.Arguments[1], module, explicitlyQualified));
+                pending.Push(new WalkItem(WalkKind.GrammarBody, goal.Arguments[0], module, explicitlyQualified));
                 return;
             case CompoundTerm { Name: "\\+", Arity: 1 } negation:
-                WalkGrammarBody(negation.Arguments[0], module, explicitlyQualified);
+                pending.Push(new WalkItem(WalkKind.GrammarBody, negation.Arguments[0], module, explicitlyQualified));
                 return;
             case CompoundTerm { Name: "call", Arity: 1 } call:
-                WalkClosure(call.Arguments[0], 2, module, explicitlyQualified);
+                pending.Push(new WalkItem(WalkKind.Closure, call.Arguments[0], module, explicitlyQualified, ExtraArguments: 2));
                 return;
             case CompoundTerm { Name: "phrase", Arity: 1 } phrase:
-                WalkNonterminal(phrase.Arguments[0], module, explicitlyQualified);
+                pending.Push(new WalkItem(WalkKind.Nonterminal, phrase.Arguments[0], module, explicitlyQualified));
                 return;
             case CompoundTerm nonterminal:
                 _nonterminalCall(new PredicateIndicator(nonterminal.Name, nonterminal.Arity), module, explicitlyQualified);
@@ -128,7 +159,7 @@ internal sealed class PrologLintCallWalker
                 or "ensure_loaded"
                 or "load_files";
 
-    private void WalkMetaArguments(CompoundTerm goal, string module, bool explicitlyQualified)
+    private void PushMetaArguments(CompoundTerm goal, string module, bool explicitlyQualified, Stack<WalkItem> pending)
     {
         var meta = _model.MetaArgumentsOf(module, new PredicateIndicator(goal.Name, goal.Arity));
         if (meta is null)
@@ -136,20 +167,26 @@ internal sealed class PrologLintCallWalker
             return;
         }
 
-        for (var index = 0; index < meta.Length; index++)
+        for (var index = meta.Length - 1; index >= 0; index--)
         {
             if (meta[index] == 0)
             {
-                WalkGoal(goal.Arguments[index], module, explicitlyQualified);
+                pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[index], module, explicitlyQualified));
             }
             else if (meta[index] > 0)
             {
-                WalkClosure(goal.Arguments[index], meta[index], module, explicitlyQualified);
+                pending.Push(new WalkItem(WalkKind.Closure, goal.Arguments[index], module, explicitlyQualified, meta[index]));
             }
         }
     }
 
-    private void WalkClosure(SyntaxTerm term, int extraArguments, string module, bool explicitlyQualified)
+    private void StepClosure(
+        SyntaxTerm term,
+        int extraArguments,
+        string module,
+        bool explicitlyQualified,
+        Stack<WalkItem> pending
+    )
     {
         switch (term)
         {
@@ -160,7 +197,9 @@ internal sealed class PrologLintCallWalker
                 _ordinaryCall(new PredicateIndicator(atom.Name, extraArguments), module, explicitlyQualified);
                 return;
             case CompoundTerm { Name: ":", Arity: 2 } qualified when qualified.Arguments[0] is AtomTerm target:
-                WalkClosure(qualified.Arguments[1], extraArguments, target.Name, explicitlyQualified: true);
+                pending.Push(
+                    new WalkItem(WalkKind.Closure, qualified.Arguments[1], target.Name, ExplicitlyQualified: true, extraArguments)
+                );
                 return;
             case CompoundTerm compound:
                 _ordinaryCall(
@@ -175,7 +214,7 @@ internal sealed class PrologLintCallWalker
         }
     }
 
-    private void WalkNonterminal(SyntaxTerm term, string module, bool explicitlyQualified)
+    private void StepNonterminal(SyntaxTerm term, string module, bool explicitlyQualified, Stack<WalkItem> pending)
     {
         switch (term)
         {
@@ -186,7 +225,7 @@ internal sealed class PrologLintCallWalker
                 _nonterminalCall(new PredicateIndicator(atom.Name, 0), module, explicitlyQualified);
                 return;
             case CompoundTerm { Name: ":", Arity: 2 } qualified when qualified.Arguments[0] is AtomTerm target:
-                WalkNonterminal(qualified.Arguments[1], target.Name, explicitlyQualified: true);
+                pending.Push(new WalkItem(WalkKind.Nonterminal, qualified.Arguments[1], target.Name, ExplicitlyQualified: true));
                 return;
             case CompoundTerm compound:
                 _nonterminalCall(new PredicateIndicator(compound.Name, compound.Arity), module, explicitlyQualified);
@@ -196,4 +235,20 @@ internal sealed class PrologLintCallWalker
                 return;
         }
     }
+
+    private enum WalkKind : byte
+    {
+        Goal,
+        GrammarBody,
+        Closure,
+        Nonterminal,
+    }
+
+    private readonly record struct WalkItem(
+        WalkKind Kind,
+        SyntaxTerm Term,
+        string Module,
+        bool ExplicitlyQualified,
+        int ExtraArguments = 0
+    );
 }

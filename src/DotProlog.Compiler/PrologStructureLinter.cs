@@ -174,8 +174,16 @@ internal static class PrologStructureLinter
         }
     }
 
-    private static SyntaxTerm LeftmostConjunct(SyntaxTerm term) =>
-        term is CompoundTerm { Name: ",", Arity: 2 } conjunction ? LeftmostConjunct(conjunction.Arguments[0]) : term;
+    private static SyntaxTerm LeftmostConjunct(SyntaxTerm term)
+    {
+        var current = term;
+        while (current is CompoundTerm { Name: ",", Arity: 2 } conjunction)
+        {
+            current = conjunction.Arguments[0];
+        }
+
+        return current;
+    }
 
     private static Diagnostic Warning(string id, string message, SourceSpan span, string? fileName) =>
         new(id, DiagnosticSeverity.Warning, message, span, fileName);

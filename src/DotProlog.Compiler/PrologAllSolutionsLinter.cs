@@ -139,11 +139,27 @@ internal static class PrologAllSolutionsLinter
         }
     }
 
-    private static SyntaxTerm RightmostConjunct(SyntaxTerm term) =>
-        term is CompoundTerm { Name: ",", Arity: 2 } conjunction ? RightmostConjunct(conjunction.Arguments[1]) : term;
+    private static SyntaxTerm RightmostConjunct(SyntaxTerm term)
+    {
+        var current = term;
+        while (current is CompoundTerm { Name: ",", Arity: 2 } conjunction)
+        {
+            current = conjunction.Arguments[1];
+        }
 
-    private static SyntaxTerm LeftmostConjunct(SyntaxTerm term) =>
-        term is CompoundTerm { Name: ",", Arity: 2 } conjunction ? LeftmostConjunct(conjunction.Arguments[0]) : term;
+        return current;
+    }
+
+    private static SyntaxTerm LeftmostConjunct(SyntaxTerm term)
+    {
+        var current = term;
+        while (current is CompoundTerm { Name: ",", Arity: 2 } conjunction)
+        {
+            current = conjunction.Arguments[0];
+        }
+
+        return current;
+    }
 
     private static HashSet<string> NamedVariables(SyntaxTerm term) =>
         [.. LintSyntax.Variables(term).Where(variable => !variable.IsAnonymous).Select(variable => variable.Name)];
