@@ -288,12 +288,15 @@ Writing them was worth it immediately: they found these real defects.
   its sources includes once, whichever the build lists first and however the include spells it. A file the
   process cannot read is a catchable `existence_error`, `permission_error`, or `system_error`, and
   `:- dynamic` on a static or built-in procedure is load diagnostic DPL1005.
-- Terms a program builds at run time keep no depth limit as data, and long lists, arguments, and
-  conjunction chains are lowered and written without recursion. When such a term is compiled by
-  `asserta/1`, `assertz/1`, or `call/1`, the control constructs it nests may be at most 512 deep,
-  where a chain of `,/2` or `;/2` read left to right is one level. For a grammar rule asserted at
-  run time, or a clause asserted with a module-qualified head, every goal of such a chain is a
-  level. Past the limit the goal raises `resource_error(stack)`, which `catch/3` sees.
+- The reader bounds genuine nesting at 512 levels (`DPL0012`) rather than spine length: lists,
+  quoted text, goal sequences, disjunctions, if-then-else ladders, and predicate-indicator
+  declarations of any length are read, lowered, compiled, and linted iteratively. Terms a program
+  builds at run time keep no depth limit as data, and long lists, arguments, conjunction and
+  disjunction chains, ladders, runtime-asserted grammar rules, and module-qualified clauses are
+  lowered and written without per-link recursion. Control nesting past 512 in a term compiled by
+  `asserta/1`, `assertz/1`, or `call/1` raises `resource_error(stack)`, which `catch/3` sees. Very
+  large single-clause literals or modules remain subject to JIT stack and compile-time growth in
+  the compiled backends, unlike the bytecode machine.
 - An enumeration a host abandons without disposing it no longer keeps the engine unusable: the
   call is released when the enumerator is collected.
 

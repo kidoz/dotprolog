@@ -43,21 +43,29 @@ default mode is `Modern`, which keeps the documented extensions and modification
 
 ## Source depth
 
-The reader accepts at most 512 nested parser calls and a resulting term depth of 512 in both
-language modes. The latter includes list spines, left-associative operator chains, and quoted
-text when `double_quotes` turns it into a character or code list. Excessive depth produces the
-positioned diagnostic `DPL0012`; the program reader recovers at the next clause terminator.
-Runtime term input reports the same rejection through its syntax-error channel. These limits
-protect the reader and subsequent compiler passes. A thread with insufficient remaining stack
-may report the diagnostic sooner. Terms built by a running Prolog program have no depth limit as
-data: a list or structure of any length is unified, asserted, and written. A limit applies when
-such a term is compiled by `asserta/1`, `assertz/1`, or `call/1`: the control constructs it nests,
-`,/2`, `;/2`, `->/2`, `*->/2`, and `\+/1`, may be at most 512 deep, where a chain of `,/2` or
-`;/2` read left to right counts as one level. Two translations still walk such a chain one link
-at a time, so for a grammar rule asserted at run time, or a clause asserted with a
-module-qualified head, every goal of the chain is a level, as are `|/2`, `^/2`, and `{}/1`. Past
-the limit the goal raises `resource_error(stack)`, which `catch/3` sees, before any code is
-compiled.
+The reader accepts at most 512 nested parser calls and a resulting term nesting depth of 512 in both
+language modes. Term depth counts genuine nesting — parentheses, nested compound arguments, nested
+lists, prefix operators, and operator chains — and does not count list tails, the right-hand
+continuation spine of `,/2` or `;/2`, or quoted text read under `double_quotes`. Lists, quoted
+text, goal sequences, disjunctions, if-then-else ladders, and indicator lists of any length are
+read, lowered, compiled, and linted iteratively. Excessive nesting produces the positioned
+diagnostic `DPL0012`; the program reader recovers at the next clause terminator. Runtime term input
+reports the same rejection through its syntax-error channel. A thread with insufficient remaining
+stack may report the diagnostic sooner.
+
+Terms built by a running Prolog program have no depth limit as data: a list or structure of any
+length is unified, asserted, and written. A limit applies when such a term is compiled by
+`asserta/1`, `assertz/1`, or `call/1`: nested control constructs — `->/2`, `*->/2`, `\+/1`, the
+goal of `^/2`, and a `,/2`, `;/2`, or `|/2` outside the continuation spine being walked — may be at
+most 512 deep, while chains of `,/2`, `;/2`, or `|/2`, ladders of `->/2` or `*->/2`, module-qualified
+clauses, and runtime-asserted grammar rules follow their spines iteratively without counting each
+link. Past the limit the goal raises `resource_error(stack)`, which `catch/3` sees, before any code
+is compiled.
+
+Compiled code keeps a practical size limit of its own: the direct-IL backend emits a straight-line
+run in one method and the generated-C# backend installs a module from one method, so very large
+single-clause literals or modules need proportionally more JIT stack and compile time than the
+bytecode machine.
 
 One acyclic source dependency chain may contain at most 64 edges across `include/1`,
 `use_module/1,2`, and `ensure_loaded/1`; the root source has depth zero. Crossing that limit produces

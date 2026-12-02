@@ -66,10 +66,15 @@ All notable changes to DotProlog are recorded here. The format follows
   accepted still reads the same. `Modern` is unchanged and does not accept the closing backslash,
   as SWI-Prolog does not.
 
-- A term a running program asserts or meta-calls may nest control constructs at most 512 deep, the
-  reader's term depth; deeper input raises `resource_error(stack)`. For a grammar rule asserted at
-  run time, or a clause asserted with a module-qualified head, every goal of a conjunction chain is
-  a level. Terms built at run time keep no depth limit as data.
+- The reader's 512-level term-depth limit (`DPL0012`) now counts genuine nesting rather than spine
+  length: lists, quoted text under `double_quotes`, goal sequences, disjunctions, if-then-else
+  ladders, and indicator lists of any length are read, lowered, compiled, and linted iteratively. A
+  term a running program asserts or meta-calls may nest control constructs at most 512 deep
+  (raising `resource_error(stack)` past the limit), while conjunction and disjunction chains,
+  if-then-else ladders, runtime-asserted grammar rules, and module-qualified clauses follow their
+  spines iteratively instead of counting each link. Terms built at run time keep no depth limit as
+  data. Very large single-clause literals or modules still grow the emitted method frame in the
+  direct-IL and generated-C# backends, unlike the bytecode machine.
 
 - A host enumeration that is abandoned without `Dispose` gives the engine up when the enumerator is
   collected, so a forgotten enumerator no longer keeps an engine unusable for good. Disposal still
@@ -117,6 +122,11 @@ All notable changes to DotProlog are recorded here. The format follows
   list before it publishes.
 
 ### Fixed
+
+- Reading, loading, compiling, linting, contract-checking, and serving editor navigation for
+  ordinary long lists, quoted text, goal sequences, disjunctions, and if-then-else ladders no
+  longer rejects them with `DPL0012`, overflows the stack per link, or re-walks disjunction tails
+  quadratically.
 
 - Asserting or meta-calling a term with a long list, deep nesting, or a long chain of conjunctions
   or disjunctions, and rendering a long detached list or compound, no longer recurse once per
