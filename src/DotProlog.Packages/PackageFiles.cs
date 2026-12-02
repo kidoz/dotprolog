@@ -11,6 +11,9 @@ namespace DotProlog.Packages;
 internal static class PackageFiles
 {
     private const long MaxBytes = 128 * 1024 * 1024;
+    private const int MaxEntries = 10000;
+    private const int MaxCompressionRatio = 200;
+    private const long RatioCheckThreshold = 1024 * 1024;
     private const int MaxCapturedOutput = 1024 * 1024;
     private const int MaxRedirects = 5;
 
@@ -242,27 +245,7 @@ internal static class PackageFiles
                     )
                         throw new InvalidDataException("Archive SHA-256 mismatch.");
                     source = source with { Sha256 = archiveHash };
-                    using var zip = ZipFile.OpenRead(zipPath);
-                    long total = 0;
-                    if (zip.Entries.Count > 10000)
-                        throw new InvalidDataException("Archive has too many entries.");
-                    foreach (var entry in zip.Entries)
-                    {
-                        var target = Inside(staging, entry.FullName.Replace('\\', '/'));
-                        var kind = (entry.ExternalAttributes >> 16) & 0xF000;
-                        if (kind is not (0 or 0x8000 or 0x4000))
-                            throw new InvalidDataException("Archive contains a non-regular entry.");
-                        total += entry.Length;
-                        if (total > MaxBytes)
-                            throw new InvalidDataException("Archive exceeds 128 MiB.");
-                        if (entry.FullName.EndsWith('/'))
-                            Directory.CreateDirectory(target);
-                        else
-                        {
-                            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
-                            entry.ExtractToFile(target);
-                        }
-                    }
+                    ExtractArchive(zipPath, staging);
                 }
                 finally
                 {
@@ -489,6 +472,96 @@ internal static class PackageFiles
             return;
         }
     }
+
+    internal static void ExtractArchive(string zipPath, string destination)
+    {
+        var archiveBytes = Math.Max(new FileInfo(zipPath).Length, 1L);
+        using var zip = ZipFile.OpenRead(zipPath);
+        if (zip.Entries.Count > MaxEntries)
+            throw new InvalidDataException("Archive has too many entries.");
+
+        // Validate every entry path, file kind, and declared size before writing anything to disk.
+        long declaredTotal = 0;
+        foreach (var entry in zip.Entries)
+        {
+            var normalized = entry.FullName.Replace('\\', '/');
+            _ = Inside(destination, normalized);
+            var kind = (entry.ExternalAttributes >> 16) & 0xF000;
+            if (kind is not (0 or 0x8000 or 0x4000))
+                throw new InvalidDataException("Archive contains a non-regular entry.");
+            if (entry.Length < 0 || entry.CompressedLength < 0)
+                throw new InvalidDataException("Archive entry has a negative size.");
+            if (entry.Length > MaxBytes - declaredTotal)
+                throw new InvalidDataException("Archive exceeds 128 MiB.");
+            declaredTotal += entry.Length;
+        }
+
+        // Stream each entry through a bounded copy so actual extracted bytes and compression ratios
+        // are enforced instead of trusting ZIP headers alone.
+        long total = 0;
+        foreach (var entry in zip.Entries)
+        {
+            var normalized = entry.FullName.Replace('\\', '/');
+            var target = Inside(destination, normalized);
+            if (normalized.EndsWith('/'))
+            {
+                if (entry.Length != 0)
+                    throw new InvalidDataException("Archive directory entry carries file data.");
+                Directory.CreateDirectory(target);
+                continue;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var effectiveCompressed = Math.Clamp(entry.CompressedLength, 1L, archiveBytes);
+            using var input = entry.Open();
+            using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            var written = CopyArchiveEntry(input, output, effectiveCompressed, archiveBytes, ref total);
+            if (written != entry.Length)
+                throw new InvalidDataException("Archive entry size does not match its header.");
+        }
+    }
+
+    internal static long CopyArchiveEntry(
+        Stream input,
+        Stream output,
+        long entryCompressedBytes,
+        long archiveCompressedBytes,
+        ref long total
+    )
+    {
+        var entryLimit = Math.Max(entryCompressedBytes, 1L);
+        var archiveLimit = Math.Max(archiveCompressedBytes, 1L);
+        var buffer = ArrayPool<byte>.Shared.Rent(81920);
+        long entryBytes = 0;
+        try
+        {
+            int count;
+            while ((count = input.Read(buffer)) != 0)
+            {
+                if (count > MaxBytes - total)
+                    throw new InvalidDataException("Archive exceeds 128 MiB.");
+                total += count;
+                entryBytes += count;
+
+                if (
+                    (entryBytes > RatioCheckThreshold && ExceedsCompressionRatio(entryBytes, entryLimit))
+                    || (total > RatioCheckThreshold && ExceedsCompressionRatio(total, archiveLimit))
+                )
+                    throw new InvalidDataException($"Archive exceeds the maximum compression ratio ({MaxCompressionRatio}:1).");
+
+                output.Write(buffer, 0, count);
+            }
+
+            return entryBytes;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static bool ExceedsCompressionRatio(long uncompressedBytes, long compressedBytes) =>
+        uncompressedBytes > MaxCompressionRatio && (uncompressedBytes - 1) / MaxCompressionRatio >= compressedBytes;
 
     internal static void CopyBounded(Stream input, Stream output, ref long total)
     {

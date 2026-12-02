@@ -112,6 +112,11 @@ All notable changes to DotProlog are recorded here. The format follows
   One that no absolute entry has is reported as not found. Its bare name used to be handed on, and
   the operating system's own search would then run a program of that name from the current directory.
 
+- Package archive extraction validates every entry path, kind, and declared size before writing,
+  then streams entries through a bounded copy instead of `ExtractToFile`, enforcing the 128 MiB
+  limit on actual extracted bytes, checking each extracted entry against its header size, and
+  rejecting compression ratios above 200:1 past 1 MiB.
+
 - Package archives over HTTPS follow at most five redirects, each of which must stay on HTTPS. A
   redirect used to end the download as an error. The two-minute timeout covers the whole download.
 

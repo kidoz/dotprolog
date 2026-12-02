@@ -136,9 +136,12 @@ Directories contribute no records. At any depth, `.git`, `bin`, `obj`, `.propack
 Reads open without following symbolic links and check the opened file's type before reading;
 package-relative parent directories are protected against replacement by symbolic links.
 The native input checks support Windows and Linux/macOS x64/ARM64; other Unix ABIs fail explicitly.
-Source trees have at most 10,000 files and 128 MiB of included file bytes. ZIP inputs also limit entry
-count and expanded bytes; traversal and non-regular entries are rejected. Hashing and copying count
-bytes actually read, including growth after the initial directory walk. The two-minute HTTPS timeout
+Source trees have at most 10,000 files and 128 MiB of included file bytes. ZIP inputs validate
+entry paths, types, and declared sizes before writing anything, then stream entries through a
+bounded copy that enforces the 128 MiB total on actual extracted bytes, verifies each entry's
+extracted size against its header, and rejects compression ratios above 200:1 past 1 MiB. Hashing
+and copying count bytes actually read, including growth after the initial directory walk. The
+two-minute HTTPS timeout
 covers the whole download: every redirect, the response headers and the body. Integrity hashes
 authenticate bytes against the committed lock; they do not authenticate a publisher or establish that
 package code is safe.
