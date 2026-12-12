@@ -14,7 +14,7 @@ namespace Integration.Tests;
 /// differ), no error contexts (only the formal <c>error/2</c> argument is portable), and no
 /// SWI-only spellings.
 /// </remarks>
-public sealed class SwiDifferentialTests
+public sealed partial class SwiDifferentialTests
 {
     private const string OptInVariable = "DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS";
     private const string AtomFormatTypeError = "catch(format(atom(_), '~a', [42]), error(E, _), true), writeq(E)";
