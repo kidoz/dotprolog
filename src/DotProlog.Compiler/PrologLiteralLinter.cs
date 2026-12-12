@@ -86,7 +86,7 @@ internal static class PrologLiteralLinter
 
         PredicateIndicator indicator = new(goal.Name, goal.Arity);
         if (
-            LintBuiltinCatalog.Contains(indicator)
+            LintBuiltinCatalog.IsPredefinedCall(indicator)
             || definitions.Contains(indicator)
             || !LintBuiltinCatalog.ContainsName(goal.Name)
         )

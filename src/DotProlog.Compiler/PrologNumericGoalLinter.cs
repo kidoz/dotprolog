@@ -2,46 +2,25 @@ using DotProlog.Syntax;
 
 namespace DotProlog.Compiler;
 
-/// <summary>Reports literal numbers in direct goal positions without predicting reachability.</summary>
+/// <summary>Reports literal numbers used as goals or closures without predicting reachability.</summary>
 internal static class PrologNumericGoalLinter
 {
-    internal static void Analyze(
-        IReadOnlyList<SyntaxTerm> clauses,
-        string? fileName,
-        PrologLintOptions? options,
-        List<Diagnostic> diagnostics
-    )
+    internal static void Analyze(PrologLintProgramModel model, List<Diagnostic> diagnostics, bool anonymous = false)
     {
-        if (options?.Enables(LintDiagnosticIds.NumericGoal) != true)
-        {
-            return;
-        }
-
-        foreach (var clause in clauses)
-        {
-            foreach (var span in NumericGoals(clause))
-            {
-                diagnostics.Add(Warning(span, fileName));
-            }
-        }
-    }
-
-    internal static void Analyze(PrologLintProgramModel model, PrologLintOptions? options, List<Diagnostic> diagnostics)
-    {
-        if (options?.Enables(LintDiagnosticIds.NumericGoal) != true)
-        {
-            return;
-        }
-
         // A named source may also be included by another file in the same analysis.
         HashSet<(string FileName, SourceSpan Span)> reported = [];
         foreach (var clause in model.Clauses)
         {
-            foreach (var span in NumericGoals(clause.Clause))
+            if (clause.Clause is not CompoundTerm { Name: ":-" or "-->", Arity: 2 } rule)
+            {
+                continue;
+            }
+
+            foreach (var span in NumericGoals(rule.Arguments[1], clause.Grammar, model, clause.Module))
             {
                 if (reported.Add((clause.Source.FileName, span)))
                 {
-                    diagnostics.Add(Warning(span, clause.Source.FileName));
+                    diagnostics.Add(Warning(span, anonymous ? null : clause.Source.FileName));
                 }
             }
         }
@@ -56,37 +35,50 @@ internal static class PrologNumericGoalLinter
             fileName
         );
 
-    private static IEnumerable<SourceSpan> NumericGoals(SyntaxTerm clause)
+    private static IEnumerable<SourceSpan> NumericGoals(
+        SyntaxTerm body,
+        bool grammar,
+        PrologLintProgramModel model,
+        string module
+    )
     {
-        if (
-            clause is not CompoundTerm { Name: ":-" or "-->", Arity: 2 } rule
-            || !LintSyntax.TryPredicate(LintSyntax.ClauseHead(rule), rule.Name == "-->", out _)
-        )
+        Stack<(SyntaxTerm Goal, bool Grammar)> pending = new();
+        pending.Push((body, grammar));
+        while (pending.TryPop(out var item))
         {
-            yield break;
-        }
-
-        // Bodies yields only braced ordinary goals for a grammar rule. Keep meta-call arguments opaque.
-        Stack<SyntaxTerm> pending = new();
-        foreach (var body in LintGoalWalker.Bodies(rule))
-        {
-            pending.Push(body);
-            while (pending.TryPop(out var goal))
+            switch (item.Goal)
             {
-                switch (goal)
-                {
-                    case CompoundTerm { Name: "," or ";" or "->" or "*->", Arity: 2 } control:
-                        pending.Push(control.Arguments[1]);
-                        pending.Push(control.Arguments[0]);
+                case CompoundTerm { Name: "{}", Arity: 1 } braces when item.Grammar:
+                    pending.Push((braces.Arguments[0], false));
+                    break;
+                case CompoundTerm { Arity: 2 } control
+                    when control.Name is "," or ";" or "->" or "*->" || (item.Grammar && control.Name == "|"):
+                    pending.Push((control.Arguments[1], item.Grammar));
+                    pending.Push((control.Arguments[0], item.Grammar));
+                    break;
+                case CompoundTerm { Name: "\\+", Arity: 1 } negation:
+                    pending.Push((negation.Arguments[0], item.Grammar));
+                    break;
+                case CompoundTerm { Name: "call", Arity: >= 1 and <= 8 } call when !item.Grammar || call.Arity == 1:
+                    // DCG call//1 appends two list arguments, just like ordinary call/3.
+                    var predicate = new PredicateIndicator("call", item.Grammar ? 3 : call.Arity);
+                    if (model.HasUnresolvedImport(module, predicate) || !model.Resolve(module, predicate).IsBuiltin)
+                    {
                         break;
-                    case CompoundTerm { Name: "\\+", Arity: 1 } negation:
-                        pending.Push(negation.Arguments[0]);
-                        break;
-                    case IntegerTerm or BigIntegerTerm or FloatTerm or RationalTerm:
-                        yield return goal.Span;
-                        break;
-                }
+                    }
+
+                    // Only call/1 runs a compound target as written. Extra arguments change its arity.
+                    if (predicate.Arity == 1 || IsNumber(call.Arguments[0]))
+                    {
+                        pending.Push((call.Arguments[0], false));
+                    }
+                    break;
+                case SyntaxTerm number when !item.Grammar && IsNumber(number):
+                    yield return number.Span;
+                    break;
             }
         }
     }
+
+    private static bool IsNumber(SyntaxTerm term) => term is IntegerTerm or BigIntegerTerm or FloatTerm or RationalTerm;
 }

@@ -172,6 +172,6 @@ public static class LintDiagnosticIds
     /// <summary>A reachable ground-guarded rule has an output incompatible with its contract declaration.</summary>
     public const string GroundRuleContractOutputTypeMismatch = "DPL3054";
 
-    /// <summary>A numeric literal appears in a direct goal position.</summary>
+    /// <summary>A numeric literal appears as a goal or a call/N closure.</summary>
     public const string NumericGoal = "DPL3055";
 }

@@ -235,6 +235,23 @@ public sealed class ToolCommandTests : IDisposable
         Assert.Equal(1, enabledError.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
     }
 
+    [Theory]
+    [InlineData("modern")]
+    [InlineData("strict-iso")]
+    public void NumericGoalInExplicitCallUsesTheTargetSpan(string mode)
+    {
+        var path = Source("calls.pl", ":- initialization(halt(9)).\np :- call(42), call(integer, 42).\n");
+
+        (var defaultExit, _, var defaultError) = Execute("lint", "--mode", mode, "--warnings-as-errors", path);
+        (var exitCode, _, var error) = Execute("lint", "--mode", mode, "--enable-rule", "DPL3055", "--warnings-as-errors", path);
+
+        Assert.Equal(0, defaultExit);
+        Assert.Empty(defaultError);
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"{path}(2,11): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Equal(1, error.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
+    }
+
     [Fact]
     public void NumericGoalIncludedAndNamedExplicitlyIsReportedOnce()
     {

@@ -70,6 +70,15 @@ public sealed class PrologLiteralLinterTests
     }
 
     [Fact]
+    public void CallAcceptsItsIntrinsicAndLibraryAritiesOnly()
+    {
+        const string text = "run :- call(true), call(integer, 42), call(f,1,2,3,4,5,6,7), call(f,1,2,3,4,5,6,7,8).";
+        var warning = Assert.Single(Lint(text), Id(LintDiagnosticIds.PossibleBuiltinArityMismatch));
+
+        Assert.Equal(text.LastIndexOf("call(", StringComparison.Ordinal), warning.Span.Start);
+    }
+
+    [Fact]
     public void DirectiveSignaturesAreNotReportedAsCalls() =>
         Assert.DoesNotContain(Lint(":- initialization(true)."), Id(LintDiagnosticIds.PossibleBuiltinArityMismatch));
 

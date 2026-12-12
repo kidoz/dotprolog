@@ -14,6 +14,10 @@ internal static class LintBuiltinCatalog
 
     internal static bool Contains(PredicateIndicator indicator) => Signatures.Value.Contains(indicator);
 
+    // ClauseCompiler emits call/1 directly. Only call/2 through call/8 have library clauses.
+    internal static bool IsPredefinedCall(PredicateIndicator indicator) =>
+        indicator is { Name: "call", Arity: 1 } || Contains(indicator);
+
     internal static bool ContainsName(string name) => Names.Value.Contains(name);
 
     internal static IEnumerable<PredicateIndicator> All => Signatures.Value;
