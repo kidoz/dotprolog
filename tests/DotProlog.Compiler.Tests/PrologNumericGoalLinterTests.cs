@@ -458,6 +458,44 @@ public sealed class PrologNumericGoalLinterTests
     }
 
     [Fact]
+    public void BothApisCheckImmediateAndDelayedFreezeGoalsOnlyInModern()
+    {
+        const string text = """
+            p :- freeze(1, 2), freeze(_, 3).
+            q :- freeze(X, 4), X = 5.
+            r :- freeze(call(6), once(7)), freeze(_, (fail, -8.5)).
+            s :- freeze(X, freeze(X, 9)).
+            g --> {freeze(_, call(10))}.
+
+            """;
+
+        AssertModernOnlyNumericGoals(text, ["2", "3", "4", "7", "-8.5", "9", "10"]);
+    }
+
+    [Fact]
+    public void FreezeSkipsWatchedTermsAndFrozenGoalData()
+    {
+        var source = Load(
+            """
+            p(G) :- freeze(1, G), freeze(once(2), write(3)), frozen(4, freeze(_, 5)).
+            q :- m:freeze(_, 6), freeze(_, m:7), freeze(8), freeze(9, 10, 11).
+            g --> freeze(12, 13).
+            """
+        );
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source], Enabled), IsNumericGoal);
+    }
+
+    [Theory]
+    [InlineData("freeze(_, _).")]
+    [InlineData(":- use_module('missing.pl', [freeze/2]).")]
+    public void ReplacedOrUnresolvedFreezeCallsStayOpaque(string declaration)
+    {
+        var text = declaration + "\np :- freeze(_, call(1)), call(2).";
+        Assert.Equal(["2"], Literals(text, PrologLinter.AnalyzeProgram([Load(text)], Enabled)));
+    }
+
+    [Fact]
     public void UserProceduresAndUnknownImportsDoNotAcquirePredefinedGoalPositions()
     {
         var source = Load(

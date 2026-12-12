@@ -124,6 +124,7 @@ internal static class PrologNumericGoalLinter
                 or "ignore"
                 or "not"
                 or "with_output_to"
+                or "freeze"
                 or "catch"
                 or "call_cleanup"
                 or "setup_call_cleanup"

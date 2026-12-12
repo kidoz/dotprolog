@@ -324,6 +324,7 @@ public sealed class ToolCommandTests : IDisposable
     [Theory]
     [InlineData("p :- forall(call_nth(7, 8), countall(9, 10)).", 22, 38)]
     [InlineData("p :- with_output_to(call(6), (ignore(7), not(8))).", 38, 46)]
+    [InlineData("p :- freeze(1, 2), freeze(_, 3).", 16, 30)]
     public void NumericGoalWarningsFollowNestedCallsInModernOnly(string clause, int firstColumn, int secondColumn)
     {
         var path = Source("nested.pl", clause + "\n");
