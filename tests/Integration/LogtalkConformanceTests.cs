@@ -8,10 +8,9 @@ using DotProlog.Runtime;
 namespace Integration.Tests;
 
 /// <summary>
-/// Pins and inventories the independently maintained Logtalk ISO Prolog tests and executes the
-/// subset whose Logtalk wrapper needs no support clauses.
+/// Pins the Logtalk ISO inventory and runs the same applicable cases on each execution path.
 /// </summary>
-public sealed class LogtalkConformanceTests
+public sealed partial class LogtalkConformanceTests
 {
     private const string OptInVariable = "DOTPROLOG_RUN_EXTERNAL_CONFORMANCE_TESTS";
     private const string CompiledOptInVariable = "DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS";
@@ -364,6 +363,13 @@ public sealed class LogtalkConformanceTests
         );
     }
 
+    // Only the managed test passes the assembly loader. NativeAOT runners never reference it.
+    internal delegate IReadOnlyList<string?> DirectIlRunner(
+        CompiledConformanceSourceGenerator.SourceGroup group,
+        string filesRoot,
+        CancellationToken cancellationToken
+    );
+
     /// <summary>
     /// Runs the pinned corpus without a test-framework dependency in the execution path, allowing
     /// the same implementation to be used by the direct NativeAOT entry point.
@@ -373,7 +379,8 @@ public sealed class LogtalkConformanceTests
         string? reportPath,
         CancellationToken cancellationToken,
         bool generatedMatrix = false,
-        bool generatedNativeAot = false
+        bool generatedNativeAot = false,
+        DirectIlRunner? directIl = null
     )
     {
         var checkout = Path.Combine(Path.GetTempPath(), $"dotprolog-logtalk-{Environment.ProcessId}");
@@ -574,40 +581,58 @@ public sealed class LogtalkConformanceTests
                 return;
             }
 
-            var failures = new List<string>();
             var executionResults = new Dictionary<LogtalkTestDeclaration, string>();
-            foreach (var test in casesToExecute)
+            if (directIl is not null)
             {
-                if (
-                    !TryGetSourceEngine(
-                        test,
-                        supportByPath[test.SourcePath],
-                        testsRoot,
-                        adapterFilesRoot,
-                        engines,
-                        out var engine,
-                        out var failure
-                    ) || !Execute(test, engine, out failure)
-                )
+                foreach (var group in casesToExecute.GroupBy(test => test.SourcePath, StringComparer.Ordinal))
                 {
-                    failures.Add($"{test.SourcePath} | {test.Id} | {failure}");
-                    executionResults.Add(test, $"failed: {failure}");
+                    cancellationToken.ThrowIfCancellationRequested();
+                    LogtalkTestDeclaration[] tests = [.. group];
+                    var fixture = BuildCompiledGroup(tests, supportByPath[group.Key], testsRoot);
+                    var results = directIl(fixture, adapterFilesRoot, cancellationToken);
+                    Require(results.Count == tests.Length, $"Direct IL result count mismatch for {group.Key}.");
+                    for (var index = 0; index < tests.Length; index++)
+                    {
+                        executionResults.Add(tests[index], results[index] is string error ? $"failed: {error}" : "passed");
+                    }
                 }
-                else
+            }
+            else
+            {
+                foreach (var test in casesToExecute)
                 {
-                    executionResults.Add(test, "passed");
-                }
+                    if (
+                        !TryGetSourceEngine(
+                            test,
+                            supportByPath[test.SourcePath],
+                            testsRoot,
+                            adapterFilesRoot,
+                            engines,
+                            out var engine,
+                            out var failure
+                        ) || !Execute(test, engine, out failure)
+                    )
+                    {
+                        executionResults.Add(test, $"failed: {failure}");
+                    }
+                    else
+                    {
+                        executionResults.Add(test, "passed");
+                    }
 
-                // A case that leaks an open stream must not hold a file lock into the next case;
-                // Windows enforces sharing, so leaked writers make later opens fail.
-                engine?.Machine.Streams.CloseAll();
+                    // A case that leaks an open stream must not hold a file lock into the next case;
+                    // Windows enforces sharing, so leaked writers make later opens fail.
+                    engine?.Machine.Streams.CloseAll();
+                }
             }
 
+            Require(executionResults.Count == casesToExecute.Length, "Not all selected ISO cases ran.");
             if (reportPath is not null)
             {
                 Require(selectedId is null, "A full report cannot be combined with a selected case.");
                 await WriteReportAsync(
                     reportPath,
+                    directIl is null ? "consulted" : "direct-il",
                     declarations,
                     directCases,
                     nonApplicableCases,
@@ -616,7 +641,11 @@ public sealed class LogtalkConformanceTests
                 );
             }
 
-            Require(failures.Count == 0, $"Independent ISO cases failed:\n{string.Join('\n', failures)}");
+            var failures = executionResults
+                .Where(pair => pair.Value != "passed")
+                .Select(pair => $"{pair.Key.SourcePath} | {pair.Key.Id} | {pair.Value}")
+                .ToArray();
+            Require(failures.Length == 0, $"Independent ISO cases failed:\n{string.Join('\n', failures)}");
         }
         finally
         {
@@ -1265,6 +1294,7 @@ public sealed class LogtalkConformanceTests
 
     private static async Task WriteReportAsync(
         string path,
+        string backend,
         LogtalkTestDeclaration[] declarations,
         LogtalkTestDeclaration[] directCases,
         HashSet<LogtalkTestDeclaration> nonApplicableCases,
@@ -1281,6 +1311,7 @@ public sealed class LogtalkConformanceTests
         await using var output = File.Create(path);
         using var writer = new Utf8JsonWriter(output, new JsonWriterOptions { Indented = true });
         writer.WriteStartObject();
+        writer.WriteString("backend", backend);
         writer.WriteString("repository", Repository);
         writer.WriteString("tag", Tag);
         writer.WriteString("commit", Commit);
@@ -1339,6 +1370,54 @@ public sealed class LogtalkConformanceTests
         await writer.FlushAsync(cancellationToken);
     }
 
+    internal static string? CheckCase(PrologEngine engine, string name, bool deterministic, bool compiled)
+    {
+        try
+        {
+            var id = engine.Program.Symbols.InternFunctor(name, 0);
+            if (!engine.Program.IsDefined(id) || BytecodeProgram.IsCompiledTarget(engine.Program.EntryPointOf(id)) != compiled)
+            {
+                return $"{name}/0 has no {(compiled ? "compiled" : "bytecode")} entry point";
+            }
+
+            // PrologHost.Prove releases the call and clears its alternatives before returning.
+            // Inspect the machine's first solution while its choice points are still live.
+            var result = engine.Machine.Solve(id);
+            if (result != RunResult.Success)
+            {
+                return $"{name}/0 failed ({result})";
+            }
+
+            return deterministic && engine.Machine.HasAlternatives ? $"{name}/0 left a choice point" : null;
+        }
+        catch (PrologException error)
+        {
+            return $"uncaught {error.Message}";
+        }
+        finally
+        {
+            // Leaked streams can lock a fixture file for the next case on Windows.
+            engine.Machine.Streams.CloseAll();
+        }
+    }
+
+    private static CompiledConformanceSourceGenerator.SourceGroup BuildCompiledGroup(
+        LogtalkTestDeclaration[] tests,
+        string support,
+        string testsRoot
+    )
+    {
+        var path = tests[0].SourcePath;
+        var cases = BuildCompiledCases(tests, out var names);
+        IReadOnlyList<(string Name, string Text)> compiledSupport =
+            LogtalkTestAdapter.IsIsoDirectiveFixture(path)
+                ? [.. DirectiveFixturePaths(path, testsRoot).Select(file => (file, File.ReadAllText(file)))]
+            : support.Length == 0 ? []
+            : [(path, support)];
+
+        return new(path, support, compiledSupport, cases, names);
+    }
+
     private static async Task RunGeneratedMatrixAsync(
         LogtalkTestDeclaration[] directCases,
         Dictionary<string, string> supportByPath,
@@ -1348,26 +1427,10 @@ public sealed class LogtalkConformanceTests
         CancellationToken cancellationToken
     )
     {
-        List<CompiledConformanceSourceGenerator.SourceGroup> groups = [];
-        foreach (var sourceCases in directCases.GroupBy(test => test.SourcePath, StringComparer.Ordinal))
-        {
-            var cases = BuildCompiledCases([.. sourceCases], out var names);
-            IReadOnlyList<(string Name, string Text)> compiledSupport =
-                LogtalkTestAdapter.IsIsoDirectiveFixture(sourceCases.Key)
-                    ? [.. DirectiveFixturePaths(sourceCases.Key, testsRoot).Select(path => (path, File.ReadAllText(path)))]
-                : supportByPath[sourceCases.Key].Length == 0 ? []
-                : [(sourceCases.Key, supportByPath[sourceCases.Key])];
-
-            groups.Add(
-                new CompiledConformanceSourceGenerator.SourceGroup(
-                    sourceCases.Key,
-                    supportByPath[sourceCases.Key],
-                    compiledSupport,
-                    cases,
-                    names
-                )
-            );
-        }
+        var groups = directCases
+            .GroupBy(test => test.SourcePath, StringComparer.Ordinal)
+            .Select(group => BuildCompiledGroup([.. group], supportByPath[group.Key], testsRoot))
+            .ToArray();
 
         var generatedPath = Path.Combine(checkout, "CompiledConformance.g.cs");
         await File.WriteAllTextAsync(

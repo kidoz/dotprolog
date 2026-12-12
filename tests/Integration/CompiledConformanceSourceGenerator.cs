@@ -14,7 +14,11 @@ internal static class CompiledConformanceSourceGenerator
         IReadOnlyList<(string Name, string Text)> CompiledSupport,
         string Cases,
         IReadOnlyList<(string Name, bool Deterministic)> CasePredicates
-    );
+    )
+    {
+        internal IReadOnlyList<(string Name, string Text)> AllSources(string adapterSource) =>
+            [("logtalk_adapter.pl", adapterSource), .. CompiledSupport, (SourcePath + ".cases.pl", Cases)];
+    }
 
     internal static string Generate(IReadOnlyList<SourceGroup> groups, string testsRoot, string adapterFilesRoot)
     {
@@ -364,8 +368,7 @@ internal static class CompiledConformanceSourceGenerator
     {
         IReadOnlyList<(string Name, string Text)> adapter = [("logtalk_adapter.pl", adapterSource)];
         IReadOnlyList<(string Name, string Text)> compiledCases = [($"{group.SourcePath}.cases.pl", group.Cases)];
-        IReadOnlyList<(string Name, string Text)> combined = [.. adapter, .. group.CompiledSupport, .. compiledCases];
-        var all = Emit(combined, "__AllCompiled");
+        var all = Emit(group.AllSources(adapterSource), "__AllCompiled");
         var cases = Emit([.. adapter, .. compiledCases], "__CompiledCases");
         var support = Emit([.. adapter, .. group.CompiledSupport], "__CompiledSupport");
 
@@ -423,7 +426,6 @@ internal static class CompiledConformanceSourceGenerator
         );
         text.AppendLine("                    }");
         text.AppendLine("                }");
-        text.AppendLine("                var host = new global::DotProlog.Runtime.PrologHost(engine.Machine);");
 
         foreach ((var name, var deterministic) in group.CasePredicates)
         {
@@ -431,17 +433,13 @@ internal static class CompiledConformanceSourceGenerator
             text.AppendLine("                {");
             text.AppendLine(
                 CultureInfo.InvariantCulture,
-                $"                    bool proved = host.Prove(host.Bind({Literal(name)}, 0));"
-            );
-            text.AppendLine(
-                CultureInfo.InvariantCulture,
-                $"                    if (!proved{(deterministic ? " || engine.Machine.HasAlternatives" : string.Empty)})"
+                $"                    if (LogtalkConformanceTests.CheckCase(engine, {Literal(name)}, {(deterministic ? "true" : "false")}, !runtimeCases) is string failure)"
             );
             text.AppendLine("                    {");
             text.AppendLine("                        failed++;");
             text.AppendLine(
                 CultureInfo.InvariantCulture,
-                $"                        global::System.Console.Error.WriteLine($\"{{mode}} | {Escape(group.SourcePath)} | {Escape(name)} | failed\");"
+                $"                        global::System.Console.Error.WriteLine($\"{{mode}} | {Escape(group.SourcePath)} | {Escape(name)} | {{failure}}\");"
             );
             text.AppendLine("                    }");
             text.AppendLine("                    else");
@@ -459,10 +457,6 @@ internal static class CompiledConformanceSourceGenerator
                 $"                    global::System.Console.Error.WriteLine($\"{{mode}} | {Escape(group.SourcePath)} | {Escape(name)} | {{error.Message}}{{(error is global::DotProlog.Runtime.PrologException ? \"\" : \" @ \" + error.StackTrace?.Split('\\n')[0].Trim())}}\");"
             );
             text.AppendLine("                }");
-
-            // A case that leaks an open stream must not hold a file lock into the next case;
-            // Windows enforces sharing, so leaked writers make later opens fail.
-            text.AppendLine("                engine.Machine.Streams.CloseAll();");
         }
 
         text.AppendLine("            }");
@@ -509,7 +503,7 @@ internal static class CompiledConformanceSourceGenerator
         return generated;
     }
 
-    private static string WithFinalLayout(string source) => source.EndsWith('\n') ? source : source + "\n";
+    internal static string WithFinalLayout(string source) => source.EndsWith('\n') ? source : source + "\n";
 
     private static string Literal(string value) => SyntaxFacts.Literal(value);
 

@@ -42,6 +42,11 @@
         <NoWarn>$(NoWarn);IL2104;IL3000;IL3053</NoWarn>
     </PropertyGroup>
 
+    <!-- Only the managed test host loads freshly emitted assemblies. -->
+    <ItemGroup Condition="'$(PublishAot)' == 'true' Or '$(PublishTrimmed)' == 'true'">
+        <Compile Remove="DirectIlConformance.cs" />
+    </ItemGroup>
+
     <ItemGroup Condition="'$(CompiledConformanceSource)' != ''">
         <Compile Include="$(CompiledConformanceSource)" Link="CompiledConformance.g.cs" />
     </ItemGroup>
