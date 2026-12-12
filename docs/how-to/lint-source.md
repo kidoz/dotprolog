@@ -228,6 +228,19 @@ terms, incompatible inputs, grammar definitions, dynamic or multifile targets, i
 definitions, and effectful modules reject the whole table. Facts remain covered by `DPL3052` and
 `DPL3053`; `DPL3054` reports only rule heads. Silence is not a proof of whole-predicate correctness.
 
+## Find numbers used as goals
+
+```console
+dotnet run --project src/DotProlog.Tool -- lint --enable-rule DPL3055 program.pl
+```
+
+In `g --> [42], {42}.` the first number is an input token. The second is a goal
+and raises a callable type error if reached. The warning points to the second number.
+It also catches ordinary goals such as `p :- 42.` without running the program.
+
+Add `--warnings-as-errors` to make the command exit with status 1 on a warning.
+Leave the rule off for tests that deliberately exercise callable errors.
+
 ## Check for possible non-steadfast clauses
 
 Enable the non-steadfast heuristic explicitly:

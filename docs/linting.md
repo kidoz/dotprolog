@@ -30,6 +30,7 @@ dotnet prolog lint [options] <file.pl> [more.pl ...]
 | `--enable-rule DPL3052` | Accepted for compatibility; leading-fact contract output checking already runs by default |
 | `--enable-rule DPL3053` | Accepted for compatibility; reachable later-fact contract output checking already runs by default |
 | `--enable-rule DPL3054` | Accepted for compatibility; reachable ground-guarded rule contract output checking already runs by default |
+| `--enable-rule DPL3055` | Warn about literal numbers used as direct goals |
 | `--contract FILE` | Pair a `.dpli` contract with exactly one named `.pl` base name; repeatable |
 | `--mode modern` or `--mode strict-iso` | Seed the reader's language mode; default `modern` |
 | `--flag name=value` | Override a curated initial flag; repeatable |
@@ -104,6 +105,7 @@ These rules run in every profile:
 | `DPL3052` | A leading static fact has a ground output incompatible with its `.dpli` declaration |
 | `DPL3053` | A reachable later static fact has a ground output incompatible with its `.dpli` declaration |
 | `DPL3054` | A reachable ground-guarded rule has a ground output incompatible with its `.dpli` declaration |
+| `DPL3055` | A numeric literal occupies a direct goal position in a rule or grammar braces (opt-in) |
 
 An underscore-prefixed name marks an intentionally unused variable:
 
@@ -420,6 +422,23 @@ imported-only or ambiguous definitions, and effectful modules reject the whole t
 covered by `DPL3052` and `DPL3053`, while `DPL3054` reports only rule heads. Included rules retain
 physical locations and both language modes use the same rules. Silence does not prove whole-predicate
 correctness, general mode correctness, or determinism.
+
+### Opt-in numeric goals
+
+`DPL3055` is off in both profiles. Enable it with `--enable-rule DPL3055` or add
+`LintDiagnosticIds.NumericGoal` to `PrologLintOptions.EnabledRules` for `AnalyzeSource` or
+`AnalyzeProgram`. Each warning points to the number in its original file, even when that
+file is both included and named on the command line.
+
+The rule checks ordinary rule bodies and braced goals in grammar rules. It follows
+conjunctions, alternatives, conditions, both branches of a conditional, and negation.
+It recognizes integers of any size, floats, and rational literals when the reader accepts
+them. It skips directives, variables, qualified calls, predicate arguments (including
+meta-calls), grammar terminals, and bare nonterminals.
+
+The check is syntactic. Both `p :- 42.` and `p :- fail, 42.` produce a warning.
+Only the first reaches the number and raises `type_error(callable, 42)`. See
+[when a numeric goal is diagnosed](reference/iso-parts2-3-conformance.md#when-a-numeric-goal-is-diagnosed).
 
 ### Opt-in non-steadfast clauses
 

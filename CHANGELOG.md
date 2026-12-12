@@ -8,6 +8,9 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Added
 
+- `dotnet prolog lint --enable-rule DPL3055` warns when a number appears as a direct goal
+  in an ordinary rule or inside grammar braces. The warning is off by default.
+
 - The managed direct IL conformance suite runs all 762 executable cases in the pinned
   Logtalk inventory. Linux CI compares its per-case results with consulted bytecode.
 

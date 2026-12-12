@@ -178,11 +178,10 @@ source goals. The ISO clause conversion rules do not make a number callable.
 
 `IsoRecheckTests.LiteralGoalsInClausesAndGrammarBracesRaiseOnlyWhenReached`
 checks the source cases. The same goals gave identical results on consulted bytecode,
-generated C# and direct IL. A separate lint experiment located numeric goals without
-executing the source. It also flagged two intentional error probes in
-`iso_conformance.pl`. An opt-in warning would let callers request that review without
-changing consultation or existing builds that treat warnings as errors. The experiment
-did not add a numeric-goal warning to the product.
+generated C# and direct IL. To find numeric goals without executing the source,
+run `dotnet prolog lint --enable-rule DPL3055 program.pl`. The
+[numeric goal warning](../linting.md#opt-in-numeric-goals) is opt-in because it also
+flags intentional error probes such as the two in `iso_conformance.pl`.
 
 ### Reproduce the comparison
 
