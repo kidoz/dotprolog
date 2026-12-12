@@ -136,6 +136,8 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- Lint recognizes `call/1` and follows grammar bodies in `phrase/2,3`. Undefined-call
+  warnings now point to missing targets inside sequences and braced goals.
 - The SWI-Prolog comparison suite now checks release-specific results for Unicode formatting,
   quoting, errors and diagnostics. DotProlog's Modern behavior is unchanged.
 - `current_predicate/1` validates malformed indicators as a whole and preserves the original

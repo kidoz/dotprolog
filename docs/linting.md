@@ -168,6 +168,12 @@ unavailable imports, unknown modules, and dynamic declarations remain unknown ra
 `DPL3029`. `DPL3030` covers exports and declarations without definitions, while `DPL3031` covers
 ordinary-predicate/nonterminal confusion.
 
+For `call/1`, lint checks a statically visible target. For example, `call(missing)`
+reports `missing/0` when it is undefined. The first argument of `phrase/2,3` is a
+grammar body. In `phrase(([a], token, {check}), Input)` the calls are `token//0`
+and `check/0`. The list contains terminals. Empty braces `{}` still name a
+nonterminal, unlike the braced goal `{check}`.
+
 `DPL3033` checks direct ground calls against every supplied clause head of the resolved static
 predicate. Atoms, numbers, concrete strings, compounds, and lists are compared without running any
 code. Head variables may match ground arguments, and repeated named variables must bind consistently.

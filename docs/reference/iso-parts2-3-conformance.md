@@ -130,7 +130,7 @@ each observed result separately and flags changes for review.
 |---|---|---|
 | SWI `qualify` at line 118 | SWI returns only the inner qualifier. Part 2 6.1.1.3 selects the inner module for lookup. The argument is already qualified, so 6.4.3 supplies no reason to rewrite its value. | Preserve both qualifiers as data. Calling the argument already selects the inner module. |
 | Logtalk `dcgs_graphic_02` | Logtalk expands a term. The adapter tries to install a rule whose head would define the built-in `=/2`. Part 3 7.4.4 restricts such heads and 7.13.4 leaves processor handling of collisions implementation-defined. | Keep rejecting the rule. Successful expansion alone gives no evidence that the rule can be installed. |
-| Logtalk `dcgs_bypass_02` | Logtalk rejects a number inside braces during expansion. Under Part 3 7.13.5 and 7.14.7 the enclosed term becomes a goal. A number cannot form a clause goal under Part 1 7.4.3 and 7.6.2. DotProlog currently raises a callable error only if execution reaches it. | An earlier source diagnostic is possible. Review it together with ordinary clause preparation and preserve runtime variable goals. |
+| Logtalk `dcgs_bypass_02` | Logtalk rejects a number inside braces during expansion. Under Part 3 7.13.5 and 7.14.7 the enclosed term becomes a goal. A number cannot form a clause goal under Part 1 7.4.3 and 7.6.2. | Keep the [same error timing as ordinary clause bodies](#when-a-numeric-goal-is-diagnosed). |
 | Logtalk `phrase_3_06` through `phrase_3_09` | Logtalk identifies the number inside braces. Expansion succeeds, then conversion to a goal fails. Part 3 8.18.1.3 e identifies the whole expanded goal as the culprit. Cases 08 and 09 repeat the same query. | Keep the expanded culprit. A bare number that prevents expansion falls under 8.18.1.3 b instead. |
 | Logtalk `phrase_3_11` and `phrase_3_13` | Logtalk checks the remainder before calling the missing nonterminal. DotProlog reports the missing procedure. Part 3 8.18.1.3 h permits a separate list check on the remainder. | Either choice is permitted. Retain the documented behavior unless the compatibility cost below is accepted. |
 | Logtalk `phrase_3_15` | Logtalk treats empty braces as an empty sequence. Part 3 7.13.2 and 7.14.7 distinguish the atom `{}` from the one-argument control `{Goal}`. An undefined `{}/2` raises a missing-procedure error. | Preserve user-defined `{} --> [mark].` as a rule that consumes a token. The empty sequence is `[]`. |
@@ -143,12 +143,6 @@ paths. A second build also rejected literal numbers in braced source goals durin
 grammar translation. This changed only `dcgs_bypass_02` in addition, bringing the
 experimental result to **111 matches, 7 differences and 8 exclusions**. The shipped
 behavior and comparison baseline remain unchanged.
-
-An early diagnostic for a rule such as `bad --> {42}.` would prevent the entire
-source from loading. Today the error is catchable when `bad` runs. The same choice
-affects unreachable goals such as `guarded --> {fail}, {42}.`. A source check must
-still allow variables and explicit meta-calls such as `{call(42)}`, whose argument
-is checked at execution.
 
 Enabling 8.18.1.3 h would change all three calls below to raise `type_error(list, Rest)`
 before running the grammar.
@@ -164,6 +158,31 @@ with a fresh remainder and unifies it with the third argument after success.
 `IsoRecheckTests` exercises these boundaries in both modes, including nested module
 lookup, user-defined empty braces, and the two callable error forms. The upstream
 comparison continues to count the original declarations once each.
+
+#### When a numeric goal is diagnosed
+
+The compiler translates a braced grammar goal into an ordinary clause goal. In both
+language modes DotProlog lets the caller catch a callable error if execution reaches
+that goal. Rejecting the source during preparation would also prevent unrelated clauses
+in the file from loading. This timing is a DotProlog compatibility choice for invalid
+source goals. The ISO clause conversion rules do not make a number callable.
+
+| Source or operation | Result |
+|---|---|
+| `p :- 42.` or `p --> {42}.` | Loads. Calling `p` or running `phrase(p, [])` raises `type_error(callable, 42)`. |
+| `p :- fail, 42.` or `p --> {fail}, {42}.` | Loads. The earlier failure prevents the error. |
+| `p(G) :- G.` or `p(G) --> {G}.` | The runtime binding determines what gets called. `true` succeeds and `42` raises a callable error. |
+| `p --> 42.` | Preparation rejects a number in nonterminal position with `DPL1007`. |
+| `phrase({42}, [])` | Runtime conversion reports the expanded goal as the culprit under 8.18.1.3 e. |
+| `assertz((p :- fail, 42))` | Assertion checks the whole body before changing the database and reports `type_error(callable, (fail, 42))`. |
+
+`IsoRecheckTests.LiteralGoalsInClausesAndGrammarBracesRaiseOnlyWhenReached`
+checks the source cases. The same goals gave identical results on consulted bytecode,
+generated C# and direct IL. A separate lint experiment located numeric goals without
+executing the source. It also flagged two intentional error probes in
+`iso_conformance.pl`. An opt-in warning would let callers request that review without
+changing consultation or existing builds that treat warnings as errors. The experiment
+did not add a numeric-goal warning to the product.
 
 ### Reproduce the comparison
 
