@@ -625,6 +625,56 @@ public sealed class PrologNumericGoalLinterTests
     }
 
     [Fact]
+    public void BothApisDistinguishPhraseGoalsFromTerminalsInBothModes()
+    {
+        const string text = """
+            p :- phrase(1, [2]), phrase(3, [4,5], [5]).
+            q :- phrase(([6], {7}, 8), [6], []).
+            r :- phrase(([] -> 9 ; 10), []), phrase(([] | 11), []).
+            s :- phrase(\+ 12, []), phrase(call(13), []).
+            t :- phrase(phrase(14), []), phrase({phrase(15, [])}, []).
+            u :- phrase([16], [16]), phrase([17], [17,18], [18]).
+            v --> phrase(19), {phrase(20, [])}.
+            w :- once(phrase({42}, [])), phrase({once(-21.5)}, []).
+
+            """;
+
+        string[] expected = ["1", "3", "7", "8", "9", "10", "11", "12", "13", "14", "15", "19", "20", "42", "-21.5"];
+        AssertNumericGoalsByMode(text, expected, expected);
+    }
+
+    [Fact]
+    public void PhraseSkipsNonterminalArgumentsListsAndQualifiedCalls()
+    {
+        var source = Load(
+            """
+            p(G) :- phrase(G, 1, 2), phrase([3, {4}, call(5)], [6], [7]).
+            q :- phrase(once(8), []), phrase(nt(9), call(10), once(11)), phrase(call(nt(12)), []).
+            r :- phrase(13), phrase(14, _, _, _), m:phrase(15, []), phrase(m:16, []).
+            s :- phrase(phrase(17, []), []), phrase({write(18)}, []), data(phrase(19, [])).
+            g --> phrase(20, []), [21].
+            """
+        );
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source], Enabled), IsNumericGoal);
+    }
+
+    [Fact]
+    public void PhraseTreatsSoftCutAsGrammarControlOnlyInModern()
+    {
+        AssertModernOnlyNumericGoals("p :- phrase('*->'([], 42), []).\n", ["42"]);
+    }
+
+    [Theory]
+    [InlineData("phrase(_, _).", "2", "3")]
+    [InlineData(":- use_module('missing.pl', [phrase//1]).", "1")]
+    public void PhraseRespectsReplacementsByLoweredArity(string declaration, params string[] expected)
+    {
+        var text = declaration + "\np :- phrase(1, []), phrase(2, [], []).\ng --> phrase(3).";
+        Assert.Equal(expected, Literals(text, PrologLinter.AnalyzeProgram([Load(text)], Enabled)));
+    }
+
+    [Fact]
     public void UserProceduresAndUnknownImportsDoNotAcquirePredefinedGoalPositions()
     {
         var source = Load(
@@ -669,7 +719,7 @@ public sealed class PrologNumericGoalLinterTests
             p(G) :- G, X = 42, write(X), throw(42), catch(throw(42), 42, true), m:42.
             calls(G) :- call(G), call(write(42)), call(integer, 42), call(f(42), 42), call(42,a,b,c,d,e,f,g,h).
             opaque :- m:call(42), call(m:42), call((fail, 42), extra), data(call(42)), call('42').
-            q :- assertz((late :- 42)), phrase({42}, []), '42'.
+            q :- assertz((late :- 42)), phrase([42], [42]), '42'.
             g(G) --> [42], nt(42), {G}, {write(42)}, {call(write(42))}, call(nt(42)), nt(call(42)).
             bare --> 42.
             """
@@ -687,13 +737,16 @@ public sealed class PrologNumericGoalLinterTests
         Assert.Equal(source.Source.Length - 3, warning.Span.Start);
     }
 
-    private static void AssertModernOnlyNumericGoals(string text, string[] modernLiterals)
+    private static void AssertModernOnlyNumericGoals(string text, string[] modernLiterals) =>
+        AssertNumericGoalsByMode(text, modernLiterals, []);
+
+    private static void AssertNumericGoalsByMode(string text, string[] modernLiterals, string[] strictLiterals)
     {
         foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
         {
             var source = Load(text, mode);
             var options = Enabled with { DefaultLanguageMode = mode };
-            string[] expected = mode == PrologLanguageMode.Modern ? modernLiterals : [];
+            var expected = mode == PrologLanguageMode.Modern ? modernLiterals : strictLiterals;
             var single = PrologLinter.AnalyzeSource(text, source.Clauses, options: options);
             var program = PrologLinter.AnalyzeProgram([source], Enabled);
 

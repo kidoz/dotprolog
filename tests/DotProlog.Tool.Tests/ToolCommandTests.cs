@@ -269,6 +269,26 @@ public sealed class ToolCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("modern")]
+    [InlineData("strict-iso")]
+    public void NumericGoalWarningsInPhrasePointOnlyToGrammarGoals(string mode)
+    {
+        var path = Source(
+            "phrase.pl",
+            "p :- phrase(42, []).\nq :- phrase([42], [42]).\nr :- phrase(([1], {42}), [1, 2], [2]).\n"
+        );
+        (var defaultExit, _, var defaultError) = Execute("lint", "--mode", mode, "--warnings-as-errors", path);
+        (var exitCode, _, var error) = Execute("lint", "--mode", mode, "--enable-rule", "DPL3055", "--warnings-as-errors", path);
+
+        Assert.Equal(0, defaultExit);
+        Assert.Empty(defaultError);
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"{path}(1,13): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Contains($"{path}(3,20): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Equal(2, error.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
+    }
+
+    [Theory]
     [InlineData("modern", 3)]
     [InlineData("strict-iso", 2)]
     public void NumericGoalWarningsPointInsideAllSolutionsGenerators(string mode, int expected)

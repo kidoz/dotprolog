@@ -42,6 +42,13 @@ internal static class PrologNumericGoalLinter
             fileName
         );
 
+    private enum GoalContext
+    {
+        Ordinary,
+        GrammarRule,
+        PhraseBody,
+    }
+
     private static IEnumerable<SourceSpan> NumericGoals(
         SyntaxTerm body,
         PrologLintProgramModel.ClauseContext clause,
@@ -49,25 +56,34 @@ internal static class PrologNumericGoalLinter
         PrologLanguageMode mode
     )
     {
-        Stack<(SyntaxTerm Goal, bool Grammar)> pending = new();
-        pending.Push((body, clause.Grammar));
+        Stack<(SyntaxTerm Goal, GoalContext Context)> pending = new();
+        pending.Push((body, clause.Grammar ? GoalContext.GrammarRule : GoalContext.Ordinary));
         while (pending.TryPop(out var item))
         {
+            var grammar = item.Context != GoalContext.Ordinary;
             switch (item.Goal)
             {
-                case CompoundTerm { Name: "{}", Arity: 1 } braces when item.Grammar:
-                    pending.Push((braces.Arguments[0], false));
+                case CompoundTerm { Name: "{}", Arity: 1 } braces when grammar:
+                    pending.Push((braces.Arguments[0], GoalContext.Ordinary));
                     break;
                 case CompoundTerm { Arity: 2 } control
-                    when control.Name is "," or ";" or "->" or "*->" || (item.Grammar && control.Name == "|"):
-                    pending.Push((control.Arguments[1], item.Grammar));
-                    pending.Push((control.Arguments[0], item.Grammar));
+                    when control.Name is "," or ";" or "->"
+                        || (control.Name == "*->" && (!grammar || mode == PrologLanguageMode.Modern))
+                        || (grammar && control.Name == "|"):
+                    pending.Push((control.Arguments[1], item.Context));
+                    pending.Push((control.Arguments[0], item.Context));
                     break;
                 case CompoundTerm { Name: "\\+", Arity: 1 } negation:
-                    pending.Push((negation.Arguments[0], item.Grammar));
+                    pending.Push((negation.Arguments[0], item.Context));
                     break;
-                case CompoundTerm call
-                    when PredefinedGoalPositions(call, item.Grammar, clause.Module, model, mode) is { } positions:
+                case CompoundTerm call when PredefinedGoalPositions(call, grammar, clause.Module, model, mode) is { } positions:
+                    // phrase expands its first argument as a grammar body, including controls and braces.
+                    if (call.Name == "phrase")
+                    {
+                        pending.Push((call.Arguments[0], GoalContext.PhraseBody));
+                        break;
+                    }
+
                     // Zero means a goal, a positive value gives the number of extra closure arguments,
                     // and a negative value means data (including the catcher of catch/3).
                     for (var index = call.Arity - 1; index >= 0; index--)
@@ -75,11 +91,12 @@ internal static class PrologNumericGoalLinter
                         var argument = call.Arguments[index];
                         if (positions[index] == 0 || (positions[index] > 0 && IsNumber(argument)))
                         {
-                            pending.Push((UnwrapGoal(call.Name, argument), false));
+                            pending.Push((UnwrapGoal(call.Name, argument), GoalContext.Ordinary));
                         }
                     }
                     break;
-                case SyntaxTerm number when !item.Grammar && IsNumber(number):
+                // Static grammar rules already reject bare numbers during translation.
+                case SyntaxTerm number when item.Context != GoalContext.GrammarRule && IsNumber(number):
                     yield return number.Span;
                     break;
             }
@@ -110,8 +127,7 @@ internal static class PrologNumericGoalLinter
     {
         if (grammar)
         {
-            // Only call//1 is a closure here. Other nonterminals gain two list arguments.
-            if (call is not { Name: "call", Arity: 1 })
+            if (call is not { Name: "call" or "phrase", Arity: 1 })
             {
                 return null;
             }
@@ -120,6 +136,7 @@ internal static class PrologNumericGoalLinter
             call.Name
             is not (
                 "call"
+                or "phrase"
                 or "once"
                 or "ignore"
                 or "not"
@@ -149,7 +166,7 @@ internal static class PrologNumericGoalLinter
             return null;
         }
 
-        // Look up call//1 as call/3, but inspect only arguments written in the source.
+        // Resolve call//1 and phrase//1 with their two added list arguments.
         var predicate = new PredicateIndicator(call.Name, grammar ? 3 : call.Arity);
         if (mode == PrologLanguageMode.StrictIso && !IsoLanguageProfile.IsStandardPredicate(predicate.Name, predicate.Arity))
         {
