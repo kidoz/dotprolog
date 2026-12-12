@@ -252,6 +252,22 @@ public sealed class ToolCommandTests : IDisposable
         Assert.Equal(1, error.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
     }
 
+    [Theory]
+    [InlineData("modern", 3)]
+    [InlineData("strict-iso", 2)]
+    public void NumericGoalChecksRespectTheModeOfAnIncludedFile(string mode, int expected)
+    {
+        var included = Source("goals.pl", "p :- catch(once(1), 2, 3).\nq :- call_cleanup(true, 4).\n");
+        var path = Source("main.pl", ":- initialization(halt(9)).\n:- include('goals.pl').\n");
+
+        (var exitCode, _, var error) = Execute("lint", "--mode", mode, "--enable-rule", "DPL3055", "--warnings-as-errors", path);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"{included}(1,17): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Contains($"{included}(1,24): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Equal(expected, error.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
+    }
+
     [Fact]
     public void NumericGoalIncludedAndNamedExplicitlyIsReportedOnce()
     {

@@ -1,3 +1,5 @@
+using DotProlog.Runtime;
+
 namespace DotProlog.Compiler;
 
 /// <summary>Configures optional source-text and semantic rules for <see cref="PrologLinter"/>.</summary>
@@ -52,6 +54,12 @@ public sealed record PrologLintOptions
 
     /// <summary>Maximum direct-subgoal count allowed by the opt-in excessive-subgoal-count rule.</summary>
     public int MaxClauseSubgoals { get; init; } = 8;
+
+    /// <summary>
+    /// Language mode for numeric goal analysis of directly supplied clauses and manually constructed sources.
+    /// Sources read by <see cref="PrologLintSourceLoader"/> retain their own mode.
+    /// </summary>
+    public PrologLanguageMode DefaultLanguageMode { get; init; } = PrologLanguageMode.Modern;
 
     /// <summary>Diagnostic identifiers of additional opt-in semantic rules.</summary>
     public IReadOnlyCollection<string> EnabledRules { get; init; } = [];

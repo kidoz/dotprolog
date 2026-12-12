@@ -10,7 +10,7 @@ public sealed class PrologNumericGoalLinterTests
     [Fact]
     public void BothProfilesLeaveTheRuleDisabled()
     {
-        var source = Load("p :- 42, call(42).\ng --> {42}, call(42).\n");
+        var source = Load("p :- 42, call(42), once(42), catch(1, 2, 3), call_cleanup(4, 5).\ng --> {42}, call(42).\n");
         foreach (var options in new[] { PrologLintOptions.SemanticOnly, PrologLintOptions.Covington })
         {
             Assert.DoesNotContain(PrologLinter.AnalyzeSource(source.Source, source.Clauses, options: options), IsNumericGoal);
@@ -122,6 +122,86 @@ public sealed class PrologNumericGoalLinterTests
         Assert.Equal(source.Source.IndexOf('3'), warning.Span.Start);
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void OnceAndCatchInspectGoalsButLeaveTheCatcherAlone(PrologLanguageMode mode)
+    {
+        const string text = """
+            p :- once(1), catch(2, 3, 4), catch(throw(5), 5, once(-6)).
+            q :- call(catch((fail, 7.5), call(8), call(9))).
+            g --> {once(call(10))}, {catch(11, error(12, _), (true -> 13 ; 14))}.
+
+            """;
+        var source = Load(text, mode);
+        var single = PrologLinter.AnalyzeSource(text, source.Clauses, options: Enabled);
+        var program = PrologLinter.AnalyzeProgram([source], Enabled);
+
+        foreach (var diagnostics in new[] { single, program })
+        {
+            Assert.Equal(["1", "2", "4", "-6", "7.5", "9", "10", "11", "13", "14"], Literals(text, diagnostics));
+        }
+    }
+
+    [Fact]
+    public void CleanupChecksEveryGoalInModernOnly()
+    {
+        const string text = """
+            p :- call_cleanup(1, 2), setup_call_cleanup(3, 4, 5).
+            g --> {call_cleanup(once(6), catch(7, 8, 9))}.
+            q :- once(10).
+
+            """;
+        var modern = Load(text);
+        var strict = Load(text, PrologLanguageMode.StrictIso);
+        string[] expected = ["1", "2", "3", "4", "5", "6", "7", "9", "10"];
+
+        Assert.Equal(expected, Literals(text, PrologLinter.AnalyzeSource(text, modern.Clauses, options: Enabled)));
+        Assert.Equal(expected, Literals(text, PrologLinter.AnalyzeProgram([modern], Enabled)));
+        Assert.Equal(["10"], Literals(text, PrologLinter.AnalyzeProgram([strict], Enabled)));
+
+        var strictOptions = Enabled with { DefaultLanguageMode = PrologLanguageMode.StrictIso };
+        Assert.Equal(["10"], Literals(text, PrologLinter.AnalyzeSource(text, strict.Clauses, options: strictOptions)));
+        Assert.Equal(expected, Literals(text, PrologLinter.AnalyzeProgram([modern], strictOptions)));
+        var manual = new PrologLintSource("manual.pl", text, strict.Clauses, strict.InitialDoubleQuotes, strict.CodePoints);
+        Assert.Equal(["10"], Literals(text, PrologLinter.AnalyzeProgram([manual], strictOptions)));
+    }
+
+    [Fact]
+    public void UserProceduresAndUnknownImportsDoNotAcquirePredefinedGoalPositions()
+    {
+        var source = Load(
+            """
+            :- module(m, []).
+            :- import(other, [once/1]).
+            :- dynamic(call_cleanup/2).
+            :- multifile(setup_call_cleanup/3).
+            catch(_, _, _).
+            p :- once(1), catch(2, 3, 4), call_cleanup(5, 6), setup_call_cleanup(7, 8, 9).
+            """
+        );
+        var other = Load(":- module(other, [once/1]). once(_).") with { FileName = "other.pl" };
+        var unknown = Load(":- use_module('missing.pl'). p :- once(1), catch(2, 3, 4), call_cleanup(5, 6).");
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source, other], Enabled), IsNumericGoal);
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([unknown], Enabled), IsNumericGoal);
+    }
+
+    [Fact]
+    public void GoalShapedDataWrongAritiesAndUnbracedNonterminalsStayOpaque()
+    {
+        var source = Load(
+            """
+            p :- once(write(42)), catch(true, once(42), true), call_cleanup(write(42), throw(42)).
+            q :- once(1, 2), catch(3, 4), call_cleanup(5), setup_call_cleanup(6, 7).
+            r :- data(once(8)), m:catch(9, 10, 11), call(once(12), 13).
+            g --> once(1), catch(2, 3, 4), call_cleanup(5, 6), setup_call_cleanup(7, 8, 9).
+            """
+        );
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source], Enabled), IsNumericGoal);
+    }
+
     [Fact]
     public void OrdinaryArgumentsAndOpaqueGoalsAreOutsideTheRule()
     {
@@ -129,7 +209,7 @@ public sealed class PrologNumericGoalLinterTests
             """
             :- initialization(42).
             value(42).
-            p(G) :- G, X = 42, write(X), throw(42), catch(42, _, true), m:42.
+            p(G) :- G, X = 42, write(X), throw(42), catch(throw(42), 42, true), m:42.
             calls(G) :- call(G), call(write(42)), call(integer, 42), call(f(42), 42), call(42,a,b,c,d,e,f,g,h).
             opaque :- m:call(42), call(m:42), call((fail, 42), extra), data(call(42)), call('42').
             q :- assertz((late :- 42)), phrase({42}, []), '42'.
@@ -149,6 +229,9 @@ public sealed class PrologNumericGoalLinterTests
 
         Assert.Equal(source.Source.Length - 3, warning.Span.Start);
     }
+
+    private static IEnumerable<string> Literals(string text, IReadOnlyList<Diagnostic> diagnostics) =>
+        diagnostics.Where(IsNumericGoal).Select(w => text.Substring(w.Span.Start, w.Span.Length));
 
     private static bool IsNumericGoal(Diagnostic diagnostic) => diagnostic.Id == "DPL3055";
 

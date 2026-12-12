@@ -108,7 +108,12 @@ public static class PrologLinter
         if (options?.Enables(LintDiagnosticIds.NumericGoal) == true)
         {
             var unit = new PrologLintSource(fileName ?? string.Empty, source, clauses, initialDoubleQuotes, codePoints);
-            PrologNumericGoalLinter.Analyze(PrologLintProgramModel.Build([unit]), diagnostics, anonymous: fileName is null);
+            PrologNumericGoalLinter.Analyze(
+                PrologLintProgramModel.Build([unit]),
+                diagnostics,
+                options.DefaultLanguageMode,
+                anonymous: fileName is null
+            );
         }
 
         PrologLayoutLinter.Analyze(source, clauses, options ?? PrologLintOptions.SemanticOnly, fileName, diagnostics, codePoints);
@@ -188,7 +193,7 @@ public static class PrologLinter
         PrologBuiltinShadowLinter.Analyze(model, options, diagnostics);
         if (options?.Enables(LintDiagnosticIds.NumericGoal) == true)
         {
-            PrologNumericGoalLinter.Analyze(model, diagnostics);
+            PrologNumericGoalLinter.Analyze(model, diagnostics, options.DefaultLanguageMode);
         }
 
         PrologMetaPredicateDeclarationLinter.Analyze(model, diagnostics);

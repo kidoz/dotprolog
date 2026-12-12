@@ -115,6 +115,7 @@ public static class PrologLintSourceLoader
             clauseFiles
         )
         {
+            LoadedLanguageMode = program.LanguageMode,
             HasAnalysisGaps = parsed.Diagnostics.Count > 0,
             SourceOrder = sourceOrder,
             ClauseDoubleQuotes = clauseReadings,

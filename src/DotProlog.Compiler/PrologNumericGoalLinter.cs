@@ -1,3 +1,4 @@
+using DotProlog.Runtime;
 using DotProlog.Syntax;
 
 namespace DotProlog.Compiler;
@@ -5,7 +6,12 @@ namespace DotProlog.Compiler;
 /// <summary>Reports literal numbers used as goals or closures without predicting reachability.</summary>
 internal static class PrologNumericGoalLinter
 {
-    internal static void Analyze(PrologLintProgramModel model, List<Diagnostic> diagnostics, bool anonymous = false)
+    internal static void Analyze(
+        PrologLintProgramModel model,
+        List<Diagnostic> diagnostics,
+        PrologLanguageMode defaultMode,
+        bool anonymous = false
+    )
     {
         // A named source may also be included by another file in the same analysis.
         HashSet<(string FileName, SourceSpan Span)> reported = [];
@@ -16,7 +22,8 @@ internal static class PrologNumericGoalLinter
                 continue;
             }
 
-            foreach (var span in NumericGoals(rule.Arguments[1], clause.Grammar, model, clause.Module))
+            var mode = clause.Source.LoadedLanguageMode ?? defaultMode;
+            foreach (var span in NumericGoals(rule.Arguments[1], clause, model, mode))
             {
                 if (reported.Add((clause.Source.FileName, span)))
                 {
@@ -37,13 +44,13 @@ internal static class PrologNumericGoalLinter
 
     private static IEnumerable<SourceSpan> NumericGoals(
         SyntaxTerm body,
-        bool grammar,
+        PrologLintProgramModel.ClauseContext clause,
         PrologLintProgramModel model,
-        string module
+        PrologLanguageMode mode
     )
     {
         Stack<(SyntaxTerm Goal, bool Grammar)> pending = new();
-        pending.Push((body, grammar));
+        pending.Push((body, clause.Grammar));
         while (pending.TryPop(out var item))
         {
             switch (item.Goal)
@@ -59,18 +66,17 @@ internal static class PrologNumericGoalLinter
                 case CompoundTerm { Name: "\\+", Arity: 1 } negation:
                     pending.Push((negation.Arguments[0], item.Grammar));
                     break;
-                case CompoundTerm { Name: "call", Arity: >= 1 and <= 8 } call when !item.Grammar || call.Arity == 1:
-                    // DCG call//1 appends two list arguments, just like ordinary call/3.
-                    var predicate = new PredicateIndicator("call", item.Grammar ? 3 : call.Arity);
-                    if (model.HasUnresolvedImport(module, predicate) || !model.Resolve(module, predicate).IsBuiltin)
+                case CompoundTerm call
+                    when PredefinedGoalPositions(call, item.Grammar, clause.Module, model, mode) is { } positions:
+                    // Zero means a goal, a positive value gives the number of extra closure arguments,
+                    // and a negative value means data (including the catcher of catch/3).
+                    for (var index = call.Arity - 1; index >= 0; index--)
                     {
-                        break;
-                    }
-
-                    // Only call/1 runs a compound target as written. Extra arguments change its arity.
-                    if (predicate.Arity == 1 || IsNumber(call.Arguments[0]))
-                    {
-                        pending.Push((call.Arguments[0], false));
+                        var argument = call.Arguments[index];
+                        if (positions[index] == 0 || (positions[index] > 0 && IsNumber(argument)))
+                        {
+                            pending.Push((argument, false));
+                        }
                     }
                     break;
                 case SyntaxTerm number when !item.Grammar && IsNumber(number):
@@ -78,6 +84,39 @@ internal static class PrologNumericGoalLinter
                     break;
             }
         }
+    }
+
+    private static int[]? PredefinedGoalPositions(
+        CompoundTerm call,
+        bool grammar,
+        string module,
+        PrologLintProgramModel model,
+        PrologLanguageMode mode
+    )
+    {
+        if (grammar)
+        {
+            // Only call//1 is a closure here. Other nonterminals gain two list arguments.
+            if (call is not { Name: "call", Arity: 1 })
+            {
+                return null;
+            }
+        }
+        else if (call.Name is not ("call" or "once" or "catch" or "call_cleanup" or "setup_call_cleanup"))
+        {
+            return null;
+        }
+
+        // Look up call//1 as call/3, but inspect only arguments written in the source.
+        var predicate = new PredicateIndicator(call.Name, grammar ? 3 : call.Arity);
+        if (mode == PrologLanguageMode.StrictIso && !IsoLanguageProfile.IsStandardPredicate(predicate.Name, predicate.Arity))
+        {
+            return null;
+        }
+
+        return !model.HasUnresolvedImport(module, predicate) && model.Resolve(module, predicate).IsBuiltin
+            ? model.Modules.MetaArgumentsOf(predicate)
+            : null;
     }
 
     private static bool IsNumber(SyntaxTerm term) => term is IntegerTerm or BigIntegerTerm or FloatTerm or RationalTerm;

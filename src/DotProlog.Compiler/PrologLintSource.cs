@@ -19,6 +19,8 @@ public sealed record PrologLintSource(
     IReadOnlyList<string>? ClauseFileNames = null
 )
 {
+    internal PrologLanguageMode? LoadedLanguageMode { get; init; }
+
     internal bool HasAnalysisGaps { get; init; }
 
     internal IReadOnlyList<(string FileName, SyntaxTerm? Clause)>? SourceOrder { get; init; }
