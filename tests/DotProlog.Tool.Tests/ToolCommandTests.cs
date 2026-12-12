@@ -287,6 +287,41 @@ public sealed class ToolCommandTests : IDisposable
     }
 
     [Fact]
+    public void NumericGoalWarningsForAggregatesRequireModernAndExplicitOptIn()
+    {
+        var path = Source("aggregates.pl", "p :- aggregate(sum(7), 8^9^10, 11).\nq :- aggregate_all(count, 5, 6, _).\n");
+
+        (var defaultExit, _, var defaultError) = Execute("lint", "--warnings-as-errors", path);
+        (var strictExit, _, var strictError) = Execute(
+            "lint",
+            "--mode",
+            "strict-iso",
+            "--enable-rule",
+            "DPL3055",
+            "--warnings-as-errors",
+            path
+        );
+        (var modernExit, _, var modernError) = Execute(
+            "lint",
+            "--mode",
+            "modern",
+            "--enable-rule",
+            "DPL3055",
+            "--warnings-as-errors",
+            path
+        );
+
+        Assert.Equal(0, defaultExit);
+        Assert.Empty(defaultError);
+        Assert.Equal(0, strictExit);
+        Assert.Empty(strictError);
+        Assert.Equal(1, modernExit);
+        Assert.Contains($"{path}(1,28): warning DPL3055", modernError, StringComparison.Ordinal);
+        Assert.Contains($"{path}(2,30): warning DPL3055", modernError, StringComparison.Ordinal);
+        Assert.Equal(2, modernError.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
+    }
+
+    [Fact]
     public void NumericGoalInAnotherFileSurvivesAnUnrelatedSelectiveLibraryImport()
     {
         var app = Source("app.pl", ":- use_module(library(portable_greeting), [greet/1]).\n:- initialization(halt(9)).\n");

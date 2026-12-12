@@ -320,6 +320,72 @@ public sealed class PrologNumericGoalLinterTests
     }
 
     [Fact]
+    public void BothApisFollowAggregateGeneratorsOnlyInModern()
+    {
+        const string text = """
+            p :- aggregate(sum(1), 2, 3), aggregate(count, 4, once(5), 6).
+            q :- aggregate_all(count, 7, 8), aggregate_all(sum(9), 10, (fail, -11), 12).
+            g --> {aggregate(count, X^Y^(X = Y, aggregate_all(count, call(13), _)), _)}.
+
+            """;
+
+        foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
+        {
+            var source = Load(text, mode);
+            var options = Enabled with { DefaultLanguageMode = mode };
+            string[] expected = mode == PrologLanguageMode.Modern ? ["2", "5", "7", "-11", "13"] : [];
+            var single = PrologLinter.AnalyzeSource(text, source.Clauses, options: options);
+            var program = PrologLinter.AnalyzeProgram([source], Enabled);
+
+            Assert.Equal(expected, Literals(text, single));
+            Assert.Equal(expected, Literals(text, program));
+            Assert.Equal(PrologLinter.AnalyzeProgram([source]), program.Where(d => !IsNumericGoal(d)));
+        }
+    }
+
+    [Fact]
+    public void OnlyGroupedAggregatesStripLeadingExistentialQualifiers()
+    {
+        const string text = """
+            '^'(_, _).
+            p :- aggregate(count, 1^2^3, _), aggregate(count, 4, call(5)^once(6), _).
+            q :- aggregate_all(count, 7^8, _), aggregate_all(count, 9, 10^11, _).
+            r :- aggregate(count, (true, 12^13), _).
+            """;
+
+        Assert.Equal(["3", "6"], Literals(text, PrologLinter.AnalyzeProgram([Load(text)], Enabled)));
+    }
+
+    [Fact]
+    public void AggregateTemplatesDiscriminatorsAndResultsStayOpaque()
+    {
+        var source = Load(
+            """
+            p :- aggregate(bag(call(1)), once(2), true, call(3)), aggregate_all(count, 4, integer(5), 6).
+            q :- aggregate(call(7), true, once(8)), aggregate_all(call(9), call(10), true, call(11)).
+            r(G) :- aggregate(count, G, 12), m:aggregate_all(count, 13, _), aggregate(count, m:14, _).
+            s :- aggregate(count, 15), aggregate_all(count, 16, 17, 18, _).
+            g --> aggregate(count, 19, _), aggregate_all(count, 20, 21, _).
+            """
+        );
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source], Enabled), IsNumericGoal);
+    }
+
+    [Fact]
+    public void AggregateReplacementsAndMissingImportsOnlyHideTheSelectedArity()
+    {
+        const string text = """
+            :- use_module('missing.pl', [aggregate_all/4]).
+            aggregate(_, _, _).
+            p :- aggregate(count, 1, _), aggregate(count, 2, 3, _).
+            q :- aggregate_all(count, 4, _), aggregate_all(count, 5, 6, _).
+            """;
+
+        Assert.Equal(["3", "4"], Literals(text, PrologLinter.AnalyzeProgram([Load(text)], Enabled)));
+    }
+
+    [Fact]
     public void UserProceduresAndUnknownImportsDoNotAcquirePredefinedGoalPositions()
     {
         var source = Load(

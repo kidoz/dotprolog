@@ -75,16 +75,7 @@ internal static class PrologNumericGoalLinter
                         var argument = call.Arguments[index];
                         if (positions[index] == 0 || (positions[index] > 0 && IsNumber(argument)))
                         {
-                            // Only bagof/3 and setof/3 strip leading existential qualifiers.
-                            if (index == 1 && call.Name is "bagof" or "setof")
-                            {
-                                while (argument is CompoundTerm { Name: "^", Arity: 2 } quantified)
-                                {
-                                    argument = quantified.Arguments[1];
-                                }
-                            }
-
-                            pending.Push((argument, false));
+                            pending.Push((UnwrapGoal(call.Name, argument), false));
                         }
                     }
                     break;
@@ -93,6 +84,20 @@ internal static class PrologNumericGoalLinter
                     break;
             }
         }
+    }
+
+    private static SyntaxTerm UnwrapGoal(string predicate, SyntaxTerm goal)
+    {
+        // Grouped collectors strip leading existential qualifiers. findall and aggregate_all call the goal as written.
+        if (predicate is "bagof" or "setof" or "aggregate")
+        {
+            while (goal is CompoundTerm { Name: "^", Arity: 2 } quantified)
+            {
+                goal = quantified.Arguments[1];
+            }
+        }
+
+        return goal;
     }
 
     private static int[]? PredefinedGoalPositions(
@@ -113,7 +118,18 @@ internal static class PrologNumericGoalLinter
         }
         else if (
             call.Name
-            is not ("call" or "once" or "catch" or "call_cleanup" or "setup_call_cleanup" or "findall" or "bagof" or "setof")
+            is not (
+                "call"
+                or "once"
+                or "catch"
+                or "call_cleanup"
+                or "setup_call_cleanup"
+                or "findall"
+                or "bagof"
+                or "setof"
+                or "aggregate"
+                or "aggregate_all"
+            )
         )
         {
             return null;
