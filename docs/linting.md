@@ -445,6 +445,12 @@ goal. Modern also checks both arguments of `call_cleanup/2` and all three argume
 of `setup_call_cleanup/3`. StrictIso skips those calls because it has no predefined
 cleanup predicates.
 
+In both modes, lint checks the second argument of predefined `findall/3`, `bagof/3`
+and `setof/3`. Modern also checks `findall/4`. Only this argument supplies the
+generator goal. In `bagof/3` and `setof/3`, lint follows leading existential
+qualifiers such as `X^Y^Goal` to reach `Goal`. It ignores the terms to the left of
+each `^`, the template, the result and any list tail.
+
 The CLI uses `--mode`. In the compiler API, `PrologLintSourceLoader` records the mode
 of each source for `AnalyzeProgram`. When passing parsed clauses to `AnalyzeSource`
 or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` to
@@ -458,6 +464,7 @@ or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` t
 | `p :- call(integer, 42).` | No warning. The number is the argument to `integer/1`. |
 | `p :- catch(once(1), 2, 3).` | Warns at `1` and `3`. The catcher `2` is data. |
 | `p :- setup_call_cleanup(true, write(1), 2).` | Modern warns at the cleanup goal `2`. |
+| `p :- bagof(1, _^42, _).` | Warns at `42` inside the quantified goal. |
 | `g --> call(42).` | Warns at the closure of `call/3` after accounting for the two list arguments. |
 
 Lint skips calls resolved to user code. When an import source is unavailable,
