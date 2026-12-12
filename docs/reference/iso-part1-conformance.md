@@ -16,8 +16,8 @@ Known deviations and coverage limits are recorded in the [conformance tracker](i
 | Code | Evidence |
 |---|---|
 | `R` | Focused reader, compiler, runtime, or integration tests |
-| `D` | The 608-case Modern-mode repository fixture, including characterization expectations |
-| `I` | 759 executable declarations from the pinned Logtalk 3.101.0 ISO corpus; four additional declarations are audit-only |
+| `D` | 604 repository cases in StrictIso with `double_quotes=codes` (see `ConformanceTests`) |
+| `I` | 762 executable declarations from the pinned Logtalk 3.101.0 ISO corpus; one declaration is audit-only |
 | `C` | The generated-C# runner |
 | `CB` | Generated C# calling consulted bytecode |
 | `BC` | Consulted bytecode calling generated C# |
@@ -28,10 +28,10 @@ Known deviations and coverage limits are recorded in the [conformance tracker](i
 result. The reference distinguishes configuration, implementation-defined behavior, extensions, and
 required ISO behavior.
 
-The 759 executable independent cases are used by managed consulted bytecode, the generated-C#
+The 762 executable independent cases are used by managed consulted bytecode, the generated-C#
 three-path matrix including its NativeAOT variant, and the standalone consulted NativeAOT gate.
-Four applicable declarations are audit-only, not executed passes. The standalone gate checks their
-IDs and reasons separately in its report. The full independent corpus is not run through direct IL.
+One applicable declaration, `iso_open_4_03`, lacks layout after the final full stop in its fixture.
+The standalone gate records its ID and exclusion reason separately. The full independent corpus is not run through direct IL.
 Evidence codes identify available tests, not exhaustive verification of a requirement or proof that an optional gate ran.
 The inventory gate rejects count drift, unsupported executable declarations, and changed upstream
 sources. `IsoPartOneInventoryTests` separately pins the predefined-predicate and evaluable-functor
@@ -40,9 +40,8 @@ inventory.
 ### Focused strict-mode review
 
 The September 2026 review of the local Part 1 publication and its 2007 and 2012 corrections
-started with 96 original cases in `tests/conformance/strict_iso_review.pl`. Unlike the 608-case corpus,
-whose harness uses extension predicates and runs in Modern, this fixture uses only standard
-predicates and runs with StrictIso enabled as well as in Modern. It supplements the existing
+started with 96 original cases in `tests/conformance/strict_iso_review.pl`. This separate fixture
+runs in both StrictIso and Modern. It supplements the existing
 inventory; it is not a complete independent certification.
 
 | Reviewed requirements | Implementation and new evidence |
@@ -60,13 +59,13 @@ output, and file-preservation checks. `GeneratedFacadeTests` runs it through gen
 both directions of generated/consulted calls. The strict NativeAOT runner executes all 125 cases
 as generated code and again as runtime-consulted code, for 250 checks.
 
-The local reference set contains no Corrigendum 3 publication, so this review does not constitute
-a fresh licensed-text audit of that correction. Part 2 modules and Part 3 grammars retain their
-[separate evidence ledger](iso-parts2-3-conformance.md); they are outside the Part 1 declaration.
+The initial review preceded the local availability of Corrigendum 3. The subsequent
+[tracker recheck](iso-conformance-tracker.md#recheck-evidence) uses the final 2017 publication.
+Part 2 modules and Part 3 grammars have a [separate evidence ledger](iso-parts2-3-conformance.md).
 
 ### ISO standards review
 
-The review covered all five local standards PDFs: Part 1:1995, Cor.1:2007, Cor.2:2012,
+The original five-publication review covered Part 1:1995, Cor.1:2007, Cor.2:2012,
 Part 2:2000, and TS Part 3:2025. Their requirements and Part 1's informative Annex A were
 checked against the implementation and tests. Two invoice PDFs were excluded.
 
@@ -91,10 +90,8 @@ The larger native fixture also exposed corrupted floating constants on `osx-arm6
 observed failure. The underlying compiler or linker cause remains unknown.
 
 The tables below and the [Parts 2 and 3 ledger](iso-parts2-3-conformance.md) record the
-remaining coverage. Corrigendum 3 was not available locally; a limited check of the public
-[WG17 draft N269](https://www.complang.tuwien.ac.at/ulrich/iso-prolog/N269) does not replace
-reviewing the final publication. These results are test evidence, not independent ISO
-certification or proof of correctness for every program and platform.
+remaining coverage. The final Corrigendum 3 supersedes the draft used during that review.
+These results cover the tested programs and platforms.
 
 ## Clauses 5 and 6
 
@@ -136,7 +133,7 @@ certification or proof of correctness for every program and platform.
 | 6.4.4 integer tokens | Decimal, character-code, binary, octal, and hexadecimal forms enforce representation limits | R/D/I/A |
 | 6.4.5 float tokens | Decimal point and exponent grammar, finite representation, overflow, and underflow choices are enforced | R/D/I/A/P |
 | 6.4.6 double-quoted tokens | Delimiters, escapes, continuations, and flag-dependent abstract values are covered | R/D/I/A |
-| 6.4.7 back quoted strings | A back quoted string is a token with no term, so `StrictIso` reports a syntax error; `Modern` reads it as an atom; delimiters, escapes, and continuations are covered | R/D/I/A/P |
+| 6.4.7 back quoted strings | The standard defines back quoted strings without assigning a token or term, so `StrictIso` reports a syntax error; `Modern` reads it as an atom; delimiters, escapes, and continuations are covered | R/D/I/A/P |
 | 6.4.8 other tokens | punctuation, end token, and Corrigendum 2 bar-token behavior are covered | R/D/I |
 | 6.5 character set | Required characters and the documented Unicode extension classes are recognized explicitly | R/D/I/P |
 | 6.6 collating sequence | Character codes and atom ordering use the shared Unicode code-point model in both modes | R/D/I/P |
@@ -224,9 +221,9 @@ variants.
 | 8.5 | `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `term_variables/2` | R/D/I/C/A |
 | 8.6 | `is/2` | R/D/I/C/A |
 | 8.7 | `=:=/2`, `=\=/2`, `</2`, `=</2`, `>/2`, `>=/2` | R/D/I/C/A |
-| 8.8 | `clause/2`, `current_predicate/1` | R/D/I/C/CB/BC/A |
+| 8.8 | `clause/2`, `current_predicate/1` with whole-indicator validation and stable answers on retry (GAP-20, GAP-73) | R/D/I/C/CB/BC/A |
 | 8.9 | `asserta/1`, `assertz/1`, `retract/1`, `abolish/1`, `retractall/1` | R/D/I/C/CB/BC/A |
-| 8.10 | `findall/3`, `bagof/3`, `setof/3` | R/D/I/C/A |
+| 8.10 | `findall/3`, `bagof/3`, `setof/3` with instantiation errors for unbound quantified goals (GAP-72) | R/D/I/C/A |
 | 8.11.1-4 | `current_input/1`, `current_output/1`, `set_input/1`, `set_output/1` | R/D/I/A |
 | 8.11.5 | `open/3`, `open/4` | R/D/I/A |
 | 8.11.6-7 | `close/1,2`, `flush_output/0,1` | R/D/I/A |
@@ -271,17 +268,17 @@ The characteristics reference separates implementation-defined aspects from requ
 |---|---|---|
 | Corrigendum 1 | Double-quoted term grammar; control and arithmetic error corrections; clause, database, stream, term-input, operator-enumeration, atomic-conversion, and arithmetic-example corrections | R/D/I/A |
 | Corrigendum 2 | Bar/operator restrictions; witness-variable and list-prefix definitions; `catch/3` and evaluation-error corrections; new term, type, comparison, sorting, variable, database, meta-call, atomic-conversion, and arithmetic features | R/D/I/C/A |
-| Corrigendum 3 | General option model and validation priority; `variable_names/1` output naming; write-option behavior; expanded error types and permissions; corrected power examples | R/D/I/C/A |
+| Corrigendum 3 | Iterated goals (GAP-72), option validation, `variable_names/1` output naming, write-option behavior, error types and corrected power examples | R/D/I/C/A |
 
 ## Continuing gate
 
 Part 1 compatibility needs continuing evidence. A release must report the results and limitations of
 the following gates, including skips and coverage omissions:
 
-1. The 608 repository cases.
-2. The exact independent inventory, separating 759 executable cases from four audit-only declarations and reporting failures, unsupported cases, and skipped paths.
-3. The generated three-path matrix: 759 cases per path, or 2,277 checks.
-4. The generated NativeAOT matrix, standalone consulted NativeAOT executable-subset gate, and focused NativeAOT tests for every release RID; audit-only declarations remain separate from executed passes.
+1. The 604 repository cases in StrictIso with `double_quotes=codes`.
+2. The exact independent inventory, separating 762 executable cases from one audit-only declaration and reporting failures, unsupported cases, and skipped paths.
+3. The generated three-path matrix: 762 cases per path, or 2,286 checks.
+4. The generated NativeAOT matrix, standalone consulted NativeAOT executable-subset gate, and focused NativeAOT tests for every release RID; the audit-only declaration remains separate from executed passes.
 5. The focused parser, compiler, runtime, stream, database, arithmetic, flag, and strict-mode tests.
 6. The 125-case strict review fixture, including its generated, cross-path, and NativeAOT checks.
 

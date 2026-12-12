@@ -92,7 +92,7 @@ follow the ISO tracker.
 - **Modifications:** 6 (CHG-02 to CHG-07). Four are deliberate and documented, CHG-02 is a
   deliberate feature whose conflict with ISO text is undocumented, and CHG-04 is contested.
   CHG-01 is resolved: both modes now read negative numbers as ISO requires.
-- **ISO tracker gaps:** all 71 recorded StrictIso findings are fixed. The historical Modern
+- **ISO tracker gaps:** see the [current recheck](iso-conformance-tracker.md#implementation-recheck) for fixes verified in both modes. The historical Modern
   comparison below distinguishes the remaining permitted extensions, the CHG modifications, and
   findings that take a different Modern form; it is not a list of open StrictIso gaps.
 - **Modern gaps:** 6 (MGAP-01 to MGAP-06): 4 Medium and 2 Low.
@@ -266,7 +266,7 @@ and mode-specific observations in the StrictIso notes are not inherited. Where a
 | 6.4.2.1 | Quoted characters and escapes; octal and hex escapes need a closing `\` | Done | Extension | EXT-01, EXT-02 |
 | 6.4.4 | Integer tokens, including `0'` character codes | Done | Modified | CHG-02. `0'\e` is EXT-01 |
 | 6.4.5 | Float tokens | Done | Extension | `1.e2` reads as `'.'(1, e2)` through the `.` operator, text that ISO rejects |
-| 6.4.7 | A back-quoted string is a token that denotes no term | Done | Extension | EXT-03 |
+| 6.4.7 | Back-quoted strings have no standard token or term | Done | Extension | EXT-03 |
 | 6.4.8 | Other tokens; the end char | Partial | Partial | GAP-06 is an undocumented extension in Modern (MGAP-05) |
 | 6.5 | Processor character set and character classes | Partial | Partial | EXT-04. Non-ASCII layout (GAP-07) is undocumented (MGAP-05) |
 

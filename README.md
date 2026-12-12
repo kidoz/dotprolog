@@ -571,15 +571,15 @@ DotProlog aims to conform to ISO/IEC 13211-1:1995 with Technical Corrigenda 1–
 ISO/IEC 13211-2:2000 modules, and ISO/IEC TS 13211-3:2025 definite clause grammars. `StrictIso`
 is the opt-in conformance profile; current support remains partial and the goal is not a claim of
 completed conformance.
-The pinned independent Logtalk inventory has 759 executable cases and four audit-only declarations.
+The pinned independent Logtalk inventory has 762 executable cases and one audit-only declaration.
 Managed consulted and generated-C# gates, both cross-path directions, the generated NativeAOT
-matrix, and the standalone consulted NativeAOT gate exercise the executable subset. The four
-audit-only declarations remain excluded, and the full independent corpus is not run through direct IL.
-The repository's 608-case fixture includes Modern-mode characterization tests; Parts 2 and 3 have focused coverage.
+matrix, and the standalone consulted NativeAOT gate exercise the executable subset.
+Direct IL has focused coverage.
+The repository's 604-case fixture runs in StrictIso with `double_quotes=codes`. Parts 2 and 3 have focused coverage.
 See [COMPATIBILITY.md](COMPATIBILITY.md), the
 [Part 1](docs/reference/iso-part1-conformance.md) and
 [Parts 2 and 3](docs/reference/iso-parts2-3-conformance.md) ledgers, and the
-[known gaps](docs/reference/iso-conformance-tracker.md).
+[conformance tracker](docs/reference/iso-conformance-tracker.md).
 
 ## Diagnostics
 

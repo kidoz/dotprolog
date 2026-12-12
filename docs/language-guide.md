@@ -1,12 +1,12 @@
 # Language reference {#language-guide}
 
 DotProlog's `StrictIso` mode targets ISO/IEC 13211-1:1995 with Technical Corrigenda 1–3,
-ISO/IEC 13211-2:2000, and ISO/IEC TS 13211-3:2025. Support is partial, with
-[known gaps](reference/iso-conformance-tracker.md). The
-[Part 1 ledger](reference/iso-part1-conformance.md) distinguishes the 608-case Modern-mode fixture
-from the pinned independent inventory of 759 executable and four audit-only cases. Managed,
-generated NativeAOT, and standalone consulted NativeAOT gates cover the executable subset;
-the four audit-only cases remain excluded and full direct-IL coverage is absent. The
+ISO/IEC 13211-2:2000, and ISO/IEC TS 13211-3:2025. The
+[conformance tracker](reference/iso-conformance-tracker.md) records current coverage and its limits.
+The [Part 1 ledger](reference/iso-part1-conformance.md) distinguishes the repository's 604-case
+StrictIso fixture (with `double_quotes=codes`) from the independent Logtalk inventory.
+The managed and NativeAOT gates run 762 independent cases and exclude one audit-only case.
+Direct IL has focused coverage. The
 [Parts 2 and 3 ledger](reference/iso-parts2-3-conformance.md) records focused tests.
 See [the compatibility policy](https://github.com/kidoz/dotprolog/blob/main/COMPATIBILITY.md) for execution-path limits.
 
@@ -157,9 +157,9 @@ look_ahead(X), [X] --> [X].
 ```
 
 `dynamic/1`, `multifile/1`, and `discontiguous/1` accept `Name//Arity` indicators. Grammar rules
-cannot define grammar control constructs or expand over predefined procedures. `phrase/2` checks
-that its input can be a list; `phrase/3` deliberately leaves its sequence arguments unchecked, the
-implementation-defined lower-overhead choice permitted by the grammar specification.
+cannot define grammar control constructs or expand over predefined procedures. Both forms of `phrase`
+accept a list, a partial list or a variable as input. They raise `type_error(list, Input)` for an
+invalid input. The three-argument form unifies the remainder after the grammar succeeds.
 
 In Modern mode, soft cut is also recognized as a grammar control extension. In strict mode it is
 an ordinary nonterminal, as required for additional grammar controls by Part 3.

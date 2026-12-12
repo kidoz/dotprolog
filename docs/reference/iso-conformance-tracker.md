@@ -5,7 +5,8 @@ requirement, and records whether DotProlog's ISO-oriented mode (`StrictIso`,
 `--mode strict-iso`) meets each one. Every deviation found has a gap ID, so it can be fixed and
 closed individually.
 
-The results come from probing DotProlog at commit `797eac5` with examples and error cases derived
+The [implementation recheck](#implementation-recheck) records current findings. The original
+results came from probing DotProlog at `797eac5` with examples and error cases derived
 from the standards. The source interpretations were rechecked against the local publications,
 including the final Cor.3 PDF, on 2026-09-28, and every gap was then reproduced again and re-read
 against the text in an adversarial review. Where this page disagrees with the
@@ -98,11 +99,11 @@ fixed after that review, and the per-gap status column below is the current reco
 | Part 3, grammar rules | 29 | 19 | 8 | 0 | 0 | 2 |
 | **Total** | **511** | **337** | **165** | **1** | **2** | **6** |
 
-The original audit listed 69 open gaps: 14 High, 24 Medium, and 31 Low. Revalidation and the
-0.18.0 corrections resolve all 71 recorded items (including the two already resolved when the
-summary was written). No recorded gap remains open. A fixed row names its regression
-in the corresponding focused suite; the requirement checklists retain their original audit counts
-unless their notes have been updated.
+The 0.18.0 review marked 71 findings resolved. The [implementation recheck](#implementation-recheck)
+reopened GAP-20, GAP-55 and GAP-63 and added GAP-72 through GAP-75. All seven have
+[unreleased fixes](#verification-after-fixes). All 75 tracked findings now have recorded
+resolutions. This count covers the register only. The historical table above and the
+checklist counts below have not been independently rerun in full.
 
 ## Gap register
 
@@ -142,7 +143,7 @@ in the current regression index and matching checklist rows.
 | GAP-17 | Medium | 7.6.2, 8.9.1, 8.9.2 | A clause body that cannot be converted is accepted when the non-callable part is nested: `assertz((foo :- (true, 4)))` succeeds, where ISO requires `type_error(callable, (true, 4))`. `assertz((foo :- 4))` is handled correctly | Fixed in 0.18.0 |
 | GAP-18 | Medium | 7.4.2.2, 7.4.2.3, 7.4.3 | A procedure declared only with `discontiguous/1` or `multifile/1` does not exist: calling it raises `existence_error` instead of failing. `dynamic/1` is correct. `current_predicate/1` does not find such a procedure either, and `assertz/1` adds clauses to it instead of raising `permission_error(modify, static_procedure, PI)` | Fixed in 0.18.0 |
 | GAP-19 | Low | Cor.2 8.9.5 | `retractall(mammal(_))` on an unknown procedure creates a dynamic `mammal/1`, so a later call fails instead of raising `existence_error`. Neither the Cor.2 description nor its reference definition in NOTE 2 creates a procedure, and Cor.3 leaves 8.9.5 unchanged. `current_predicate(mammal/1)` succeeds afterwards. SWI-Prolog creates the procedure as documented behavior | Fixed in 0.18.0 |
-| GAP-20 | Low | 8.8.2.3, Part 2 7.3.2 | `current_predicate(4/1)` raises `type_error(atom, 4)` instead of `type_error(predicate_indicator, 4/1)`. `foo/bar` and `foo/(-1)` also get errors on the component. `current_predicate(foo/300)` raises `representation_error(max_arity)`, although `foo/300` is a predicate indicator and the goal must fail | Fixed in 0.18.0 |
+| GAP-20 | Low | 7.1.6.6, 8.8.2.3, Part 2 7.3.2 | A malformed indicator must give `type_error(predicate_indicator, PI)`. A negative arity fails silently in plain text. With a module interface, malformed components get component errors and a valid arity above `max_arity` raises a representation error instead of failing | Fixed (unreleased) |
 | GAP-21 | Low | 8.5.3.3 b, d, e | `=..` checks its list only when the term is unbound. <code>foo(a) =.. [foo&#124;bar]</code> fails instead of raising `type_error(list, …)`. `foo(a) =.. [1, a]` and `foo =.. [f(a)]` fail instead of raising `type_error(atom, 1)` and `type_error(atomic, f(a))`. `foo(a) =.. 4` fails instead of raising `type_error(list, 4)` | Fixed in 0.18.0 |
 | GAP-66 | High | 5.1 b, 8.10.2, 8.10.3 | A program that defines its own `member/2`, `reverse/2`, or `append/3` changes the results of `bagof/3` and `setof/3`, because the bundled implementation calls those public names. With the common deterministic <code>member(X, [X&#124;_]) :- !.</code>, `findall(K-L, bagof(V, p(K, V), L), R)` loses every group but the first (`[a-[1,3]]` instead of `[a-[1,3], b-[2]]`). Part 1 reserves none of these names, so the program is strictly conforming. Built-in predicates written in Prolog must call only internal helpers | Fixed in 0.18.0 |
 
@@ -200,7 +201,7 @@ in the current regression index and matching checklist rows.
 | GAP-52 | Low | 7.3.1.3 a, c, 7.4.1.3 a, 7.4.3.3 a | In a module context, a variable head raises `type_error(callable, _)` instead of `instantiation_error`. Examples: `clause(_, true)`, `asserta((_ :- true))` | Fixed in 0.18.0 |
 | GAP-53 | Medium | 7.3.1.3 f, 7.4.1.3 f, 7.4.3.3 f, 7.4.4.3 j | In a module context, built-ins and control constructs are treated as undefined user procedures. `clause(atom_length(_, _), B)` fails instead of raising `permission_error(access, private_procedure, atom_length/2)`, and `asserta(atom_length(a, 1))`, `retract/1`, and `abolish(atom_length/2)` succeed instead of raising `permission_error(modify, static_procedure, atom_length/2)`. The asserted clause creates a module-local `atom_length/2` that shadows the built-in in that module | Fixed in 0.18.0 |
 | GAP-54 | Low | 7.4.1.3 f–7.4.4.3 j | Culprits in permission errors are internal names: `permission_error(modify, static_procedure, 'mammals:legs'/1)` instead of `legs/1` | Fixed in 0.18.0 |
-| GAP-55 | Low | 6.8, Part 1 7.5.2, 7.5.3 | Some properties are wrong. A dynamic `user` procedure reports `private` (ISO: public). A built-in reports `public` and `defined_in(C)` for the calling context C, including `user`. Control constructs report no properties (ISO: `static`, `private`) | Fixed in 0.18.0 |
+| GAP-55 | Low | Part 2 6.8 and 7.2.2, Part 1 7.5.2–3 | With an unrelated module interface, a dynamic procedure in `user` reports `private`. The built-in `var/1` and the control construct `true/0` report `public`. These properties are reversed | Fixed (unreleased) |
 | GAP-56 | Low | 6.8 | `exported` is reported for a procedure that the module only imports | Fixed in 0.18.0 |
 | GAP-57 | Low | 6.4.1, 6.8 | The built-in metapredicates, such as `findall/3`, `clause/2`, `asserta/1`, `once/1`, `\+/1`, `bagof/3`, and `setof/3`, have no `metapredicate(MI)` property | Fixed in 0.18.0 |
 | GAP-58 | Low | 6.2.4.2 | Exporting an imported procedure is accepted without a diagnostic. The standard's own 7.2 example text does the same. Exporting a procedure that no body defines is also accepted silently | Fixed in 0.18.0 |
@@ -214,9 +215,18 @@ in the current regression index and matching checklist rows.
 | ID | Severity | Ref | Gap | Status |
 |---|---|---|---|---|
 | GAP-62 | Low | 7.13.3, 7.4.2, Part 2 6.2.4.2 | A negative non-terminal arity is accepted whenever `N + 2 >= 0`: `dynamic(foo//(-1))` makes `foo/1` dynamic, `multifile(bar//(-2))` affects `bar/0`, and the Part 2 `export(h//(-1))` exports `h/1`. `foo/(-1)` and `foo//(-3)` are rejected | Fixed in 0.18.0 |
-| GAP-63 | Low | 8.18.1.5 | `phrase([a], foo)` raises `type_error(list, foo)`, while `phrase([a], foo, [])` fails. `phrase/2` is defined as `phrase(G, S0, [])`, so the two must agree | Fixed in 0.18.0 |
+| GAP-63 | Low | 8.18.1.3 g, 8.18.1.5 | `phrase([a], foo)` raises `type_error(list, foo)` while `phrase([a], foo, [])` fails. The input check is optional, but the definition of the two-argument form delegates to the three-argument form. The selected check should agree | Fixed (unreleased) |
 | GAP-69 | Medium | 7.4.4, 7.13.4 | In `StrictIso`, grammar rules whose `NT/(N+2)` is a non-ISO DotProlog predicate are rejected with DPL1007: `member --> [a].`, `succ --> [a].`, `between(X) --> [X].`. 7.4.4 forbids only built-in predicates and control constructs, and in the strictly conforming mode these names are neither. The equivalent plain clause `member(_, x).` is accepted | Fixed in 0.18.0 |
 | GAP-71 | Low | 5.5.13, 7.13.5, 8.18.1.1 | `phrase(m:b, [x])` treats `m:b` as a module-qualified non-terminal and succeeds, while the rule `a --> m:b.` expands `m:b` as the non-terminal `(:)//2`, so `phrase(a, [x])` raises `existence_error(procedure, (:)/4)`. The two paths must agree; the TS defines no `:` grammar control, so the rule translation is the literal reading. Contestable, because the TS cites Part 2 | Fixed in 0.18.0 |
+
+### Additional findings from the implementation recheck
+
+| ID | Severity | Ref | Gap | Status |
+|---|---|---|---|---|
+| GAP-72 | High | Part 1 7.1.6.3 as corrected by Cor.3, 8.10.2.3 a, 8.10.3.3 a | An unbound goal after an existential qualifier must raise `instantiation_error`. Both `bagof(X,_^_,_)` and `setof(X,_^_,_)` exceeded the probe timeout | Fixed (unreleased) |
+| GAP-73 | High | Part 1 8.8.2.1, Part 2 7.3.2.1 | A `current_predicate/1` enumeration must exhaust the initial matching set once. Adding an arity after the first answer can introduce the new arity and duplicate answers on retry | Fixed (unreleased) |
+| GAP-74 | High | Part 2 4.4, Part 3 7.13.5, 7.14.2, 8.18.1 | Preparing an unrelated empty module interface breaks calls in `user`. In StrictIso, both `phrase([a],[a])` and `phrase(token,[a],[])` with `token --> [a].` raise `existence_error(procedure,(:)/4)` instead of succeeding | Fixed (unreleased) |
+| GAP-75 | Medium | Part 3 7.13.5, 7.14.11 | Runtime grammar negation validates a partial terminal tail before the preceding goal can bind it or fail. The nested `phrase/3` belongs inside negation | Fixed (unreleased) |
 
 ### Documentation
 
@@ -227,7 +237,7 @@ in the current regression index and matching checklist rows.
 
 ## Current regression index
 
-The resolved rows are backed by the current focused suites or documentation listed here. This index
+The original resolutions cite the focused suites or documentation listed here. This index
 separates their evidence from the historical gap descriptions above.
 
 | Gap IDs | Current evidence |
@@ -241,7 +251,9 @@ separates their evidence from the historical gap descriptions above.
 | GAP-16, GAP-17 | `DynamicPredicateTests` |
 | GAP-18 | `SourceDirectiveTests.DeclarationOnlyStaticProceduresExistButFail` |
 | GAP-19 | `DynamicPredicateTests` and `PredicateInformationTests` |
-| GAP-20 | `PredicateInformationTests` and the repository ISO fixture |
+| GAP-20, GAP-73 | `PredicateInformationTests`, ISO fixture 8.8.2 and `IsoRecheckTests` cover malformed indicators, large arities and stable enumeration across updates |
+| GAP-55 | `IsoRecheckTests.InspectionAndExportAreIndependent` covers dynamic user procedures, built-ins and control constructs |
+| GAP-72 | `IsoRecheckTests` covers unbound and callable quantified goals. The independent suite executes `iso_bagof_3_09`, `iso_bagof_3_13` and `iso_setof_3_11` |
 | GAP-21 | `TermBuiltinTests.UnivReportsIsoListAndHeadErrors` |
 | GAP-22 to GAP-24 | `StreamPropertyTests` |
 | GAP-25 | `StreamTests`: malformed UTF-8 and byte-order-mark handling |
@@ -255,9 +267,9 @@ separates their evidence from the historical gap descriptions above.
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
-| GAP-43 to GAP-51, GAP-53, GAP-55 to GAP-57, GAP-61 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
+| GAP-43 to GAP-51, GAP-53, GAP-56, GAP-57, GAP-61 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
 | GAP-62 | `SourceDirectiveTests` and `ModuleTests` negative non-terminal arity cases |
-| GAP-63 | `GrammarTests.PhraseReportsGrammarBodyAndPhraseTwoListErrors` |
+| GAP-63, GAP-74, GAP-75 | `GrammarTests` and `IsoRecheckTests` cover both phrase forms, module-local calls, terminal lists and delayed negation |
 | GAP-71 | `GrammarTests`: static and runtime colon expansion in StrictIso, with consistent Modern qualified non-terminals |
 | GAP-65 | The explicit conformance goal and claim limits in `COMPATIBILITY.md` and the ISO ledgers |
 
@@ -328,7 +340,7 @@ separates their evidence from the historical gap descriptions above.
 | 6.4.4 | Integer tokens, including `0'` character codes | Done | 37/37. `0''` is an error, `0'''` gives 39 (issues #7, #10, #12) |
 | 6.4.5 | Float tokens | Done | 19/19. `1.e2`, `1e10`, and `.5` are errors |
 | 6.4.6 | Double-quoted list tokens | Done | |
-| 6.4.7 | A back-quoted string is a token that denotes no term | Done | A syntax error in `StrictIso` |
+| 6.4.7 | Back-quoted strings have no standard token or term | Done | A syntax error in `StrictIso` |
 | 6.4.8 | Other tokens; the end char | Partial | 4/5. GAP-06 |
 | Cor.2 6.4, 6.4.8 | Bar token | Done | |
 | 6.5 | Processor character set and character classes | Partial | GAP-07 |
@@ -357,7 +369,7 @@ separates their evidence from the historical gap descriptions above.
 | 7.1.5 | Compound terms | Done | |
 | 7.1.6.1 | Variants | Done | |
 | 7.1.6.2 | Renamed copies | Done | |
-| 7.1.6.3 | Iterated-goal term; Cor.3 applies it only to a term of the form `^(_, G)` | Partial | GAP-15 |
+| 7.1.6.3 | Iterated-goal term; Cor.3 applies it only to a term of the form `^(_, G)` | Done | GAP-72 |
 | 7.1.6.4 | Proper sublists | Done | |
 | 7.1.6.5 | Sorted lists | Done | |
 | 7.1.6.6–7.1.6.8 | Predicate indicators and their sequences and lists | Done | |
@@ -486,16 +498,16 @@ separates their evidence from the historical gap descriptions above.
 | 8.6.1 | `is/2` | Done | 6/6 examples, 2/2 errors |
 | 8.7.1 | `(=:=)/2`, `(=\=)/2`, `(<)/2`, `(=<)/2`, `(>)/2`, `(>=)/2` | Partial | 24/24 examples, 6/12 errors. GAP-37, GAP-38 |
 | 8.8.1 | `clause/2` | Partial | 10/10 examples, 8/12 errors. GAP-11, GAP-16 |
-| 8.8.2 | `current_predicate/1` | Partial | 6/6 examples, 2/5 errors. GAP-18, GAP-20 |
+| 8.8.2 | `current_predicate/1` | Done | Whole-indicator errors and enumeration during updates (GAP-20, GAP-73) |
 | 8.9.1 | `asserta/1` | Partial | 7/7 examples, 5/9 errors. GAP-11, GAP-16, GAP-17, GAP-18 |
 | 8.9.2 | `assertz/1` | Partial | 7/7 examples, 5/6 errors. GAP-11, GAP-16, GAP-17, GAP-18 |
 | 8.9.3 | `retract/1` | Partial | 10/10 examples, 6/8 errors. GAP-11, GAP-16 |
 | 8.9.4 | `abolish/1` | Partial | 5/5 examples, 11/15 errors. GAP-11, GAP-16 |
 | Cor.2 8.9.5 | `retractall/1` | Partial | 6/6 examples, 3/5 errors. GAP-11, GAP-16, GAP-19 |
 | 8.10.1 | `findall/3` | Partial | 8/8 examples, 4/4 errors. GAP-10 |
-| 8.10.2 | `bagof/3` | Partial | 10/14 examples, 4/6 errors. Examples 7, 8, and 13 and the `_^_` and `_^1` error cases are GAP-15; example 9 is GAP-10. GAP-66 |
-| 8.10.3 | `setof/3` | Partial | 19/24 examples, 4/6 errors. Examples 9, 10, 20, and 22 are GAP-15; example 11 is GAP-10. GAP-66 |
-| 8.10.2, 8.10.3 | `^` makes variables existential | Missing | GAP-15 |
+| 8.10.2 | `bagof/3` | Done | An unbound quantified goal raises `instantiation_error` (GAP-72) |
+| 8.10.3 | `setof/3` | Done | An unbound quantified goal raises `instantiation_error` (GAP-72) |
+| 8.10.2, 8.10.3 | `^` makes variables existential | Done | GAP-15 resolved for callable goals. GAP-72 |
 | 8.11.1 | `current_input/1` | Done | 3/3 errors |
 | 8.11.2 | `current_output/1` | Done | 2/2 errors |
 | 8.11.3 | `set_input/1` | Done | 6/6 errors |
@@ -668,7 +680,7 @@ to 6.3.4.3, 8.1.3 note 5, and the 8.4 paragraph move; and Cor.3 8.1.2.1 option t
 | Cor.3 editorial items | Types, references, and wording | Done | No behavior to check |
 | Cor.3 5.5.12 | Extra options; errors for invalid options | Partial | GAP-13 |
 | Cor.3 6.2.1 | Prolog text may end with layout text | Done | |
-| Cor.3 7.1.6.3 a | Iterated-goal term only for `^(_, G)` | Partial | GAP-15 |
+| Cor.3 7.1.6.3 a | Iterated-goal term only for `^(_, G)` | Done | GAP-72 |
 | Cor.3 7.8.3.4 | `call/1` examples use term-to-body conversion | Done | |
 | Cor.3 7.10.3 | Left-to-right order for `variables/1`, `variable_names/1`, `singletons/1` | Done | |
 | Cor.3 3.206, 7.10.4 | Write option `variable_names/1`; the leftmost element applies | Done | 10/10, including option errors |
@@ -782,13 +794,13 @@ the choice and the probes confirm it.
 | 6.7.1 | `call/1` | Done | Qualified calls set context and report whole source-goal callable errors before side effects (GAP-44 and GAP-59 fixed) |
 | 6.7.2 | `catch/3` | Partial | GAP-45 |
 | 6.7.3 | `throw/1` | Done | |
-| 6.8 | Predicate properties | Partial | GAP-55, GAP-56, GAP-57 |
+| 6.8 | Predicate properties | Done | GAP-55 |
 | 6.9.1 | `colon_sets_calling_context` | Partial | `true`, documented. GAP-31 |
 | 6.10.1 | Additional error types, domains, and permissions | Done | |
 | 7.2.1 | `current_module/1` | Done | 2/2 examples |
-| 7.2.2 | `predicate_property/2` | Partial | 6/6 examples, 5/5 errors. GAP-55, GAP-56, GAP-57 |
+| 7.2.2 | `predicate_property/2` | Done | Clause access and export are independent (GAP-55) |
 | 7.3.1 | `clause/2` | Done | Module visibility, permissions, and variable-head errors have focused regressions (GAP-48, GAP-49, GAP-52, and GAP-53 fixed) |
-| 7.3.2 | `current_predicate/1` | Done | Reflection uses visible source indicators and exposes no compiled module keys (GAP-20 and GAP-42 fixed) |
+| 7.3.2 | `current_predicate/1` | Done | Indicator errors and stable enumeration match the plain path (GAP-20, GAP-73) |
 | 7.4.1 | `asserta/1` | Done | Calling context, imported/static permissions, variable heads, and source culprits are covered (GAP-47, GAP-49, and GAP-52 to GAP-54 fixed) |
 | 7.4.2 | `assertz/1` | Done | Imported/static permissions and source culprits are covered (GAP-49 and GAP-54 fixed) |
 | 7.4.3 | `retract/1` | Done | Calling context, permissions, variable heads, and source culprits are covered (GAP-49 and GAP-52 to GAP-54 fixed) |
@@ -810,7 +822,7 @@ the choice and the probes confirm it.
 | 7.13.2 | Terminals, non-terminals, and pushback | Done | 7/7 |
 | 7.13.3 | Non-terminal indicators | Partial | GAP-62 |
 | 7.13.4 | Undefined non-terminals | Done | |
-| 7.13.5 | Logical expansion | Done | |
+| 7.13.5 | Logical expansion | Done | GAP-74, GAP-75 |
 | 7.14.1 | `[]//0` | Done | |
 | 7.14.2 | `'.'//2` | Done | |
 | 7.14.3 | `(',')//2` | Done | |
@@ -821,12 +833,76 @@ the choice and the probes confirm it.
 | 7.14.8 | `call//1` | Done | 5/5 |
 | 7.14.9 | `phrase//1` | Done | |
 | 7.14.10 | `!//0` | Done | |
-| 7.14.11 | `(\+)//1` | Optional | Provided. Documentation: GAP-64 |
+| 7.14.11 | `(\+)//1` | Optional | Nested grammar expansion waits for execution (GAP-75) |
 | 7.14.12 | `(->)//2` outside if-then-else | Optional | Provided. Documentation: GAP-64 |
-| 8.18.1.1 | `phrase/2,3` | Done | |
-| 8.18.1.3 | `phrase` errors a–h | Done | |
+| 8.18.1.1 | `phrase/2,3` | Done | GAP-74 |
+| 8.18.1.3 | `phrase` errors a–h | Done | GAP-63, GAP-75 |
 | 8.18.1.4 | Examples | Done | 6/6 |
-| 8.18.1.5 | `phrase/2` is `phrase(G, S0, [])` | Partial | GAP-63 |
+| 8.18.1.5 | `phrase/2` is `phrase(G, S0, [])` | Done | GAP-63 |
+
+## Implementation recheck
+
+On 2026-12-12 at `0decb9f`, the local review verified the six publications against the source
+inventory and checked selected clauses against the implementation on macOS arm64 with SDK
+10.0.405. The original checklist is historical. This review focused on corrections, error
+terms, backtracking and interactions between modules and grammars.
+
+After `dotnet build DotProlog.slnx`, run the audit from the repository root.
+
+```sh
+python3 tests/conformance/iso_recheck.py
+python3 tests/conformance/iso_recheck.py --backend il
+python3 tests/conformance/iso_recheck.py --mode modern
+python3 tests/conformance/iso_recheck.py --mode modern --backend il
+```
+
+The audit uses a fresh process for each case. It compares Prolog terms, ignores error contexts,
+and exits 1 on differences. The one-second process budget includes startup. The audit reports
+a timeout only if the process printed its marker before entering the goal. It does not prove nontermination. The paired cases differ
+only by an unrelated empty module interface before the same user text. The three property
+cases run with that interface and a dynamic declaration in `user`.
+
+### Baseline at `0decb9f`
+
+| Mode | Consulted bytecode differences | Direct IL differences |
+|---|---:|---:|
+| StrictIso | 16 of 23 | 15 of 23 |
+| Modern | 15 of 23 | 14 of 23 |
+
+The default solution suite passed 5,674 tests with 328 skips. Five opt-in integration tests
+also passed when run separately. Managed and standalone NativeAOT each passed the 759
+executable independent cases. The generated C# matrix and its NativeAOT counterpart each
+passed 2,277 checks. The strict acceptance sample passed 250 checks in both its managed
+preflight and native run. Four independent cases remained audit-only. The new probes did
+not run on those generated or native paths.
+
+The cases deliberately target suspected defects. Several exercise the same gap.
+
+| Cases | Observations and implementation paths |
+|---|---|
+| `indicator_name`, `indicator_negative`, `indicator_large` | `DatabaseBuiltins` rejects `4/1` correctly and fails for `p/300`, but also fails for `p/(-1)`. The `ModuleBuiltins` path gives `type_error(atom,4)`, `domain_error(not_less_than_zero,-1)` and `representation_error(max_arity)` for the respective invalid name, negative arity and large arity. |
+| `indicator_snapshot` | Starting from arities 1 and 2, the probe adds 3 during enumeration. Plain bytecode returned `[1,2,3]`, plain IL returned only the original set, and both module paths returned `[1,2,2,3,3]`. Both retry implementations revisit live predicate data. Module qualification also separates the conditional from its else branch, producing extra answers on backtracking. Order is unrestricted. |
+| `dynamic_public`, `builtin_private`, `control_private` | `predicate_property/2` fails all three required lookups. `ModuleBuiltins.Properties` bases public visibility on export, built-in status and prepared interfaces. A dynamic procedure must be public, while built-ins and controls must be private. |
+| `phrase_list`, `phrase_rule` | Both succeed in plain text. With an interface, StrictIso fails both as in GAP-74. Modern loses the terminal list to a call of `'.'/4` but the named rule succeeds. Check `ModuleTable` meta-arguments and the literal colon branch of `StandardLibrary`. |
+| `phrase_two`, `phrase_three` | Only `phrase/2` calls the sequence validator. GAP-63 is about consistency between forms. Either uniform input policy would address this probe. |
+| `negation_delayed`, `negation_unreached`, `negation_reached` | The runtime grammar builder throws `instantiation_error` in all three. A preceding binding makes the first goal succeed under the specified expansion. A preceding failure should make the second fail. Only the third reaches an unbound tail. |
+| `bagof_control`, `bagof_variable`, `setof_variable` | A callable quantified goal works. The variable cases time out in both modes and backends. In `StandardLibrary`, the recursive head of `$strip_quantifiers` can bind a variable to a fresh caret term repeatedly. The independent inventory excludes `iso_bagof_3_13` from execution. |
+
+### Verification after fixes
+
+The same 23 probes passed in each mode on consulted bytecode and direct IL, for 92
+successful comparisons. The normal compiler suite also runs 16 cases in `IsoRecheckTests`
+with a bounded heap. These cover removal during enumeration, existential grouping under
+module qualification, module-local grammar calls and the error raised when negation
+reaches an unbound terminal tail. The generated StrictIso smoke test exercises grammar
+calls, reflection, conditionals and existential grouping inside a module.
+
+On macOS arm64, `just check` passed 5,690 tests with 328 skips. Five opt-in integration
+tests passed separately. Managed and standalone NativeAOT runners each passed 762 of
+the 763 applicable independent declarations. The remaining case, `iso_open_4_03`, is
+audit-only because its fixture lacks layout after the final full stop. The managed and
+NativeAOT generated matrices each passed 2,286 checks across three paths. The independent
+suite and the focused probes cover different cases.
 
 ## Recheck evidence
 
@@ -844,6 +920,12 @@ list separately from the observed outcome. The writer case prints its expected a
 characters. This is an audit report: process success is not a conformance pass, and known
 deviations are not asserted as correct behavior. It is separate from the passing
 `strict_iso_review.pl` regression corpus and does not change that corpus's count.
+
+On 2026-12-12 all eight original solution/error cases and the writer matched in both modes.
+Three backquoted inputs and the quoted `dynamic` prefix require different outcomes by mode.
+StrictIso rejects them and Modern accepts them. Part 1 6.4.7 supplies no backquoted term,
+and `dynamic` is absent from the strict initial operator table. The quoted minus prefix control
+works in both modes. The `modes/2` entries record both expectations.
 
 The following observations were reproduced at `797eac5` on 2026-09-28:
 

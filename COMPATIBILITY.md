@@ -15,19 +15,20 @@ The [SWI compatibility ledger](docs/reference/swi-compatibility.md) separately r
 
 ## What has been measured
 
-The pinned Logtalk 3.101.0 ISO Prolog inventory contains **763 applicable declarations:
-759 executable cases and four audit-only cases**. Audit-only cases are excluded from execution;
-they are not passes. Of 802 declarations in total, 29 are disabled upstream, five are
-non-applicable alternative branches, and five require bounded integers.
+The pinned Logtalk 3.101.0 ISO Prolog inventory contains **763 applicable declarations**.
+The runners execute 762 cases and record one audit-only case separately. The source fixture
+for `iso_open_4_03` omits layout after the final full stop, which StrictIso requires.
+Of 802 declarations in total, 29 are disabled upstream, five are non-applicable alternative
+branches, and five require bounded integers.
 
 | Execution path | Independent corpus coverage |
 |---|---|
-| Managed consulted bytecode | 759 executable cases; four audit-only |
-| Managed generated C# | The same 759 cases |
-| Generated C# calling consulted bytecode | The same 759 cases |
-| Consulted bytecode calling generated C# | The same 759 cases |
-| NativeAOT generated-C# matrix | The same 759 cases on each of the three matrix paths |
-| Standalone consulted NativeAOT corpus | The same 759 executable cases; the report separately records four audit-only cases |
+| Managed consulted bytecode | 762 executable cases; one audit-only |
+| Managed generated C# | The same 762 cases |
+| Generated C# calling consulted bytecode | The same 762 cases |
+| Consulted bytecode calling generated C# | The same 762 cases |
+| NativeAOT generated-C# matrix | The same 762 cases on each of the three matrix paths |
+| Standalone consulted NativeAOT corpus | The same 762 executable cases; the report separately records one audit-only case |
 | Direct IL | Focused tests; the full independent corpus is not covered |
 
 These are the executable gate inventories, not a claim that every optional gate ran in every build.
@@ -38,8 +39,8 @@ Parts 2 and 3 have focused managed, generated-C#, and NativeAOT tests rather tha
 independent-corpus coverage.
 
 The repository also carries conformance cases encoded from ISO/IEC 13211-1 and its published
-corrigenda. These run in Modern mode and include implementation-characterization expectations;
-their passing status alone does not establish ISO conformance. They live in
+corrigenda. The 604 cases run in StrictIso with an explicit `double_quotes=codes` override.
+Both modes default to `chars`. Passing this fixture alone cannot establish ISO conformance. They live in
 [`tests/conformance/iso_conformance.pl`](tests/conformance/iso_conformance.pl) as ordinary Prolog —
 a goal and its recorded expected outcome — and run as part of the test suite.
 
@@ -327,7 +328,7 @@ samples and exercise NativeAOT.
 
 | Feature | Current state |
 |---|---|
-| Part 1 core | Partial support; traceability and 759 executable independent cases plus four audit-only declarations |
+| Part 1 core | Partial support; traceability and 762 executable independent cases plus one audit-only declaration |
 | Part 2 modules | Licensed traceability; interface/body preparation, visibility, reflection, database, generated-code, and NativeAOT tests |
 | Part 3 grammars | Licensed traceability; static/runtime expansion, controls, steadfastness, errors, generated-code, and NativeAOT tests |
 

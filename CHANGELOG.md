@@ -133,6 +133,15 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- `current_predicate/1` validates malformed indicators as a whole and preserves the original
+  matches on backtracking. Module-qualified conditionals keep their commit behavior.
+- `predicate_property/2` reports clause access independently of export. Dynamic procedures
+  are public, while built-ins and control constructs are private.
+- `bagof/3` and `setof/3` raise `instantiation_error` for unbound existential goals.
+  Module qualification preserves existential grouping.
+- Both forms of `phrase` check their input sequence and preserve grammar semantics across
+  module boundaries. Grammar negation defers its nested call until execution.
+
 - Backing-array growth in `Machine`, `TermBuffer`, and `BytecodeProgram` now uses overflow-safe
   64-bit capacity arithmetic capped at `Array.MaxLength`, validates growth before mutating live
   bindings or undo state, translates allocation failures during machine growth to catchable

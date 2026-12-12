@@ -166,8 +166,8 @@ In both modes, a `-` name token before a numeric literal is a negative number ac
 comment and when quoted: `- 1`, `'-'1`, and `- /* c */ 1` are the integer −1. `StrictIso` reads two
 other spellings as the standard does where `Modern` reads them as SWI-Prolog does. An atom that is
 an operator has priority 1201 as an operand (6.3.1.3), so `X = -` and `- = -` are syntax errors in
-`StrictIso`, while `X = (-)`, `f(-)`, and `[:-, -]` read in both modes. A back quoted string is a
-token with no term, so `` `abc` `` is a syntax error in `StrictIso` and an atom in `Modern`. In both
+`StrictIso`, while `X = (-)`, `f(-)`, and `[:-, -]` read in both modes. Part 1 defines no token or term
+for a back quoted string, so `` `abc` `` is a syntax error in `StrictIso` and an atom in `Modern`. In both
 modes `+` is never part of a number (Corrigendum 2), so `+1` is `+(1)`; and `0` followed by a
 quote or a radix letter that begins no valid literal ends there, so `0''1` reads as `0 '' 1` and
 `0xor 2` as `0 xor 2`.
@@ -403,9 +403,10 @@ If an ordinary `Name/(Arity+2)` clause and `Name//Arity` grammar rule coexist, D
 their expanded clauses into one procedure in source order. Grammar-rule heads that are themselves
 grammar control constructs or that expand to a predefined procedure are rejected.
 
-`phrase/2` reports `type_error(list, Culprit)` when its sequence cannot be a terminal sequence.
-`phrase/3` selects the specification's implementation-defined unchecked option for its
-second and third arguments. A partial terminal list inside the grammar body raises
+Both `phrase/2` and `phrase/3` report `type_error(list, Culprit)` when the input cannot
+be a terminal sequence. The third argument has no separate list check. The grammar runs
+with a fresh remainder that is unified with this argument after success.
+A partial terminal list inside the grammar body raises
 `instantiation_error`; an improper terminal list raises `type_error(list, Culprit)`. An invalid
 semicontext is rejected during source preparation. Barred alternatives are recognized as part of a
 complete if-then-else body, including a body built at run time, rather than being split by the
