@@ -86,8 +86,8 @@ health_color(Health, Maximum, Style) :-
     ;   Style = life
     ).
 
-% Rows are at most 56 columns, inside a 60-column frame. Scenes show architecture
-% only: creatures and loose items are drawn from current game state separately.
+% Rows are at most 56 columns, inside a 60-column frame. The game selects
+% the room view and any live enemy portrait from the current state.
 scene(gloamwatch, [
     row(danger, '                                  *'),
     row(danger, '                              THE RED STAR'),
@@ -96,7 +96,7 @@ scene(gloamwatch, [
     row(stone, '           | o |____|         |_____| o |'),
     row(stone, '           |   :    :  ___    :     :   |'),
     row(stone, '       ____|___:____:_|   |___:_____:___|____'),
-    row(shadow, '   ~~~/              |___|                  /~~~'),
+    row(shadow, '   ~~~/               |___|                 /~~~'),
     row(ember, '                 G L O A M W A T C H')
 ]).
 
@@ -106,14 +106,14 @@ scene(village_square, [
     row(stone, '     ____/  \\____       ____/  \\____'),
     row(ember, '     | []    [] |       | []    [] |'),
     row(stone, '     |____[]____|   Y   |____[]____|'),
-    row(shadow, '                  _|_'),
+    row(shadow, '                   _|_'),
     row(stone, '     . . . . . THE DEAD ASH . . . . .'),
     row(stone, '             ____       ____')
 ]).
 
 scene(old_road, [
     row(danger, '                           *'),
-    row(life, '        /\\       /\\                      /\\'),
+    row(life, '        /\\       /\\                     /\\'),
     row(life, '       /**\\     /**\\      /\\           /**\\'),
     row(life, '      /****\\   /****\\    /**\\         /****\\'),
     row(stone, '        ||       ||     /  /            ||'),
@@ -125,17 +125,17 @@ scene(old_road, [
 scene(keep_gate, [
     row(stone, '      |_|_|_|                       |_|_|_|'),
     row(stone, '      |     |_______________________|     |'),
-    row(stone, '      |  o  |      GLOAMWATCH        |  o  |'),
-    row(stone, '      |     |     .----------.      |     |'),
-    row(life,  '      |     |     | | | | | |      |     |'),
-    row(life,  '      |     |     | | | | | |      |     |'),
-    row(stone, '   ___|_____|_____|_|_|_|_|_|______|_____|___')
+    row(stone, '      |  o  |      GLOAMWATCH       |  o  |'),
+    row(stone, '      |     |      .---------.      |     |'),
+    row(life,  '      |     |      | | | | | |      |     |'),
+    row(life,  '      |     |      | | | | | |      |     |'),
+    row(stone, '   ___|_____|______|_|_|_|_|_|______|_____|___')
 ]).
 
 scene(outer_courtyard, [
     row(stone, '       _____________      _____________'),
     row(stone, '      |  []   []   |______|   []   []  |'),
-    row(stone, '      |            /      \\           |'),
+    row(stone, '      |            /      \\            |'),
     row(shadow, '      |   (v)     |        |    (v)    |'),
     row(stone, '      |___/|\\_____|        |____/|\\____|'),
     row(life, '          ,,,     .  .  .     ,,,,'),
@@ -155,7 +155,7 @@ scene(gatehouse, [
 ]).
 
 scene(great_hall, [
-    row(stone, '      |\\                           /|'),
+    row(stone, '      |\\                          /|'),
     row(shadow, '      | |  /V\\             /V\\   | |'),
     row(shadow, '      | |  | |             | |   | |'),
     row(stone, '      | |__|_|_____________|_|___| |'),
@@ -172,23 +172,23 @@ scene(ruined_chapel, [
     row(stone, '           /\\                   /\\'),
     row(stone, '          |  |    _________    |  |'),
     row(stone, '          |  |   |_________|   |  |'),
-    row(stone, '          |__|     |   |      |__|'),
+    row(stone, '          |__|      |   |      |__|'),
     row(ember, '              CHAPEL OF THE FIRST SUN')
 ]).
 
 scene(old_armory, [
-    row(stone, '       __________________________________'),
-    row(stone, '      |   |   |   |       .--------.     |'),
-    row(stone, '      | --+-- + --+--     |        |     |'),
+    row(stone, '       _________________________________'),
+    row(stone, '      |   |   |   |      .--------.     |'),
+    row(stone, '      | --+-- + --+--    |        |     |'),
     row(stone, '      |   |   |   |      |        |     |'),
     row(stone, '      |   v   v   v       \\______/      |'),
     row(ember, '      |=================================|'),
-    row(shadow, '      |     empty hooks and fallen mail |'),
+    row(shadow, '      |       CREST OF THE WATCH        |'),
     row(stone, '      |_________________________________|')
 ]).
 
 scene(crypt_stair, [
-    row(shadow, '      | MORVANE  //////  ////// |'),
+    row(shadow, '      | MORVANE //////  ////// |'),
     row(stone, '      |________________        |'),
     row(stone, '                       |___    |'),
     row(stone, '                           |___|'),
@@ -290,7 +290,7 @@ scene(herb_garden, [
     row(stone, '       |   |____|   |____|   |____|   |'),
     row(life, '          .*.      .*.      .*.      .*.'),
     row(life, '         --|--    --|--    --|--    --|--'),
-    row(stone, '       ____|_______|_______|_______|____'),
+    row(stone, '       ____|________|________|________|____'),
     row(magic, '                  THE MOONLEAF GARDEN')
 ]).
 
@@ -307,7 +307,7 @@ scene(well_house, [
 scene(prison, [
     row(stone, '        | | | | | | | | | | | | | | |'),
     row(stone, '        | | | | | | | | | | | | | | |'),
-    row(shadow, '        |  //// //// //// ////       |'),
+    row(shadow, '        |  //// //// //// ////      |'),
     row(shadow, '        |                           |'),
     row(stone, '        |___________    ____________|'),
     row(stone, '                    |  |'),
@@ -335,27 +335,20 @@ scene(bell_tower, [
     row(stone, '        |___________________________|')
 ]).
 
-scene(scriptorium, [
-    row(magic, '          *       .        *        .'),
-    row(stone, '       .--------.  .--------.  .--------.'),
-    row(ember, '       | STAR  /   | CROWN /   | WOLF  /'),
-    row(stone, '       |______/    |______/    |______/'),
-    row(stone, '             |          |          |'),
-    row(ember, '          ___|__________|__________|___'),
-    row(stone, '         /   the black rune codex      /|'),
-    row(shadow, '        /_____________________________/ |'),
-    row(stone, '        |_____________________________|/')
-]).
+scene(scriptorium, Rows) :-
+    scriptorium('         /   the black rune codex      /|', Rows).
+scene(empty_lectern, Rows) :-
+    scriptorium('         /                             /|', Rows).
 
 scene(observatory, [
     row(danger, '                         * RED STAR'),
     row(stone, '                      .  |  .'),
     row(ember, '                  .-----( )-----.'),
     row(stone, '                 /   ___/ \\___   \\'),
-    row(stone, '                /___/           \\___\\'),
-    row(ember, '                    \\  [o] [o]  /'),
-    row(stone, '                     \\____|____/'),
-    row(stone, '                          |'),
+    row(stone, '                /__/           \\__\\'),
+    row(ember, '                   \\  [o] [o]  /'),
+    row(stone, '                    \\____|____/'),
+    row(stone, '                         |'),
     row(magic, '               LYRA''S STARLESS OBSERVATORY')
 ]).
 
@@ -369,4 +362,16 @@ scene(sunken_crypt, [
     row(ember, '                 /  []    \\__'),
     row(stone, '                /___/\\_______\\'),
     row(magic, '      ~~~~ ~~~~  THE SUNKEN CRYPT  ~~~~ ~~~~')
+]).
+
+scriptorium(Lectern, [
+    row(magic, '          *       .        *        .'),
+    row(stone, '       .--------.  .--------.  .--------.'),
+    row(ember, '       | STAR  /   | CROWN /   | WOLF  /'),
+    row(stone, '       |______/    |______/    |______/'),
+    row(stone, '             |          |          |'),
+    row(ember, '          ___|__________|__________|___'),
+    row(stone, Lectern),
+    row(shadow, '        /_____________________________/ |'),
+    row(stone, '        |_____________________________|/')
 ]).

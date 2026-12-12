@@ -82,21 +82,21 @@ room_description(keep_gate,
 room_description(outer_courtyard,
     'Broken gargoyles stare into a weed-choked court. The keep doors yawn north; a fallen gatehouse leans to the east.').
 room_description(gatehouse,
-    'Splintered bunks and rusted spearheads litter the gatehouse. A brass lantern glows beneath a stolen heap of blankets.').
+    'Splintered bunks and rusted spearheads litter the gatehouse. A heap of stolen blankets lies in one corner.').
 room_description(great_hall,
     'Tattered banners hang above a long stone table. The chapel lies east, the armory west, the archive north, and cold air rises from stairs below.').
 room_description(ruined_chapel,
-    'Dawn is painted on the cracked apse, though no sunlight reaches it. A silver medallion rests upon the altar.').
+    'Dawn is painted on the cracked apse above the altar, though no sunlight reaches it.').
 room_description(old_armory,
-    'Weapon racks sag beneath centuries of dust. One sword and one shield remain bright, watched by an armored corpse.').
+    'The crest of the watch is carved into the wall. Beneath it, weapon racks sag under centuries of dust.').
 room_description(crypt_stair,
     'Your lantern reveals steps carved through the roots of the hill. Old names cover the walls, each scratched out except one: Morvane.').
 room_description(ossuary,
     'Skulls fill alcoves from floor to ceiling. A door of red stone waits to the north, and dark water glimmers to the east.').
 room_description(flooded_vault,
-    'Knee-deep water hides the vault floor. A sealed crystal flask floats inside an open coffer. A mosaic stair descends into a sunless crypt.').
+    'Knee-deep water laps at an open coffer. A mosaic stair descends into a sunless crypt.').
 room_description(inner_sanctum,
-    'Embers orbit a basalt throne. Lord Morvane stands before it, neither living nor dead, with Greymere''s stolen crown burning above his hand.').
+    'Embers orbit a basalt throne.').
 
 room_description(herb_garden,
     'Pale moonleaf grows behind a broken wall. Herbalist Mara in the village knows its healing properties.').
@@ -105,15 +105,15 @@ room_description(well_house,
 room_description(prison,
     'A narrow cell lies beneath the well. A torn blanket and tally marks tell of a long captivity.').
 room_description(archive,
-    'A watch oath lies on a lectern. A mural shows the bell ritual: birth at DAWN, death at DUSK, rebirth at NOON. Stairs climb to the bells; a scriptorium lies east.').
+    'Above the lectern a mural shows the bell ritual: birth at DAWN, death at DUSK, rebirth at NOON. Stairs climb to the bells; a scriptorium lies east.').
 room_description(bell_tower,
     'Three bells hang above the valley: dawn, noon, and dusk. Ring them in the order of the life painted in the archive to break the sun seal.').
 room_description(scriptorium,
-    'Copper star charts cover the walls. A black rune codex rests on a lectern, and ashes glitter between the floor tiles. A narrow stair climbs to the observatory.').
+    'Copper star charts cover the walls. Ashes glitter between the floor tiles. A narrow stair climbs to the observatory.').
 room_description(observatory,
-    'A great brass telescope points into a roof open to the red star. Three empty sockets surround its lens mount, and the ghost of Astronomer Lyra studies the heavens.').
+    'A great brass telescope points through the open roof at the red star. The ghost of Astronomer Lyra studies the heavens.').
 room_description(sunken_crypt,
-    'The medallion reveals a chamber below the flood. Broken funerary masks gleam under the water, and something angular lies inside a collapsed stone hand.').
+    'Broken funerary masks gleam under the water beside a collapsed stone hand.').
 
 % Each passage is stated once. exit/3 reasons out the reverse direction.
 passage(village_square, north, old_road).
@@ -272,7 +272,7 @@ look :-
     room_title(Room, Title),
     nl,
     styled(title, '--- ~w ---~n', [Title]),
-    artwork(Room),
+    room_artwork(Room),
     room_description(Room, Description),
     writeln(Description),
     show_landmarks(Room),
@@ -280,6 +280,13 @@ look :-
     show_items(Room),
     show_exits(Room),
     show_health.
+
+room_artwork(scriptorium) :-
+    \+ at(rune_codex, scriptorium),
+    !,
+    artwork(empty_lectern).
+room_artwork(Room) :-
+    artwork(Room).
 
 show_enemy(Room) :-
     (   enemy_here(Room, Enemy)
@@ -572,6 +579,11 @@ talk(Person) :-
     format('There is no ~w here to answer you.~n', [Person]).
 
 speak_with_astronomer :-
+    flag(prism_attuned),
+    flag(ember_recipe),
+    !,
+    writeln('Lyra smiles. "The telescope is aligned. Even here I can see the first light of dawn."').
+speak_with_astronomer :-
     flag(ember_recipe),
     !,
     writeln('Lyra says, "My lens lies below the flooded vault. The medallion will reveal the stair; search the stone hand."'),
@@ -579,7 +591,7 @@ speak_with_astronomer :-
 speak_with_astronomer :-
     remember_flag(ember_recipe),
     writeln('The ghost studies you. "I am Lyra. I hid my star_lens below the flooded vault before Morvane came."'),
-    writeln('"Take my codex from the scriptorium. Its grammar turns runes into words, and its three signs align this telescope."'),
+    writeln('"My codex turns runes into words. Its three signs align this telescope."'),
     writeln('"I can also teach you ember_draught: brew ember_dust with spring_water to restore ten health."').
 
 speak_with_reeve :-
@@ -820,6 +832,26 @@ remember_visit(Room) :-
 show_landmarks(village_square) :-
     !,
     writeln('You can talk to the reeve or the herbalist, and rest here.').
+show_landmarks(gatehouse) :-
+    at(lantern, gatehouse),
+    !,
+    writeln('A brass lantern glows beneath the blankets.').
+show_landmarks(ruined_chapel) :-
+    at(sun_medallion, ruined_chapel),
+    !,
+    writeln('A silver medallion rests upon the altar.').
+show_landmarks(old_armory) :-
+    alive(oathless_knight),
+    !,
+    writeln('An armored corpse stands watch over the racks.').
+show_landmarks(archive) :-
+    at(watch_oath, archive),
+    !,
+    writeln('A watch oath lies on the lectern.').
+show_landmarks(flooded_vault) :-
+    at(healing_draught, flooded_vault),
+    !,
+    writeln('A sealed crystal flask floats inside the coffer.').
 show_landmarks(well_house) :-
     \+ flag(bellkeeper_rescued),
     !,
@@ -836,23 +868,34 @@ show_landmarks(bell_tower) :-
     !,
     writeln('The bells shine with sunlight. The sun seal is broken.').
 show_landmarks(inner_sanctum) :-
-    enemy_ready(morvane),
+    alive(morvane),
     !,
-    writeln('Cinders gather around Morvane. His next attack is charged: guard!').
+    writeln('Lord Morvane stands before it, neither living nor dead, with Greymere''s stolen crown burning above his hand.'),
+    (   enemy_ready(morvane)
+    ->  writeln('Cinders gather around Morvane. His next attack is charged: guard!')
+    ;   true
+    ).
 show_landmarks(scriptorium) :-
     !,
-    writeln('Take the rune codex and search the floor before climbing to Lyra''s observatory.').
+    (   at(rune_codex, scriptorium)
+    ->  writeln('Take the rune codex from the lectern to read Lyra''s signs.')
+    ;   true
+    ),
+    (   flag(searched(scriptorium))
+    ->  true
+    ;   writeln('Search the floor before climbing to Lyra''s observatory.')
+    ).
 show_landmarks(observatory) :-
     flag(prism_attuned),
     !,
-    writeln('The dawn prism shines inside the telescope. Lyra''s work is complete.').
+    writeln('A ray of dawn shines through the aligned telescope. Lyra''s work is complete.').
 show_landmarks(observatory) :-
     !,
     writeln('Talk to the astronomer. Bring the star lens, then attune the three signs from the codex.').
 show_landmarks(sunken_crypt) :-
     \+ flag(searched(sunken_crypt)),
     !,
-    writeln('The collapsed stone hand may be worth a search.').
+    writeln('Something angular glints between the stone fingers. The collapsed stone hand may be worth a search.').
 show_landmarks(_).
 
 rescue_bellkeeper :-

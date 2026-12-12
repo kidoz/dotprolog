@@ -70,6 +70,37 @@ public sealed partial class GreymereAdventureTests
     }
 
     [Fact]
+    public void GateTowersAndGardenStemsStayAlignedInsideTheirFrames()
+    {
+        var output = Play("graphics(ascii).\ngo(north).\ngo(east).\ngo(west).\ngo(north).\nquit.\n").Output;
+
+        string[] Rows(string title)
+        {
+            var start = output.IndexOf($"--- {title} ---", StringComparison.Ordinal);
+            return output[start..].Split('\n').Skip(2).TakeWhile(line => line.StartsWith('|')).ToArray();
+        }
+
+        var gate = Rows("Gate of Gloamwatch Keep");
+        Assert.Equal(7, gate.Length);
+        foreach (var row in gate)
+        {
+            // The frame and its inner margin precede the drawing.
+            foreach (var column in new[] { 7, 13, 37, 43 })
+            {
+                Assert.Equal('|', row[column + 1]);
+            }
+        }
+        var garden = Rows("The Moonleaf Garden");
+        Assert.Equal(7, garden.Length);
+        foreach (var column in new[] { 12, 21, 30, 39 })
+        {
+            Assert.Equal('*', garden[3][column + 1]);
+            Assert.Equal('|', garden[4][column + 1]);
+            Assert.Equal('|', garden[5][column + 1]);
+        }
+    }
+
+    [Fact]
     public void DefaultAndDisabledOutputContainNoTerminalControls()
     {
         var plain = Play("status.\nquit.\n").Output;
@@ -146,6 +177,62 @@ public sealed partial class GreymereAdventureTests
         Assert.DoesNotContain("MIRE GOBLIN", afterDefeat, StringComparison.Ordinal);
         Assert.DoesNotContain("DANGER:", afterDefeat, StringComparison.Ordinal);
         Assert.Contains("HP [############--] 12/14", afterDefeat, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("off")]
+    [InlineData("ascii")]
+    [InlineData("on")]
+    public void ScriptoriumTracksTheCodexAndFloorSearchIndependently(string mode)
+    {
+        const string visit =
+            ReachCourtyard
+            + "go(north).\ngo(north).\ngo(east).\ntake(rune_codex).\nlook.\nsearch.\ndrop(rune_codex).\nlook.\nquit.\n";
+        var output = StripColors(Play($"graphics({mode}).\n" + visit).Output);
+        var views = output.Split("--- The Star Scriptorium ---", StringSplitOptions.None);
+        Assert.Equal(4, views.Length);
+        foreach (var view in new[] { views[1], views[3] })
+        {
+            Assert.Contains("Take the rune codex", view, StringComparison.Ordinal);
+            Assert.Equal(mode != "off", view.Contains("the black rune codex", StringComparison.Ordinal));
+        }
+        var emptyLectern = views[2][..views[2].IndexOf("Exits:", StringComparison.Ordinal)];
+        Assert.DoesNotContain("rune codex", emptyLectern, StringComparison.Ordinal);
+        Assert.Contains("Search the floor", emptyLectern, StringComparison.Ordinal);
+        Assert.Equal(mode != "off", emptyLectern.Contains("| STAR  /", StringComparison.Ordinal));
+        Assert.DoesNotContain("Search the floor", views[3], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("winning_path.txt")]
+    [InlineData("mercy_path.txt")]
+    public void LookReflectsItemPickupsAndDefeatedEnemies(string filename)
+    {
+        var commands = string.Join("\nlook.\n", File.ReadLines(SamplePath(filename))) + "\n";
+        var output = Play("graphics(ascii).\n" + commands).Output;
+        Assert.EndsWith("*** YOU ARE VICTORIOUS ***\n", output);
+
+        void CheckRemoval(string action, string detail)
+        {
+            var parts = output.Split(action, StringSplitOptions.None);
+            Assert.Equal(2, parts.Length);
+            Assert.Contains(detail, parts[0], StringComparison.Ordinal);
+            Assert.DoesNotContain(detail, parts[1], StringComparison.Ordinal);
+        }
+
+        CheckRemoval("You take the brass lantern", "A brass lantern glows");
+        CheckRemoval("You take the sun medallion", "A silver medallion rests");
+        CheckRemoval("the wraith is gone", "Lord Morvane stands");
+        if (filename == "mercy_path.txt")
+        {
+            CheckRemoval("You take the oath of the watch", "A watch oath lies");
+            CheckRemoval("His spirit passes", "An armored corpse");
+        }
+        else
+        {
+            CheckRemoval("You take the healing draught", "A sealed crystal flask");
+            CheckRemoval("The empty armor falls", "An armored corpse");
+        }
     }
 
     [Fact]
@@ -341,7 +428,7 @@ public sealed partial class GreymereAdventureTests
             "go(down).\ngo(west).\ngo(south).\ngo(down).\ngo(down).\ngo(east).\ngo(down).\nsearch.\nsearch.\ntake(star_lens).\ntake(ember_dust).\n";
         const string returnToObservatory = "go(up).\ngo(west).\ngo(up).\ngo(up).\ngo(north).\ngo(east).\ngo(up).\n";
         const string finishQuest =
-            "attune(star).\nattune([wolf,crown,star]).\nattune([star,crown,wolf]).\nbrew(ember_draught).\nuse(ember_draught).\nroute_to(sunken_crypt).\njournal.\n";
+            "attune(star).\nattune([wolf,crown,star]).\nattune([star,crown,wolf]).\nlook.\ntalk(astronomer).\nbrew(ember_draught).\nuse(ember_draught).\nroute_to(sunken_crypt).\njournal.\n";
 
         (var engine, var output) = Play(
             "graphics(ascii).\n" + reachArchive + learnRunes + recoverLens + returnToObservatory + finishQuest
@@ -367,6 +454,9 @@ public sealed partial class GreymereAdventureTests
         Assert.Contains("already searched", output, StringComparison.Ordinal);
         Assert.Contains("Name all three signs in a list", output, StringComparison.Ordinal);
         Assert.Contains("lenses grind", output, StringComparison.Ordinal);
+        Assert.Contains("aligned telescope", output, StringComparison.Ordinal);
+        Assert.Contains("The telescope is aligned", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("prism shines inside", output, StringComparison.Ordinal);
         Assert.Contains("health rises from 12 to 14", output, StringComparison.Ordinal);
         Assert.Contains("down -> The Sunken Crypt", output, StringComparison.Ordinal);
         Assert.Contains("[done] Lyra's telescope", output, StringComparison.Ordinal);
