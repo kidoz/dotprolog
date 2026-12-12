@@ -6,6 +6,9 @@ namespace DotProlog.Compiler;
 /// <summary>Reports literal numbers used as goals or closures without predicting reachability.</summary>
 internal static class PrologNumericGoalLinter
 {
+    // The resolver handles ^/2 separately from the module table's meta-predicate templates.
+    private static readonly int[] CaretGoalPositions = [ModuleTable.OrdinaryArgument, 0];
+
     internal static void Analyze(
         PrologLintProgramModel model,
         List<Diagnostic> diagnostics,
@@ -136,6 +139,7 @@ internal static class PrologNumericGoalLinter
             call.Name
             is not (
                 "call"
+                or "^"
                 or "phrase"
                 or "once"
                 or "ignore"
@@ -173,9 +177,12 @@ internal static class PrologNumericGoalLinter
             return null;
         }
 
-        return model.Resolve(module, predicate).IsBuiltin && !model.CouldOverridePredefinedCall(module, predicate)
-            ? model.Modules.MetaArgumentsOf(predicate)
-            : null;
+        if (!model.Resolve(module, predicate).IsBuiltin || model.CouldOverridePredefinedCall(module, predicate))
+        {
+            return null;
+        }
+
+        return predicate is { Name: "^", Arity: 2 } ? CaretGoalPositions : model.Modules.MetaArgumentsOf(predicate);
     }
 
     private static bool IsNumber(SyntaxTerm term) => term is IntegerTerm or BigIntegerTerm or FloatTerm or RationalTerm;

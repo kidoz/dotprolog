@@ -294,6 +294,54 @@ public sealed class PrologNumericGoalLinterTests
     }
 
     [Fact]
+    public void BothApisDistinguishPredefinedCaretCallsFromExistentialQualifiers()
+    {
+        const string text = """
+            p :- 1^2, call(3)^4^once(5).
+            q :- findall(6, 7^8, _), bagof(9, 10^11, _), setof(12, 13^14, _).
+            r :- aggregate(count, 15^16, _), aggregate_all(count, 17^18, _).
+            s :- bagof(19, (true, 20^21), _).
+            t :- call(22^23), 24^(fail, -25.5).
+            g --> {26^27}, [28].
+
+            """;
+
+        AssertNumericGoalsByMode(text, ["2", "5", "8", "11", "14", "16", "18", "21", "23", "-25.5", "27"], ["11", "14"]);
+    }
+
+    [Fact]
+    public void CaretSkipsArithmeticDataAndNonterminals()
+    {
+        var source = Load(
+            """
+            p(X) :- X is 2^3, 4^5 =:= 6, write(7^8), call(9^10, extra).
+            q(G) :- call(11)^G, 12^write(13), 14^(m:15), m:(16^17).
+            r :- '^'(18), '^'(19, 20, 21), phrase((22^23), []).
+            g --> (24^25).
+            """
+        );
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source], Enabled), IsNumericGoal);
+    }
+
+    [Theory]
+    [InlineData("'^'(_, _).")]
+    [InlineData(":- dynamic((^)/2).")]
+    [InlineData(":- use_module('missing.pl', [(^)/2]).")]
+    public void ReplacingCaretLeavesLeadingExistentialQualifiersIntact(string declaration)
+    {
+        var text =
+            declaration
+            + """
+
+                p :- 1^2, call(3^4), findall(5, 6^7, _), bagof(8, 9^10, _).
+                q :- setof(11, 12^13, _), aggregate(count, 14^15, _), aggregate_all(count, 16^17, _).
+                """;
+
+        Assert.Equal(["10", "13", "15"], Literals(text, PrologLinter.AnalyzeProgram([Load(text)], Enabled)));
+    }
+
+    [Fact]
     public void OnlyPredefinedCollectorsGiveCaretsExistentialMeaning()
     {
         const string text = """
