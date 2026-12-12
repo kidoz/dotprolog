@@ -2,15 +2,15 @@
 
 This ledger maps the normative areas of ISO/IEC 13211-2:2000 and ISO/IEC TS 13211-3:2025 to
 executable DotProlog evidence. It records clause identifiers and implementation behavior without
-reproducing the licensed publications. Support is partial; focused tests are evidence for the
-listed behavior, not a declaration of complete conformance to either publication.
+reproducing the licensed publications. Support is partial. Each test covers the behavior identified below.
 
-Evidence codes are:
+The ledger uses the following evidence codes.
 
 - **M** — focused managed tests in `ModuleTests`
 - **G** — focused grammar tests in `GrammarTests`
 - **C** — generated-C# installation and execution
 - **A** — published NativeAOT execution
+- **I** — selected [independent comparisons](#independent-comparisons) within the listed area
 - **P** — documentation in the [runtime configuration and implementation characteristics reference](iso-processor-characteristics.md)
 
 `P` identifies supporting documentation, not an executable test or permission to choose a different
@@ -25,10 +25,10 @@ required ISO behavior. Known deviations are recorded in the [conformance tracker
 | 5.1, 6.2.3–6.2.5 module text | Interfaces and multiple bodies are bracketed, paired, ordered per module, non-contiguous, and nestable only through `user` | M/C/A |
 | 5.2.1 module syntax | `:/2` is predefined at priority 600 and module-local operator tables govern reading and writing | M/P |
 | 6.2.4 interface directives | `export/1`, `reexport/1,2`, `metapredicate/1`, `op/3`, `char_conversion/2`, and `set_prolog_flag/2` prepare body state without changing subsequent interface parsing; direct exports require local definitions rather than imports | M/C/A |
-| 6.2.5 body directives | `import/1,2` implement whole and selective import; body reader state accumulates across bodies | M/C |
+| 6.2.5 body directives | `import/1,2` implement whole and selective import; body reader state accumulates across bodies | M/C/I |
 | 6.2.6 clauses | Heads belong to their body module; imported definitions and predefined heads are rejected | M |
 | 6.3 visible database | Local definitions, imports, and transitive re-exports resolve without ambiguous visible predicates; encoded procedure keys do not collide with colon-bearing user atoms | M/C |
-| 6.4 calling context | Static and runtime qualification propagates through meta-arguments and control constructs | M/C/A |
+| 6.4 calling context | Static and runtime qualification propagates through meta-arguments and control constructs | M/C/A/I |
 | 6.4.2 context-sensitive built-ins | Operators, conversion, flags, term input/output, reflection, and database operations use module state | M/C/A |
 | 6.5 term/clause conversion | Static and dynamic module clauses retain inspectable terms with shared variables and source-level bodies | M/C |
 | 6.6–6.7 execution | Qualified calls select the qualifying module; missing modules and procedures carry qualified ISO errors | M/A |
@@ -50,15 +50,15 @@ modification (CHG-07); StrictIso has no alias and therefore preserves the Part 2
 | Area | Implemented behavior | Evidence |
 |---|---|---|
 | 7.4.2, 7.13.3 indicators | `dynamic/1`, `multifile/1`, and `discontiguous/1` accept `Name//Arity` | G/C |
-| 7.4.4 restrictions | Grammar heads cannot be grammar controls or expand over predefined procedures | G |
+| 7.4.4 restrictions | Grammar heads cannot be grammar controls or expand over predefined procedures | G/I |
 | 7.5.1 coexistence choice | Ordinary `Name/(Arity+2)` clauses and `Name//Arity` rules combine in source order | G/P |
-| 7.13.1–7.13.2 rules and semicontexts | Ordinary rules, terminal sequences, empty bodies, pushback, and look-ahead translate at preparation time | G/C |
+| 7.13.1–7.13.2 rules and semicontexts | Ordinary rules, terminal sequences, empty bodies, pushback, and look-ahead translate at preparation time | G/C/I |
 | 7.13.4 missing nonterminal | The processor uses the Part 1 `existence_error(procedure, Name/Arity)` representation | G/P |
 | 7.13.5 logical expansion | Static, asserted, and runtime-built grammar bodies defer nested variables until execution; conditional recognition leaves variable alternatives unbound | G/C/A |
-| 7.14.1–7.14.10 required controls | Empty and non-empty terminals, conjunction, alternatives, if-then-else, braces, `call//1`, `phrase//1`, and cut are implemented. Expansion preserves the calling module for goals and nonterminals (GAP-74) | G/C/A |
+| 7.14.1–7.14.10 required controls | Empty and non-empty terminals, conjunction, alternatives, if-then-else, braces, `call//1`, `phrase//1`, and cut are implemented. Expansion preserves the calling module for goals and nonterminals (GAP-74) | G/C/A/I |
 | 7.14.11–7.14.12 optional controls | `\+//1` and standalone `->//2` are present. Negation defers the nested grammar until execution (GAP-75) | G/P |
-| 8.18.1 `phrase/2,3` | Parsing/generation, re-execution, runtime expansion, error priority, and third-argument steadfastness are covered | G/C/A |
-| 8.18.1.3 errors | Tests cover variables, non-callable bodies and malformed lists in both forms (GAP-63, GAP-75) | G |
+| 8.18.1 `phrase/2,3` | Parsing/generation, re-execution, runtime expansion, error priority, and third-argument steadfastness are covered | G/C/A/I |
+| 8.18.1.3 errors | Tests cover variables, non-callable bodies and malformed lists in both forms (GAP-63, GAP-75) | G/I |
 
 DotProlog checks the input sequence in both forms. The third argument of `phrase/3`
 is unified with the remainder after the body succeeds, without a separate list check.
@@ -71,9 +71,72 @@ interface-reader and runtime grammar defects found in the local PDFs and their r
 The shared 125-case fixture includes 22 grammar cases, with complete solution sequences and
 unreachable-variable branches checked through generated and consulted execution.
 
+## Independent comparisons
+
+The Release run on macOS arm64 on 2026-12-12 compared 117 selected declarations from
+two upstream projects. **101 matched, 10 differed and 6 were excluded.** Count each
+declaration once. Both managed paths agreed on all 52 runtime cases. Another 59 cases
+only test whether the compiler accepts a grammar rule.
+
+| Area | Matched upstream | Different | Excluded |
+|---|---:|---:|---:|
+| Part 2 imports, metapredicates and qualified control | 8 | 1 | 4 |
+| Part 3 grammar preparation | 57 | 2 | 0 |
+| Part 3 runtime | 36 | 7 | 2 |
+
+The runner checks the SHA-256 of each file before reading any examples. The pinned sources are
+Paulo Moura's Logtalk 3.101.0 [imports](https://github.com/LogtalkDotOrg/logtalk3/blob/11dfd24eb6673250be996012489e65c0f9370a7c/tests/logtalk/directives/use_module_2/tests.lgt),
+[grammar translation](https://github.com/LogtalkDotOrg/logtalk3/blob/11dfd24eb6673250be996012489e65c0f9370a7c/tests/logtalk/dcgs/tests.lgt)
+and [phrase methods](https://github.com/LogtalkDotOrg/logtalk3/blob/11dfd24eb6673250be996012489e65c0f9370a7c/tests/logtalk/methods/phrase_2_3/tests.lgt),
+Jan Wielemaker's SWI-Prolog [metapredicate](https://github.com/SWI-Prolog/swipl-devel/blob/04a900ba3785a706092703f3572ebee53b064cae/tests/core_lang/test_meta_predicate.pl#L107-L125)
+and [module control](https://github.com/SWI-Prolog/swipl-devel/blob/04a900ba3785a706092703f3572ebee53b064cae/tests/db/test_module.pl#L84-L85)
+tests, and Ulrich Neumerkel's [grammar tests](https://github.com/SWI-Prolog/swipl-devel/blob/04a900ba3785a706092703f3572ebee53b064cae/tests/core_lang/test_dcg.pl).
+The files stay upstream under their respective licenses. The runner downloads them at test time.
+
+The adapter reads all 92 declarations from the three Logtalk test files and 25 selected
+SWI-Prolog declarations. It translates module scaffolding to ISO interfaces and bodies,
+removes Logtalk object dispatch, and checks the original outcomes. Four import aliases or
+argument templates and two object privacy checks have no direct counterpart here.
+For Logtalk's `expand_term/2` cases the adapter submits the enclosed rule for preparation.
+These cases check acceptance or rejection only. Runtime tests include cuts, exceptions,
+steadfastness and ordered solutions with pushback. The bounded SWI-Prolog generator uses
+local definitions of `between/3` and `length/2` for its input modes.
+
+### Differences from upstream
+
+Each row names the upstream assertion and the behavior observed in StrictIso. The gate
+checks the recorded behavior separately and flags changes for review. These comparisons
+do not establish a defect count or certify all requirements of either publication.
+
+| Upstream case | Observed behavior and basis for review |
+|---|---|
+| SWI `qualify` at line 118 | SWI returns the innermost qualification. DotProlog preserves both qualifiers on the meta-argument as data. Part 2 6.1.1 and 6.4.3 distinguish lookup and qualification of unqualified arguments. |
+| Logtalk `dcgs_graphic_02` | Logtalk accepts the rule. Part 3 7.4.4 prevents its expansion over the predefined `=/2` in StrictIso. |
+| Logtalk `dcgs_bypass_02` | Logtalk rejects a numeric braced goal during expansion. DotProlog prepares the rule and defers the non-callable goal error to execution. See 7.13.5 and 7.14.7. |
+| Logtalk `phrase_3_06` through `phrase_3_09` | Logtalk identifies the number inside braces. DotProlog reports the expanded goal as the culprit under 8.18.1.3 e. |
+| Logtalk `phrase_3_11` and `phrase_3_13` | Logtalk validates the remainder first. DotProlog omits the optional check in 8.18.1.3 h and reports the missing nonterminal. |
+| Logtalk `phrase_3_15` | Logtalk accepts empty braces as an empty sequence. Under 7.13.2 and 7.14.7, StrictIso treats the zero-argument atom as a nonterminal and reports missing `{}/2`. |
+
+### Reproduce the comparison
+
+Run from the repository root with network access. The report lists each identifier,
+execution path, status, difference or exclusion, and unexpected failure.
+
+```sh
+DOTPROLOG_RUN_EXTERNAL_CONFORMANCE_TESTS=1 \
+DOTPROLOG_PARTS_REPORT_PATH="$PWD/artifacts/iso-parts2-3.json" \
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-method '*IndependentModuleAndGrammarExamples'
+```
+
+The independent comparison covers StrictIso with `double_quotes=codes` on consulted
+bytecode and managed direct IL. The ISO interface syntax itself, re-exports, reflection,
+database modification, generated C# and NativeAOT still rely on repository tests here.
+The separate [Part 1 inventory](iso-part1-conformance.md) is unchanged.
+
 ## Continuing gate
 
 A release must keep the focused module and grammar suites green in both Modern and StrictIso,
 preserve module metadata in generated C#, and execute the strict generated/consulted scenario in a
-warning-free NativeAOT publication. The independent Logtalk corpus remains Part 1 evidence and is
-not represented here as independent Part 2 or Part 3 certification.
+warning-free NativeAOT publication. Ubuntu CI also runs the pinned comparisons and records
+the results in `iso-parts2-3.json`.

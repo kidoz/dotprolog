@@ -38,8 +38,9 @@ The [managed direct IL and consulted runners](docs/reference/iso-part1-conforman
 and the standalone consulted NativeAOT runner report individual results and counts for passed, failed, audit-only,
 unsupported, disabled, and non-applicable declarations. The generated matrices report aggregate
 execution results. Opt-in gates and their results must be checked for the exact build being assessed.
-Parts 2 and 3 have focused managed, generated-C#, and NativeAOT tests rather than complete
-independent-corpus coverage.
+Parts 2 and 3 have focused managed, generated-C#, and NativeAOT tests.
+[Independent comparisons](docs/reference/iso-parts2-3-conformance.md#independent-comparisons)
+cover selected module and grammar behavior with 101 matches, 10 differences and 6 exclusions.
 
 The repository also carries conformance cases encoded from ISO/IEC 13211-1 and its published
 corrigenda. The 604 cases run in StrictIso with an explicit `double_quotes=codes` override.
@@ -332,8 +333,8 @@ samples and exercise NativeAOT.
 | Feature | Current state |
 |---|---|
 | Part 1 core | Partial support; traceability and 762 executable independent cases plus one audit-only declaration |
-| Part 2 modules | Licensed traceability; interface/body preparation, visibility, reflection, database, generated-code, and NativeAOT tests |
-| Part 3 grammars | Licensed traceability; static/runtime expansion, controls, steadfastness, errors, generated-code, and NativeAOT tests |
+| Part 2 modules | Partial support with independent checks of imports, meta-arguments and qualified control plus repository tests of preparation, visibility, reflection and database operations |
+| Part 3 grammars | Partial support with independent checks of rule preparation, controls, pushback, steadfastness and errors |
 
 ## Non-ISO features absent deliberately
 

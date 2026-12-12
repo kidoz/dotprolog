@@ -908,6 +908,10 @@ The subsequent [managed direct IL run](iso-part1-conformance.md#managed-direct-i
 passed the same 762 cases across 99 source groups on macOS arm64. The Release reports
 matched consulted bytecode for all 802 declarations, including exclusions.
 
+The [Part 2 and Part 3 comparisons](iso-parts2-3-conformance.md#independent-comparisons)
+cover a separate selection of 117 upstream cases. Both managed paths agreed on 52 runtime
+cases. The remaining selection comprises 59 grammar preparation cases and six exclusions.
+
 ## Recheck evidence
 
 The repository probe
