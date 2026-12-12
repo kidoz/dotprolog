@@ -127,6 +127,90 @@ public sealed class IsoRecheckTests
         );
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void NestedQualificationPreservesTheMetaArgumentAndSelectsTheInnerModule(PrologLanguageMode mode)
+    {
+        Run(
+            mode,
+            """
+            :- module(inner).
+            :- export(tag/1).
+            :- end_module(inner).
+            :- module(outer).
+            :- export(tag/1).
+            :- metapredicate(inspect(:,*)).
+            :- end_module(outer).
+            :- body(inner).
+            tag(inner).
+            :- end_body(inner).
+            :- body(outer).
+            tag(outer).
+            inspect(Goal, Goal) :- call(Goal).
+            :- end_body(outer).
+            check :-
+                outer:inspect(outer:inner:tag(X), Seen),
+                X == inner, Seen == outer:inner:tag(inner),
+                Goal = outer:inner:tag(Y), call(outer:inspect(Goal, Again)),
+                Y == inner, Again == outer:inner:tag(inner).
+            """
+        );
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void EmptyBracesCanNameAUserGrammarRule(PrologLanguageMode mode)
+    {
+        Run(
+            mode,
+            """
+            {} --> [mark].
+            consume --> {}.
+            check :-
+                phrase({}, [mark,tail], [tail]), \+ phrase({}, []),
+                phrase(consume, [mark]), \+ phrase(consume, []).
+            """
+        );
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void PhraseDistinguishesFailedExpansionFromAnInvalidExpandedGoal(PrologLanguageMode mode)
+    {
+        Run(
+            mode,
+            """
+            check :-
+                catch((phrase(({write(unexpected)}, 17), [], []), fail),
+                      error(type_error(callable, Bare), _), true),
+                Bare == 17,
+                catch((phrase(({write(unexpected)}, {17}), [], []), fail),
+                      error(type_error(callable, Expanded), _), true),
+                nonvar(Expanded), Expanded = ((write(unexpected), []=Mid), 17, Next=Rest),
+                var(Mid), Mid == Next, var(Rest), Mid \== Rest.
+            """
+        );
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void PhraseUnifiesTheRemainderOnlyAfterTheGrammarSucceeds(PrologLanguageMode mode)
+    {
+        Run(
+            mode,
+            """
+            check :-
+                \+ phrase([], [], bad),
+                phrase([], [token|Tail], [token|end]), Tail == end,
+                catch((phrase({throw(entered)}, [], bad), fail), entered, true).
+            """
+        );
+    }
+
     private static void Run(PrologLanguageMode mode, string source)
     {
         using var output = new StringWriter();
