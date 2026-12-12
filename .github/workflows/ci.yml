@@ -129,7 +129,7 @@ jobs:
 
       # Check both managed execution paths against the pinned declarations, including
       # skipped and audit-only cases in each report.
-      - name: Run independent ISO cases on consulted bytecode and direct IL
+      - name: Check independent ISO cases and module and grammar examples
         if: matrix.os == 'ubuntu-latest'
         run: >-
           dotnet test --project tests/Integration/Integration.Tests.csproj
@@ -138,6 +138,7 @@ jobs:
         env:
           DOTPROLOG_RUN_EXTERNAL_CONFORMANCE_TESTS: '1'
           DOTPROLOG_LOGTALK_REPORT_PATH: '${{ github.workspace }}/artifacts/logtalk-iso-conformance.json'
+          DOTPROLOG_PARTS_REPORT_PATH: '${{ github.workspace }}/artifacts/iso-parts2-3.json'
           DOTPROLOG_LOGTALK_IL_REPORT_PATH: '${{ github.workspace }}/artifacts/logtalk-iso-direct-il.json'
 
       - name: Compare independent ISO reports
