@@ -178,6 +178,34 @@ public sealed class IsoRecheckTests
     [Theory]
     [InlineData(PrologLanguageMode.StrictIso)]
     [InlineData(PrologLanguageMode.Modern)]
+    public void LiteralGoalsInClausesAndGrammarBracesRaiseOnlyWhenReached(PrologLanguageMode mode)
+    {
+        Run(
+            mode,
+            """
+            ordinary :- 42.
+            guarded :- fail, 42.
+            invoke(G) :- G.
+            braced --> [token], {42}.
+            guarded_rule --> {fail}, {42}.
+            invoke_rule(G) --> {G}.
+            explicit_call --> {call(42)}.
+            raises(Goal) :-
+                catch((call(Goal), fail), error(type_error(callable, Culprit), _), true),
+                Culprit == 42.
+            check :-
+                raises(ordinary), \+ guarded,
+                raises(phrase(braced, [token])), \+ phrase(braced, []),
+                \+ phrase(guarded_rule, []), raises(phrase(explicit_call, [])),
+                invoke(true), phrase(invoke_rule(true), []),
+                raises(invoke(42)), raises(phrase(invoke_rule(42), [])).
+            """
+        );
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
     public void PhraseDistinguishesFailedExpansionFromAnInvalidExpandedGoal(PrologLanguageMode mode)
     {
         Run(
