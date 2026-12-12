@@ -450,6 +450,10 @@ Modern checks the goal in `ignore(Goal)`, `not(Goal)` and
 looks like a call. Both modes follow `\+ Goal` independently of any local
 definition of `not/1`.
 
+Modern checks only the second argument of `freeze(Term, Goal)`. Lint follows
+`Goal` whether it runs immediately or waits for a binding. It skips both
+arguments of `frozen/2`, which reports suspended goals as data.
+
 In both modes, lint checks the second argument of predefined `findall/3`, `bagof/3`
 and `setof/3`. Modern also checks `findall/4`. Only this argument supplies the
 generator goal. In `bagof/3` and `setof/3`, lint follows leading existential
@@ -480,6 +484,7 @@ or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` t
 | `p :- catch(once(1), 2, 3).` | Warns at `1` and `3`. The catcher `2` is data. |
 | `p :- setup_call_cleanup(true, write(1), 2).` | Modern warns at the cleanup goal `2`. |
 | `p :- with_output_to(atom(_), ignore(not(42))).` | Modern follows the nested calls and warns at `42`. |
+| `p(X) :- freeze(X, 42).` | Modern warns at `42` even if `X` stays unbound. |
 | `p :- bagof(1, _^42, _).` | Warns at `42` inside the quantified goal. |
 | `p :- aggregate_all(count, 5, 6, 7).` | Modern warns only at `6`. The discriminator is `5` and the result is `7`. |
 | `p :- call_nth(42, 0).` | Modern warns at `42` even though index `0` makes the call fail before the goal runs. |

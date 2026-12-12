@@ -249,6 +249,10 @@ In `with_output_to(atom(_), ignore(not(42)))`, lint flags `42` because `not/1`
 calls it as a goal. In `with_output_to(atom(_), write(42))`, the number is
 the value to print, so the rule stays silent.
 
+In Modern, `freeze(X, 42)` warns at `42` because that goal will run when
+`X` becomes nonvariable. In `freeze(42, true)`, the number makes `true`
+run immediately and the rule stays silent.
+
 In `findall(1, 2, [3])`, lint flags only `2`, the goal that generates solutions.
 It also checks the generator in `bagof/3` and `setof/3`, even after a qualifier
 like `Y^`. Modern also checks the generator in `findall/4`.
