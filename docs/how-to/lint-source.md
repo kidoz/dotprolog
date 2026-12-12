@@ -240,6 +240,10 @@ It also catches ordinary goals such as `p :- 42.` and explicit calls such as
 `p :- call(42).` without running the program. In `call(integer, 42)`, the number
 is data passed to `integer/1`, so the rule stays silent.
 
+For `catch(throw(42), 42, once(7))`, lint flags only `7`. The first `42` is thrown
+and the second matches the exception. In Modern, lint also checks the setup, protected
+and cleanup goals of `setup_call_cleanup/3` and both goals of `call_cleanup/2`.
+
 Add `--warnings-as-errors` to make the command exit with status 1 on a warning.
 Leave the rule off for tests that deliberately exercise callable errors.
 

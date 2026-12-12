@@ -10,7 +10,8 @@ All notable changes to DotProlog are recorded here. The format follows
 
 - `dotnet prolog lint --enable-rule DPL3055` warns about numeric goals in ordinary rules,
   grammar braces and explicit calls. It checks the first argument of predefined
-  `call/1` through `call/8` and grammar `call//1`. The warning is off by default.
+  `call/1` through `call/8` and grammar `call//1`, plus the goals in `once/1` and `catch/3`.
+  Modern also checks `call_cleanup/2` and `setup_call_cleanup/3`. The warning is off by default.
 
 - The managed direct IL conformance suite runs all 762 executable cases in the pinned
   Logtalk inventory. Linux CI compares its per-case results with consulted bytecode.

@@ -439,12 +439,25 @@ and control constructs. For `call/2` through `call/8` and grammar `call//1`, it 
 only whether the first argument is itself a number. These forms append arguments to
 the target, so lint leaves compound closures and extra arguments alone.
 
+Both modes check the goal in `once(Goal)` and the protected and recovery goals in
+`catch(Goal, Catcher, Recovery)`. The catcher is a pattern, even when it looks like a
+goal. Modern also checks both arguments of `call_cleanup/2` and all three arguments
+of `setup_call_cleanup/3`. StrictIso skips those calls because it has no predefined
+cleanup predicates.
+
+The CLI uses `--mode`. In the compiler API, `PrologLintSourceLoader` records the mode
+of each source for `AnalyzeProgram`. When passing parsed clauses to `AnalyzeSource`
+or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` to
+`PrologLanguageMode.StrictIso` for strict analysis. The default is Modern.
+
 | Source | Result |
 |---|---|
 | `p :- call(call(42)).` | Warns at `42`. |
 | `p :- call((fail, 42)).` | Warns at `42`. The runtime validates the entire conjunction before running it. |
 | `p :- call(42, 7).` | Warns only at `42`. |
 | `p :- call(integer, 42).` | No warning. The number is the argument to `integer/1`. |
+| `p :- catch(once(1), 2, 3).` | Warns at `1` and `3`. The catcher `2` is data. |
+| `p :- setup_call_cleanup(true, write(1), 2).` | Modern warns at the cleanup goal `2`. |
 | `g --> call(42).` | Warns at the closure of `call/3` after accounting for the two list arguments. |
 
 Lint skips calls resolved to user code and calls with uncertain import bindings.
