@@ -30,10 +30,12 @@ branches, and five require bounded integers.
 | Consulted bytecode calling generated C# | The same 762 cases |
 | NativeAOT generated-C# matrix | The same 762 cases on each of the three matrix paths |
 | Standalone consulted NativeAOT corpus | The same 762 executable cases; the report separately records one audit-only case |
-| Direct IL | Focused tests; the full independent corpus is not covered |
+| Managed direct IL | The same 762 cases with emitted assertions and support predicates |
+| NativeAOT from direct IL | Focused compiler and publication tests |
 
 These are the executable gate inventories, not a claim that every optional gate ran in every build.
-The managed and standalone NativeAOT direct runners write per-case results and counts for passed, failed, audit-only,
+The [managed direct IL and consulted runners](docs/reference/iso-part1-conformance.md#managed-direct-il)
+and the standalone consulted NativeAOT runner report individual results and counts for passed, failed, audit-only,
 unsupported, disabled, and non-applicable declarations. The generated matrices report aggregate
 execution results. Opt-in gates and their results must be checked for the exact build being assessed.
 Parts 2 and 3 have focused managed, generated-C#, and NativeAOT tests rather than complete

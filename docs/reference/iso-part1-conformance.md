@@ -28,14 +28,38 @@ Known deviations and coverage limits are recorded in the [conformance tracker](i
 result. The reference distinguishes configuration, implementation-defined behavior, extensions, and
 required ISO behavior.
 
-The 762 executable independent cases are used by managed consulted bytecode, the generated-C#
-three-path matrix including its NativeAOT variant, and the standalone consulted NativeAOT gate.
-The standalone gate records one [audit-only declaration](#why-iso_open_4_03-is-audit-only)
-and its exclusion reason separately. The full independent corpus is not run through direct IL.
+The 762 executable independent cases run on managed consulted bytecode, managed direct IL,
+the three generated C# paths and their NativeAOT variants, and standalone consulted NativeAOT.
+The individual reports record one [audit-only declaration](#why-iso_open_4_03-is-audit-only)
+and its exclusion reason separately.
 Evidence codes identify available tests, not exhaustive verification of a requirement or proof that an optional gate ran.
 The inventory gate rejects count drift, unsupported executable declarations, and changed upstream
 sources. `IsoPartOneInventoryTests` separately pins the predefined-predicate and evaluable-functor
 inventory.
+
+### Managed direct IL
+
+Run the two managed backends from the repository root with Git and network access.
+Each runner verifies the pinned Logtalk revision and writes a separate JSON report.
+
+```sh
+DOTPROLOG_RUN_EXTERNAL_CONFORMANCE_TESTS=1 \
+DOTPROLOG_LOGTALK_REPORT_PATH="$PWD/artifacts/logtalk-iso-conformance.json" \
+DOTPROLOG_LOGTALK_IL_REPORT_PATH="$PWD/artifacts/logtalk-iso-direct-il.json" \
+dotnet test --project tests/Integration/Integration.Tests.csproj -- \
+  --filter-class Integration.Tests.LogtalkConformanceTests
+```
+
+For one case, use `--filter-method Integration.Tests.LogtalkConformanceTests.PinnedIsoCorpusExecutesThroughDirectIl`
+instead of the class filter, set `DOTPROLOG_LOGTALK_CASE_ID` and omit both report paths.
+The selected run includes preceding cases from the same source to preserve setup.
+
+The IL runner compiles each source group's adapter, support clauses, directive fixtures and
+assertions together in StrictIso with `double_quotes=codes`. It checks that each case has a
+compiled entry point and checks deterministic success before discarding alternatives.
+Linux CI compares the inventory, exclusions and case results against consulted bytecode.
+The direct IL suite runs on the managed runtime. Publishing direct IL with NativeAOT
+has separate focused tests.
 
 ### Why iso_open_4_03 is audit-only
 
@@ -294,7 +318,7 @@ Part 1 compatibility needs continuing evidence. A release must report the result
 the following gates, including skips and coverage omissions:
 
 1. The 604 repository cases in StrictIso with `double_quotes=codes`.
-2. The exact independent inventory, separating 762 executable cases from one audit-only declaration and reporting failures, unsupported cases, and skipped paths.
+2. Matching consulted bytecode and direct IL reports for the 762 executable cases, with one audit-only declaration, failures, unsupported cases and skipped paths recorded separately.
 3. The generated three-path matrix: 762 cases per path, or 2,286 checks.
 4. The generated NativeAOT matrix, standalone consulted NativeAOT executable-subset gate, and focused NativeAOT tests for every release RID; the audit-only declaration remains separate from executed passes.
 5. The focused parser, compiler, runtime, stream, database, arithmetic, flag, and strict-mode tests.

@@ -572,9 +572,9 @@ ISO/IEC 13211-2:2000 modules, and ISO/IEC TS 13211-3:2025 definite clause gramma
 is the opt-in conformance profile; current support remains partial and the goal is not a claim of
 completed conformance.
 The pinned independent Logtalk inventory has 762 executable cases and one audit-only declaration.
-Managed consulted and generated-C# gates, both cross-path directions, the generated NativeAOT
-matrix, and the standalone consulted NativeAOT gate exercise the executable subset.
-Direct IL has focused coverage.
+Managed bytecode, [direct IL](docs/reference/iso-part1-conformance.md#managed-direct-il),
+generated C#, both generated/consulted call directions, the generated NativeAOT matrix
+and the standalone consulted NativeAOT gate exercise the executable subset.
 The repository's 604-case fixture runs in StrictIso with `double_quotes=codes`. Parts 2 and 3 have focused coverage.
 See [COMPATIBILITY.md](COMPATIBILITY.md), the
 [Part 1](docs/reference/iso-part1-conformance.md) and

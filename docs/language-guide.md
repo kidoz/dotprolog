@@ -5,8 +5,8 @@ ISO/IEC 13211-2:2000, and ISO/IEC TS 13211-3:2025. The
 [conformance tracker](reference/iso-conformance-tracker.md) records current coverage and its limits.
 The [Part 1 ledger](reference/iso-part1-conformance.md) distinguishes the repository's 604-case
 StrictIso fixture (with `double_quotes=codes`) from the independent Logtalk inventory.
-The managed and NativeAOT gates run 762 independent cases and exclude one audit-only case.
-Direct IL has focused coverage. The
+The managed bytecode, direct IL and generated C# gates run 762 independent cases and
+exclude one audit-only case. NativeAOT covers the consulted and generated C# paths. The
 [Parts 2 and 3 ledger](reference/iso-parts2-3-conformance.md) records focused tests.
 See [the compatibility policy](https://github.com/kidoz/dotprolog/blob/main/COMPATIBILITY.md) for execution-path limits.
 

@@ -904,6 +904,10 @@ is audit-only because its added read uses a dot immediately followed by EOF. The
 NativeAOT generated matrices each passed 2,286 checks across three paths. The independent
 suite and the focused probes cover different cases.
 
+The subsequent [managed direct IL run](iso-part1-conformance.md#managed-direct-il)
+passed the same 762 cases across 99 source groups on macOS arm64. The Release reports
+matched consulted bytecode for all 802 declarations, including exclusions.
+
 ## Recheck evidence
 
 The repository probe

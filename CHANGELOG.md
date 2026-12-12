@@ -8,6 +8,9 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Added
 
+- The managed direct IL conformance suite runs all 762 executable cases in the pinned
+  Logtalk inventory. Linux CI compares its per-case results with consulted bytecode.
+
 - `MachineLimits` (`MaxHeapCells`, `MaxStackCells`, `MaxTrailEntries`, `MaxChoicePoints`) on
   `Machine.Limits` and `PrologEngine.Limits` lets hosts bound per-call execution areas. Each bound
   is optional and defaults to `Array.MaxLength`; crossing one raises catchable ISO

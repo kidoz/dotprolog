@@ -177,6 +177,11 @@ image holds only portable symbols, constants, module metadata, and registration/
 order; predicate instructions are IL methods, not serialized bytecode interpreted at startup.
 Runtime consult/assert and the existing standard-library initialization retain their bytecode path.
 
+The managed [independent ISO test](../reference/iso-part1-conformance.md#managed-direct-il)
+loads one emitted assembly per source group in a collectible load context. Each group has
+its own engine. The test host calls the assembly's `Install` method and runs its initializers
+before checking each assertion. Only the managed test supplies this loader to the corpus runner.
+
 The generated SDK publishing project replaces `CoreCompile` with a copy of the emitted assembly.
 NativeAOT and the system linker produce the final target-specific executable. This project opts
 out of surrounding `Directory.Build.props` and targets so an unrelated parent build cannot change
