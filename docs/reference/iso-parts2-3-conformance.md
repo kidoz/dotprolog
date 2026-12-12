@@ -121,18 +121,49 @@ transparent cuts, nested control goals and redundant qualification.
 
 ### Differences from upstream
 
-Each row names the upstream assertion and the behavior observed in StrictIso. The gate
-checks the recorded behavior separately and flags changes for review. These comparisons
-do not establish a defect count or certify all requirements of either publication.
+The review of the ten differences recommends keeping seven results, including the
+rejection of a rule that would redefine unification. Two cases depend on one optional
+list check. One concerns when to diagnose an invalid source rule. The gate checks
+each observed result separately and flags changes for review.
 
-| Upstream case | Observed behavior and basis for review |
+| Upstream case | StrictIso result and ISO basis | Recommendation |
+|---|---|---|
+| SWI `qualify` at line 118 | SWI returns only the inner qualifier. Part 2 6.1.1.3 selects the inner module for lookup. The argument is already qualified, so 6.4.3 supplies no reason to rewrite its value. | Preserve both qualifiers as data. Calling the argument already selects the inner module. |
+| Logtalk `dcgs_graphic_02` | Logtalk expands a term. The adapter tries to install a rule whose head would define the built-in `=/2`. Part 3 7.4.4 restricts such heads and 7.13.4 leaves processor handling of collisions implementation-defined. | Keep rejecting the rule. Successful expansion alone gives no evidence that the rule can be installed. |
+| Logtalk `dcgs_bypass_02` | Logtalk rejects a number inside braces during expansion. Under Part 3 7.13.5 and 7.14.7 the enclosed term becomes a goal. A number cannot form a clause goal under Part 1 7.4.3 and 7.6.2. DotProlog currently raises a callable error only if execution reaches it. | An earlier source diagnostic is possible. Review it together with ordinary clause preparation and preserve runtime variable goals. |
+| Logtalk `phrase_3_06` through `phrase_3_09` | Logtalk identifies the number inside braces. Expansion succeeds, then conversion to a goal fails. Part 3 8.18.1.3 e identifies the whole expanded goal as the culprit. Cases 08 and 09 repeat the same query. | Keep the expanded culprit. A bare number that prevents expansion falls under 8.18.1.3 b instead. |
+| Logtalk `phrase_3_11` and `phrase_3_13` | Logtalk checks the remainder before calling the missing nonterminal. DotProlog reports the missing procedure. Part 3 8.18.1.3 h permits a separate list check on the remainder. | Either choice is permitted. Retain the documented behavior unless the compatibility cost below is accepted. |
+| Logtalk `phrase_3_15` | Logtalk treats empty braces as an empty sequence. Part 3 7.13.2 and 7.14.7 distinguish the atom `{}` from the one-argument control `{Goal}`. An undefined `{}/2` raises a missing-procedure error. | Preserve user-defined `{} --> [mark].` as a rule that consumes a token. The empty sequence is `[]`. |
+
+#### What the alternatives change
+
+An isolated Release build applied the input list check to the remainder before
+grammar expansion. Only `phrase_3_11` and `phrase_3_13` changed, on both managed
+paths. A second build also rejected literal numbers in braced source goals during
+grammar translation. This changed only `dcgs_bypass_02` in addition, bringing the
+experimental result to **111 matches, 7 differences and 8 exclusions**. The shipped
+behavior and comparison baseline remain unchanged.
+
+An early diagnostic for a rule such as `bad --> {42}.` would prevent the entire
+source from loading. Today the error is catchable when `bad` runs. The same choice
+affects unreachable goals such as `guarded --> {fail}, {42}.`. A source check must
+still allow variables and explicit meta-calls such as `{call(42)}`, whose argument
+is checked at execution.
+
+Enabling 8.18.1.3 h would change all three calls below to raise `type_error(list, Rest)`
+before running the grammar.
+The [current processor choice](iso-processor-characteristics.md) lets the grammar run
+with a fresh remainder and unifies it with the third argument after success.
+
+| Query | Current result |
 |---|---|
-| SWI `qualify` at line 118 | SWI returns the innermost qualification. DotProlog preserves both qualifiers on the meta-argument as data. Part 2 6.1.1 and 6.4.3 distinguish lookup and qualification of unqualified arguments. |
-| Logtalk `dcgs_graphic_02` | Logtalk accepts the rule. Part 3 7.4.4 prevents its expansion over the predefined `=/2` in StrictIso. |
-| Logtalk `dcgs_bypass_02` | Logtalk rejects a numeric braced goal during expansion. DotProlog prepares the rule and defers the non-callable goal error to execution. See 7.13.5 and 7.14.7. |
-| Logtalk `phrase_3_06` through `phrase_3_09` | Logtalk identifies the number inside braces. DotProlog reports the expanded goal as the culprit under 8.18.1.3 e. |
-| Logtalk `phrase_3_11` and `phrase_3_13` | Logtalk validates the remainder first. DotProlog omits the optional check in 8.18.1.3 h and reports the missing nonterminal. |
-| Logtalk `phrase_3_15` | Logtalk accepts empty braces as an empty sequence. Under 7.13.2 and 7.14.7, StrictIso treats the zero-argument atom as a nonterminal and reports missing `{}/2`. |
+| `phrase([], [], bad)` | Fails |
+| <code>phrase([], [token&#124;Tail], [token&#124;end])</code> | Succeeds with `Tail = end` |
+| `phrase({throw(entered)}, [], bad)` | Throws `entered` |
+
+`IsoRecheckTests` exercises these boundaries in both modes, including nested module
+lookup, user-defined empty braces, and the two callable error forms. The upstream
+comparison continues to count the original declarations once each.
 
 ### Reproduce the comparison
 
