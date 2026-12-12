@@ -540,6 +540,48 @@ public sealed class PrologNumericGoalLinterTests
     }
 
     [Fact]
+    public void BothApisCheckListFilterClosuresOnlyInModern()
+    {
+        const string text = """
+            p :- include(1, [2], _), exclude(3, [4], _), partition(5, [6], _, _).
+            q :- include(7, [], []), exclude(8, [], []), partition(9, [], [], []).
+            r :- once(include(-10.5, [11], _)), catch(exclude(12, [13], _), 14, true).
+            g --> {partition(15, [16], [17], [18])}.
+
+            """;
+
+        AssertModernOnlyNumericGoals(text, ["1", "3", "5", "7", "8", "9", "-10.5", "12", "15"]);
+    }
+
+    [Fact]
+    public void ListFiltersSkipCompoundClosuresInputAndOutputLists()
+    {
+        var source = Load(
+            """
+            p(G) :- include(integer, [1,a], [1]), exclude(G, [call(2)], [3]), partition(integer, [4,a], [4], [a]).
+            q :- include(call(5), 6, 7), exclude(once(8), call(9), once(10)), partition(call(11), 12, 13, 14).
+            r :- include(15), exclude(16, _), partition(17, _, _), partition(18, _, _, _, _).
+            s :- m:include(19, _, _), exclude(m:20, _, _), m:partition(21, _, _, _).
+            g --> include(22, _, _), exclude(23, _, _), partition(24, _, _, _).
+            """
+        );
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source], Enabled), IsNumericGoal);
+    }
+
+    [Fact]
+    public void ReplacedListFiltersDoNotHideOtherPredefinedClosures()
+    {
+        const string text = """
+            :- use_module('missing.pl', [partition/4]).
+            include(_, _, _).
+            p :- include(1, [2], _), exclude(3, [4], _), partition(5, [6], _, _).
+            """;
+
+        Assert.Equal(["3"], Literals(text, PrologLinter.AnalyzeProgram([Load(text)], Enabled)));
+    }
+
+    [Fact]
     public void UserProceduresAndUnknownImportsDoNotAcquirePredefinedGoalPositions()
     {
         var source = Load(

@@ -138,6 +138,9 @@ internal static class PrologNumericGoalLinter
                 or "countall"
                 or "maplist"
                 or "foldl"
+                or "include"
+                or "exclude"
+                or "partition"
             )
         )
         {
