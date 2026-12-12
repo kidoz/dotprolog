@@ -2,5 +2,10 @@
     <ItemGroup>
         <ProjectReference Include="../../src/DotProlog.Compiler.Cli/DotProlog.Compiler.Cli.csproj" />
         <None Include="../conformance/strict_iso_review.pl" Link="strict_iso_review.pl" CopyToOutputDirectory="PreserveNewest" />
+        <None
+            Include="../conformance/iso_module_assertions.pl"
+            Link="iso_module_assertions.pl"
+            CopyToOutputDirectory="PreserveNewest"
+        />
     </ItemGroup>
 </Project>

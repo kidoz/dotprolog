@@ -98,6 +98,20 @@ public sealed class GeneratedFacadeTests
     [Theory]
     [InlineData(Runtime.PrologLanguageMode.Modern)]
     [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void AssertedRuleBodyContextFollowsTheClauseQualifier(Runtime.PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_assertions.pl"));
+        var source = EntryPointGenerator.GenerateTestHost("Generated.Assertions", [("assertions.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.Assertions.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        Assert.True(engine.Query("caller:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
     public void GeneratedIndexesRelocateBucketsAndPreserveOrderAndFinalCleanup(Runtime.PrologLanguageMode mode)
     {
         var facts = string.Join('\n', Enumerable.Range(0, 80).Select(i => $"p({i}, {i}). only({i})."));

@@ -18,5 +18,10 @@
         <ProjectReference Include="..\..\src\DotProlog.Foreign.SourceGenerator\DotProlog.Foreign.SourceGenerator.csproj" />
         <ProjectReference Include="..\..\src\DotProlog.Build.Tasks\DotProlog.Build.Tasks.csproj" />
         <None Include="..\conformance\strict_iso_review.pl" Link="strict_iso_review.pl" CopyToOutputDirectory="PreserveNewest" />
+        <None
+            Include="..\conformance\iso_module_assertions.pl"
+            Link="iso_module_assertions.pl"
+            CopyToOutputDirectory="PreserveNewest"
+        />
     </ItemGroup>
 </Project>

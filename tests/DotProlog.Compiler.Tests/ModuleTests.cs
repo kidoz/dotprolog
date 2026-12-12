@@ -9,6 +9,17 @@ namespace DotProlog.Compiler.Tests;
 public sealed class ModuleTests : IDisposable
 {
     [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void AssertedRuleBodyContextFollowsTheClauseQualifier(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_assertions.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "assertions.pl");
+        Assert.True(engine.Query("caller:verify").Prove());
+    }
+
+    [Theory]
     [InlineData("p.")]
     [InlineData("p(X).")]
     [InlineData("p(X), (true; \\+ p(X)).")]
