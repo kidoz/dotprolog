@@ -40,18 +40,29 @@ tracker_case(atan_large_integer,
 % Part 1 9.3.5.3 d concerns the nonzero mathematical result, not the input size.
 tracker_case(exp_underflow, R is exp(-(10^400)), R, error(evaluation_error(underflow))).
 
-% StrictIso stream reads currently reject these valid quoted-token forms with
-% syntax_error('DPL0003'). Keep them visible until the runtime reader is fixed.
+% Part 1 6.4.7 supplies no token or term for backquoted strings. Also,
+% dynamic is a prefix operator only in the Modern initial table. Record
+% both expectations independently of the reader under test. DPL0003
+% identifies the current diagnostic, not a standardized syntax error ID.
 tracker_case(backquoted_atom,
-    (tracker_read_atom('`hello`', Term), Term == hello), ok, solutions([ok])).
+    (tracker_read_atom('`hello`', Term), Term == hello), ok,
+    modes(strict_iso(error(syntax_error('DPL0003'))), modern(solutions([ok])))).
 tracker_case(backquoted_operator,
-    (tracker_read_atom('left `is` right', Term), Term == is(left,right)), ok, solutions([ok])).
+    (tracker_read_atom('left `is` right', Term), Term == is(left,right)), ok,
+    modes(strict_iso(error(syntax_error('DPL0003'))), modern(solutions([ok])))).
 tracker_case(backquoted_numeric_escape,
     (atom_codes(Source, [96,92,49,55,55,92,96]), atom_codes(Delete, [127]),
-     tracker_read_atom(Source, Term), Term == Delete), ok, solutions([ok])).
+     tracker_read_atom(Source, Term), Term == Delete), ok,
+    modes(strict_iso(error(syntax_error('DPL0003'))), modern(solutions([ok])))).
 tracker_case(quoted_prefix_operator,
     (atom_codes(Source, [39,100,121,110,97,109,105,99,39,32,112,114,101,100,105,99,97,116,101]),
-     tracker_read_atom(Source, Term), Term == dynamic(predicate)), ok, solutions([ok])).
+     tracker_read_atom(Source, Term), Term == dynamic(predicate)), ok,
+    modes(strict_iso(error(syntax_error('DPL0003'))), modern(solutions([ok])))).
+
+% A quoted name that is a prefix operator in both initial tables.
+tracker_case(quoted_minus_operator,
+    (atom_codes(Source, [39,45,39,32,97]), tracker_read_atom(Source, Term), Term == -(a)),
+    ok, solutions([ok])).
 
 tracker_read_atom(Text, Term) :-
     open('iso_tracker_input.tmp', write, Output),

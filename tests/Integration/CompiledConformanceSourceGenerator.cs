@@ -82,7 +82,13 @@ internal static class CompiledConformanceSourceGenerator
                     'q'.
                     q.
                     reader_text("ok").
-                    answer(42) :- current_prolog_flag(char_conversion, on), z, reader_text(ok),
+                    token --> [a].
+                    delayed --> {T = []}, \+ [a|T].
+                    answer(42) :- phrase([a], [a]), phrase(token, [a], []), phrase(delayed, []),
+                        phrase(({T = []}, \+ [a|T]), []), predicate_property(var(_), private),
+                        findall(X, (true -> X = yes ; X = no), [yes]),
+                        bagof(V, Y^((V=Y, Y=a) ; (V=Y, Y=b)), [a,b]),
+                        current_predicate(token/2), current_prolog_flag(char_conversion, on), z, reader_text(ok),
                         predicate_property('q', exported), \+ predicate_property(z, exported).
                     named_write :- write_term(f(X), [variable_names(['X'=X])]).
                     local(ok).
