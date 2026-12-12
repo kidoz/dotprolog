@@ -250,6 +250,75 @@ public sealed class PrologNumericGoalLinterTests
         Assert.Equal(["10"], Literals(text, PrologLinter.AnalyzeProgram([manual], strictOptions)));
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void AllSolutionsInspectOnlyTheGeneratorInTheSelectedMode(PrologLanguageMode mode)
+    {
+        const string text = """
+            p :- findall(1, 2, [3]), findall(4, 5, [6], 7).
+            q :- bagof(8, 9^10^11, [12]), setof(13, call(14)^once(15), [16]).
+            g --> {findall(17, call(18), [19])}.
+            r :- once(bagof(X, Y^Z^(X = Y, Z = 20, -21), _)).
+            s :- setof(22, _^findall(23, (fail, 24.5), _), _).
+
+            """;
+        var source = Load(text, mode);
+        var options = Enabled with { DefaultLanguageMode = mode };
+        var single = PrologLinter.AnalyzeSource(text, source.Clauses, options: options);
+        var program = PrologLinter.AnalyzeProgram([source], Enabled);
+        string[] expected =
+            mode == PrologLanguageMode.Modern
+                ? ["2", "5", "11", "15", "18", "-21", "24.5"]
+                : ["2", "11", "15", "18", "-21", "24.5"];
+
+        Assert.Equal(expected, Literals(text, single));
+        Assert.Equal(expected, Literals(text, program));
+        Assert.Equal(PrologLinter.AnalyzeProgram([source]), program.Where(d => !IsNumericGoal(d)));
+    }
+
+    [Fact]
+    public void AllSolutionsKeepDataAndNonGeneratorPositionsOpaque()
+    {
+        var source = Load(
+            """
+            p :- findall(call(1), true, once(2), call(3)), bagof(4, once(5)^true, 6).
+            q :- setof(7, 8^write(9), call(10)), findall(11, integer(12), [13]).
+            r(G) :- setof(14, _^G, _), m:bagof(15, 16, _), findall(17, m:18, _).
+            s :- bagof(19, 20, _, _), setof(21, 22), findall(23, 24).
+            g --> findall(25, 26, _), bagof(27, 28, _), setof(29, 30, _).
+            """
+        );
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source], Enabled), IsNumericGoal);
+    }
+
+    [Fact]
+    public void OnlyPredefinedCollectorsGiveCaretsExistentialMeaning()
+    {
+        const string text = """
+            '^'(_, _).
+            p :- findall(1, 2^3, _), call(4^5), bagof(6, 7^8, _), setof(9, 10^11, _).
+            """;
+        var diagnostics = PrologLinter.AnalyzeProgram([Load(text)], Enabled);
+
+        Assert.Equal(["8", "11"], Literals(text, diagnostics));
+    }
+
+    [Fact]
+    public void AllSolutionsRespectReplacementsAndUnresolvedSelectionsByArity()
+    {
+        const string text = """
+            :- use_module('missing.pl', [findall/3]).
+            :- dynamic(bagof/3).
+            setof(_, _, _).
+            p :- findall(1, 2, _), findall(3, 4, _, []), bagof(5, 6^7, _), setof(8, 9, _).
+            """;
+        var diagnostics = PrologLinter.AnalyzeProgram([Load(text)], Enabled);
+
+        Assert.Equal(["4"], Literals(text, diagnostics));
+    }
+
     [Fact]
     public void UserProceduresAndUnknownImportsDoNotAcquirePredefinedGoalPositions()
     {

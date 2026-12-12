@@ -268,6 +268,24 @@ public sealed class ToolCommandTests : IDisposable
         Assert.Equal(expected, error.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
     }
 
+    [Theory]
+    [InlineData("modern", 3)]
+    [InlineData("strict-iso", 2)]
+    public void NumericGoalWarningsPointInsideAllSolutionsGenerators(string mode, int expected)
+    {
+        var path = Source("collect.pl", "p :- findall(1, 2, [3]).\nq :- findall(4, 5, [6], 7).\nr :- bagof(8, 9^10^11, [12]).\n");
+
+        (var defaultExit, _, var defaultError) = Execute("lint", "--mode", mode, "--warnings-as-errors", path);
+        (var exitCode, _, var error) = Execute("lint", "--mode", mode, "--enable-rule", "DPL3055", "--warnings-as-errors", path);
+
+        Assert.Equal(0, defaultExit);
+        Assert.Empty(defaultError);
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"{path}(1,17): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Contains($"{path}(3,20): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Equal(expected, error.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
+    }
+
     [Fact]
     public void NumericGoalInAnotherFileSurvivesAnUnrelatedSelectiveLibraryImport()
     {

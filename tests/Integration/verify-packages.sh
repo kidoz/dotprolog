@@ -580,6 +580,7 @@ printf '%s\n' "$lint_output" | grep -F 'warning DPL3054'
 # Numeric goals are opt-in, including those in grammar braces.
 printf '%s\n' ':- initialization(halt(9)).' 'g --> [42], {42}.' 'p :- call(42), call(integer, 42).' \
     'q :- catch(once(1), 2, 3).' 'r :- call_cleanup(true, 4).' \
+    's :- bagof(8, 9^10^11, [12]).' 't :- findall(4, 5, [6], 7).' \
     ':- use_module(library(absent), [greet/1]).' >HelloProlog/lint-numeric.pl
 dotnet tool exec --source "$package_feed" "DotProlog.Tool@$version" lint \
     --warnings-as-errors HelloProlog/lint-numeric.pl
@@ -596,7 +597,9 @@ printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(3,11): warning DPL3055'
 printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(4,17): warning DPL3055'
 printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(4,24): warning DPL3055'
 printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(5,25): warning DPL3055'
-test "$(printf '%s\n' "$lint_output" | grep -cF 'warning DPL3055')" -eq 5
+printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(6,20): warning DPL3055'
+printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(7,17): warning DPL3055'
+test "$(printf '%s\n' "$lint_output" | grep -cF 'warning DPL3055')" -eq 7
 
 # The packed SDK reports all three warnings through MSBuild without executing an unrelated source unit.
 dotnet new prolog-lib -n ContractLibrary --DotPrologVersion "$version" --Framework "$target_framework"

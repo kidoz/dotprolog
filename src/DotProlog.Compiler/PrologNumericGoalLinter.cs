@@ -75,6 +75,15 @@ internal static class PrologNumericGoalLinter
                         var argument = call.Arguments[index];
                         if (positions[index] == 0 || (positions[index] > 0 && IsNumber(argument)))
                         {
+                            // Only bagof/3 and setof/3 strip leading existential qualifiers.
+                            if (index == 1 && call.Name is "bagof" or "setof")
+                            {
+                                while (argument is CompoundTerm { Name: "^", Arity: 2 } quantified)
+                                {
+                                    argument = quantified.Arguments[1];
+                                }
+                            }
+
                             pending.Push((argument, false));
                         }
                     }
@@ -102,7 +111,10 @@ internal static class PrologNumericGoalLinter
                 return null;
             }
         }
-        else if (call.Name is not ("call" or "once" or "catch" or "call_cleanup" or "setup_call_cleanup"))
+        else if (
+            call.Name
+            is not ("call" or "once" or "catch" or "call_cleanup" or "setup_call_cleanup" or "findall" or "bagof" or "setof")
+        )
         {
             return null;
         }
