@@ -24,7 +24,8 @@ public sealed class LogtalkConformanceTests
 
     private static readonly Dictionary<string, string> StrictAuditOnlyCases = new(StringComparer.Ordinal)
     {
-        ["iso_open_4_03"] = "The fixture omits layout after the final full stop, which StrictIso rejects at end of file.",
+        ["iso_open_4_03"] =
+            "The open/4 example (8.11.5.4) succeeds. The additional read/2 uses 'foo.' at EOF without the layout or '%' required by 6.4.8.",
     };
 
     [Fact]
@@ -277,6 +278,41 @@ public sealed class LogtalkConformanceTests
         quickCheckEngine.ConsultOrThrow(quickCheckSupport + "\n", "quick-check-fixture.lgt");
         var quickCheck = Assert.Single(LogtalkTestAdapter.ReadDeclarations(quickCheckSource, "quick-check-fixture.lgt"));
         Assert.True(ExecuteQuickCheck(quickCheck, quickCheckEngine, out var quickCheckFailure), quickCheckFailure);
+    }
+
+    // Characterize the fixture separately from the pinned suite. The ISO 8.11.5.4 example
+    // ends after open/4. The upstream test additionally reads a term and checks immediate EOF.
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso, "foo.", "catch((read(S, foo), fail), error(syntax_error(_), _), true)")]
+    [InlineData(PrologLanguageMode.Modern, "foo.", "read(S, foo), at_end_of_stream(S)")]
+    [InlineData(
+        PrologLanguageMode.StrictIso,
+        "foo. ",
+        "read(S, foo), \\+ at_end_of_stream(S), get_char(S, ' '), at_end_of_stream(S)"
+    )]
+    public void OpenFixtureSeparatesOpeningReadingAndEndOfStream(PrologLanguageMode mode, string contents, string check)
+    {
+        var root = Directory.CreateTempSubdirectory("dotprolog-open-");
+        try
+        {
+            using var engine = CreateAdapterEngine(root.FullName, mode);
+            var result = engine.RunImplementationGoal(
+                $"""
+                '$logtalk_file_path'(dave, Path),
+                '$logtalk_create_text_file'(Path, '{contents}'),
+                open(Path, read, S, []), stream_property(S, mode(read)),
+                {check}, close(S)
+                """,
+                out var diagnostics
+            );
+            Assert.Empty(diagnostics);
+            Assert.Equal(RunResult.Success, result);
+            Assert.Equal(Encoding.UTF8.GetBytes(contents), File.ReadAllBytes(Assert.Single(root.GetFiles()).FullName));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Fact]
