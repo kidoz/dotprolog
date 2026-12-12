@@ -295,10 +295,9 @@ public static class CoreBuiltins
     private static bool ValidateTerminalSequence(Machine machine)
     {
         var sequence = machine.Argument(0);
-        List<Cell> elements = [];
-        var tail = TermList.Read(machine, sequence, elements);
-
-        return TermList.IsEmpty(machine, tail) || tail.Tag == CellTag.Reference
+        return
+            TermList.TrySkip(machine, sequence, out _, out var tail)
+            && (TermList.IsEmpty(machine, tail) || tail.Tag == CellTag.Reference)
             ? true
             : throw PrologErrors.Type(machine, "list", sequence);
     }
@@ -452,6 +451,7 @@ public static class CoreBuiltins
         {
             ("predicate_property", 2) => "$predicate_property",
             ("current_predicate", 1) => "$current_predicate",
+            ("phrase", 2 or 3) => "$phrase",
             ("op", 3) => "$op",
             ("current_op", 3) => "$current_op",
             ("char_conversion", 2) => "$char_conversion",
@@ -642,7 +642,7 @@ public static class CoreBuiltins
             ("call", >= 1 and <= 8) => [0],
             ("maplist", >= 2 and <= 8) or ("foldl", >= 4 and <= 6) or ("map_assoc", 2 or 3) or ("include", 3) or ("exclude", 3) =>
                 [0],
-            ("partition", 4) or ("predsort", 3) or ("phrase", 2 or 3) => [0],
+            ("partition", 4) or ("predsort", 3) => [0],
             _ => [],
         };
 

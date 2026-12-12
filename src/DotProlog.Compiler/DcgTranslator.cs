@@ -255,10 +255,11 @@ internal sealed class DcgTranslator
                 // Negation consumes nothing, whether or not the goal inside it would have.
                 case CompoundTerm { Name: "\\+", Arity: 1 } negation:
                 {
-                    if (!TryTranslateBody(negation.Arguments[0], start, NewVariable(element.Span), out var inner))
-                    {
-                        return false;
-                    }
+                    var inner = new CompoundTerm(
+                        "phrase",
+                        [negation.Arguments[0], start, NewVariable(element.Span)],
+                        element.Span
+                    );
 
                     goal = Conjunction(
                         new CompoundTerm("\\+", [inner], element.Span),

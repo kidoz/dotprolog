@@ -126,6 +126,16 @@ internal sealed class ModuleResolver
             );
         }
 
+        if (compound is { Name: "phrase", Arity: 2 or 3 } && Rename(compound.Name, compound.Arity) is null or "phrase")
+        {
+            if (!_isoContext && _module == ModuleTable.UserModule)
+            {
+                return compound;
+            }
+
+            return new CompoundTerm("$phrase", [new AtomTerm(_module, compound.Span), .. compound.Arguments], compound.Span);
+        }
+
         var contextual = _isoContext
             ? (compound.Name, compound.Arity) switch
             {
