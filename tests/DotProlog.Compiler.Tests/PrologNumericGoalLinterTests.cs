@@ -113,6 +113,89 @@ public sealed class PrologNumericGoalLinterTests
         Assert.Equal(source.Source.IndexOf("2, a", StringComparison.Ordinal), warning.Span.Start);
     }
 
+    [Theory]
+    [InlineData("use_module('missing.pl', [greet/1])")]
+    [InlineData("use_module(library(absent), [greet/1])")]
+    [InlineData("import(absent, [greet/1])")]
+    [InlineData("reexport(absent, [greet/1])")]
+    [InlineData("import(absent, [])")]
+    public void UnavailableSelectiveSourcesLeaveUnrelatedPredefinedGoalsVisible(string directive)
+    {
+        var text = $":- {directive}. p :- catch(call(42), 8, once(9)), call_cleanup(10, 11).";
+        var source = Load(text);
+        var single = PrologLinter.AnalyzeSource(text, source.Clauses, options: Enabled);
+        var program = PrologLinter.AnalyzeProgram([source], Enabled);
+
+        foreach (var diagnostics in new[] { single, program })
+        {
+            Assert.Equal(["42", "9", "10", "11"], Literals(text, diagnostics));
+        }
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void UnresolvedSelectionsCombineByLoweredIdentityInTheImportingModule(PrologLanguageMode mode)
+    {
+        const string text = """
+            :- module(m).
+            :- end_module(m).
+            :- body(m).
+            :- import(absent, [call//1, call//1]).
+            p :- call(1), call(2, a), call(3, a, b), once(4), catch(5, 6, 7).
+            g --> call(8), {call(9)}.
+            :- import(other, [once/1]).
+            :- end_body(m).
+            q :- once(10).
+
+            """;
+        var source = Load(text, mode);
+
+        var diagnostics = PrologLinter.AnalyzeProgram([source], Enabled);
+        Assert.Equal(["1", "2", "5", "7", "9", "10"], Literals(text, diagnostics));
+    }
+
+    [Theory]
+    [InlineData("use_module('missing.pl', [call/1, broken])")]
+    [InlineData("import(absent, [call/1|Tail])")]
+    [InlineData("reexport(absent, Unknown)")]
+    [InlineData("import(absent)")]
+    public void UnboundedImportsStillMaskAllPotentialReplacements(string directive)
+    {
+        var text = $":- {directive}. :- import(other, [unrelated/1]). p :- call(1), once(2), 3.";
+        var diagnostics = PrologLinter.AnalyzeProgram([Load(text)], Enabled);
+
+        Assert.Equal(["3"], Literals(text, diagnostics));
+    }
+
+    [Fact]
+    public void UnresolvedSelectedBindingsStillBlockTheirOwnGoalsAndKeepOtherRulesConservative()
+    {
+        const string text = ":- use_module('missing.pl',[catch/3]). p :- catch(call(1), 2, once(3)), call(4), missing.";
+        var source = Load(text);
+        var diagnostics = PrologLinter.AnalyzeProgram([source], Enabled);
+
+        Assert.Equal(["4"], Literals(text, diagnostics));
+        Assert.DoesNotContain(diagnostics, d => d.Id == LintDiagnosticIds.UndefinedPredicate);
+        Assert.Equal(PrologLinter.AnalyzeProgram([source]), diagnostics.Where(d => !IsNumericGoal(d)));
+    }
+
+    [Theory]
+    [InlineData("reexport(absent, [once/1])", "reexport(bridge)", "2")]
+    [InlineData("reexport(absent)", "reexport(bridge, [call/1])", "1")]
+    [InlineData("import(absent)", "reexport(bridge)", "12")]
+    [InlineData("reexport(absent)", "reexport(bridge)", "")]
+    [InlineData("reexport(absent, [once/1]). :- reexport(relay)", "reexport(bridge)", "2")]
+    public void OnlyPotentialReexportsReachWholeModuleClients(string first, string second, string expected)
+    {
+        var bridge = Load($":- module(bridge, []). :- {first}.") with { FileName = "bridge.pl" };
+        var relay = Load($":- module(relay, []). :- {second}.") with { FileName = "relay.pl" };
+        var client = Load(":- module(client, []). :- import(relay). p :- once(1), call(2), 3.");
+
+        var diagnostics = PrologLinter.AnalyzeProgram([client, relay, bridge], Enabled);
+        Assert.Equal(expected + "3", string.Concat(Literals(client.Source, diagnostics)));
+    }
+
     [Fact]
     public void UnresolvedImportsLeaveCallTargetsUnknownWithoutHidingDirectNumbers()
     {

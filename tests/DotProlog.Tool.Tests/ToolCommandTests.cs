@@ -269,6 +269,21 @@ public sealed class ToolCommandTests : IDisposable
     }
 
     [Fact]
+    public void NumericGoalInAnotherFileSurvivesAnUnrelatedSelectiveLibraryImport()
+    {
+        var app = Source("app.pl", ":- use_module(library(portable_greeting), [greet/1]).\n:- initialization(halt(9)).\n");
+        var probe = Source("probe.pl", "p :- catch(call(42), 7, true).\n");
+
+        (var defaultExit, _, var defaultError) = Execute("lint", "--warnings-as-errors", probe, app);
+        (var exitCode, _, var error) = Execute("lint", "--enable-rule", "DPL3055", "--warnings-as-errors", probe, app);
+
+        Assert.Equal(0, defaultExit);
+        Assert.Empty(defaultError);
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"{probe}(1,17): warning DPL3055", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void NumericGoalIncludedAndNamedExplicitlyIsReportedOnce()
     {
         var included = Source("numeric.pl", "p :- 42.\n");

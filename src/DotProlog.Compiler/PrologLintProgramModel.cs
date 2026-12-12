@@ -8,6 +8,7 @@ internal sealed class PrologLintProgramModel
     private readonly Dictionary<string, string> _moduleByPath;
     private readonly Dictionary<SyntaxTerm, int> _sourceContexts = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<string> _unresolvedImportModules = new(StringComparer.Ordinal);
+    private Dictionary<PredicateIndicator, HashSet<string>>? _uncertainPredefinedCalls;
     private readonly HashSet<(string Module, PredicateIndicator Predicate)> _unresolvedImportPredicates = [];
     private readonly HashSet<(string Module, PredicateIndicator Predicate)> _ordinary = [];
     private readonly HashSet<(string Module, PredicateIndicator Predicate)> _nonterminals = [];
@@ -127,7 +128,7 @@ internal sealed class PrologLintProgramModel
             return LintResolution.Defined(null);
         }
 
-        if (_unresolvedImportModules.Contains(module) || _unresolvedImportPredicates.Contains((module, predicate)))
+        if (HasUnresolvedImport(module, predicate))
         {
             return LintResolution.Unknown;
         }
@@ -137,6 +138,60 @@ internal sealed class PrologLintProgramModel
 
     internal bool HasUnresolvedImport(string module, PredicateIndicator predicate) =>
         _unresolvedImportModules.Contains(module) || _unresolvedImportPredicates.Contains((module, predicate));
+
+    // A missing source still leaves the program incomplete. For a known predefined call,
+    // a complete selection can rule out a replacement even when the source is unavailable.
+    internal bool CouldOverridePredefinedCall(string module, PredicateIndicator predicate)
+    {
+        if (_unresolvedImportPredicates.Contains((module, predicate)))
+        {
+            return true;
+        }
+
+        if (_unresolvedImportModules.Count == 0)
+        {
+            return false;
+        }
+
+        // Only build the index for signatures actually inspected by opt-in lint.
+        _uncertainPredefinedCalls ??= [];
+        if (!_uncertainPredefinedCalls.TryGetValue(predicate, out var importers))
+        {
+            importers = UnresolvedImportersOf(predicate);
+            _uncertainPredefinedCalls.Add(predicate, importers);
+        }
+
+        return importers.Contains(module);
+    }
+
+    private HashSet<string> UnresolvedImportersOf(PredicateIndicator predicate)
+    {
+        var imports = Imports
+            .Where(site =>
+                !site.Selective || !site.BindingsComplete || site.Bindings.Any(binding => binding.Indicator == predicate)
+            )
+            .ToLookup(site => site.SourceModule is { } source && Modules.Catalog.Contains(source) ? source : null);
+
+        // Start at unavailable sources. Every importer may see the binding, but only
+        // a reexport can pass it on. Visit each reexporting module once, even in a cycle.
+        HashSet<string> importers = new(StringComparer.Ordinal);
+        HashSet<string> reexports = new(StringComparer.Ordinal);
+        Queue<string?> pending = new();
+        pending.Enqueue(null);
+        while (pending.TryDequeue(out var source))
+        {
+            foreach (var site in imports[source])
+            {
+                importers.Add(site.Importer);
+                if (site.Reexport && reexports.Add(site.Importer))
+                {
+                    pending.Enqueue(site.Importer);
+                }
+            }
+        }
+
+        return importers;
+    }
 
     internal bool IsOrdinary(string module, PredicateIndicator predicate) =>
         _ordinary.Contains((module, predicate)) || LintBuiltinCatalog.Contains(predicate);
@@ -774,6 +829,7 @@ internal sealed class PrologLintProgramModel
         string? SourceModule,
         bool Selective,
         bool Reexport,
+        bool BindingsComplete,
         IReadOnlyList<ImportBinding> Bindings,
         SyntaxTerm SourceTerm,
         PrologLintSource Source
@@ -866,7 +922,7 @@ internal sealed class PrologLintProgramModel
         }
 
         internal ImportSite ToSite(string? sourceModule) =>
-            new(Importer, sourceModule, Selective, Reexport, Bindings, Directive.Arguments[0], Source);
+            new(Importer, sourceModule, Selective, Reexport, BindingsComplete, Bindings, Directive.Arguments[0], Source);
 
         private static List<ImportBinding> Indicators(SyntaxTerm term, out bool complete)
         {

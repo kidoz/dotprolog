@@ -579,7 +579,8 @@ printf '%s\n' "$lint_output" | grep -F 'warning DPL3054'
 
 # Numeric goals are opt-in, including those in grammar braces.
 printf '%s\n' ':- initialization(halt(9)).' 'g --> [42], {42}.' 'p :- call(42), call(integer, 42).' \
-    'q :- catch(once(1), 2, 3).' 'r :- call_cleanup(true, 4).' >HelloProlog/lint-numeric.pl
+    'q :- catch(once(1), 2, 3).' 'r :- call_cleanup(true, 4).' \
+    ':- use_module(library(absent), [greet/1]).' >HelloProlog/lint-numeric.pl
 dotnet tool exec --source "$package_feed" "DotProlog.Tool@$version" lint \
     --warnings-as-errors HelloProlog/lint-numeric.pl
 if lint_output=$(dotnet tool exec --source "$package_feed" "DotProlog.Tool@$version" lint \
