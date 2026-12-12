@@ -27,7 +27,12 @@ differ from SWI 11.0.2.** The remaining goal, `writeq([€, ∀])`, differs only
 | [10.1.11](https://github.com/SWI-Prolog/swipl-devel/commit/6d63fd1e751fe6337e88bc58c5c82bf93d58e618) | For the six invalid inputs tested, `type_error/2` names `atomic` for `string_concat/3`, `list` for `number_string/2`, and `text` for `string_length/2`, `split_string/4` and `read_term_from_atom/3` | Names `string` in all six errors |
 | [10.1.14](https://github.com/SWI-Prolog/swipl-devel/commit/7502c5d58dc9d5f58d41cef7bd164883a8c550f6) | `print_message/2` uses `is/2` in arithmetic errors and quotes the static procedure name | Uses `(is)/2` and omits the quotes around `foo/2` |
 
-Run the comparisons with `swipl` on `PATH` from the repository root.
+CI runs the same suite with Ubuntu's `swi-prolog-nox` package and with SWI-Prolog 11.0.2
+built from the [official source archive](https://www.swi-prolog.org/download/stable/src/).
+The pinned job verifies the archive checksum and the installed version, and fails on
+any skipped test.
+
+To run the comparisons locally, put `swipl` on `PATH` and run this from the repository root.
 
 ```sh
 DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS=1 dotnet test --project tests/Integration/Integration.Tests.csproj \
