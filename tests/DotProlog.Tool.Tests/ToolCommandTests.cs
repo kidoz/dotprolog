@@ -327,6 +327,7 @@ public sealed class ToolCommandTests : IDisposable
     [InlineData("p :- freeze(1, 2), freeze(_, 3).", 16, 30)]
     [InlineData("p :- maplist(1, [2]), foldl(3, [4], 5, 6).", 14, 29)]
     [InlineData("p :- include(1, [2], _), exclude(3, [4], _), partition(5, [6], _, _).", 14, 34, 56)]
+    [InlineData("p(A) :- predsort(1, [2,3], _), map_assoc(4, A), map_assoc(5, A, _).", 18, 42, 59)]
     public void NumericGoalWarningsFollowNestedCallsInModernOnly(string clause, params int[] expectedColumns)
     {
         ArgumentNullException.ThrowIfNull(expectedColumns);

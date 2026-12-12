@@ -141,6 +141,8 @@ internal static class PrologNumericGoalLinter
                 or "include"
                 or "exclude"
                 or "partition"
+                or "predsort"
+                or "map_assoc"
             )
         )
         {

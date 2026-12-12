@@ -582,6 +582,49 @@ public sealed class PrologNumericGoalLinterTests
     }
 
     [Fact]
+    public void BothApisCheckPredsortAndMapAssocClosuresOnlyInModern()
+    {
+        const string text = """
+            p(A) :- predsort(1, [2,3], _), map_assoc(4, A), map_assoc(5, A, _).
+            q :- predsort(6, [], []), predsort(7, [8], [8]), map_assoc(9, t), map_assoc(10, t, t).
+            r :- once(predsort(-11.5, [12,13], _)), map_assoc(call(14), t(k,15,1,t,t)).
+            g --> {map_assoc(16, t(k,17,1,t,t), _)}.
+
+            """;
+
+        AssertModernOnlyNumericGoals(text, ["1", "4", "5", "6", "7", "9", "10", "-11.5", "16"]);
+    }
+
+    [Fact]
+    public void PredsortAndMapAssocSkipCompoundClosuresListsAndTrees()
+    {
+        var source = Load(
+            """
+            p(G) :- predsort(compare, [3,2], [2,3]), map_assoc(G, t(k,4,1,t,t)).
+            q :- map_assoc(plus(1), t(k,5,1,t,t), t(k,6,1,t,t)).
+            r :- predsort(call(7), 8, 9), map_assoc(once(10), call(11)), map_assoc(call(12), 13, once(14)).
+            s :- predsort(15, _), map_assoc(16), map_assoc(17, _, _, _).
+            v :- m:predsort(18, _, _), map_assoc(m:19, _), m:map_assoc(20, _, _).
+            g --> predsort(21, _, _), map_assoc(22, _), map_assoc(23, _, _).
+            """
+        );
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source], Enabled), IsNumericGoal);
+    }
+
+    [Fact]
+    public void ReplacingMapAssocLeavesItsOtherArityVisible()
+    {
+        const string text = """
+            :- use_module('missing.pl', [predsort/3]).
+            map_assoc(_, _).
+            p(A) :- predsort(1, [2,3], _), map_assoc(4, A), map_assoc(5, A, _).
+            """;
+
+        Assert.Equal(["5"], Literals(text, PrologLinter.AnalyzeProgram([Load(text)], Enabled)));
+    }
+
+    [Fact]
     public void UserProceduresAndUnknownImportsDoNotAcquirePredefinedGoalPositions()
     {
         var source = Load(
