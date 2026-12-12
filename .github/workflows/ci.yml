@@ -127,10 +127,9 @@ jobs:
         env:
           DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS: '1'
 
-      # One platform inventories every independently maintained ISO case at its pinned revision and
-      # executes the mechanically supported wrapper slice. Exact counts prevent upstream drift or
-      # incomplete accounting from hiding while the remaining wrappers are adapted.
-      - name: Run independent ISO conformance slice
+      # Check both managed execution paths against the pinned declarations, including
+      # skipped and audit-only cases in each report.
+      - name: Run independent ISO cases on consulted bytecode and direct IL
         if: matrix.os == 'ubuntu-latest'
         run: >-
           dotnet test --project tests/Integration/Integration.Tests.csproj
@@ -138,7 +137,27 @@ jobs:
           --filter-class Integration.Tests.LogtalkConformanceTests
         env:
           DOTPROLOG_RUN_EXTERNAL_CONFORMANCE_TESTS: '1'
-          DOTPROLOG_LOGTALK_REPORT_PATH: 'artifacts/logtalk-iso-conformance.json'
+          DOTPROLOG_LOGTALK_REPORT_PATH: '${{ github.workspace }}/artifacts/logtalk-iso-conformance.json'
+          DOTPROLOG_LOGTALK_IL_REPORT_PATH: '${{ github.workspace }}/artifacts/logtalk-iso-direct-il.json'
+
+      - name: Compare independent ISO reports
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          def report(name, backend):
+              data = json.loads(Path(f'artifacts/logtalk-iso-{name}.json').read_text())
+              if data.pop('backend') != backend:
+                  raise SystemExit(f'Expected the {backend} report')
+              # The two checkouts can enumerate source files in different orders.
+              data['cases'].sort(key=lambda case: json.dumps(case, sort_keys=True))
+              return data
+
+          if report('conformance', 'consulted') != report('direct-il', 'direct-il'):
+              raise SystemExit('Consulted and direct IL ISO reports differ')
+          PY
 
       # Every release platform proves its NativeAOT tool subpackage. The portable package and
       # pointer are present too, so one-shot execution also exercises .NET 10's RID selection.
