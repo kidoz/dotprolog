@@ -118,6 +118,15 @@ public sealed class PrologReachabilityLinterTests : IDisposable
     }
 
     [Fact]
+    public void PhraseReachesBracedGoalsAndNonterminalsWithinASequence()
+    {
+        var diagnostics = Lint(":- module(m, [go/0]). go :- phrase(m:({call(helper)}, token), []). helper. token --> []. dead.");
+
+        AssertUnreferenced(diagnostics, "dead/0");
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.PossibleUnreferencedNonterminal));
+    }
+
+    [Fact]
     public void DcgCallRootsTheReferencedNonterminal()
     {
         var diagnostics = Lint(":- module(m, [go//0]). go --> call(helper). helper --> [a].");

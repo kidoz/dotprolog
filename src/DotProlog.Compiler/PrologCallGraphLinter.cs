@@ -88,14 +88,16 @@ internal static class PrologCallGraphLinter
                 case WalkKind.Goal:
                     StepGoal(item.Term, item.Module, model, fileName, diagnostics, pending);
                     break;
+                // A phrase argument may qualify a whole grammar body, including a sequence.
+                case WalkKind.PhraseBody when item.Term is CompoundTerm { Name: ":", Arguments: [AtomTerm target, var body] }:
+                    pending.Push(new WalkItem(WalkKind.PhraseBody, body, target.Name));
+                    break;
+                case WalkKind.PhraseBody:
                 case WalkKind.GrammarBody:
                     StepGrammarBody(item.Term, item.Module, model, fileName, diagnostics, pending);
                     break;
                 case WalkKind.Closure:
                     StepClosure(item.Term, item.ExtraArguments, item.Module, model, fileName, diagnostics, pending);
-                    break;
-                case WalkKind.Nonterminal:
-                    StepNonterminal(item.Term, item.Module, model, fileName, diagnostics, pending);
                     break;
             }
         }
@@ -142,7 +144,7 @@ internal static class PrologCallGraphLinter
                 CheckOrdinaryCall(goal, new PredicateIndicator(goal.Name, goal.Arity), module, model, fileName, diagnostics);
                 if (goal.Name == "phrase" && goal.Arity is 2 or 3)
                 {
-                    pending.Push(new WalkItem(WalkKind.Nonterminal, goal.Arguments[0], module));
+                    pending.Push(new WalkItem(WalkKind.PhraseBody, goal.Arguments[0], module));
                     return;
                 }
 
@@ -247,35 +249,10 @@ internal static class PrologCallGraphLinter
                 pending.Push(new WalkItem(WalkKind.Closure, call.Arguments[0], module, ExtraArguments: 2));
                 return;
             case CompoundTerm { Name: "phrase", Arity: 1 } phrase:
-                pending.Push(new WalkItem(WalkKind.Nonterminal, phrase.Arguments[0], module));
+                pending.Push(new WalkItem(WalkKind.PhraseBody, phrase.Arguments[0], module));
                 return;
             case CompoundTerm nonterminal:
                 CheckNonterminalCall(nonterminal, module, model, fileName, diagnostics);
-                return;
-        }
-    }
-
-    private static void StepNonterminal(
-        SyntaxTerm term,
-        string module,
-        PrologLintProgramModel model,
-        string fileName,
-        List<Diagnostic> diagnostics,
-        Stack<WalkItem> pending
-    )
-    {
-        switch (term)
-        {
-            case VariableTerm:
-                return;
-            case AtomTerm atom:
-                CheckNonterminalCall(atom, module, model, fileName, diagnostics);
-                return;
-            case CompoundTerm { Name: ":", Arity: 2 } qualified when qualified.Arguments[0] is AtomTerm target:
-                pending.Push(new WalkItem(WalkKind.Nonterminal, qualified.Arguments[1], target.Name));
-                return;
-            case CompoundTerm compound:
-                CheckNonterminalCall(compound, module, model, fileName, diagnostics);
                 return;
         }
     }
@@ -285,7 +262,7 @@ internal static class PrologCallGraphLinter
         Goal,
         GrammarBody,
         Closure,
-        Nonterminal,
+        PhraseBody,
     }
 
     private readonly record struct WalkItem(WalkKind Kind, SyntaxTerm Term, string Module, int ExtraArguments = 0);

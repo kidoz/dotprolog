@@ -91,6 +91,42 @@ public sealed class PrologCallGraphLinterTests : IDisposable
     }
 
     [Fact]
+    public void CallControlConstructIsKnownInClausesAndBracedGrammarGoals()
+    {
+        var diagnostics = Lint("go(G) :- call(true), call(G), call(call, true). token --> {call(true)}.");
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Theory]
+    [InlineData("go :- call(missing).")]
+    [InlineData("token --> {call(missing)}.")]
+    [InlineData("go :- phrase(({call(missing)}, [42]), [42]).")]
+    [InlineData("token --> phrase({missing}).")]
+    public void CallStillReportsTheMissingTarget(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var warning = Assert.Single(Lint(source), Id(LintDiagnosticIds.UndefinedPredicate));
+        Assert.Contains("missing/0", warning.Message, StringComparison.Ordinal);
+        Assert.Equal(source.IndexOf("missing", StringComparison.Ordinal), warning.Span.Start);
+    }
+
+    [Fact]
+    public void PhraseTreatsTheFirstArgumentAsAGrammarBody()
+    {
+        var diagnostics = Lint("token --> [42]. go :- phrase(([a], token, {call(true)}, !), [a,42], []), phrase([], []).");
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public void PhraseStillChecksTheEmptyBracesNonterminal()
+    {
+        var warning = Assert.Single(Lint("go :- phrase({}, [])."), Id(LintDiagnosticIds.UndefinedPredicate));
+        Assert.Contains("{}//0", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void LocalCatchReplacementDoesNotInheritThePredefinedMetaTemplate()
     {
         var diagnostics = Lint("catch(_, _, _). go :- catch(missing_goal, catcher, missing_recovery).");

@@ -122,7 +122,8 @@ internal sealed class PrologLintProgramModel
             return LintResolution.Defined(ModuleTable.UserModule);
         }
 
-        if (LintBuiltinCatalog.Contains(predicate))
+        // ClauseCompiler emits call/1 directly. Only call/2 through call/8 have library clauses.
+        if (predicate is { Name: "call", Arity: 1 } || LintBuiltinCatalog.Contains(predicate))
         {
             return LintResolution.Defined(null);
         }
