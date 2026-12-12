@@ -44,7 +44,7 @@
 
     <!-- Only the managed test host loads freshly emitted assemblies. -->
     <ItemGroup Condition="'$(PublishAot)' == 'true' Or '$(PublishTrimmed)' == 'true'">
-        <Compile Remove="DirectIlConformance.cs" />
+        <Compile Remove="DirectIlConformance.cs;IndependentPartsTests.cs" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(CompiledConformanceSource)' != ''">

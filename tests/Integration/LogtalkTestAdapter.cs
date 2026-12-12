@@ -49,12 +49,17 @@ internal static class LogtalkTestAdapter
     /// <summary>
     /// Reads every enabled and explicitly disabled <c>iso_*</c> declaration in one source, plus the
     /// pinned suite's dedicated ISO directive fixtures whose identifiers name the directive instead.
+    /// The separate module and grammar fixtures opt in to all test/1..3 identifiers.
     /// </summary>
-    internal static IReadOnlyList<LogtalkTestDeclaration> ReadDeclarations(string source, string relativePath)
+    internal static IReadOnlyList<LogtalkTestDeclaration> ReadDeclarations(
+        string source,
+        string relativePath,
+        bool includeUnprefixed = false
+    )
     {
         var declarations = new List<LogtalkTestDeclaration>();
         var conditionals = new List<ConditionalFrame>();
-        var directiveFixture = IsIsoDirectiveFixture(relativePath);
+        var includeAll = includeUnprefixed || IsIsoDirectiveFixture(relativePath);
 
         foreach (var clause in SplitClauses(source))
         {
@@ -139,11 +144,11 @@ internal static class LogtalkTestAdapter
 
             var disabled =
                 text.StartsWith("- test(iso", StringComparison.Ordinal)
-                || (directiveFixture && text.StartsWith("- test(", StringComparison.Ordinal));
+                || (includeAll && text.StartsWith("- test(", StringComparison.Ordinal));
             var testStart =
                 disabled ? 2
                 : text.StartsWith("test(iso", StringComparison.Ordinal) ? 0
-                : directiveFixture && text.StartsWith("test(", StringComparison.Ordinal) ? 0
+                : includeAll && text.StartsWith("test(", StringComparison.Ordinal) ? 0
                 : -1;
 
             if (testStart < 0)
@@ -173,7 +178,7 @@ internal static class LogtalkTestAdapter
             }
 
             var id = arguments[0];
-            if (!id.StartsWith("iso_", StringComparison.Ordinal) && !directiveFixture)
+            if (!id.StartsWith("iso_", StringComparison.Ordinal) && !includeAll)
             {
                 continue;
             }

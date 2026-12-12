@@ -88,6 +88,37 @@ public sealed partial class LogtalkConformanceTests
             throw new InvalidOperationException($"{group.SourcePath}: {string.Join("; ", diagnostics)}");
         }
 
+        return WithDirectIl<IReadOnlyList<string?>>(
+            model,
+            install =>
+            {
+                using var engine = new PrologEngine(PrologLanguageMode.StrictIso, flags)
+                {
+                    Input = TextReader.Null,
+                    Output = TextWriter.Null,
+                };
+                engine.Machine.CancellationToken = cancellationToken;
+                RequireStrictIso(engine);
+                AllowAdapterExecution(engine);
+                if (engine.RunInitializers(install(engine)) != RunResult.Success)
+                {
+                    throw new InvalidOperationException($"{group.SourcePath}: direct IL initialization failed.");
+                }
+
+                var failures = new List<string?>(group.CasePredicates.Count);
+                foreach (var (name, deterministic) in group.CasePredicates)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    failures.Add(CheckCase(engine, name, deterministic, compiled: true));
+                }
+
+                return failures;
+            }
+        );
+    }
+
+    private static T WithDirectIl<T>(CompiledProgramModel model, Func<Func<PrologEngine, int[]>, T> run)
+    {
         using var image = new MemoryStream();
         IlAssemblyEmitter.WriteAssembly(model, "IsoFixture", image);
         image.Position = 0;
@@ -97,27 +128,7 @@ public sealed partial class LogtalkConformanceTests
             var assembly = context.LoadFromStream(image);
             var program = assembly.GetType(IlAssemblyEmitter.ProgramTypeName, throwOnError: true)!;
             var install = program.GetMethod("Install")!.CreateDelegate<Func<PrologEngine, int[]>>();
-            using var engine = new PrologEngine(PrologLanguageMode.StrictIso, flags)
-            {
-                Input = TextReader.Null,
-                Output = TextWriter.Null,
-            };
-            engine.Machine.CancellationToken = cancellationToken;
-            RequireStrictIso(engine);
-            AllowAdapterExecution(engine);
-            if (engine.RunInitializers(install(engine)) != RunResult.Success)
-            {
-                throw new InvalidOperationException($"{group.SourcePath}: direct IL initialization failed.");
-            }
-
-            var failures = new List<string?>(group.CasePredicates.Count);
-            foreach (var (name, deterministic) in group.CasePredicates)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                failures.Add(CheckCase(engine, name, deterministic, compiled: true));
-            }
-
-            return failures;
+            return run(install);
         }
         finally
         {
