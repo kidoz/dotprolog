@@ -41,7 +41,9 @@ internal static class Program
         + "|"
         + LintDiagnosticIds.LaterContractOutputTypeMismatch
         + "|"
-        + LintDiagnosticIds.GroundRuleContractOutputTypeMismatch;
+        + LintDiagnosticIds.GroundRuleContractOutputTypeMismatch
+        + "|"
+        + LintDiagnosticIds.NumericGoal;
 
     private const int ExitLintWarnings = 1;
     private const int ExitSuccess = 0;
@@ -319,6 +321,7 @@ internal static class Program
                     LintDiagnosticIds.LaterContractOutputTypeMismatch => LintDiagnosticIds.LaterContractOutputTypeMismatch,
                     LintDiagnosticIds.GroundRuleContractOutputTypeMismatch =>
                         LintDiagnosticIds.GroundRuleContractOutputTypeMismatch,
+                    LintDiagnosticIds.NumericGoal => LintDiagnosticIds.NumericGoal,
                     _ => null,
                 };
                 if (rule is null)

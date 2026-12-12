@@ -207,6 +207,48 @@ public sealed class ToolCommandTests : IDisposable
     }
 
     [Fact]
+    public void NumericGoalWarningIsOptInAndKeepsTheIncludedLocation()
+    {
+        var included = Source("numeric.pl", "g --> [42], {42}.\n");
+        var path = Source("main.pl", ":- initialization(halt(9)).\n:- include('numeric.pl').\n");
+
+        (var defaultExit, _, var defaultError) = Execute("lint", "--warnings-as-errors", path);
+        (var advisoryExit, _, var advisoryError) = Execute("lint", "--enable-rule", "dpl3055", path);
+        (var enabledExit, _, var enabledError) = Execute(
+            "lint",
+            "--enable-rule",
+            "DPL3055",
+            "--enable-rule",
+            "dpl3055",
+            "--enable-rule",
+            "DPL3043",
+            "--warnings-as-errors",
+            path
+        );
+
+        Assert.Equal(0, defaultExit);
+        Assert.DoesNotContain("DPL3055", defaultError, StringComparison.Ordinal);
+        Assert.Equal(0, advisoryExit);
+        Assert.Contains($"{included}(1,14): warning DPL3055", advisoryError, StringComparison.Ordinal);
+        Assert.Equal(1, enabledExit);
+        Assert.Equal(advisoryError, enabledError);
+        Assert.Equal(1, enabledError.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
+    }
+
+    [Fact]
+    public void NumericGoalIncludedAndNamedExplicitlyIsReportedOnce()
+    {
+        var included = Source("numeric.pl", "p :- 42.\n");
+        var path = Source("main.pl", ":- include('numeric.pl').\n");
+
+        (var exitCode, _, var error) = Execute("lint", "--enable-rule", "DPL3055", path, included);
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains($"{included}(1,6): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Equal(1, error.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
+    }
+
+    [Fact]
     public void LintReportsInconsistentMetaPredicateDeclarationsByDefault()
     {
         var path = Source(

@@ -577,6 +577,20 @@ fi
 test "$lint_exit" -eq 1
 printf '%s\n' "$lint_output" | grep -F 'warning DPL3054'
 
+# Numeric goals are opt-in, including those in grammar braces.
+printf '%s\n' ':- initialization(halt(9)).' 'g --> [42], {42}.' >HelloProlog/lint-numeric.pl
+dotnet tool exec --source "$package_feed" "DotProlog.Tool@$version" lint \
+    --warnings-as-errors HelloProlog/lint-numeric.pl
+if lint_output=$(dotnet tool exec --source "$package_feed" "DotProlog.Tool@$version" lint \
+    --enable-rule DPL3055 --warnings-as-errors HelloProlog/lint-numeric.pl 2>&1); then
+    echo "lint missed a numeric goal in grammar braces" >&2
+    exit 1
+else
+    lint_exit=$?
+fi
+test "$lint_exit" -eq 1
+printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(2,14): warning DPL3055'
+
 # The packed SDK reports all three warnings through MSBuild without executing an unrelated source unit.
 dotnet new prolog-lib -n ContractLibrary --DotPrologVersion "$version" --Framework "$target_framework"
 printf '%s\n' ':- module(rules, [p/1, q/1, r/2]).' 'p(wrong).' 'q(1).' 'q(wrong).' \
