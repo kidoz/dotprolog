@@ -30,7 +30,7 @@ dotnet prolog lint [options] <file.pl> [more.pl ...]
 | `--enable-rule DPL3052` | Accepted for compatibility; leading-fact contract output checking already runs by default |
 | `--enable-rule DPL3053` | Accepted for compatibility; reachable later-fact contract output checking already runs by default |
 | `--enable-rule DPL3054` | Accepted for compatibility; reachable ground-guarded rule contract output checking already runs by default |
-| `--enable-rule DPL3055` | Warn about literal numbers used as direct goals |
+| `--enable-rule DPL3055` | Warn about numeric goals and numeric closures in explicit calls |
 | `--contract FILE` | Pair a `.dpli` contract with exactly one named `.pl` base name; repeatable |
 | `--mode modern` or `--mode strict-iso` | Seed the reader's language mode; default `modern` |
 | `--flag name=value` | Override a curated initial flag; repeatable |
@@ -105,7 +105,7 @@ These rules run in every profile:
 | `DPL3052` | A leading static fact has a ground output incompatible with its `.dpli` declaration |
 | `DPL3053` | A reachable later static fact has a ground output incompatible with its `.dpli` declaration |
 | `DPL3054` | A reachable ground-guarded rule has a ground output incompatible with its `.dpli` declaration |
-| `DPL3055` | A numeric literal occupies a direct goal position in a rule or grammar braces (opt-in) |
+| `DPL3055` | A numeric literal is used as a goal or as the closure of a predefined call (opt-in) |
 
 An underscore-prefixed name marks an intentionally unused variable:
 
@@ -432,9 +432,24 @@ file is both included and named on the command line.
 
 The rule checks ordinary rule bodies and braced goals in grammar rules. It follows
 conjunctions, alternatives, conditions, both branches of a conditional, and negation.
-It recognizes integers of any size, floats, and rational literals when the reader accepts
-them. It skips directives, variables, qualified calls, predicate arguments (including
-meta-calls), grammar terminals, and bare nonterminals.
+It recognizes integers of any size, floats, and rational literals when the reader accepts them.
+
+For an unqualified, predefined `call/1`, lint follows the goal through nested calls
+and control constructs. For `call/2` through `call/8` and grammar `call//1`, it checks
+only whether the first argument is itself a number. These forms append arguments to
+the target, so lint leaves compound closures and extra arguments alone.
+
+| Source | Result |
+|---|---|
+| `p :- call(call(42)).` | Warns at `42`. |
+| `p :- call((fail, 42)).` | Warns at `42`. The runtime validates the entire conjunction before running it. |
+| `p :- call(42, 7).` | Warns only at `42`. |
+| `p :- call(integer, 42).` | No warning. The number is the argument to `integer/1`. |
+| `g --> call(42).` | Warns at the closure of `call/3` after accounting for the two list arguments. |
+
+Lint skips calls resolved to user code and calls with uncertain import bindings.
+It also skips directives, variables, qualified calls, other meta-predicates, ordinary
+data, terminal lists and bare numbers in nonterminal position.
 
 The check is syntactic. Both `p :- 42.` and `p :- fail, 42.` produce a warning.
 Only the first reaches the number and raises `type_error(callable, 42)`. See

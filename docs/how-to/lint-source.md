@@ -236,7 +236,9 @@ dotnet run --project src/DotProlog.Tool -- lint --enable-rule DPL3055 program.pl
 
 In `g --> [42], {42}.` the first number is an input token. The second is a goal
 and raises a callable type error if reached. The warning points to the second number.
-It also catches ordinary goals such as `p :- 42.` without running the program.
+It also catches ordinary goals such as `p :- 42.` and explicit calls such as
+`p :- call(42).` without running the program. In `call(integer, 42)`, the number
+is data passed to `integer/1`, so the rule stays silent.
 
 Add `--warnings-as-errors` to make the command exit with status 1 on a warning.
 Leave the rule off for tests that deliberately exercise callable errors.

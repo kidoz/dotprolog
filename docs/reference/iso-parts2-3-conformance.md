@@ -171,6 +171,7 @@ source goals. The ISO clause conversion rules do not make a number callable.
 |---|---|
 | `p :- 42.` or `p --> {42}.` | Loads. Calling `p` or running `phrase(p, [])` raises `type_error(callable, 42)`. |
 | `p :- fail, 42.` or `p --> {fail}, {42}.` | Loads. The earlier failure prevents the error. |
+| `p :- call((fail, 42)).` | Loads. Calling `p` checks the whole meta-call argument first and raises `type_error(callable, (fail, 42))`. |
 | `p(G) :- G.` or `p(G) --> {G}.` | The runtime binding determines what gets called. `true` succeeds and `42` raises a callable error. |
 | `p --> 42.` | Preparation rejects a number in nonterminal position with `DPL1007`. |
 | `phrase({42}, [])` | Runtime conversion reports the expanded goal as the culprit under 8.18.1.3 e. |
