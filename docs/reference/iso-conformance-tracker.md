@@ -899,8 +899,8 @@ calls, reflection, conditionals and existential grouping inside a module.
 
 On macOS arm64, `just check` passed 5,690 tests with 328 skips. Five opt-in integration
 tests passed separately. Managed and standalone NativeAOT runners each passed 762 of
-the 763 applicable independent declarations. The remaining case, `iso_open_4_03`, is
-audit-only because its fixture lacks layout after the final full stop. The managed and
+the 763 applicable independent declarations. The [remaining case](iso-part1-conformance.md#why-iso_open_4_03-is-audit-only)
+is audit-only because its added read uses a dot immediately followed by EOF. The managed and
 NativeAOT generated matrices each passed 2,286 checks across three paths. The independent
 suite and the focused probes cover different cases.
 

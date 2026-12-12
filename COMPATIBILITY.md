@@ -16,8 +16,9 @@ The [SWI compatibility ledger](docs/reference/swi-compatibility.md) separately r
 ## What has been measured
 
 The pinned Logtalk 3.101.0 ISO Prolog inventory contains **763 applicable declarations**.
-The runners execute 762 cases and record one audit-only case separately. The source fixture
-for `iso_open_4_03` omits layout after the final full stop, which StrictIso requires.
+The runners execute 762 cases and record one audit-only case separately. The
+[excluded case](docs/reference/iso-part1-conformance.md#why-iso_open_4_03-is-audit-only)
+opens the file successfully, then tries to read `foo.` at EOF without the required layout or `%`.
 Of 802 declarations in total, 29 are disabled upstream, five are non-applicable alternative
 branches, and five require bounded integers.
 

@@ -30,12 +30,30 @@ required ISO behavior.
 
 The 762 executable independent cases are used by managed consulted bytecode, the generated-C#
 three-path matrix including its NativeAOT variant, and the standalone consulted NativeAOT gate.
-One applicable declaration, `iso_open_4_03`, lacks layout after the final full stop in its fixture.
-The standalone gate records its ID and exclusion reason separately. The full independent corpus is not run through direct IL.
+The standalone gate records one [audit-only declaration](#why-iso_open_4_03-is-audit-only)
+and its exclusion reason separately. The full independent corpus is not run through direct IL.
 Evidence codes identify available tests, not exhaustive verification of a requirement or proof that an optional gate ran.
 The inventory gate rejects count drift, unsupported executable declarations, and changed upstream
 sources. `IsoPartOneInventoryTests` separately pins the predefined-predicate and evaluable-functor
 inventory.
+
+### Why iso_open_4_03 is audit-only
+
+The Part 1 example in 8.11.5.4 opens a text file for reading and binds a stream.
+DotProlog succeeds at that operation. The [pinned Logtalk case](https://github.com/LogtalkDotOrg/logtalk3/blob/11dfd24eb6673250be996012489e65c0f9370a7c/tests/prolog/predicates/open_4/tests.lgt#L45-L50)
+also requires `read(S, foo)` followed by `at_end_of_stream(S)`. Its
+[file helper](https://github.com/LogtalkDotOrg/logtalk3/blob/11dfd24eb6673250be996012489e65c0f9370a7c/tools/lgtunit/lgtunit.lgt#L3526-L3530)
+writes exactly the four characters `foo.`.
+
+Part 1 clause 6.4.8 requires a layout character or `%` after the terminating dot.
+EOF cannot supply that character. In StrictIso the read therefore raises a syntax error.
+Adding a space makes the term readable, but the space remains in the stream after the dot
+(8.14.1.1). The immediate EOF check then fails. Modern accepts the original file and reaches
+EOF after the read.
+
+`LogtalkConformanceTests.OpenFixtureSeparatesOpeningReadingAndEndOfStream` checks the file
+bytes and all three outcomes separately from the independent score. Keep the pinned input
+and expectation intact. Revisit the exclusion if a future upstream revision changes the test.
 
 ### Focused strict-mode review
 
