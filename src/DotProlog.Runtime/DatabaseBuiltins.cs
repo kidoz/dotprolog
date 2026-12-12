@@ -338,7 +338,7 @@ internal static class DatabaseBuiltins
     private static Cell QualifyIndicator(Machine machine, string context, Cell value, string operation)
     {
         value = Unqualify(machine, value, ref context);
-        ValidatePredicateIndicator(machine, value, variablesAllowed: false, out var name, out var arity);
+        ValidatePredicateIndicator(machine, value, out var name, out var arity);
         var indicator = new ModulePredicateIndicator(machine.Symbols.AtomName(name.Index), (int)arity.Integer);
         if (
             !machine.AllowImplementationGoals
@@ -592,17 +592,14 @@ internal static class DatabaseBuiltins
     private static bool CurrentPredicate(Machine machine, long state)
     {
         var indicator = machine.Argument(0);
-        if (!ValidateCurrentPredicateIndicator(machine, indicator))
+        if (state != 0)
         {
-            return false;
+            return PredicateIndicatorSnapshot.Retry(machine, indicator, state);
         }
 
-        ValidatePredicateIndicator(machine, indicator, variablesAllowed: true, out _, out _);
-
+        var snapshot = new PredicateIndicatorSnapshot(machine, indicator);
         var count = machine.Symbols.FunctorCount;
-        var slash = machine.Symbols.InternFunctor("/", 2);
-
-        for (var functorId = (int)state; functorId < count; functorId++)
+        for (var functorId = 0; functorId < count; functorId++)
         {
             if (!machine.Program.IsUserPredicate(functorId))
             {
@@ -621,32 +618,17 @@ internal static class DatabaseBuiltins
                 continue;
             }
 
-            var candidate = machine.CreateStructure(
-                slash,
-                [Cell.Atom(machine.Symbols.InternAtom(sourceName)), Cell.Integer60(functor.Arity)]
-            );
-
-            if (!machine.CanUnify(indicator, candidate))
-            {
-                continue;
-            }
-
-            if (functorId + 1 < count)
-            {
-                machine.PushRetry(functorId + 1);
-            }
-
-            return machine.Unify(indicator, candidate);
+            snapshot.Add(sourceName, functor.Arity);
         }
 
-        return false;
+        return snapshot.First();
     }
 
     private static bool Abolish(Machine machine)
     {
         var indicator = QualifyIndicator(machine, "user", machine.Argument(0), "modify");
         machine.SetArgument(0, indicator);
-        ValidatePredicateIndicator(machine, indicator, variablesAllowed: false, out var name, out var arity);
+        ValidatePredicateIndicator(machine, indicator, out var name, out var arity);
 
         var functorId = machine.Symbols.InternFunctor(name.Index, (int)arity.Integer);
         RequireModifiable(machine, functorId);
@@ -654,45 +636,11 @@ internal static class DatabaseBuiltins
         return true;
     }
 
-    private static bool ValidateCurrentPredicateIndicator(Machine machine, Cell indicator)
-    {
-        var slash = machine.Symbols.InternFunctor("/", 2);
-        if (indicator.Tag != CellTag.Structure || machine.HeapAt(indicator.Index).Index != slash)
-        {
-            return true;
-        }
-
-        var name = machine.Dereference(machine.HeapAt(indicator.Index + 1));
-        var arity = machine.Dereference(machine.HeapAt(indicator.Index + 2));
-        if (
-            (name.Tag != CellTag.Reference && name.Tag != CellTag.Atom)
-            || (arity.Tag != CellTag.Reference && arity.Tag != CellTag.Integer)
-        )
-        {
-            throw PrologErrors.Type(machine, "predicate_indicator", indicator);
-        }
-
-        return arity.Tag != CellTag.Integer || arity.Integer >= 0 && arity.Integer < Machine.ArgumentRegisterCount;
-    }
-
-    private static void ValidatePredicateIndicator(
-        Machine machine,
-        Cell indicator,
-        bool variablesAllowed,
-        out Cell name,
-        out Cell arity
-    )
+    private static void ValidatePredicateIndicator(Machine machine, Cell indicator, out Cell name, out Cell arity)
     {
         if (indicator.Tag == CellTag.Reference)
         {
-            if (!variablesAllowed)
-            {
-                throw PrologErrors.Instantiation(machine);
-            }
-
-            name = indicator;
-            arity = indicator;
-            return;
+            throw PrologErrors.Instantiation(machine);
         }
 
         var slash = machine.Symbols.InternFunctor("/", 2);
@@ -706,10 +654,7 @@ internal static class DatabaseBuiltins
 
         if (arity.Tag == CellTag.Reference)
         {
-            if (!variablesAllowed)
-            {
-                throw PrologErrors.Instantiation(machine);
-            }
+            throw PrologErrors.Instantiation(machine);
         }
         else if (arity.Tag != CellTag.Integer)
         {
@@ -726,10 +671,7 @@ internal static class DatabaseBuiltins
 
         if (name.Tag == CellTag.Reference)
         {
-            if (!variablesAllowed)
-            {
-                throw PrologErrors.Instantiation(machine);
-            }
+            throw PrologErrors.Instantiation(machine);
         }
         else if (name.Tag != CellTag.Atom)
         {

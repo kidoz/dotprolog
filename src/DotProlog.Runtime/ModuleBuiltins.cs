@@ -97,14 +97,19 @@ internal static class ModuleBuiltins
             pattern = machine.Dereference(machine.HeapAt(requested.Index + 2));
         }
 
-        ValidatePredicateIndicator(machine, pattern);
+        if (state != 0)
+        {
+            return PredicateIndicatorSnapshot.Retry(machine, pattern, state);
+        }
+
+        var snapshot = new PredicateIndicatorSnapshot(machine, pattern);
 
         if (!machine.Program.Modules.TryGet(context, out var module))
         {
             throw PrologErrors.Existence(machine, "module", Atom(machine, context));
         }
 
-        List<ModulePredicateIndicator> visible = [];
+        HashSet<ModulePredicateIndicator> visible = [];
         foreach (var predicate in module!.Predicates)
         {
             if (!predicate.Defined || !IsUserProcedure(machine, predicate.DefiningModule, predicate.Indicator))
@@ -113,37 +118,20 @@ internal static class ModuleBuiltins
             }
 
             visible.Add(predicate.Indicator);
+            snapshot.Add(predicate.Indicator.Name, predicate.Indicator.Arity);
         }
 
         foreach ((var indicator, var source) in module.Imports)
         {
             var defining = source;
             FollowDefinition(machine, indicator, ref defining, out var metadata);
-            if (metadata is { Defined: true } && IsUserProcedure(machine, defining, indicator) && !visible.Contains(indicator))
+            if (metadata is { Defined: true } && IsUserProcedure(machine, defining, indicator) && visible.Add(indicator))
             {
-                visible.Add(indicator);
+                snapshot.Add(indicator.Name, indicator.Arity);
             }
         }
 
-        var slash = machine.Symbols.InternFunctor("/", 2);
-        for (var index = (int)state; index < visible.Count; index++)
-        {
-            var indicator = visible[index];
-            var candidate = machine.CreateStructure(slash, [Atom(machine, indicator.Name), Cell.Integer60(indicator.Arity)]);
-            if (!machine.CanUnify(pattern, candidate))
-            {
-                continue;
-            }
-
-            if (index + 1 < visible.Count)
-            {
-                machine.PushRetry(index + 1);
-            }
-
-            return machine.Unify(pattern, candidate);
-        }
-
-        return false;
+        return snapshot.First();
     }
 
     private static bool IsUserProcedure(Machine machine, string module, ModulePredicateIndicator indicator)
@@ -151,48 +139,6 @@ internal static class ModuleBuiltins
         var compiledName = ModuleProcedureName.For(module, indicator.Name);
         var functor = machine.Symbols.InternFunctor(compiledName, indicator.Arity);
         return machine.Program.IsUserPredicate(functor);
-    }
-
-    private static void ValidatePredicateIndicator(Machine machine, Cell indicator)
-    {
-        indicator = machine.Dereference(indicator);
-        if (indicator.Tag == CellTag.Reference)
-        {
-            return;
-        }
-
-        var slash = machine.Symbols.InternFunctor("/", 2);
-        if (indicator.Tag != CellTag.Structure || machine.HeapAt(indicator.Index).Index != slash)
-        {
-            throw PrologErrors.Type(machine, "predicate_indicator", indicator);
-        }
-
-        var name = machine.Dereference(machine.HeapAt(indicator.Index + 1));
-        var arity = machine.Dereference(machine.HeapAt(indicator.Index + 2));
-        if (name.Tag is not (CellTag.Reference or CellTag.Atom))
-        {
-            throw PrologErrors.Type(machine, "atom", name);
-        }
-
-        if (arity.Tag == CellTag.Reference)
-        {
-            return;
-        }
-
-        if (arity.Tag != CellTag.Integer)
-        {
-            throw PrologErrors.Type(machine, "integer", arity);
-        }
-
-        if (arity.Integer < 0)
-        {
-            throw PrologErrors.Domain(machine, "not_less_than_zero", arity);
-        }
-
-        if (arity.Integer >= Machine.ArgumentRegisterCount)
-        {
-            throw PrologErrors.Representation(machine, "max_arity");
-        }
     }
 
     private static bool PredicateProperty(

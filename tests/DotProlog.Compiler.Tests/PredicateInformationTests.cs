@@ -110,7 +110,7 @@ public sealed class PredicateInformationTests
     [InlineData("current_predicate(4)", "type_error(predicate_indicator,4)")]
     [InlineData("current_predicate(foo/a)", "type_error(predicate_indicator,foo/a)")]
     [InlineData("current_predicate(4/1)", "type_error(predicate_indicator,4/1)")]
-    [InlineData("(\\+ current_predicate(foo/(-1)), write(ok))", "ok")]
+    [InlineData("current_predicate(foo/(-1))", "type_error(predicate_indicator,foo/ -1)")]
     [InlineData("(\\+ current_predicate(foo/256), write(ok))", "ok")]
     public void ReportsIsoPredicateIndicatorErrors(string goal, string expected)
     {

@@ -398,14 +398,30 @@ public static class CoreBuiltins
 
         if (goalName is "," or ";" or "->" or "*->" && functor.Arity == 2)
         {
+            var left = machine.Dereference(machine.HeapAt(goal.Index + 1));
+            // Keep the conditional visible to the disjunction. M:(If -> Then) ; M:Else
+            // would leave Else as an alternative even after If succeeds.
+            var conditional =
+                goalName == ";"
+                && left.Tag == CellTag.Structure
+                && (
+                    machine.HeapAt(left.Index).Index == machine.Symbols.InternFunctor("->", 2)
+                    || machine.HeapAt(left.Index).Index == machine.Symbols.InternFunctor("*->", 2)
+                );
+            var first = conditional
+                ? machine.CreateStructure(
+                    machine.HeapAt(left.Index).Index,
+                    [
+                        WithCallingContext(machine, module, machine.HeapAt(left.Index + 1), colon),
+                        WithCallingContext(machine, module, machine.HeapAt(left.Index + 2), colon),
+                    ]
+                )
+                : WithCallingContext(machine, module, left, colon);
             return machine.Unify(
                 machine.Argument(2),
                 machine.CreateStructure(
-                    machine.Symbols.InternFunctor(goalName, 2),
-                    [
-                        WithCallingContext(machine, module, machine.HeapAt(goal.Index + 1), colon),
-                        WithCallingContext(machine, module, machine.HeapAt(goal.Index + 2), colon),
-                    ]
+                    machine.HeapAt(goal.Index).Index,
+                    [first, WithCallingContext(machine, module, machine.HeapAt(goal.Index + 2), colon)]
                 )
             );
         }

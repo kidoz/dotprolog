@@ -292,7 +292,7 @@ iso_case('8.8.2', (assertz(iso_gone(a)), abolish(iso_gone/1), \+ current_predica
 iso_case('8.8.2', current_predicate(4), error(type_error(predicate_indicator, 4))).
 iso_case('8.8.2', current_predicate(foo/a), error(type_error(predicate_indicator, foo/a))).
 iso_case('8.8.2', current_predicate(4/1), error(type_error(predicate_indicator, 4/1))).
-iso_case('8.8.2', current_predicate(foo/(-1)), failure).
+iso_case('8.8.2', current_predicate(foo/(-1)), error(type_error(predicate_indicator, foo/(-1)))).
 iso_case('8.8.2', current_predicate(foo/256), failure).
 
 % --- 8.9 Clause creation and destruction -------------------------------------
