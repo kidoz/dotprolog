@@ -476,8 +476,13 @@ each `^`, the template, the result and any list tail.
 Modern checks the generator in `aggregate/3` and `aggregate_all/3` (second argument)
 and in `aggregate/4` and `aggregate_all/4` (third argument). The template,
 discriminator and result are data. Like `bagof/3`, both forms of `aggregate` strip
-leading existential qualifiers. In `aggregate_all` and `findall`, `^/2` is an
-ordinary predicate call, so the rule skips its arguments.
+leading existential qualifiers.
+
+In Modern, the predefined predicate `^/2` calls its right operand. Lint follows
+that goal in ordinary calls, including the generators of `findall` and
+`aggregate_all`. StrictIso has no predefined `^/2` predicate. In both modes,
+lint skips arithmetic powers and treats leading existential qualifiers in
+grouped collectors independently of any local definition of `^/2`.
 
 Modern also checks both goals in `forall(Condition, Action)` and the first
 argument of `call_nth(Goal, Index)` and `countall(Goal, Count)`. The index and
@@ -506,6 +511,7 @@ or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` t
 | `p :- with_output_to(atom(_), ignore(not(42))).` | Modern follows the nested calls and warns at `42`. |
 | `p(X) :- freeze(X, 42).` | Modern warns at `42` even if `X` stays unbound. |
 | `p :- bagof(1, _^42, _).` | Warns at `42` inside the quantified goal. |
+| `p :- 1^42.` | Modern warns at `42` when `^/2` resolves to the predefined predicate. |
 | `p :- aggregate_all(count, 5, 6, 7).` | Modern warns only at `6`. The discriminator is `5` and the result is `7`. |
 | `p :- call_nth(42, 0).` | Modern warns at `42` even though index `0` makes the call fail before the goal runs. |
 | `g --> call(42).` | Warns at the closure of `call/3` after accounting for the two list arguments. |
