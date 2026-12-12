@@ -253,10 +253,27 @@ internal static class ModuleBuiltins
         var compiledName = ModuleProcedureName.For(defining, name);
         var functorId = machine.Symbols.InternFunctor(compiledName, arity);
         var builtinFunctor = machine.Symbols.InternFunctor(name, arity);
-        var builtin = machine.Program.Builtins.TryGetId(builtinFunctor, out _);
-        var defined = machine.Program.IsDefined(functorId) || machine.Program.IsDynamic(functorId) || builtin;
+        var control =
+            (name, arity)
+            is
+                ("!" or "true" or "fail", 0)
+                or
+                ("call" or "throw", 1)
+                or
+                ("," or ";" or "->" or ":", 2)
+                or
+                ("catch", 3);
+        var builtin =
+            !control
+            && !machine.Program.IsUserPredicate(functorId)
+            && !machine.Program.IsStrictIsoExtension(builtinFunctor)
+            && (
+                machine.Program.Builtins.TryGetId(builtinFunctor, out _)
+                || (machine.Program.IsDefined(builtinFunctor) && !machine.Program.IsUserPredicate(builtinFunctor))
+            );
+        var defined = machine.Program.IsDefined(functorId) || machine.Program.IsDynamic(functorId) || builtin || control;
 
-        return new ResolvedProcedure(indicator, defining, imported, importedFrom, metadata, functorId, builtin, defined);
+        return new ResolvedProcedure(indicator, defining, imported, importedFrom, metadata, functorId, builtin, control, defined);
     }
 
     private static void FollowDefinition(
@@ -292,17 +309,28 @@ internal static class ModuleBuiltins
         }
 
         List<Cell> properties = [];
-        properties.Add(Atom(machine, machine.Program.IsDynamic(procedure.FunctorId) ? "dynamic" : "static"));
-        var isoModule =
-            machine.Program.Modules.TryGet(procedure.DefiningModule, out var definition) && definition!.InterfacePrepared;
-        properties.Add(
-            Atom(machine, procedure.Metadata is { Exported: false } && !procedure.Builtin && !isoModule ? "private" : "public")
-        );
-
-        if (procedure.Builtin)
+        var dynamic = machine.Program.IsDynamic(procedure.FunctorId);
+        properties.Add(Atom(machine, dynamic ? "dynamic" : "static"));
+        if (procedure.Builtin || procedure.Control)
         {
-            properties.Add(Atom(machine, "built_in"));
+            properties.Add(Atom(machine, "private"));
+            if (procedure.Builtin)
+            {
+                properties.Add(Atom(machine, "built_in"));
+            }
+
+            return properties;
         }
+
+        // Clause inspection is independent of export. ISO module bodies retain their static clauses.
+        var inspectable =
+            dynamic
+            || (
+                machine.Program.Modules.TryGet(procedure.DefiningModule, out var definition)
+                && definition!.InterfacePrepared
+                && procedure.Metadata is { Defined: true }
+            );
+        properties.Add(Atom(machine, inspectable ? "public" : "private"));
 
         if (procedure.Metadata is { Multifile: true })
         {
@@ -382,6 +410,7 @@ internal static class ModuleBuiltins
         ModulePredicateDefinition? Metadata,
         int FunctorId,
         bool Builtin,
+        bool Control,
         bool Defined
     );
 }
