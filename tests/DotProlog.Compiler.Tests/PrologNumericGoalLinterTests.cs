@@ -496,6 +496,50 @@ public sealed class PrologNumericGoalLinterTests
     }
 
     [Fact]
+    public void BothApisCheckEveryMaplistAndFoldlClosureArityOnlyInModern()
+    {
+        const string text = """
+            p :- maplist(1, [42]), maplist(2, A, B), maplist(3, A, B, C),
+                 maplist(4, A, B, C, D), maplist(5, A, B, C, D, E),
+                 maplist(6, A, B, C, D, E, F), maplist(7, A, B, C, D, E, F, _).
+            q :- foldl(8, [42], 0, 1), foldl(9, A, B, 0, 2), foldl(10, A, B, _, 0, 3).
+            r :- maplist(11, []), foldl(12, [], 0, 0).
+            g --> {once(maplist(-13.5, [14])), foldl(15, [16], 17, 18)}.
+
+            """;
+
+        AssertModernOnlyNumericGoals(text, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "-13.5", "15"]);
+    }
+
+    [Fact]
+    public void ListPredicatesSkipCompoundClosuresListsAndAccumulators()
+    {
+        var source = Load(
+            """
+            p(G) :- maplist(integer, [1]), maplist(G, [call(2)]), foldl(plus, [3], 4, 7).
+            q :- maplist(call(5), [6]), foldl(once(7), [8], call(9), once(10)).
+            r :- maplist(11), maplist(12, A, B, C, D, E, F, G, H), foldl(13, A, B), foldl(14, C, D, E, F, G, H).
+            s :- m:maplist(15, [16]), foldl(m:17, [18], 19, 20).
+            g --> maplist(21, [22]), foldl(23, [24], 25, 26).
+            """
+        );
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source], Enabled), IsNumericGoal);
+    }
+
+    [Fact]
+    public void ListPredicateReplacementsOnlyHideTheSelectedArity()
+    {
+        const string text = """
+            :- use_module('missing.pl', [foldl/4]).
+            maplist(_, _).
+            p :- maplist(1, [2]), foldl(3, [4], 5, 6), maplist(7, [8], [9]), foldl(10, [11], [12], 13, 14).
+            """;
+
+        Assert.Equal(["7", "10"], Literals(text, PrologLinter.AnalyzeProgram([Load(text)], Enabled)));
+    }
+
+    [Fact]
     public void UserProceduresAndUnknownImportsDoNotAcquirePredefinedGoalPositions()
     {
         var source = Load(
