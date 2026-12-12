@@ -121,6 +121,9 @@ internal static class PrologNumericGoalLinter
             is not (
                 "call"
                 or "once"
+                or "ignore"
+                or "not"
+                or "with_output_to"
                 or "catch"
                 or "call_cleanup"
                 or "setup_call_cleanup"

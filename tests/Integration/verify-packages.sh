@@ -583,6 +583,7 @@ printf '%s\n' ':- initialization(halt(9)).' 'g --> [42], {42}.' 'p :- call(42), 
     's :- bagof(8, 9^10^11, [12]).' 't :- findall(4, 5, [6], 7).' \
     'u :- aggregate(sum(7), 8^9^10, 11).' 'v :- aggregate_all(count, 5, 6, 7).' \
     'w :- forall(call_nth(7, 8), countall(9, 10)).' \
+    'x :- with_output_to(atom(_), ignore(not(42))).' \
     ':- use_module(library(absent), [greet/1]).' >HelloProlog/lint-numeric.pl
 dotnet tool exec --source "$package_feed" "DotProlog.Tool@$version" lint \
     --warnings-as-errors HelloProlog/lint-numeric.pl
@@ -605,7 +606,8 @@ printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(8,28): warning DPL3055'
 printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(9,30): warning DPL3055'
 printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(10,22): warning DPL3055'
 printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(10,38): warning DPL3055'
-test "$(printf '%s\n' "$lint_output" | grep -cF 'warning DPL3055')" -eq 11
+printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(11,41): warning DPL3055'
+test "$(printf '%s\n' "$lint_output" | grep -cF 'warning DPL3055')" -eq 12
 
 # The packed SDK reports all three warnings through MSBuild without executing an unrelated source unit.
 dotnet new prolog-lib -n ContractLibrary --DotPrologVersion "$version" --Framework "$target_framework"

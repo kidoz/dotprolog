@@ -321,10 +321,12 @@ public sealed class ToolCommandTests : IDisposable
         Assert.Equal(2, modernError.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
     }
 
-    [Fact]
-    public void NumericGoalWarningsFollowNestedSolutionCallsInModernOnly()
+    [Theory]
+    [InlineData("p :- forall(call_nth(7, 8), countall(9, 10)).", 22, 38)]
+    [InlineData("p :- with_output_to(call(6), (ignore(7), not(8))).", 38, 46)]
+    public void NumericGoalWarningsFollowNestedCallsInModernOnly(string clause, int firstColumn, int secondColumn)
     {
-        var path = Source("solutions.pl", "p :- forall(call_nth(7, 8), countall(9, 10)).\n");
+        var path = Source("nested.pl", clause + "\n");
         (var defaultExit, _, var defaultError) = Execute("lint", "--warnings-as-errors", path);
         (var strictExit, _, var strictError) = Execute("lint", "--mode", "strict-iso", "--enable-rule", "DPL3055", path);
         (var exitCode, _, var error) = Execute("lint", "--enable-rule", "DPL3055", "--warnings-as-errors", path);
@@ -334,8 +336,8 @@ public sealed class ToolCommandTests : IDisposable
         Assert.Equal(0, strictExit);
         Assert.Empty(strictError);
         Assert.Equal(1, exitCode);
-        Assert.Contains($"{path}(1,22): warning DPL3055", error, StringComparison.Ordinal);
-        Assert.Contains($"{path}(1,38): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Contains($"{path}(1,{firstColumn}): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Contains($"{path}(1,{secondColumn}): warning DPL3055", error, StringComparison.Ordinal);
         Assert.Equal(2, error.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
     }
 

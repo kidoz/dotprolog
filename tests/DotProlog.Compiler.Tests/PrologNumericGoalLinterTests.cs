@@ -416,6 +416,48 @@ public sealed class PrologNumericGoalLinterTests
     }
 
     [Fact]
+    public void BothApisFollowIgnoreNotAndOutputGoalsOnlyInModern()
+    {
+        const string text = """
+            p :- ignore(1), not(2), with_output_to(atom(_), 3).
+            q :- with_output_to(4, 5), with_output_to(call(6), (ignore(7), not(8))).
+            r :- not(ignore(with_output_to(atom(_), call(9)))).
+            g --> {with_output_to(atom(_), (write(10), -11.5))}.
+
+            """;
+
+        AssertModernOnlyNumericGoals(text, ["1", "2", "3", "5", "7", "8", "9", "-11.5"]);
+    }
+
+    [Fact]
+    public void OutputDestinationsAndNonGoalArgumentsAreSkipped()
+    {
+        var source = Load(
+            """
+            p :- with_output_to(1, true), with_output_to(ignore(2), write(3)), ignore(write(4)), not(write(5)).
+            q(G) :- with_output_to(atom(_), G), m:ignore(6), not(m:7), m:with_output_to(atom(_), 8).
+            r :- ignore(9, 10), not(11, 12), with_output_to(13), data(not(14)).
+            g --> ignore(15), not(16), with_output_to(17, 18).
+            """
+        );
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source], Enabled), IsNumericGoal);
+    }
+
+    [Fact]
+    public void ReplacingNotLeavesBuiltInNegationVisible()
+    {
+        const string text = """
+            :- use_module('missing.pl', [with_output_to/2]).
+            :- dynamic(ignore/1).
+            not(_).
+            p :- ignore(1), not(2), with_output_to(atom(_), 3), \+ 4.
+            """;
+
+        Assert.Equal(["4"], Literals(text, PrologLinter.AnalyzeProgram([Load(text)], Enabled)));
+    }
+
+    [Fact]
     public void UserProceduresAndUnknownImportsDoNotAcquirePredefinedGoalPositions()
     {
         var source = Load(
