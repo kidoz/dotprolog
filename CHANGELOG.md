@@ -16,7 +16,8 @@ All notable changes to DotProlog are recorded here. The format follows
   `call_cleanup/2`, `setup_call_cleanup/3` and the generators in `aggregate/3,4` and
   `aggregate_all/3,4`. Other Modern checks cover both goals in `forall/2`, the first
   argument of `call_nth/2`, `countall/2`, `ignore/1` and `not/1`, and the second
-  argument of `with_output_to/2` and `freeze/2`. The warning is off by default.
+  argument of `with_output_to/2` and `freeze/2`. Modern also flags numeric closures in
+  `maplist/2` through `maplist/8` and `foldl/4` through `foldl/6`. The warning is off by default.
 
 - The managed direct IL conformance suite runs all 762 executable cases in the pinned
   Logtalk inventory. Linux CI compares its per-case results with consulted bytecode.
