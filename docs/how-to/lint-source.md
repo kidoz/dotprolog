@@ -244,6 +244,10 @@ In Modern, `maplist(integer, [42])` passes `42` to `integer/1` and produces
 no warning. In `maplist(1, [2])` and `foldl(3, [4], 5, 6)`, lint flags `1`
 and `3` because those numbers occupy the position of the predicate to call.
 
+The same check applies to `include/3`, `exclude/3` and `partition/4`. For example,
+`partition(integer, [1, a], [1], [a])` passes the test `integer` as its first
+argument. Both occurrences of `1` are list elements, so lint stays silent.
+
 For `catch(throw(42), 42, once(7))`, lint flags only `7`. The first `42` is thrown
 and the second matches the exception. In Modern, lint also checks the setup, protected
 and cleanup goals of `setup_call_cleanup/3` and both goals of `call_cleanup/2`.
