@@ -346,6 +346,11 @@ samples and exercise NativeAOT.
 
 ## Known differences
 
+The [SWI compatibility ledger](docs/reference/swi-compatibility.md#version-dependent-results)
+records 16 cases where Modern retains SWI 10.0.2 behavior and SWI 11.0.2 differs.
+They cover Unicode column widths and quoting, character and text errors, and diagnostic
+messages. The comparison suite checks both engines' expected results separately for these cases.
+
 | Behaviour | DotProlog | Elsewhere |
 |---|---|---|
 | `\+ 4` | `type_error(callable, 4)` — the inner goal | Same |
