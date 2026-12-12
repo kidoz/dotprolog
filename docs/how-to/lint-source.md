@@ -240,6 +240,10 @@ It also catches ordinary goals such as `p :- 42.` and explicit calls such as
 `p :- call(42).` without running the program. In `call(integer, 42)`, the number
 is data passed to `integer/1`, so the rule stays silent.
 
+In both modes, `phrase(42, [])` warns because `42` is the grammar body.
+Use `phrase([42], [42])` to match a numeric token. In
+`phrase(([1], {42}), [1, 2], [2])`, lint flags only the goal inside braces.
+
 In Modern, `maplist(integer, [42])` passes `42` to `integer/1` and produces
 no warning. In `maplist(1, [2])` and `foldl(3, [4], 5, 6)`, lint flags `1`
 and `3` because those numbers occupy the position of the predicate to call.

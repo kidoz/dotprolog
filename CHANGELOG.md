@@ -11,6 +11,8 @@ All notable changes to DotProlog are recorded here. The format follows
 - `dotnet prolog lint --enable-rule DPL3055` warns about numeric goals in ordinary rules,
   grammar braces and explicit calls. It checks the first argument of predefined
   `call/1` through `call/8` and grammar `call//1`, plus the goals in `once/1` and `catch/3`.
+  Both modes check grammar bodies in `phrase/2`, `phrase/3` and grammar `phrase//1`,
+  including braced goals. Numeric terminals are data.
   It follows generator goals in `findall/3`, `bagof/3` and `setof/3`, including leading
   existential qualifiers in `bagof/3` and `setof/3`. Modern also checks `findall/4`,
   `call_cleanup/2`, `setup_call_cleanup/3` and the generators in `aggregate/3,4` and

@@ -439,6 +439,12 @@ and control constructs. For `call/2` through `call/8` and grammar `call//1`, it 
 only whether the first argument is itself a number. These forms append arguments to
 the target, so lint leaves compound closures and extra arguments alone.
 
+In both modes, lint reads the first argument of predefined `phrase/2` and
+`phrase/3` as a grammar body. It follows grammar control constructs and checks
+ordinary goals inside braces. It skips terminal lists, the input and remainder,
+and arguments of ordinary nonterminals. Grammar `phrase//1` uses the same check
+after accounting for its two list arguments.
+
 Modern applies the same closure check to `maplist/2` through `maplist/8`,
 `foldl/4` through `foldl/6`, `include/3`, `exclude/3`, `partition/4`, `predsort/3`,
 `map_assoc/2` and `map_assoc/3`. Only a numeric literal in the first argument
@@ -488,6 +494,9 @@ or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` t
 | `p :- call((fail, 42)).` | Warns at `42`. The runtime validates the entire conjunction before running it. |
 | `p :- call(42, 7).` | Warns only at `42`. |
 | `p :- call(integer, 42).` | No warning. The number is the argument to `integer/1`. |
+| `p :- phrase(42, []).` | Warns at `42`, the grammar body. |
+| `q :- phrase([42], [42]).` | No warning. Both numbers are terminals. |
+| `r :- phrase(([1], {42}), [1, 2], [2]).` | Warns only at the braced goal `42`. |
 | `p :- maplist(1, [2]), foldl(3, [4], 5, 6).` | Modern warns only at the closures `1` and `3`. |
 | `p :- partition(42, [1, 2], _, _).` | Modern warns only at `42`, the test applied to each element. |
 | `p :- predsort(42, [3, 1], _).` | Modern warns only at `42`, the comparison predicate. |
@@ -510,7 +519,8 @@ selection leaves all predefined calls in that module uncertain. Reexports pass
 this uncertainty on to clients only for the identities they can reexport.
 
 The rule skips directives, variables, qualified calls, other meta-predicates,
-ordinary data, terminal lists and bare numbers in nonterminal position.
+ordinary data and terminal lists. A bare number in a static grammar rule such
+as `g --> 42.` already produces `DPL1007` during preparation.
 
 The check is syntactic. Both `p :- 42.` and `p :- fail, 42.` produce a warning.
 Only the first reaches the number and raises `type_error(callable, 42)`. See
