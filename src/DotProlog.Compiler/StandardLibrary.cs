@@ -1152,22 +1152,20 @@ internal static class StandardLibrary
 
         bagof(Template, Goal, Bag) :- '$bagof_entry'(Template, Goal, Bag).
 
-        '$bagof_entry'(Template, Goal, Bag) :-
-            '$validate_callable'(Goal),
-            '$validate_partial_list'(Bag),
-            term_variables(Template, Bound),
-            '$free_variables'(Goal, Bound, [], Reversed),
-            '$reverse'(Reversed, [], Witness),
-            '$strip_quantifiers'(Goal, Stripped),
-            '$bagof'(Witness, Template, Stripped, Bag).
+        '$bagof_entry'(Template, Goal, Bag) :- '$collect_bag'(Template, Goal, Bag, Bag).
 
         setof(Template, Goal, Set) :- '$setof_entry'(Template, Goal, Set).
 
         '$setof_entry'(Template, Goal, Set) :-
-            '$validate_callable'(Goal),
-            '$validate_partial_list'(Set),
-            '$bagof_entry'(Template, Goal, Bag),
+            '$collect_bag'(Template, Goal, Set, Bag),
             sort(Bag, Set).
+
+        '$collect_bag'(Template, Goal, Result, Bag) :-
+            term_variables(Template, Bound),
+            '$iterated_goal'(Goal, Bound, Stripped, Reversed),
+            '$validate_partial_list'(Result),
+            '$reverse'(Reversed, [], Witness),
+            '$bagof'(Witness, Template, Stripped, Bag).
 
         % With nothing free, there is one group and no binding to report.
         '$bagof'([], Template, Goal, Bag) :-
@@ -1202,21 +1200,19 @@ internal static class StandardLibrary
         '$take_variant_keys'(K, [Pair|T], Vs, [Pair|Rest]) :-
             '$take_variant_keys'(K, T, Vs, Rest).
 
-        % Only a leading chain of ^/2 terms is existential syntax for bagof/3. A
-        % caret nested inside a control construct is an ordinary callable goal, so
-        % its variables remain free for grouping.
-        '$strip_quantifiers'(_^Goal, Stripped) :- !,
-            '$strip_quantifiers'(Goal, Stripped).
-        '$strip_quantifiers'(Goal, Goal).
-
-        '$free_variables'(Goal, _, Free, Free) :- var(Goal), !.
-        '$free_variables'(Quantified^Goal, Bound, Free0, Free) :-
-            !,
+        % Strip leading quantifiers and collect free variables in the same walk.
+        % A module wrapper supplies the calling context without hiding quantifiers.
+        % Check variables first so matching a caret never creates a new goal.
+        '$iterated_goal'(Goal, _, _, _) :- var(Goal), !, '$validate_callable'(Goal).
+        '$iterated_goal'(M:Goal, Bound, M:Stripped, Free) :- atom(M), !,
+            '$iterated_goal'(Goal, Bound, Stripped, Free).
+        '$iterated_goal'(Quantified^Goal, Bound, Stripped, Free) :- !,
             term_variables(Quantified, Vars),
             '$append'(Vars, Bound, Bound1),
-            '$free_variables'(Goal, Bound1, Free0, Free).
-        '$free_variables'(Goal, Bound, Free0, Free) :-
-            '$free_goal_variables'(Goal, Bound, Free0, Free).
+            '$iterated_goal'(Goal, Bound1, Stripped, Free).
+        '$iterated_goal'(Goal, Bound, Goal, Free) :-
+            '$validate_callable'(Goal),
+            '$free_goal_variables'(Goal, Bound, [], Free).
 
         % Control constructs are walked into so that a variable's position inside
         % one is what decides. A variable occurring only under \+ is not free:

@@ -21,7 +21,7 @@ internal static class NativeConformanceProgram
             var auditOnly = summary.GetProperty("audit_only").GetInt32();
             var executable = summary.GetProperty("applicable").GetInt32() - auditOnly;
             await Console.Out.WriteLineAsync(
-                $"NativeAOT independent ISO conformance: {passed}/{executable} executable cases passed; {auditOnly} audit-only cases not executed."
+                $"NativeAOT independent ISO conformance: {passed}/{executable} executable cases passed; {auditOnly} audit-only {(auditOnly == 1 ? "case" : "cases")} not executed."
             );
             return 0;
         }

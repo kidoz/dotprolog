@@ -24,13 +24,7 @@ public sealed class LogtalkConformanceTests
 
     private static readonly Dictionary<string, string> StrictAuditOnlyCases = new(StringComparer.Ordinal)
     {
-        ["iso_bagof_3_09"] =
-            "Historically excluded for the existential (^)/2 defect; focused both-mode regressions now pass, but the pinned audit-only inventory is unchanged.",
-        ["iso_bagof_3_13"] =
-            "StrictIso does not terminate; the expected instantiation_error remains an unresolved production gap.",
         ["iso_open_4_03"] = "The fixture omits layout after the final full stop, which StrictIso rejects at end of file.",
-        ["iso_setof_3_11"] =
-            "Historically excluded for the existential (^)/2 defect; focused both-mode regressions now pass, but the pinned audit-only inventory is unchanged.",
     };
 
     [Fact]
@@ -509,14 +503,14 @@ public sealed class LogtalkConformanceTests
             nonApplicableCases.UnionWith(conditionExcludedCases);
             directCases = [.. directCases.Where(test => !StrictAuditOnlyCases.ContainsKey(test.Id))];
 
-            Require(directCases.Length == 759, "The executable direct-case inventory changed.");
+            Require(directCases.Length == 762, "The executable direct-case inventory changed.");
             Require(
-                directCases.Count(test => test.OutcomeKind == "true") == 454,
+                directCases.Count(test => test.OutcomeKind == "true") == 456,
                 $"The true-case inventory changed: {directCases.Count(test => test.OutcomeKind == "true")}."
             );
             Require(directCases.Count(test => test.OutcomeKind == "false") == 74, "The false-case inventory changed.");
             Require(directCases.Count(test => test.OutcomeKind == "fail") == 3, "The fail-case inventory changed.");
-            Require(directCases.Count(test => test.OutcomeKind == "error") == 148, "The error-case inventory changed.");
+            Require(directCases.Count(test => test.OutcomeKind == "error") == 149, "The error-case inventory changed.");
             Require(directCases.Count(test => test.OutcomeKind == "variant") == 11, "The variant-case inventory changed.");
             Require(directCases.Count(test => test.OutcomeKind == "exists") == 41, "The exists-case inventory changed.");
             Require(directCases.Count(test => test.OutcomeKind == "subsumes") == 3, "The subsumes-case inventory changed.");
@@ -1364,7 +1358,7 @@ public sealed class LogtalkConformanceTests
                 RepositoryLayout.Root
             );
             Require(exitCode == 0, $"Generated-C# conformance matrix failed:\n{log}");
-            Require(log.Contains("compiled-conformance: 2277/2277, failed=0", StringComparison.Ordinal), log);
+            Require(log.Contains("compiled-conformance: 2286/2286, failed=0", StringComparison.Ordinal), log);
             return;
         }
 
@@ -1394,7 +1388,7 @@ public sealed class LogtalkConformanceTests
         var executable = Path.Combine(publish, OperatingSystem.IsWindows() ? "Integration.Tests.exe" : "Integration.Tests");
         (var runExit, var runLog) = await ChildProcess.RunAsync(executable, [], RepositoryLayout.Root);
         Require(runExit == 0, $"Generated-C# NativeAOT matrix failed:\n{runLog}");
-        Require(runLog.Contains("compiled-conformance: 2277/2277, failed=0", StringComparison.Ordinal), runLog);
+        Require(runLog.Contains("compiled-conformance: 2286/2286, failed=0", StringComparison.Ordinal), runLog);
     }
 
     private static string BuildCompiledCases(
