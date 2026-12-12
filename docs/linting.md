@@ -457,6 +457,10 @@ discriminator and result are data. Like `bagof/3`, both forms of `aggregate` str
 leading existential qualifiers. In `aggregate_all` and `findall`, `^/2` is an
 ordinary predicate call, so the rule skips its arguments.
 
+Modern also checks both goals in `forall(Condition, Action)` and the first
+argument of `call_nth(Goal, Index)` and `countall(Goal, Count)`. The index and
+count are data. Lint checks the action even if the condition always fails.
+
 The CLI uses `--mode`. In the compiler API, `PrologLintSourceLoader` records the mode
 of each source for `AnalyzeProgram`. When passing parsed clauses to `AnalyzeSource`
 or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` to
@@ -472,6 +476,7 @@ or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` t
 | `p :- setup_call_cleanup(true, write(1), 2).` | Modern warns at the cleanup goal `2`. |
 | `p :- bagof(1, _^42, _).` | Warns at `42` inside the quantified goal. |
 | `p :- aggregate_all(count, 5, 6, 7).` | Modern warns only at `6`. The discriminator is `5` and the result is `7`. |
+| `p :- call_nth(42, 0).` | Modern warns at `42` even though index `0` makes the call fail before the goal runs. |
 | `g --> call(42).` | Warns at the closure of `call/3` after accounting for the two list arguments. |
 
 Lint skips calls resolved to user code. When an import source is unavailable,

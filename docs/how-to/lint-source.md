@@ -252,6 +252,10 @@ In Modern, `aggregate` and `aggregate_all` take the goal immediately before the
 result. For example, `aggregate(sum(7), 8, 42, 9)` warns only at `42`. The extra
 argument `8` tells the predicate which solutions to count as distinct.
 
+Modern checks both goals in `forall/2`. For example, in
+`forall(call_nth(7, 8), countall(9, 10))`, lint flags `7` and `9`.
+The solution index `8` and expected count `10` are data.
+
 Add `--warnings-as-errors` to make the command exit with status 1 on a warning.
 Leave the rule off for tests that deliberately exercise callable errors.
 

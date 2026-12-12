@@ -14,7 +14,8 @@ All notable changes to DotProlog are recorded here. The format follows
   It follows generator goals in `findall/3`, `bagof/3` and `setof/3`, including leading
   existential qualifiers in `bagof/3` and `setof/3`. Modern also checks `findall/4`,
   `call_cleanup/2`, `setup_call_cleanup/3` and the generators in `aggregate/3,4` and
-  `aggregate_all/3,4`. The warning is off by default.
+  `aggregate_all/3,4`. It also checks both goals in `forall/2` and the first argument
+  of `call_nth/2` and `countall/2` in Modern. The warning is off by default.
 
 - The managed direct IL conformance suite runs all 762 executable cases in the pinned
   Logtalk inventory. Linux CI compares its per-case results with consulted bytecode.
