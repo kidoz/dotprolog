@@ -329,18 +329,7 @@ public sealed class PrologNumericGoalLinterTests
 
             """;
 
-        foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
-        {
-            var source = Load(text, mode);
-            var options = Enabled with { DefaultLanguageMode = mode };
-            string[] expected = mode == PrologLanguageMode.Modern ? ["2", "5", "7", "-11", "13"] : [];
-            var single = PrologLinter.AnalyzeSource(text, source.Clauses, options: options);
-            var program = PrologLinter.AnalyzeProgram([source], Enabled);
-
-            Assert.Equal(expected, Literals(text, single));
-            Assert.Equal(expected, Literals(text, program));
-            Assert.Equal(PrologLinter.AnalyzeProgram([source]), program.Where(d => !IsNumericGoal(d)));
-        }
+        AssertModernOnlyNumericGoals(text, ["2", "5", "7", "-11", "13"]);
     }
 
     [Fact]
@@ -383,6 +372,47 @@ public sealed class PrologNumericGoalLinterTests
             """;
 
         Assert.Equal(["3", "4"], Literals(text, PrologLinter.AnalyzeProgram([Load(text)], Enabled)));
+    }
+
+    [Fact]
+    public void BothApisCheckForallAndCountingGoalsOnlyInModern()
+    {
+        const string text = """
+            p :- forall(1, 2), call_nth(3, 4), countall(5, 6).
+            q :- forall(call_nth(7, 8), countall(once(9), 10)).
+            r :- forall(fail, 11), call_nth(12, 0).
+            g --> {countall((true, -13.5), 14)}.
+
+            """;
+
+        AssertModernOnlyNumericGoals(text, ["1", "2", "3", "5", "7", "9", "11", "12", "-13.5"]);
+    }
+
+    [Fact]
+    public void SolutionIndicesCountsAndOpaqueCallsAreSkipped()
+    {
+        var source = Load(
+            """
+            p :- call_nth(true, 1), countall(fail, 0), call_nth(true, call(2)), countall(true, once(3)).
+            q(G) :- forall(G, write(4)), m:forall(5, 6), countall(m:7, 8), m:call_nth(9, 10).
+            r :- forall(11), call_nth(12), countall(13, 14, 15).
+            g --> forall(16, 17), call_nth(18, 19), countall(20, 21).
+            """
+        );
+
+        Assert.DoesNotContain(PrologLinter.AnalyzeProgram([source], Enabled), IsNumericGoal);
+    }
+
+    [Fact]
+    public void ReplacedSolutionPredicatesDoNotHideOtherPredefinedGoals()
+    {
+        const string text = """
+            :- use_module('missing.pl', [call_nth/2]).
+            forall(_, _).
+            p :- forall(1, 2), call_nth(3, 4), countall(5, 6).
+            """;
+
+        Assert.Equal(["5"], Literals(text, PrologLinter.AnalyzeProgram([Load(text)], Enabled)));
     }
 
     [Fact]
@@ -446,6 +476,22 @@ public sealed class PrologNumericGoalLinterTests
         var warning = Assert.Single(PrologLinter.AnalyzeSource(source.Source, source.Clauses, options: Enabled), IsNumericGoal);
 
         Assert.Equal(source.Source.Length - 3, warning.Span.Start);
+    }
+
+    private static void AssertModernOnlyNumericGoals(string text, string[] modernLiterals)
+    {
+        foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
+        {
+            var source = Load(text, mode);
+            var options = Enabled with { DefaultLanguageMode = mode };
+            string[] expected = mode == PrologLanguageMode.Modern ? modernLiterals : [];
+            var single = PrologLinter.AnalyzeSource(text, source.Clauses, options: options);
+            var program = PrologLinter.AnalyzeProgram([source], Enabled);
+
+            Assert.Equal(expected, Literals(text, single));
+            Assert.Equal(expected, Literals(text, program));
+            Assert.Equal(PrologLinter.AnalyzeProgram([source]), program.Where(d => !IsNumericGoal(d)));
+        }
     }
 
     private static IEnumerable<string> Literals(string text, IReadOnlyList<Diagnostic> diagnostics) =>

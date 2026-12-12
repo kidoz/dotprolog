@@ -322,6 +322,24 @@ public sealed class ToolCommandTests : IDisposable
     }
 
     [Fact]
+    public void NumericGoalWarningsFollowNestedSolutionCallsInModernOnly()
+    {
+        var path = Source("solutions.pl", "p :- forall(call_nth(7, 8), countall(9, 10)).\n");
+        (var defaultExit, _, var defaultError) = Execute("lint", "--warnings-as-errors", path);
+        (var strictExit, _, var strictError) = Execute("lint", "--mode", "strict-iso", "--enable-rule", "DPL3055", path);
+        (var exitCode, _, var error) = Execute("lint", "--enable-rule", "DPL3055", "--warnings-as-errors", path);
+
+        Assert.Equal(0, defaultExit);
+        Assert.Empty(defaultError);
+        Assert.Equal(0, strictExit);
+        Assert.Empty(strictError);
+        Assert.Equal(1, exitCode);
+        Assert.Contains($"{path}(1,22): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Contains($"{path}(1,38): warning DPL3055", error, StringComparison.Ordinal);
+        Assert.Equal(2, error.Split(["DPL3055"], StringSplitOptions.None).Length - 1);
+    }
+
+    [Fact]
     public void NumericGoalInAnotherFileSurvivesAnUnrelatedSelectiveLibraryImport()
     {
         var app = Source("app.pl", ":- use_module(library(portable_greeting), [greet/1]).\n:- initialization(halt(9)).\n");

@@ -129,6 +129,9 @@ internal static class PrologNumericGoalLinter
                 or "setof"
                 or "aggregate"
                 or "aggregate_all"
+                or "forall"
+                or "call_nth"
+                or "countall"
             )
         )
         {
