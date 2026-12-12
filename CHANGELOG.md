@@ -141,6 +141,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- An unresolved selective import no longer hides unrelated `DPL3055` numeric-goal
+  warnings. Lint follows possible replacements through reexports.
+- The portable package sample restores with `--locked` again. Its lock file now
+  matches the two local package manifests updated for DotProlog 0.18.0.
 - Lint recognizes `call/1` and follows grammar bodies in `phrase/2,3`. Undefined-call
   warnings now point to missing targets inside sequences and braced goals. Single-file
   lint also accepts `call/1` without an incorrect `DPL3016` arity warning.

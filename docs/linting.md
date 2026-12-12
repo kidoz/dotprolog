@@ -460,9 +460,16 @@ or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` t
 | `p :- setup_call_cleanup(true, write(1), 2).` | Modern warns at the cleanup goal `2`. |
 | `g --> call(42).` | Warns at the closure of `call/3` after accounting for the two list arguments. |
 
-Lint skips calls resolved to user code and calls with uncertain import bindings.
-It also skips directives, variables, qualified calls, other meta-predicates, ordinary
-data, terminal lists and bare numbers in nonterminal position.
+Lint skips calls resolved to user code. When an import source is unavailable,
+`DPL3055` uses the selection to decide which predefined calls could be replaced.
+For example, `use_module(library(portable_greeting), [greet/1])` leaves
+`call(42)` visible to the rule. Selecting `call//1` affects `call/3` because
+grammar expansion adds two list arguments. A whole-module import or an incomplete
+selection leaves all predefined calls in that module uncertain. Reexports pass
+this uncertainty on to clients only for the identities they can reexport.
+
+The rule skips directives, variables, qualified calls, other meta-predicates,
+ordinary data, terminal lists and bare numbers in nonterminal position.
 
 The check is syntactic. Both `p :- 42.` and `p :- fail, 42.` produce a warning.
 Only the first reaches the number and raises `type_error(callable, 42)`. See
