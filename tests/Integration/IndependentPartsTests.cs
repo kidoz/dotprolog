@@ -8,6 +8,7 @@ namespace Integration.Tests;
 
 public sealed partial class LogtalkConformanceTests
 {
+    private const string TreallaCommit = "f42247432cc3217d7d302688efd2d087aac9cc1c";
     private const string SwiCommit = "04a900ba3785a706092703f3572ebee53b064cae";
     private const string LogtalkRoot = $"https://raw.githubusercontent.com/LogtalkDotOrg/logtalk3/{Commit}/tests/logtalk/";
     private const string SwiRoot = $"https://raw.githubusercontent.com/SWI-Prolog/swipl-devel/{SwiCommit}/tests/";
@@ -61,11 +62,11 @@ public sealed partial class LogtalkConformanceTests
         using var client = new HttpClient();
         var cases = await ReadExamples(client, token);
         Require(
-            cases.Count == 117 && cases.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() == 117,
+            cases.Count == 126 && cases.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() == 126,
             "Independent inventory changed."
         );
         Require(
-            cases.Count(c => c.Exclusion != null) == 6 && cases.Count(c => ExpectedDifference(c.Id) != null) == 10,
+            cases.Count(c => c.Exclusion != null) == 8 && cases.Count(c => ExpectedDifference(c.Id) != null) == 10,
             "Review exclusions and differences."
         );
         var results = new List<object>();
@@ -120,6 +121,7 @@ public sealed partial class LogtalkConformanceTests
                     {
                         logtalk = Commit,
                         swi = SwiCommit,
+                        trealla = TreallaCommit,
                         results,
                     },
                     JsonSerializerOptions.Web
@@ -132,18 +134,45 @@ public sealed partial class LogtalkConformanceTests
 
     private static void CheckExample(Example example, string path, CancellationToken token)
     {
-        var flags = new PrologFlagOverrides { DoubleQuotes = DoubleQuotesMode.Codes };
+        if (example.AcceptRule is { } accept)
+        {
+            using var engine = new PrologEngine(PrologLanguageMode.StrictIso, ExampleFlags);
+            var loaded = engine.ConsultText(example.Source, example.Id);
+            var invalidRule = loaded.Diagnostics.FirstOrDefault(d => d.Id == CompilerDiagnosticIds.InvalidGrammarRule);
+            Require(loaded.Success || invalidRule != null, string.Join("; ", loaded.Diagnostics));
+            var difference = ExpectedDifference(example.Id);
+            Require(
+                (loaded.Success == accept) == (difference == null),
+                $"Unexpected grammar preparation result. {string.Join("; ", loaded.Diagnostics)}"
+            );
+            if (difference != null && !loaded.Success)
+                Require(invalidRule!.Message.Contains("predefined procedure", StringComparison.Ordinal), invalidRule.Message);
+            return;
+        }
+
+        var output = RunStrictExample(example.Id, example.Source, path == "direct-il", token);
+        Require(output == (ExpectedDifference(example.Id) == null ? "passed" : "different"), $"Unexpected output '{output}'.");
+    }
+
+    private static PrologFlagOverrides ExampleFlags => new() { DoubleQuotes = DoubleQuotesMode.Codes };
+
+    internal static string RunStrictExample(string id, string source, bool directIl, CancellationToken token)
+    {
         using var output = new StringWriter();
-        using var engine = new PrologEngine(PrologLanguageMode.StrictIso, flags) { Input = TextReader.Null, Output = output };
+        using var engine = new PrologEngine(PrologLanguageMode.StrictIso, ExampleFlags)
+        {
+            Input = TextReader.Null,
+            Output = output,
+        };
         engine.Machine.CancellationToken = token;
         RunResult result;
-        if (path == "direct-il")
+        if (directIl)
         {
             var model = CompiledProgramBuilder.Compile(
-                [(example.Id, example.Source)],
+                [(id, source)],
                 [],
                 PrologLanguageMode.StrictIso,
-                flags,
+                ExampleFlags,
                 out var diagnostics,
                 indexFirstArgument: true
             );
@@ -152,27 +181,12 @@ public sealed partial class LogtalkConformanceTests
         }
         else
         {
-            var loaded = engine.ConsultText(example.Source, example.Id);
-            if (example.AcceptRule is { } accept)
-            {
-                var invalidRule = loaded.Diagnostics.FirstOrDefault(d => d.Id == CompilerDiagnosticIds.InvalidGrammarRule);
-                Require(loaded.Success || invalidRule != null, string.Join("; ", loaded.Diagnostics));
-                var difference = ExpectedDifference(example.Id);
-                Require(
-                    (loaded.Success == accept) == (difference == null),
-                    $"Unexpected grammar preparation result. {string.Join("; ", loaded.Diagnostics)}"
-                );
-                if (difference != null && !loaded.Success)
-                    Require(invalidRule!.Message.Contains("predefined procedure", StringComparison.Ordinal), invalidRule.Message);
-                return;
-            }
+            var loaded = engine.ConsultText(source, id);
             Require(loaded.Success, string.Join("; ", loaded.Diagnostics));
             result = engine.RunPendingGoals();
         }
-        Require(
-            result == RunResult.Success && output.ToString() == (ExpectedDifference(example.Id) == null ? "passed" : "different"),
-            $"Initialization returned {result}, output '{output}'."
-        );
+        Require(result == RunResult.Success, $"Initialization returned {result}, output '{output}'.");
+        return output.ToString();
     }
 
     // Only process reviewed bytes. Line ranges below refer to these revisions, including comments.
@@ -354,7 +368,63 @@ public sealed partial class LogtalkConformanceTests
             """ + Lines(grammar, 226, 238)
         );
         Grammar(278, 281, Lines(grammar, 257, 276));
+        const string database =
+            $"https://raw.githubusercontent.com/trealla-prolog/trealla-prolog/{TreallaCommit}/tests/sundry/clause_retract_module";
+        var clauses = await Fetch(database + ".pl", "33c131d3a125a24598df70f5725173875b91d9adc4339d00936792a389ad8082");
+        var answers = await Fetch(database + ".expected", "d1606a08d3dbb4a26615fc411d4ac5e92794166d01d906dd91288347d5775e66");
+        cases.AddRange(TreallaDatabaseExamples(clauses, answers));
         return cases;
+    }
+
+    private static IEnumerable<Example> TreallaDatabaseExamples(string source, string answers)
+    {
+        // Each case starts in a fresh engine. Declare the module and its empty dynamic
+        // predicates up front instead of creating the module implicitly on first assertion.
+        var setup = $"""
+            :- module(crm).
+            :- end_module(crm).
+            :- body(crm).
+            :- dynamic(d/1).
+            :- dynamic(r/1).
+            :- end_body(crm).
+            {Lines(source, 7, 10)}
+            {Lines(source, 12, 13)}
+            """;
+        var line = 15;
+        foreach (var answer in answers.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var fields = answer.Split(": ", 2);
+            var name = fields[0];
+            var expected = fields[1];
+            var predicate = Lines(source, line, line);
+            line++;
+            Require(predicate.StartsWith(name + "(R) :-", StringComparison.Ordinal), $"Missing Trealla definition for {name}");
+            var id = "trealla/clause_retract_module/" + name;
+            if (name is "t_clause_ref" or "t_missing")
+            {
+                yield return new(
+                    2,
+                    id,
+                    "",
+                    name == "t_clause_ref" ? "Requires clause/3 references" : "Missing module fails in Trealla and raises in ISO"
+                );
+                continue;
+            }
+
+            // Trealla numbers the shared variable in its printed rule. Compare the
+            // actual variable identities without relying on a particular printer.
+            var check = name == "t_retract_rule" ? $"R = A-_, var(A), R == {expected}" : $"R == {expected}";
+            yield return new(
+                2,
+                id,
+                $"""
+                {setup}
+                {predicate}
+                :- initialization(check).
+                check :- {name}(R), (({check}) -> write(passed) ; writeq(R)).
+                """ + "\n"
+            );
+        }
     }
 
     private static string Lines(string source, int first, int last) => string.Join("\n", source.Split('\n')[(first - 1)..last]);
