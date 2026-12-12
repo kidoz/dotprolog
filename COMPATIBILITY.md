@@ -40,7 +40,9 @@ unsupported, disabled, and non-applicable declarations. The generated matrices r
 execution results. Opt-in gates and their results must be checked for the exact build being assessed.
 Parts 2 and 3 have focused managed, generated-C#, and NativeAOT tests.
 [Independent comparisons](docs/reference/iso-parts2-3-conformance.md#independent-comparisons)
-cover selected module and grammar behavior with 101 matches, 10 differences and 6 exclusions.
+cover selected module and grammar behavior with 108 matches, 10 differences and 8 exclusions.
+Another 24 [module queries](docs/reference/iso-parts2-3-conformance.md#module-comparisons-with-swi-prolog)
+compare ordered answers with SWI-Prolog.
 
 The repository also carries conformance cases encoded from ISO/IEC 13211-1 and its published
 corrigenda. The 604 cases run in StrictIso with an explicit `double_quotes=codes` override.
@@ -333,7 +335,7 @@ samples and exercise NativeAOT.
 | Feature | Current state |
 |---|---|
 | Part 1 core | Partial support; traceability and 762 executable independent cases plus one audit-only declaration |
-| Part 2 modules | Partial support with independent checks of imports, meta-arguments and qualified control plus repository tests of preparation, visibility, reflection and database operations |
+| Part 2 modules | Partial support with independent checks of imports, meta-arguments, qualified control, clause inspection and updates, plus SWI comparisons of visibility, re-exports and reflection |
 | Part 3 grammars | Partial support with independent checks of rule preparation, controls, pushback, steadfastness and errors |
 
 ## Non-ISO features absent deliberately

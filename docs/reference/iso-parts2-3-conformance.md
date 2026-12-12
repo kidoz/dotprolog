@@ -11,6 +11,7 @@ The ledger uses the following evidence codes.
 - **C** — generated-C# installation and execution
 - **A** — published NativeAOT execution
 - **I** — selected [independent comparisons](#independent-comparisons) within the listed area
+- **S** — repository queries also run against [SWI-Prolog](#module-comparisons-with-swi-prolog)
 - **P** — documentation in the [runtime configuration and implementation characteristics reference](iso-processor-characteristics.md)
 
 `P` identifies supporting documentation, not an executable test or permission to choose a different
@@ -24,20 +25,20 @@ required ISO behavior. Known deviations are recorded in the [conformance tracker
 | 4.4, 6.2.1 module `user` | Unbracketed text is prepared as `user`; an explicit interface may precede its bodies | M/P |
 | 5.1, 6.2.3–6.2.5 module text | Interfaces and multiple bodies are bracketed, paired, ordered per module, non-contiguous, and nestable only through `user` | M/C/A |
 | 5.2.1 module syntax | `:/2` is predefined at priority 600 and module-local operator tables govern reading and writing | M/P |
-| 6.2.4 interface directives | `export/1`, `reexport/1,2`, `metapredicate/1`, `op/3`, `char_conversion/2`, and `set_prolog_flag/2` prepare body state without changing subsequent interface parsing; direct exports require local definitions rather than imports | M/C/A |
-| 6.2.5 body directives | `import/1,2` implement whole and selective import; body reader state accumulates across bodies | M/C/I |
+| 6.2.4 interface directives | `export/1`, `reexport/1,2`, `metapredicate/1`, `op/3`, `char_conversion/2`, and `set_prolog_flag/2` prepare body state without changing subsequent interface parsing; direct exports require local definitions rather than imports | M/C/A/S |
+| 6.2.5 body directives | `import/1,2` implement whole and selective import; body reader state accumulates across bodies | M/C/I/S |
 | 6.2.6 clauses | Heads belong to their body module; imported definitions and predefined heads are rejected | M |
-| 6.3 visible database | Local definitions, imports, and transitive re-exports resolve without ambiguous visible predicates; encoded procedure keys do not collide with colon-bearing user atoms | M/C |
+| 6.3 visible database | Local definitions, imports, and transitive re-exports resolve without ambiguous visible predicates; encoded procedure keys do not collide with colon-bearing user atoms | M/C/S |
 | 6.4 calling context | Static and runtime qualification propagates through meta-arguments and control constructs | M/C/A/I |
 | 6.4.2 context-sensitive built-ins | Operators, conversion, flags, term input/output, reflection, and database operations use module state | M/C/A |
-| 6.5 term/clause conversion | Static and dynamic module clauses retain inspectable terms with shared variables and source-level bodies | M/C |
-| 6.6–6.7 execution | Qualified calls select the qualifying module; missing modules and procedures carry qualified ISO errors | M/A |
-| 6.8 predicate properties | Static/dynamic, public/private, built-in, multifile, exported, metapredicate, imported-from, and defined-in properties are accepted. Public and private describe clause access independently of export (GAP-55) | M/C |
+| 6.5 term/clause conversion | Static and dynamic module clauses retain inspectable terms with shared variables and source-level bodies | M/C/I/S |
+| 6.6–6.7 execution | Qualified calls select the qualifying module; missing modules and procedures carry qualified ISO errors | M/A/S |
+| 6.8 predicate properties | Static/dynamic, public/private, built-in, multifile, exported, metapredicate, imported-from, and defined-in properties are accepted. Public and private describe clause access independently of export (GAP-55) | M/C/S |
 | 6.9.1 flag | `colon_sets_calling_context` is fixed to `true` | M/P |
 | 6.10 module errors | Module existence, implicit access/modification, property domain, and qualification type errors are catchable `error/2` terms with source-level culprits | M |
-| 7.2 module predicates | `current_module/1` and `predicate_property/2` enumerate the prepared module database | M/C |
-| 7.3 retrieval | Module-aware `clause/2` and `current_predicate/1` use the visible database. Enumeration validates the indicator and preserves the initial matches over updates (GAP-20, GAP-73) | M/C |
-| 7.4 modification | `asserta/1`, `assertz/1`, `retract/1`, and `abolish/1` target the defining module and reject implicit imported modification | M/C/A |
+| 7.2 module predicates | `current_module/1` and `predicate_property/2` enumerate the prepared module database | M/C/S |
+| 7.3 retrieval | Module-aware `clause/2` and `current_predicate/1` use the visible database. Enumeration validates the indicator and preserves the initial matches over updates (GAP-20, GAP-73) | M/C/I/S |
+| 7.4 modification | `asserta/1`, `assertz/1`, `retract/1`, and `abolish/1` target the defining module and reject implicit imported modification | M/C/A/I/S |
 
 Part 2 permits optional inaccessible-procedure and dynamic-module extensions. DotProlog implements
 neither: every ISO-module procedure is reachable by explicit qualification, and modules are created
@@ -73,14 +74,15 @@ unreachable-variable branches checked through generated and consulted execution.
 
 ## Independent comparisons
 
-The Release run on macOS arm64 on 2026-12-12 compared 117 selected declarations from
-two upstream projects. **101 matched, 10 differed and 6 were excluded.** Count each
-declaration once. Both managed paths agreed on all 52 runtime cases. Another 59 cases
+The Release run on macOS arm64 on 2026-12-12 compared 126 selected cases from
+three upstream projects. **108 matched, 10 differed and 8 were excluded.** Each case
+counts once. Both managed paths agreed on all 59 runtime cases. Another 59 cases
 only test whether the compiler accepts a grammar rule.
 
 | Area | Matched upstream | Different | Excluded |
 |---|---:|---:|---:|
 | Part 2 imports, metapredicates and qualified control | 8 | 1 | 4 |
+| Part 2 clause inspection and updates | 7 | 0 | 2 |
 | Part 3 grammar preparation | 57 | 2 | 0 |
 | Part 3 runtime | 36 | 7 | 2 |
 
@@ -91,6 +93,8 @@ and [phrase methods](https://github.com/LogtalkDotOrg/logtalk3/blob/11dfd24eb667
 Jan Wielemaker's SWI-Prolog [metapredicate](https://github.com/SWI-Prolog/swipl-devel/blob/04a900ba3785a706092703f3572ebee53b064cae/tests/core_lang/test_meta_predicate.pl#L107-L125)
 and [module control](https://github.com/SWI-Prolog/swipl-devel/blob/04a900ba3785a706092703f3572ebee53b064cae/tests/db/test_module.pl#L84-L85)
 tests, and Ulrich Neumerkel's [grammar tests](https://github.com/SWI-Prolog/swipl-devel/blob/04a900ba3785a706092703f3572ebee53b064cae/tests/core_lang/test_dcg.pl).
+Trealla supplies the [module database cases](https://github.com/trealla-prolog/trealla-prolog/blob/f42247432cc3217d7d302688efd2d087aac9cc1c/tests/sundry/clause_retract_module.pl)
+and [expected answers](https://github.com/trealla-prolog/trealla-prolog/blob/f42247432cc3217d7d302688efd2d087aac9cc1c/tests/sundry/clause_retract_module.expected).
 The files stay upstream under their respective licenses. The runner downloads them at test time.
 
 The adapter reads all 92 declarations from the three Logtalk test files and 25 selected
@@ -101,6 +105,19 @@ For Logtalk's `expand_term/2` cases the adapter submits the enclosed rule for pr
 These cases check acceptance or rejection only. Runtime tests include cuts, exceptions,
 steadfastness and ordered solutions with pushback. The bounded SWI-Prolog generator uses
 local definitions of `between/3` and `length/2` for its input modes.
+
+The adapter also reads nine Trealla answer rows. Each case starts with a fresh engine
+and an explicitly declared module with empty dynamic predicates. The runner compares
+the ordered answers, including the shared variable in a retracted rule. Two cases are
+excluded because one needs `clause/3` references and the other assumes failure for
+a missing module where Part 2 requires an exception.
+
+Trealla's `t_retract_rule` exposed GAP-47 again. When an assertion qualifies only
+the head, the body retains the caller's context. Qualifying the entire clause sets
+the context for both head and body. A related check reproduced GAP-61. The shared
+`iso_module_assertions.pl` fixture now checks both corrections in Modern and StrictIso
+on consulted bytecode, generated C# and direct IL. It checks variable identity,
+transparent cuts, nested control goals and redundant qualification.
 
 ### Differences from upstream
 
@@ -130,9 +147,32 @@ dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
 ```
 
 The independent comparison covers StrictIso with `double_quotes=codes` on consulted
-bytecode and managed direct IL. The ISO interface syntax itself, re-exports, reflection,
-database modification, generated C# and NativeAOT still rely on repository tests here.
-The separate [Part 1 inventory](iso-part1-conformance.md) is unchanged.
+bytecode and managed direct IL. The ISO interface syntax itself, generated C# and NativeAOT
+still rely on repository tests here. The separate [Part 1 inventory](iso-part1-conformance.md)
+is unchanged.
+
+### Module comparisons with SWI-Prolog
+
+A separate set of **24 repository queries** passed on SWI-Prolog 11.0.2 and both managed
+StrictIso paths on macOS arm64. These queries are outside the 126 upstream cases.
+Each starts with a provider, a selective re-export, a full re-export and a consumer.
+The two programs use their native module declarations with the same predicates and goals.
+Each query compares all ordered solutions with a fixed answer, including duplicates and
+empty results. The cases check visible and hidden names, explicit qualification,
+direct imports, predicate properties, clause inspection, assertion order, retraction,
+abolition and updates during enumeration.
+
+The DotProlog checks run by default. To verify the same answers with `swipl` on PATH, run
+
+```sh
+DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS=1 \
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-method '*ModuleAnswers*'
+```
+
+This comparison covers behavior shared by the two systems. ISO-specific rejection
+of implicit database access and the distinction between `imported_from/1` and
+`defined_in/1` across a re-export chain remain covered by focused repository tests.
 
 ## Continuing gate
 

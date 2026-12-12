@@ -101,7 +101,8 @@ fixed after that review, and the per-gap status column below is the current reco
 
 The 0.18.0 review marked 71 findings resolved. The [implementation recheck](#implementation-recheck)
 reopened GAP-20, GAP-55 and GAP-63 and added GAP-72 through GAP-75. All seven have
-[unreleased fixes](#verification-after-fixes). All 75 tracked findings now have recorded
+[unreleased fixes](#verification-after-fixes). The subsequent module comparisons reopened GAP-47
+and GAP-61 and supplied new regressions for both. All 75 tracked findings now have recorded
 resolutions. This count covers the register only. The historical table above and the
 checklist counts below have not been independently rerun in full.
 
@@ -193,7 +194,7 @@ in the current regression index and matching checklist rows.
 | GAP-44 | High | 6.2, 6.5.2.2 b 3, 6.7.1 | `M:call(G)` raises `existence_error(procedure, M:call/1)` | Fixed in 0.18.0 |
 | GAP-45 | High | 6.4, 6.4.3, 6.6.7 | Qualified built-in metapredicates run their goal in `user`, whatever the calling context: `c:once(G)`, `c:findall(T, G, L)`, `c:bagof/3`, `c:setof/3`, and `c:catch/3` (goal and recovery) look `G` up in `user` instead of `c`, including when they are called from another module's body. Qualified control constructs and context-sensitive built-ins are correct | Fixed in 0.18.0 |
 | GAP-46 | High | 6.4.3, 6.4.4.1 | The meta-arguments of user metapredicates are not passed as `M:X`. They arrive as internal atoms such as `'s:sp'(X)`, or unqualified. The standard's 6.4.4.1 trace example fails silently | Fixed in 0.18.0 |
-| GAP-47 | High | 6.5.2, 7.4.1.4 | An asserted clause body loses the asserting context. In the standard's 7.4.1.4 example b, the stored clause is `horns(X) :- moose(X)`, and calling it raises `existence_error(procedure, animals:moose/1)` | Fixed in 0.18.0 |
+| GAP-47 | High | 6.5.2, 7.4.1.4 | An asserted clause body loses the asserting context. In the standard's 7.4.1.4 example b, the stored clause is `horns(X) :- moose(X)`, and calling it raises `existence_error(procedure, animals:moose/1)` | Reopened and fixed (unreleased) |
 | GAP-48 | Medium | 6.4.1, 7.3, 7.4 | From `user`, database built-ins whose qualified argument is only known at run time raise errors about `(:)/2`. For example, `G = clause(m:s(X), B), call(G)` raises `permission_error(access, private_procedure, (:)/2)`, and `G = abolish(m:foo/a), call(G)` raises `type_error(predicate_indicator, m:foo/a)`. The same goals written literally work, even inside `findall/3` or `call/1` | Fixed in 0.18.0 |
 | GAP-49 | Medium | 6.2.2, 7.3.1.3 g, 7.4.1.3 g–7.4.4.3 k | Modifying an imported procedure through a `DM:` qualification is not rejected. `asserta(imp:e(zed))` creates a local `imp:e/1` that shadows the import, `abolish(imp:f/0)` succeeds, and `retract(imp:e(orig))` fails silently. ISO requires `permission_error(modify, implicit, PI)`. `clause(imp:e(X), B)` fails instead of raising `permission_error(access, implicit, e/1)`. For `retract/1`, error g takes precedence over the conflicting 7.4.3.4 example | Fixed in 0.18.0 |
 | GAP-50 | Medium | 6.1.1.3, 7.4.1.1 | `asserta(m:(dm:h :- B))` stores a `(:-)/2` fact in `m`, instead of adding the clause `h :- B` to `dm` | Fixed in 0.18.0 |
@@ -207,7 +208,7 @@ in the current regression index and matching checklist rows.
 | GAP-58 | Low | 6.2.4.2 | Exporting an imported procedure is accepted without a diagnostic. The standard's own 7.2 example text does the same. Exporting a procedure that no body defines is also accepted silently | Fixed in 0.18.0 |
 | GAP-59 | Low | 6.7.1.1 f, 6.7.1.3 b, d | `call(m:3)` raises `type_error(callable, 3)` instead of `type_error(callable, m:3)`. `call(m:(write(x), 3))` writes `x` before raising `type_error(callable, 3)`: 6.7.1.1 f converts the whole goal first, so the error must be `type_error(callable, m:(write(x), 3))` with no output. `call(m:X:foo)` raises `instantiation_error`, which conforms to 6.7.1.3 b and matches the parallel examples in 7.2.2.4, 7.3.1.4, and 7.4.4.4; the 6.7.1.4 example, which gives a type error, is inconsistent with them | Fixed in 0.18.0 |
 | GAP-60 | Low | 6.6.4 | An undefined procedure called from `user` raises the unqualified Part 1 form, `existence_error(procedure, foo/0)`, while Part 2 gives `user:foo/0`. The two parts conflict, so record the choice | Fixed in 0.18.0 |
-| GAP-61 | Low | 6.5.2.1–6.5.2.3, 6.5.3 | Stored clause bodies are not simplified as 6.5.2.1–6.5.2.3 require: `n:(X -> throw(B))` is kept instead of `(call(n:X) -> throw(B))`, and a redundant qualification by the defining module is kept (`asserta((m:h :- m:q))` stores `m:q`, where ISO stores `q`). 6.5.2.4 permits additional conversions only, so documentation does not resolve this | Fixed in 0.18.0 |
+| GAP-61 | Low | 6.5.2.1–6.5.2.3, 6.5.3 | Stored clause bodies are not simplified as 6.5.2.1–6.5.2.3 require: `n:(X -> throw(B))` is kept instead of `(call(n:X) -> throw(B))`, and a redundant qualification by the defining module is kept (`asserta((m:h :- m:q))` stores `m:q`, where ISO stores `q`). 6.5.2.4 permits additional conversions only, so documentation does not resolve this | Reopened and fixed (unreleased) |
 | GAP-70 | Low | Part 1 7.8.3.3 | In a file that also contains Part 2 module text, the culprit of a meta-call error shows internal names: `catch(call((write(side_effect), 3)), E, true)` in `user` gives `type_error(callable, ('$write'(user, side_effect), 3))`. Without module text in the file, the culprit is the goal as given | Fixed in 0.18.0 |
 
 ### Grammar rules (Part 3)
@@ -267,7 +268,8 @@ separates their evidence from the historical gap descriptions above.
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
-| GAP-43 to GAP-51, GAP-53, GAP-56, GAP-57, GAP-61 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
+| GAP-47, GAP-61 | `AssertedRuleBodyContextFollowsTheClauseQualifier` runs the same fixture in both modes on consulted bytecode, generated C# and direct IL. Trealla independently checks the retracted body in GAP-47 |
+| GAP-43 to GAP-46, GAP-48 to GAP-51, GAP-53, GAP-56, GAP-57 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
 | GAP-62 | `SourceDirectiveTests` and `ModuleTests` negative non-terminal arity cases |
 | GAP-63, GAP-74, GAP-75 | `GrammarTests` and `IsoRecheckTests` cover both phrase forms, module-local calls, terminal lists and delayed negation |
 | GAP-71 | `GrammarTests`: static and runtime colon expansion in StrictIso, with consistent Modern qualified non-terminals |
@@ -909,8 +911,14 @@ passed the same 762 cases across 99 source groups on macOS arm64. The Release re
 matched consulted bytecode for all 802 declarations, including exclusions.
 
 The [Part 2 and Part 3 comparisons](iso-parts2-3-conformance.md#independent-comparisons)
-cover a separate selection of 117 upstream cases. Both managed paths agreed on 52 runtime
-cases. The remaining selection comprises 59 grammar preparation cases and six exclusions.
+cover 126 upstream cases. Both managed paths agreed on 59 runtime cases. The remaining
+selection comprises 59 grammar preparation cases and eight exclusions. Another 24 module
+queries compare the two paths with SWI-Prolog.
+
+The Trealla fixture reproduced GAP-47 on both paths. A rule asserted with only its head
+qualified lost its calling module on execution and retraction. The related GAP-61 probe
+showed that inspection retained redundant qualifiers and omitted the conversion of
+qualified controls. Both fixes use the same normalized rule for execution and inspection.
 
 ## Recheck evidence
 
