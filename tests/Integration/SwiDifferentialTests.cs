@@ -1,12 +1,13 @@
+using System.Globalization;
 using DotProlog.Compiler;
 using DotProlog.Runtime;
 
 namespace Integration.Tests;
 
 /// <summary>
-/// Runs one goal corpus against both DotProlog and a locally installed SWI-Prolog and compares
-/// what each writes. SWI-Prolog is the differential oracle the scope document sanctions: optional
-/// and never a dependency, so the suite is opt-in and skips when <c>swipl</c> is absent.
+/// Compares DotProlog output with an optional local SWI-Prolog installation.
+/// Goals with documented differences check each engine's expected output separately.
+/// The DotProlog checks also run when the SWI comparisons are disabled.
 /// </summary>
 /// <remarks>
 /// Corpus goals must be deterministic, write their entire observable result, and stay inside the
@@ -106,8 +107,6 @@ public sealed partial class SwiDifferentialTests
         "string_concat(ab, cd, R), writeq(R)",
         "atom_string(abcd, W), string_concat(ab, B, W), writeq(B)",
         "atom_string(ab, W), findall(A-B, string_concat(A, B, W), L), writeq(L)",
-        "catch(string_concat([a, b], [c], _), error(E, _), true), writeq(E)",
-        "catch(string_concat(_, f(x), ab), error(E, _), true), writeq(E)",
         "catch(string_concat(ab, _, _), error(E, _), true), writeq(E)",
         "atom_chars(abc, L), string_length(L, N), write(N)",
         "atom_codes(abc, L), string_length(L, N), write(N)",
@@ -115,13 +114,10 @@ public sealed partial class SwiDifferentialTests
         "catch(string_length([a, 98], _), error(E, _), true), writeq(E)",
         "catch(string_length([97, b], _), error(E, _), true), writeq(E)",
         "catch(string_length([foo], _), error(E, _), true), writeq(E)",
-        "catch(string_length(f(x), _), error(E, _), true), writeq(E)",
         "atom_chars('a,b', L), split_string(L, ',', '', P), writeq(P)",
-        "catch(split_string(42, ',', '', _), error(E, _), true), writeq(E)",
         "atom_codes(abc, L), string_code(2, L, C), write(C)",
         "catch(string_code(-1, abc, _), error(E, _), true), writeq(E)",
         "atom_chars('42', L), number_string(N, L), write(N)",
-        "catch(number_string(_, abc), error(E, _), true), writeq(E)",
         "atom_chars(' 42', L), ( number_string(_, L) -> write(yes) ; write(no) )",
         "atom_chars(abc, L), ( atom_string(abc, L) -> write(yes) ; write(no) )",
         "atom_chars(xy, L), text_to_string(L, S), writeq(S)",
@@ -135,7 +131,6 @@ public sealed partial class SwiDifferentialTests
         "term_to_atom([a, b], A), writeq(A)",
         "term_to_atom(1+2, A), writeq(A)",
         "atom_codes('g(1)', L), read_term_from_atom(L, T, []), writeq(T)",
-        "catch(read_term_from_atom(42, _, []), error(E, _), true), writeq(E)",
         "with_output_to(codes(C, [0'!]), write(hi)), atom_codes(A, C), writeq(A)",
         "with_output_to(chars(C, [!]), write(hi)), atom_chars(A, C), writeq(A)",
         "catch(with_output_to(foo(x), true), error(E, _), true), writeq(E)",
@@ -157,7 +152,6 @@ public sealed partial class SwiDifferentialTests
         "char_code(E, 128512), atom_concat(a, E, X), atom_concat(X, b, T), split_string(T, E, '', P), length(P, N), write(N)",
         "char_code(E, 128512), atom_concat(a, E, X), atom_concat(X, b, T), sub_string(T, 1, 1, A, S), string_code(1, S, C), write(A-C)",
         "char_code(D, 66560), ( char_type(D, upper(L)) -> char_code(L, C), write(C) ; write(none) )",
-        "catch(code_type(1114112, _), error(E, _), true), write(E)",
         "atom_codes(A, [128512, 97]), atom_chars(A, Cs), length(Cs, N), write(N)",
         "X = 0'😀, write(X)",
         "atom_codes('\\x1F600\\', L), write(L)",
@@ -167,21 +161,14 @@ public sealed partial class SwiDifferentialTests
         "writeq(f('𝑎bc', 'a😀b', 𐐨x))",
         "term_to_atom(T, 'g(𝑎bc)'), T = g(A), atom_length(A, N), write(N)",
         "format(atom(A), '~c~c', [128512, 97]), atom_codes(A, L), write(L)",
-        "catch(format(atom(_), '~c', [1114112]), error(E, _), true), write(E)",
         "catch(format(atom(_), '~c', [-1]), error(E, _), true), write(E)",
-        "char_code(E, 128512), format(atom(A), '~w~t~6|x', [E]), atom_length(A, N), write(N)",
-        "char_code(E, 128512), format(atom(A), '~a~t~4+~a', [E, z]), atom_length(A, N), write(N)",
         "char_code(E, 128512), with_output_to(codes(C), (put_char(E), put_code(97))), write(C)",
         "msort(['\\x1F600\\', '\\xFFFD\\', a, '\\xE000\\'], L), maplist(char_code, L, C), write(C)",
         "char_code(E, 128512), char_code(R, 65533), atom_string(E, SE), atom_string(R, SR), compare(O, SE, SR), write(O)",
         "char_code(E, 128512), char_code(R, 57344), atom_concat(a, E, X), atom_concat(a, R, Y), T =.. [X, 1], U =.. [Y, 1], compare(O, T, U), write(O)",
         "char_code(E, 128512), char_code(R, 65533), setof(X, member(X, [E, R, E]), L), maplist(char_code, L, C), write(C)",
         "X = f(😀), arg(1, X, A), atom_codes(A, C), write(C)",
-        "X = [€, ∀], writeq(X)",
-        "writeq(- '😀')",
         "writeq('中文')",
-        "atom_codes(A, [0'x, 0x301]), writeq(A)",
-        "atom_codes(A, [0'a, 0x2028, 0'b]), writeq(A)",
         "findall(T, (member(T, [graph, print, punct, cntrl]), code_type(0x378, T)), L), write(L)",
         UnicodeFormatCharacter,
         "findall(C, (between(9, 14, C), code_type(C, end_of_line)), L), write(L)",
@@ -236,14 +223,11 @@ public sealed partial class SwiDifferentialTests
         "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(type_error(atom, 1), context(foo/2, _)))",
         "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(type_error(atom, []), context(foo/2, _)))",
         "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(type_error(atom, f(x)), context(foo/2, _)))",
-        "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(type_error(evaluable, foo/0), context((is)/2, _)))",
         "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(instantiation_error, context(foo/2, _)))",
         "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(domain_error(order, x), context(compare/3, _)))",
         "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(existence_error(procedure, foo/2), context(bar/1, _)))",
         "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(existence_error(stream, mystream), context(close/1, _)))",
-        "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(permission_error(modify, static_procedure, foo/2), context(assertz/1, _)))",
         "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(permission_error(input, stream, user_output), context(get_char/2, _)))",
-        "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(evaluation_error(zero_divisor), context((is)/2, _)))",
         "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(representation_error(max_arity), context(f/1, _)))",
         "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(resource_error(memory), context(f/1, _)))",
         "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(syntax_error(operator_expected), context(read/1, _)))",
@@ -301,15 +285,128 @@ public sealed partial class SwiDifferentialTests
         "catch(X is 0.5 rdiv 2, error(E, _), true), write(E)"
     );
 
-    // The corpus stays runnable on DotProlog alone, so a corpus typo or a regression in the
-    // claimed surface fails everywhere and not only where swipl happens to be installed.
+    // These goals agreed with SWI 10.0.2. List subsequent changes in release order
+    // using SWI's numeric version flag (major * 10000 + minor * 100 + patch).
+    private sealed record VersionedOutput(string Modern, params (int Since, string Output)[] Changes)
+    {
+        public string ForSwi(int version)
+        {
+            var result = Modern;
+            foreach (var (since, output) in Changes)
+            {
+                if (version < since)
+                    break;
+                result = output;
+            }
+            return result;
+        }
+    }
+
+    private static readonly Dictionary<string, VersionedOutput> Versioned = new(StringComparer.Ordinal)
+    {
+        ["char_code(E, 128512), format(atom(A), '~w~t~6|x', [E]), atom_length(A, N), write(N)"] = new("7", (10_01_06, "6")),
+        ["char_code(E, 128512), format(atom(A), '~a~t~4+~a', [E, z]), atom_length(A, N), write(N)"] = new("5", (10_01_06, "4")),
+        ["writeq(- '😀')"] = new("- 😀", (10_01_07, "-'😀'"), (10_01_08, "-😀")),
+        ["X = [€, ∀], writeq(X)"] = new("[€,∀]", (10_01_07, "['€','∀']"), (10_01_08, "[€,∀]")),
+        ["atom_codes(A, [0'x, 0x301]), writeq(A)"] = new("x\u0301", (10_01_07, "'x\u0301'")),
+        ["atom_codes(A, [0'a, 0x2028, 0'b]), writeq(A)"] = new("'a\\x2028\\b'", (10_01_07, "'a\u2028b'")),
+        ["catch(code_type(1114112, _), error(E, _), true), write(E)"] = new(
+            "domain_error(character,1114112)",
+            (10_01_08, "type_error(character_code,1114112)")
+        ),
+        ["catch(format(atom(_), '~c', [1114112]), error(E, _), true), write(E)"] = new(
+            "representation_error(code_point)",
+            (10_01_08, "format_argument_type(c,1114112)")
+        ),
+        ["catch(string_concat([a, b], [c], _), error(E, _), true), writeq(E)"] = new(
+            "type_error(atomic,[a,b])",
+            (10_01_11, "type_error(string,[a,b])")
+        ),
+        ["catch(string_concat(_, f(x), ab), error(E, _), true), writeq(E)"] = new(
+            "type_error(atomic,f(x))",
+            (10_01_11, "type_error(string,f(x))")
+        ),
+        ["catch(string_length(f(x), _), error(E, _), true), writeq(E)"] = new(
+            "type_error(text,f(x))",
+            (10_01_11, "type_error(string,f(x))")
+        ),
+        ["catch(split_string(42, ',', '', _), error(E, _), true), writeq(E)"] = new(
+            "type_error(text,42)",
+            (10_01_11, "type_error(string,42)")
+        ),
+        ["catch(number_string(_, abc), error(E, _), true), writeq(E)"] = new(
+            "type_error(list,abc)",
+            (10_01_11, "type_error(string,abc)")
+        ),
+        ["catch(read_term_from_atom(42, _, []), error(E, _), true), writeq(E)"] = new(
+            "type_error(text,42)",
+            (10_01_11, "type_error(string,42)")
+        ),
+        [
+            "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(type_error(evaluable, foo/0), context((is)/2, _)))"
+        ] = new(
+            "ERROR: is/2: Arithmetic: `foo/0' is not a function",
+            (10_01_14, "ERROR: (is)/2: Arithmetic: `foo/0' is not a function")
+        ),
+        [
+            "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(permission_error(modify, static_procedure, foo/2), context(assertz/1, _)))"
+        ] = new(
+            "ERROR: assertz/1: No permission to modify static procedure `foo/2'",
+            (10_01_14, "ERROR: assertz/1: No permission to modify static procedure foo/2")
+        ),
+        [
+            "catch(set_prolog_flag(message_context, []), _, true), print_message(error, error(evaluation_error(zero_divisor), context((is)/2, _)))"
+        ] = new(
+            "ERROR: is/2: Arithmetic: evaluation error: `zero_divisor'",
+            (10_01_14, "ERROR: (is)/2: Arithmetic: evaluation error: `zero_divisor'")
+        ),
+    };
+
+    public static readonly TheoryData<string> VersionedGoals = new(Versioned.Keys);
+
+    // Every goal stays runnable on DotProlog alone.
     [Theory]
     [MemberData(nameof(Corpus))]
     public void CorpusGoalsRunOnDotProlog(string goal) => Assert.NotEqual(string.Empty, RunDotProlog(goal));
 
     [Theory]
+    [MemberData(nameof(VersionedGoals))]
+    public void ModernOutputIsIndependentOfSwiVersion(string goal) =>
+        Assert.Equal(Versioned[goal].Modern, RunDotProlog(goal).Trim());
+
+    [Theory]
+    [MemberData(nameof(VersionedGoals))]
+    public async Task CheckVersionedSwiOutput(string goal)
+    {
+        var version = await SwiVersion.Value;
+        var expected = Versioned[goal];
+        Assert.Equal(expected.Modern, RunDotProlog(goal).Trim());
+        Assert.Equal(expected.ForSwi(version), await RunSwi(goal));
+    }
+
+    [Theory]
     [MemberData(nameof(Corpus))]
     public async Task DotPrologAgreesWithSwiProlog(string goal)
+    {
+        if (goal == AtomFormatTypeError)
+            Assert.SkipWhen(await SwiVersion.Value < 10_00_00, "This comparison requires SWI-Prolog 10.0 or later.");
+        if (goal == UnicodeFormatCharacter)
+            Assert.SkipWhen(await SwiVersion.Value < 10_01_00, "This comparison requires SWI-Prolog 10.1 or later.");
+
+        Assert.Equal(await RunSwi(goal), RunDotProlog(goal).Trim());
+    }
+
+    private static readonly Lazy<Task<int>> SwiVersion = new(async () =>
+    {
+        var text = await RunSwi("current_prolog_flag(version, V), write(V)");
+        Assert.True(
+            int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var version) && version > 0,
+            $"Unexpected SWI-Prolog version: {text}"
+        );
+        return version;
+    });
+
+    private static async Task<string> RunSwi(string goal)
     {
         Assert.SkipUnless(
             Environment.GetEnvironmentVariable(OptInVariable) == "1",
@@ -317,37 +414,6 @@ public sealed partial class SwiDifferentialTests
         );
         var swipl = FindSwipl();
         Assert.SkipWhen(swipl is null, "swipl was not found on PATH.");
-
-        var ours = RunDotProlog(goal);
-
-        // The compatibility ledger targets SWI 10's atom/string-only ~a and SWI 10.1's
-        // locale-independent Unicode classification. Older oracles cannot validate these
-        // cases; their DotProlog results remain covered by the ordinary compiler tests.
-        var (minimumVersion, baseline) = goal switch
-        {
-            AtomFormatTypeError => (100000, "10.0"),
-            UnicodeFormatCharacter => (100100, "10.1"),
-            _ => (0, string.Empty),
-        };
-        if (minimumVersion != 0)
-        {
-            var (versionExitCode, versionLog) = await ChildProcess.RunAsync(
-                swipl!,
-                [
-                    "-f",
-                    "none",
-                    "-q",
-                    "-g",
-                    $"(current_prolog_flag(version, V), V >= {minimumVersion} -> write(supported) ; write(unsupported))",
-                    "-t",
-                    "halt",
-                ],
-                Path.GetTempPath()
-            );
-            Assert.True(versionExitCode == 0, $"Could not query the SWI-Prolog version: {versionLog}");
-            Assert.True(versionLog.Trim() is "supported" or "unsupported", $"Unexpected SWI version probe: {versionLog}");
-            Assert.SkipWhen(versionLog.Trim() == "unsupported", $"This comparison requires SWI-Prolog {baseline} or later.");
-        }
 
         // -f none keeps a user's init file from changing flags or loading libraries.
         // Flush before shutdown: SWI 9.2.9 can intermittently exit with status zero
@@ -359,7 +425,7 @@ public sealed partial class SwiDifferentialTests
         );
 
         Assert.True(exitCode == 0, $"swipl failed on {goal}: {log}");
-        Assert.Equal(log.Trim(), ours.Trim());
+        return log.Trim();
     }
 
     private static string RunDotProlog(string goal)
