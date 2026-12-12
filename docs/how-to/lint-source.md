@@ -248,6 +248,11 @@ The same check applies to `include/3`, `exclude/3` and `partition/4`. For exampl
 `partition(integer, [1, a], [1], [a])` passes the test `integer` as its first
 argument. Both occurrences of `1` are list elements, so lint stays silent.
 
+In `predsort(42, [3, 1], _)`, Modern flags `42` because the sort needs a
+comparison predicate. Lint also checks the first argument of `map_assoc/2` and
+`map_assoc/3`. In `map_assoc(plus(1), A, B)`, `1` is part of the closure
+`plus(1)`, so it produces no warning.
+
 For `catch(throw(42), 42, once(7))`, lint flags only `7`. The first `42` is thrown
 and the second matches the exception. In Modern, lint also checks the setup, protected
 and cleanup goals of `setup_call_cleanup/3` and both goals of `call_cleanup/2`.
