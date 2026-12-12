@@ -244,6 +244,11 @@ For `catch(throw(42), 42, once(7))`, lint flags only `7`. The first `42` is thro
 and the second matches the exception. In Modern, lint also checks the setup, protected
 and cleanup goals of `setup_call_cleanup/3` and both goals of `call_cleanup/2`.
 
+Modern checks `ignore/1`, `not/1` and the second argument of `with_output_to/2`.
+In `with_output_to(atom(_), ignore(not(42)))`, lint flags `42` because `not/1`
+calls it as a goal. In `with_output_to(atom(_), write(42))`, the number is
+the value to print, so the rule stays silent.
+
 In `findall(1, 2, [3])`, lint flags only `2`, the goal that generates solutions.
 It also checks the generator in `bagof/3` and `setof/3`, even after a qualifier
 like `Y^`. Modern also checks the generator in `findall/4`.

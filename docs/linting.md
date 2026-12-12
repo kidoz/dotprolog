@@ -445,6 +445,11 @@ goal. Modern also checks both arguments of `call_cleanup/2` and all three argume
 of `setup_call_cleanup/3`. StrictIso skips those calls because it has no predefined
 cleanup predicates.
 
+Modern checks the goal in `ignore(Goal)`, `not(Goal)` and
+`with_output_to(Destination, Goal)`. The destination is data, even when it
+looks like a call. Both modes follow `\+ Goal` independently of any local
+definition of `not/1`.
+
 In both modes, lint checks the second argument of predefined `findall/3`, `bagof/3`
 and `setof/3`. Modern also checks `findall/4`. Only this argument supplies the
 generator goal. In `bagof/3` and `setof/3`, lint follows leading existential
@@ -474,6 +479,7 @@ or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` t
 | `p :- call(integer, 42).` | No warning. The number is the argument to `integer/1`. |
 | `p :- catch(once(1), 2, 3).` | Warns at `1` and `3`. The catcher `2` is data. |
 | `p :- setup_call_cleanup(true, write(1), 2).` | Modern warns at the cleanup goal `2`. |
+| `p :- with_output_to(atom(_), ignore(not(42))).` | Modern follows the nested calls and warns at `42`. |
 | `p :- bagof(1, _^42, _).` | Warns at `42` inside the quantified goal. |
 | `p :- aggregate_all(count, 5, 6, 7).` | Modern warns only at `6`. The discriminator is `5` and the result is `7`. |
 | `p :- call_nth(42, 0).` | Modern warns at `42` even though index `0` makes the call fail before the goal runs. |
