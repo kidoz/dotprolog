@@ -451,6 +451,12 @@ generator goal. In `bagof/3` and `setof/3`, lint follows leading existential
 qualifiers such as `X^Y^Goal` to reach `Goal`. It ignores the terms to the left of
 each `^`, the template, the result and any list tail.
 
+Modern checks the generator in `aggregate/3` and `aggregate_all/3` (second argument)
+and in `aggregate/4` and `aggregate_all/4` (third argument). The template,
+discriminator and result are data. Like `bagof/3`, both forms of `aggregate` strip
+leading existential qualifiers. In `aggregate_all` and `findall`, `^/2` is an
+ordinary predicate call, so the rule skips its arguments.
+
 The CLI uses `--mode`. In the compiler API, `PrologLintSourceLoader` records the mode
 of each source for `AnalyzeProgram`. When passing parsed clauses to `AnalyzeSource`
 or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` to
@@ -465,6 +471,7 @@ or constructing a source manually, set `PrologLintOptions.DefaultLanguageMode` t
 | `p :- catch(once(1), 2, 3).` | Warns at `1` and `3`. The catcher `2` is data. |
 | `p :- setup_call_cleanup(true, write(1), 2).` | Modern warns at the cleanup goal `2`. |
 | `p :- bagof(1, _^42, _).` | Warns at `42` inside the quantified goal. |
+| `p :- aggregate_all(count, 5, 6, 7).` | Modern warns only at `6`. The discriminator is `5` and the result is `7`. |
 | `g --> call(42).` | Warns at the closure of `call/3` after accounting for the two list arguments. |
 
 Lint skips calls resolved to user code. When an import source is unavailable,
