@@ -163,6 +163,12 @@ to its first answer. The cut also rules out later clauses of `first/2`.
 Inspecting this rule with `clause/2` gives the body `(call(M:Goal), !)`, with
 the same variables as the head.
 
+In `call(values:(pick(X), !))`, the cut keeps only the first answer from
+`values:pick/1`. The caller can still backtrack into alternatives outside
+`call/1`. In `values:catch(source:read_item(X), missing, pick(X))`, the
+protected goal runs in `source`. If it throws `missing`, the recovery goal
+runs in `values` and can return every answer from `values:pick/1`.
+
 Module qualification preserves the protection of built-ins and control constructs.
 For example, `assertz(values:write(x))` raises
 `permission_error(modify, static_procedure, write/1)` and leaves `values` unchanged.

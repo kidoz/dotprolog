@@ -102,7 +102,7 @@ fixed after that review, and the per-gap status column below is the current reco
 The 0.18.0 review marked 71 findings resolved. The [implementation recheck](#implementation-recheck)
 reopened GAP-20, GAP-55 and GAP-63 and added GAP-72 through GAP-75. All seven have
 [unreleased fixes](#verification-after-fixes). Later module checks reopened GAP-47,
-GAP-53 and GAP-61 and supplied new regressions for all three. All 75 tracked findings now have recorded
+GAP-53, GAP-59 and GAP-61 and supplied new regressions for all four. All 75 tracked findings now have recorded
 resolutions. This count covers the register only. The historical table above and the
 checklist counts below have not been independently rerun in full.
 
@@ -206,7 +206,7 @@ in the current regression index and matching checklist rows.
 | GAP-56 | Low | 6.8 | `exported` is reported for a procedure that the module only imports | Fixed in 0.18.0 |
 | GAP-57 | Low | 6.4.1, 6.8 | The built-in metapredicates, such as `findall/3`, `clause/2`, `asserta/1`, `once/1`, `\+/1`, `bagof/3`, and `setof/3`, have no `metapredicate(MI)` property | Fixed in 0.18.0 |
 | GAP-58 | Low | 6.2.4.2 | Exporting an imported procedure is accepted without a diagnostic. The standard's own 7.2 example text does the same. Exporting a procedure that no body defines is also accepted silently | Fixed in 0.18.0 |
-| GAP-59 | Low | 6.7.1.1 f, 6.7.1.3 b, d | `call(m:3)` raises `type_error(callable, 3)` instead of `type_error(callable, m:3)`. `call(m:(write(x), 3))` writes `x` before raising `type_error(callable, 3)`: 6.7.1.1 f converts the whole goal first, so the error must be `type_error(callable, m:(write(x), 3))` with no output. `call(m:X:foo)` raises `instantiation_error`, which conforms to 6.7.1.3 b and matches the parallel examples in 7.2.2.4, 7.3.1.4, and 7.4.4.4; the 6.7.1.4 example, which gives a type error, is inconsistent with them | Fixed in 0.18.0 |
+| GAP-59 | Low | 6.7.1.1 f, 6.7.1.3 b, d | `call(m:3)` raises `type_error(callable, 3)` instead of `type_error(callable, m:3)`. `call(m:(write(x), 3))` writes `x` before raising `type_error(callable, 3)`: 6.7.1.1 f converts the whole goal first, so the error must be `type_error(callable, m:(write(x), 3))` with no output. `call(m:X:foo)` raises `instantiation_error`, which conforms to 6.7.1.3 b and matches the parallel examples in 7.2.2.4, 7.3.1.4, and 7.4.4.4; the 6.7.1.4 example, which gives a type error, is inconsistent with them. A later check found the same premature output for `call(m:(write(x), n:3))` | Reopened and fixed (unreleased) |
 | GAP-60 | Low | 6.6.4 | An undefined procedure called from `user` raises the unqualified Part 1 form, `existence_error(procedure, foo/0)`, while Part 2 gives `user:foo/0`. The two parts conflict, so record the choice | Fixed in 0.18.0 |
 | GAP-61 | Low | 6.5.2.1–6.5.2.3, 6.5.3 | Stored clause bodies are not simplified as 6.5.2.1–6.5.2.3 require: `n:(X -> throw(B))` is kept instead of `(call(n:X) -> throw(B))`, and a redundant qualification by the defining module is kept (`asserta((m:h :- m:q))` stores `m:q`, where ISO stores `q`). 6.5.2.4 permits additional conversions only, so documentation does not resolve this | Reopened and fixed (unreleased) |
 | GAP-70 | Low | Part 1 7.8.3.3 | In a file that also contains Part 2 module text, the culprit of a meta-call error shows internal names: `catch(call((write(side_effect), 3)), E, true)` in `user` gives `type_error(callable, ('$write'(user, side_effect), 3))`. Without module text in the file, the culprit is the goal as given | Fixed in 0.18.0 |
@@ -268,6 +268,7 @@ separates their evidence from the historical gap descriptions above.
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
+| GAP-44, GAP-45, GAP-59 | `iso_module_controls.pl` exercises qualified control and exception paths on consulted bytecode, generated C# and direct IL. `IsoModuleControlsValidateNestedGoalsBeforeAnyEffects` checks the culprit and output |
 | GAP-47, GAP-61 | `AssertedRuleBodyContextFollowsTheClauseQualifier` runs the same fixture in both modes on consulted bytecode, generated C# and direct IL. Trealla independently checks the retracted body in GAP-47. `IsoModuleConversionPreservesDelayedGoalsAndCuts` also covers variable qualifiers and shared control terms |
 | GAP-53 | `iso_module_visibility.pl` and `iso_module_updates.pl` cover built-ins and controls through consulted code, generated C# and direct IL. `IsoDatabaseUpdatesRespectPredefinedNamesInTheSelectedMode` checks mode differences and the module catalog after rejected assertions |
 | GAP-43 to GAP-46, GAP-48 to GAP-51, GAP-56, GAP-57 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
@@ -794,9 +795,9 @@ the choice and the probes confirm it.
 | 6.6.4 | Clause selection and unknown procedures | Partial | GAP-60 |
 | 6.6.5, 6.6.6 | Backtracking; procedures run in their defining module | Partial | GAP-43 |
 | 6.6.7 | Built-ins reach the calling context | Partial | GAP-45, GAP-48 |
-| 6.7.1 | `call/1` | Done | Qualified calls set context and report whole source-goal callable errors before side effects (GAP-44 and GAP-59 fixed) |
-| 6.7.2 | `catch/3` | Partial | GAP-45 |
-| 6.7.3 | `throw/1` | Done | |
+| 6.7.1 | `call/1` | Done | Qualified controls preserve the meta-call cut scope and report the full goal for invalid nested branches before side effects (GAP-44, GAP-59) |
+| 6.7.2 | `catch/3` | Partial | Protected and recovery goals keep separate cut scopes. Tests cover explicit context overrides, delayed recovery and throws on redo (GAP-45) |
+| 6.7.3 | `throw/1` | Done | `iso_module_controls.pl` checks copied variables, binding rollback, unmatched catchers and rethrows |
 | 6.8 | Predicate properties | Done | GAP-55 |
 | 6.9.1 | `colon_sets_calling_context` | Partial | `true`, documented. GAP-31 |
 | 6.10.1 | Additional error types, domains, and permissions | Done | |

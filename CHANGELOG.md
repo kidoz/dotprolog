@@ -150,6 +150,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- A cut in a module-qualified goal passed to `call/1` or either goal of
+  `catch/3` now discards the remaining alternatives inside that goal.
+  Nested module qualifiers no longer hide invalid goals until after side effects.
+  Cyclic qualified controls raise `representation_error(cyclic_term)`.
 - ISO module clauses now preserve the module of a variable goal through
   `clause/2` and `retract/1`. A cut in `M:(Goal, !)` commits the enclosing
   rule even when the caller supplies `M` at execution time.

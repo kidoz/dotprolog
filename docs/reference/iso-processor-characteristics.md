@@ -417,6 +417,13 @@ example, `M:(G, !)` becomes `(call(M:G), !)`. The cut commits the enclosing
 rule. Both `clause/2` and `retract/1` expose the converted body and preserve
 the variables shared with the head.
 
+The same conversion applies inside a meta-call. A cut in `call(M:(G, !))`
+commits the alternatives of `G` within that call. A non-callable branch in
+`call(M:(write(x), N:4))` raises a callable type error naming the whole
+argument before any output. In `M:catch(G, C, R)`, the protected goal and
+recovery each have their own cut scope and default to module `M`.
+The catcher is data. Recovery runs only after a match.
+
 An ISO import or re-export permits calls. Using that binding for `clause/2` raises
 `permission_error(access, implicit, Name/Arity)`. For `asserta/1`, `assertz/1`, `retract/1`
 and `abolish/1` the operation in the error is `modify`. DotProlog applies the same update
