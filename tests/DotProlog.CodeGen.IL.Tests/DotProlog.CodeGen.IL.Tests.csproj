@@ -23,6 +23,7 @@
             Link="iso_module_visibility.pl"
             CopyToOutputDirectory="PreserveNewest"
         />
+        <None Include="../conformance/iso_module_errors.pl" Link="iso_module_errors.pl" CopyToOutputDirectory="PreserveNewest" />
         <None
             Include="../conformance/modern_meta_replacements.pl"
             Link="modern_meta_replacements.pl"

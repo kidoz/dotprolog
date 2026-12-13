@@ -254,6 +254,34 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleUpdateErrorsPreserveTheDatabase(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_errors.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "errors.pl");
+        Assert.True(engine.Query("error_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleUpdateErrorsDistinguishPlainPatternsFromQualifiedRules(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(":- dynamic(p/1). p(a).\n", "plain.pl");
+        Assert.False(engine.Query("retract((p(_) :- 3))").Prove());
+        foreach (var goal in new[] { "retract((user:p(_) :- 3))", "retract(user:(p(_) :- 3))", "user:retract((p(_) :- 3))" })
+        {
+            Assert.True(engine.Query($"catch(({goal}, fail), error(type_error(callable, 3), _), true)").Prove(), goal);
+        }
+
+        Assert.True(engine.Query("retract((user:p(a) :- B)), B == true").Prove());
+        Assert.True(engine.Query("assertz((user:q(X) :- user:payload(X, 4:3))), clause(q(Y), payload(Y, 4:3))").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleVisibilityFromHostQueriesIncludesImportsOnce(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);

@@ -74,8 +74,7 @@ internal static class DatabaseBuiltins
             throw PrologErrors.Instantiation(machine);
         }
 
-        clause = QualifyClause(machine, context, clause, out var bodyContext);
-        ValidateAssertionBody(machine, clause);
+        clause = QualifyClause(machine, context, clause, out var bodyContext, validateBody: true);
 
         // Compiling a qualified head records its definition in the module catalog.
         // Reject protected names before a failed assertion can leave one behind.
@@ -215,21 +214,37 @@ internal static class DatabaseBuiltins
     private static Cell QualifyClause(
         Machine machine,
         string context,
-        Cell clause,
-        out (string Caller, string Defining)? bodyContext
+        Cell source,
+        out (string Caller, string Defining)? bodyContext,
+        bool validateBody
     )
     {
         bodyContext = null;
-        clause = Unqualify(machine, clause, ref context);
+        var clause = Unqualify(machine, source, ref context);
         var rule = machine.Symbols.InternFunctor(":-", 2);
         if (clause.Tag == CellTag.Structure && machine.HeapAt(clause.Index).Index == rule)
         {
             // ISO 13211-2 7.4.1: qualifying just the head selects where to store the
             // rule, whereas qualifying the whole clause also selects its body context.
-            var head = QualifyHead(machine, context, machine.HeapAt(clause.Index + 1), "modify", out var definingModule);
+            var originalHead = machine.Dereference(machine.HeapAt(clause.Index + 1));
+            var head = QualifyHead(machine, context, originalHead, "modify", out var definingModule);
             bodyContext = (context, definingModule);
 
             var body = machine.HeapAt(clause.Index + 2);
+            // Part 1 retract/1 matches a pattern. Part 2 section 7.4.3 also checks
+            // convertibility when the operation, clause or head is qualified.
+            if (
+                validateBody
+                || !source.Equals(clause)
+                || (
+                    originalHead.Tag == CellTag.Structure
+                    && machine.HeapAt(originalHead.Index).Index == machine.Symbols.InternFunctor(":", 2)
+                )
+            )
+            {
+                ValidateClauseBody(machine, machine.Dereference(body));
+            }
+
             return machine.CreateStructure(rule, [head, body]);
         }
 
@@ -359,7 +374,7 @@ internal static class DatabaseBuiltins
     /// </summary>
     private static bool Retract(Machine machine, string context, int argument)
     {
-        var clause = QualifyClause(machine, context, machine.Argument(argument), out _);
+        var clause = QualifyClause(machine, context, machine.Argument(argument), out _, validateBody: argument != 0);
         var pattern = NormalizeClausePattern(machine, clause);
         var functorId = FunctorOf(machine, pattern);
         RequireModifiable(machine, functorId);
@@ -609,14 +624,8 @@ internal static class DatabaseBuiltins
         machine.Program.RuntimeCompiler
         ?? throw new PrologException("permission_error(modify, database, no_runtime_compiler_installed)");
 
-    private static void ValidateAssertionBody(Machine machine, Cell clause)
+    private static void ValidateClauseBody(Machine machine, Cell body)
     {
-        if (clause.Tag != CellTag.Structure || machine.HeapAt(clause.Index).Index != RuleFunctor(machine))
-        {
-            return;
-        }
-
-        var body = machine.Dereference(machine.HeapAt(clause.Index + 2));
         List<(Cell Goal, Cell Whole)> pending = [(body, body)];
         HashSet<int> visited = [];
         while (pending.Count > 0)
@@ -639,12 +648,24 @@ internal static class DatabaseBuiltins
             var name = machine.Symbols.AtomName(functor.NameAtom);
             var binary = functor.Arity == 2 && name is "," or ";" or "->" or "*->";
             var unary = functor.Arity == 1 && name == "\\+";
-            if ((!binary && !unary) || !visited.Add(goal.Index))
+            var qualified = functor.Arity == 2 && name == ":";
+            if ((!binary && !unary && !qualified) || !visited.Add(goal.Index))
             {
                 continue;
             }
 
-            if (binary)
+            if (qualified)
+            {
+                // A variable module can be supplied when the rule is called. Check
+                // the goal without resolving or executing it during the update.
+                var module = machine.Dereference(machine.HeapAt(goal.Index + 1));
+                if (module.Tag is not (CellTag.Reference or CellTag.Atom))
+                {
+                    throw PrologErrors.Type(machine, "callable", whole);
+                }
+                pending.Add((machine.HeapAt(goal.Index + 2), whole));
+            }
+            else if (binary)
             {
                 pending.Add((machine.HeapAt(goal.Index + 2), whole));
                 pending.Add((machine.HeapAt(goal.Index + 1), whole));
