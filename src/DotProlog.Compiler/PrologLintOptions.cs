@@ -56,7 +56,7 @@ public sealed record PrologLintOptions
     public int MaxClauseSubgoals { get; init; } = 8;
 
     /// <summary>
-    /// Language mode for numeric goal analysis of directly supplied clauses and manually constructed sources.
+    /// Language mode for goal analysis of directly supplied clauses and manually constructed sources.
     /// Sources read by <see cref="PrologLintSourceLoader"/> retain their own mode.
     /// </summary>
     public PrologLanguageMode DefaultLanguageMode { get; init; } = PrologLanguageMode.Modern;

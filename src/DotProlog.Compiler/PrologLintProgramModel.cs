@@ -1,3 +1,4 @@
+using DotProlog.Runtime;
 using DotProlog.Syntax;
 
 namespace DotProlog.Compiler;
@@ -43,8 +44,10 @@ internal sealed class PrologLintProgramModel
     internal List<MissingExport> MissingExports { get; } = [];
     internal List<(string File, int Offset, string Module, int Context)> ModuleScopes { get; } = [];
 
-    internal static PrologLintProgramModel Build(IReadOnlyList<PrologLintSource> sources) =>
-        BuildCore(sources, null, leadingOnly: true);
+    internal static PrologLintProgramModel Build(
+        IReadOnlyList<PrologLintSource> sources,
+        PrologLanguageMode? defaultMode = null
+    ) => BuildCore(sources, null, leadingOnly: true, defaultMode);
 
     /// <summary>Builds directives and selected predicate clauses without source-navigation scopes.</summary>
     internal static PrologLintProgramModel BuildForPredicates(
@@ -61,7 +64,8 @@ internal sealed class PrologLintProgramModel
     private static PrologLintProgramModel BuildCore(
         IReadOnlyList<PrologLintSource> sources,
         IReadOnlySet<PredicateIndicator>? predicates,
-        bool leadingOnly
+        bool leadingOnly,
+        PrologLanguageMode? defaultMode = null
     )
     {
         ArgumentNullException.ThrowIfNull(sources);
@@ -70,7 +74,14 @@ internal sealed class PrologLintProgramModel
         HashSet<(string Module, PredicateIndicator Indicator)>? leadingClauses = predicates is null || !leadingOnly ? null : [];
         foreach (var source in sources)
         {
-            model.CollectDefinitions(source, imports, predicates, leadingClauses);
+            var unit =
+                source.LoadedLanguageMode is null && defaultMode is not null
+                    ? source with
+                    {
+                        LoadedLanguageMode = defaultMode,
+                    }
+                    : source;
+            model.CollectDefinitions(unit, imports, predicates, leadingClauses);
         }
 
         model.ResolveImports(imports);
@@ -203,22 +214,42 @@ internal sealed class PrologLintProgramModel
 
     internal bool HasNonPredicateEffects(string module) => _effectfulModules.Contains(module);
 
-    internal int[]? MetaArgumentsOf(string module, PredicateIndicator predicate)
+    internal int[]? MetaArgumentsOf(string module, PredicateIndicator predicate, PrologLanguageMode? mode)
     {
-        var resolution = Resolve(module, predicate);
-        if (resolution.Module is not { } target)
+        if (Resolve(module, predicate).Module is { } target)
         {
-            return Modules.MetaArgumentsOf(module, predicate);
+            return Modules.DeclaredMetaArgumentsOf(target, predicate);
         }
 
-        if (target != module)
+        if (mode == PrologLanguageMode.StrictIso && !IsoLanguageProfile.IsStandardPredicate(predicate.Name, predicate.Arity))
         {
-            return MetaArgumentsOf(target, predicate);
+            return null;
         }
 
-        return MetaPredicateDeclarations.Any(declaration => declaration.Module == target && declaration.Indicator == predicate)
-            ? Modules.MetaArgumentsOf(target, predicate)
-            : null;
+        return Modules.MetaArgumentsOf(module, predicate);
+    }
+
+    // The library strips leading quantifiers even across explicit module qualifications.
+    // Once a control construct or another goal is reached, carets are ordinary calls again.
+    internal (SyntaxTerm Goal, string? Qualifier) GoalArgumentOf(string module, PredicateIndicator predicate, SyntaxTerm goal)
+    {
+        string? qualifier = null;
+        if (ModuleTable.IsGroupedCollector(predicate) && Resolve(module, predicate).IsBuiltin)
+        {
+            while (true)
+            {
+                goal = LintSyntax.StripExistentialQuantifiers(goal);
+                if (goal is not CompoundTerm { Name: ":", Arguments: [AtomTerm target, var inner] })
+                {
+                    break;
+                }
+
+                qualifier = target.Name;
+                goal = inner;
+            }
+        }
+
+        return (goal, qualifier);
     }
 
     internal bool TryStaticClauses(string module, PredicateIndicator predicate, out IReadOnlyList<ClauseContext> clauses)
@@ -375,12 +406,13 @@ internal sealed class PrologLintProgramModel
                     source
                 );
                 return module;
-            case ("meta_predicate", 1):
-                DeclareMetaPredicates(module, directive.Arguments[0], source);
-                return module;
-            case ("metapredicate", 1):
-                RecordMetaPredicates("metapredicate", module, directive.Arguments[0], source);
-                _effectfulModules.Add(module);
+            case ("meta_predicate" or "metapredicate", 1):
+                DeclareMetaPredicates(directive.Name, module, directive.Arguments[0], source);
+                if (directive.Name == "metapredicate")
+                {
+                    _effectfulModules.Add(module);
+                }
+
                 return module;
             case ("op", 3):
             case ("set_prolog_flag", 2):
@@ -469,67 +501,47 @@ internal sealed class PrologLintProgramModel
         }
     }
 
-    private void DeclareMetaPredicates(string module, SyntaxTerm declarations, PrologLintSource source)
+    private void DeclareMetaPredicates(string directiveName, string module, SyntaxTerm declarations, PrologLintSource source)
     {
         foreach (var item in LintSyntax.SequenceItems(declarations))
         {
-            RecordMetaPredicate("meta_predicate", module, item, source);
-            if (!LintSyntax.TryPredicate(item, grammar: false, out var indicator))
+            if (
+                item is not CompoundTerm compound
+                || !PrologMetaPredicateDeclarationSyntax.TryNormalize(
+                    directiveName,
+                    item,
+                    out var indicator,
+                    out var template,
+                    out var signature
+                )
+            )
             {
                 continue;
             }
 
-            var arguments = new (int Position, int Extra)[indicator.Arity];
-            char[] template = [.. Enumerable.Repeat('?', indicator.Arity)];
-            if (item is CompoundTerm compound)
-            {
-                for (var index = 0; index < compound.Arity; index++)
-                {
-                    switch (compound.Arguments[index])
-                    {
-                        case IntegerTerm { Value: >= 0 } extra:
-                            arguments[index] = (index, (int)extra.Value);
-                            template[index] = ':';
-                            break;
-                        case AtomTerm { Name: ":" }:
-                            arguments[index] = (index, 0);
-                            template[index] = ':';
-                            break;
-                        default:
-                            arguments[index] = (index, ModuleTable.OrdinaryArgument);
-                            break;
-                    }
-                }
-            }
-
-            Modules.DeclareMeta(module, indicator.Name, indicator.Arity, arguments, new string(template));
-            Declarations.Add(new DeclarationSite(module, indicator, false, "meta_predicate", item.Span, source.FileName));
-        }
-    }
-
-    private void RecordMetaPredicates(string directiveName, string module, SyntaxTerm declarations, PrologLintSource source)
-    {
-        foreach (var item in LintSyntax.SequenceItems(declarations))
-        {
-            RecordMetaPredicate(directiveName, module, item, source);
-        }
-    }
-
-    private void RecordMetaPredicate(string directiveName, string module, SyntaxTerm item, PrologLintSource source)
-    {
-        if (
-            PrologMetaPredicateDeclarationSyntax.TryNormalize(
-                directiveName,
-                item,
-                out var indicator,
-                out var template,
-                out var signature
-            )
-        )
-        {
             MetaPredicateDeclarations.Add(
                 new MetaPredicateDeclaration(module, indicator, template, signature, item.Span, source.FileName)
             );
+
+            var arguments = new (int Position, int Extra)[indicator.Arity];
+            var modes = new char[indicator.Arity];
+            for (var index = 0; index < compound.Arity; index++)
+            {
+                var extra = compound.Arguments[index] switch
+                {
+                    IntegerTerm { Value: >= 0 } count => (int)count.Value,
+                    AtomTerm { Name: ":" } => 0,
+                    _ => ModuleTable.OrdinaryArgument,
+                };
+                arguments[index] = (index, extra);
+                modes[index] = extra >= 0 ? ':' : '*';
+            }
+
+            Modules.DeclareMeta(module, indicator.Name, indicator.Arity, arguments, new string(modes));
+            if (directiveName == "meta_predicate")
+            {
+                Declarations.Add(new DeclarationSite(module, indicator, false, directiveName, item.Span, source.FileName));
+            }
         }
     }
 

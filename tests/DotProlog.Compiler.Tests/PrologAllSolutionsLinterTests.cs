@@ -5,6 +5,15 @@ namespace DotProlog.Compiler.Tests;
 public sealed class PrologAllSolutionsLinterTests
 {
     [Fact]
+    public void FindallKeepsBothArgumentsOfAnOrdinaryCaretCall()
+    {
+        var diagnostics = Lint("'^'(a, b). run(Xs) :- findall(X, X^b, Xs).");
+
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.UnusedExistentialVariable));
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.UnsharedAllSolutionsTemplate));
+    }
+
+    [Fact]
     public void ReportsAnExistentialVariableMissingFromTheGoal() =>
         Assert.Contains(Lint("run(Xs) :- bagof(X, Y^member(X, [1]), Xs)."), Id(LintDiagnosticIds.UnusedExistentialVariable));
 

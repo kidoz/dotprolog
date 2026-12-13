@@ -20,7 +20,10 @@ internal static class PrologAllSolutionsLinter
                     }
 
                     var template = goal.Arguments[0];
-                    var collectionGoal = StripExistentialQuantifiers(goal.Arguments[1], fileName, diagnostics);
+                    var collectionGoal =
+                        goal.Name == "findall"
+                            ? goal.Arguments[1]
+                            : StripExistentialQuantifiers(goal.Arguments[1], fileName, diagnostics);
                     CheckSharedVariables(template, collectionGoal, fileName, diagnostics);
                     if (goal.Name is "bagof" or "setof")
                     {

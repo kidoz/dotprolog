@@ -146,6 +146,7 @@ internal static class PrologReachabilityLinter
                     : new PredicateNode(clause.Module, clause.Indicator);
                 var walker = new PrologLintCallWalker(
                     _model,
+                    clause.Source.LoadedLanguageMode,
                     (predicate, module, _) => AddOrdinaryCall(predicate, module, source),
                     (indicator, module, _) => AddNonterminalCall(indicator, module, source)
                 );

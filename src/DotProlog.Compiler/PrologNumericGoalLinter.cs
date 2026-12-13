@@ -6,9 +6,6 @@ namespace DotProlog.Compiler;
 /// <summary>Reports literal numbers used as goals or closures without predicting reachability.</summary>
 internal static class PrologNumericGoalLinter
 {
-    // The resolver handles ^/2 separately from the module table's meta-predicate templates.
-    private static readonly int[] CaretGoalPositions = [ModuleTable.OrdinaryArgument, 0];
-
     internal static void Analyze(
         PrologLintProgramModel model,
         List<Diagnostic> diagnostics,
@@ -94,7 +91,12 @@ internal static class PrologNumericGoalLinter
                         var argument = call.Arguments[index];
                         if (positions[index] == 0 || (positions[index] > 0 && IsNumber(argument)))
                         {
-                            pending.Push((UnwrapGoal(call.Name, argument), GoalContext.Ordinary));
+                            if (ModuleTable.IsGroupedCollector(new PredicateIndicator(call.Name, call.Arity)))
+                            {
+                                argument = LintSyntax.StripExistentialQuantifiers(argument);
+                            }
+
+                            pending.Push((argument, GoalContext.Ordinary));
                         }
                     }
                     break;
@@ -104,20 +106,6 @@ internal static class PrologNumericGoalLinter
                     break;
             }
         }
-    }
-
-    private static SyntaxTerm UnwrapGoal(string predicate, SyntaxTerm goal)
-    {
-        // Grouped collectors strip leading existential qualifiers. findall and aggregate_all call the goal as written.
-        if (predicate is "bagof" or "setof" or "aggregate")
-        {
-            while (goal is CompoundTerm { Name: "^", Arity: 2 } quantified)
-            {
-                goal = quantified.Arguments[1];
-            }
-        }
-
-        return goal;
     }
 
     private static int[]? PredefinedGoalPositions(
@@ -182,7 +170,7 @@ internal static class PrologNumericGoalLinter
             return null;
         }
 
-        return predicate is { Name: "^", Arity: 2 } ? CaretGoalPositions : model.Modules.MetaArgumentsOf(predicate);
+        return model.Modules.MetaArgumentsOf(predicate);
     }
 
     private static bool IsNumber(SyntaxTerm term) => term is IntegerTerm or BigIntegerTerm or FloatTerm or RationalTerm;

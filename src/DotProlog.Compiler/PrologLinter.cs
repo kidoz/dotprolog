@@ -134,7 +134,7 @@ public static class PrologLinter
         [
             .. sources.GroupBy(source => source.FileName, PathComparer).Select(group => group.First()),
         ];
-        var model = PrologLintProgramModel.Build(distinct);
+        var model = PrologLintProgramModel.Build(distinct, options?.DefaultLanguageMode);
         var localOptions = options is null ? null : options with { EnabledRules = [] };
         List<Diagnostic> diagnostics = [];
         foreach (var source in distinct)

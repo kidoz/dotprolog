@@ -7,6 +7,16 @@ namespace DotProlog.Compiler;
 /// <summary>Shared, allocation-bounded helpers for source-local lint rules.</summary>
 internal static class LintSyntax
 {
+    internal static SyntaxTerm StripExistentialQuantifiers(SyntaxTerm goal)
+    {
+        while (goal is CompoundTerm { Name: "^", Arity: 2 } quantified)
+        {
+            goal = quantified.Arguments[1];
+        }
+
+        return goal;
+    }
+
     internal static IEnumerable<VariableTerm> Variables(SyntaxTerm term)
     {
         Stack<SyntaxTerm> pending = new();

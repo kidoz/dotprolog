@@ -12,6 +12,63 @@ public sealed class PrologReachabilityLinterTests : IDisposable
 
     public PrologReachabilityLinterTests() => Directory.CreateDirectory(_directory);
 
+    [Theory]
+    [InlineData("tag^payload")]
+    [InlineData("findall(ok, tag^payload, _)")]
+    [InlineData("aggregate_all(count, tag^payload, _)")]
+    [InlineData("bagof(ok, (true, tag^payload), _)")]
+    [InlineData("m:(tag^payload)")]
+    public void OrdinaryCaretReferencesItsDefinitionAndLeavesTheRightOperandAsData(string goal)
+    {
+        var diagnostics = Lint($":- module(m, [go/0]). go :- {goal}, tag^missing. '^'(_, _). payload.");
+
+        AssertUnreferenced(diagnostics, "payload/0");
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.UndefinedPredicate));
+    }
+
+    [Fact]
+    public void StrictIsoDoesNotApplyTheModernCaretTemplate()
+    {
+        var diagnostics = Lint(
+            PrologLanguageMode.StrictIso,
+            ":- module(m). :- export(go/0). :- end_module(m). "
+                + ":- body(m). go :- tag^payload, tag^missing. payload. :- end_body(m)."
+        );
+
+        AssertUnreferenced(diagnostics, "payload/0");
+        Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Message.Contains("missing/0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void StrictIsoCaretFollowsItsDeclaredGoalPosition()
+    {
+        var diagnostics = Lint(
+            PrologLanguageMode.StrictIso,
+            ":- module(m). :- export(go/0). :- metapredicate('^'(:, *)). :- end_module(m). "
+                + ":- body(m). go :- helper^payload. '^'(_, _). helper. payload. :- end_body(m)."
+        );
+
+        AssertUnreferenced(diagnostics, "payload/0");
+    }
+
+    [Fact]
+    public void PredefinedCaretReachesTheRightOperand()
+    {
+        AssertUnreferenced(Lint(":- module(m, [go/0]). go :- tag^helper. helper. unused."), "unused/0");
+    }
+
+    [Theory]
+    [InlineData("bagof(X, A^B^row(A,B,X), _)")]
+    [InlineData("setof(X, m:(A^B^row(A,B,X)), _)")]
+    [InlineData("aggregate(count, A^B^row(A,B,_), _)")]
+    [InlineData("aggregate(count, X, A^B^row(A,B,X), _)")]
+    public void LeadingCaretQuantifiersReachOnlyTheGroupedGoal(string goal)
+    {
+        var diagnostics = Lint($":- module(m, [go/0]). go :- {goal}. '^'(_, _). row(a,b,c).");
+
+        AssertUnreferenced(diagnostics, "^/2");
+    }
+
     [Fact]
     public void ReportsAnUnreferencedPredicateOnceAtItsFirstHead()
     {

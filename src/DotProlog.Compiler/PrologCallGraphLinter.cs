@@ -1,3 +1,4 @@
+using DotProlog.Runtime;
 using DotProlog.Syntax;
 
 namespace DotProlog.Compiler;
@@ -15,11 +16,11 @@ internal static class PrologCallGraphLinter
         {
             if (clause.Clause is CompoundTerm { Name: ":-", Arity: 2 } rule)
             {
-                AnalyzeGoal(rule.Arguments[1], clause.Module, model, clause.Source.FileName, diagnostics);
+                AnalyzeGoal(rule.Arguments[1], clause.Module, model, clause.Source, diagnostics);
             }
             else if (clause.Clause is CompoundTerm { Name: "-->", Arity: 2 } grammar)
             {
-                AnalyzeGrammarBody(grammar.Arguments[1], clause.Module, model, clause.Source.FileName, diagnostics);
+                AnalyzeGrammarBody(grammar.Arguments[1], clause.Module, model, clause.Source, diagnostics);
             }
             else if (
                 clause.Clause is CompoundTerm
@@ -30,7 +31,7 @@ internal static class PrologCallGraphLinter
                 }
             )
             {
-                AnalyzeGoal(directive.Arguments[0], clause.Module, model, clause.Source.FileName, diagnostics);
+                AnalyzeGoal(directive.Arguments[0], clause.Module, model, clause.Source, diagnostics);
             }
         }
     }
@@ -64,19 +65,24 @@ internal static class PrologCallGraphLinter
         SyntaxTerm term,
         string module,
         PrologLintProgramModel model,
-        string fileName,
+        PrologLintSource source,
         List<Diagnostic> diagnostics
-    ) => Analyze(new WalkItem(WalkKind.Goal, term, module), model, fileName, diagnostics);
+    ) => Analyze(new WalkItem(WalkKind.Goal, term, module), model, source, diagnostics);
 
     private static void AnalyzeGrammarBody(
         SyntaxTerm term,
         string module,
         PrologLintProgramModel model,
-        string fileName,
+        PrologLintSource source,
         List<Diagnostic> diagnostics
-    ) => Analyze(new WalkItem(WalkKind.GrammarBody, term, module), model, fileName, diagnostics);
+    ) => Analyze(new WalkItem(WalkKind.GrammarBody, term, module), model, source, diagnostics);
 
-    private static void Analyze(WalkItem root, PrologLintProgramModel model, string fileName, List<Diagnostic> diagnostics)
+    private static void Analyze(
+        WalkItem root,
+        PrologLintProgramModel model,
+        PrologLintSource source,
+        List<Diagnostic> diagnostics
+    )
     {
         Stack<WalkItem> pending = new();
         pending.Push(root);
@@ -86,7 +92,7 @@ internal static class PrologCallGraphLinter
             switch (item.Kind)
             {
                 case WalkKind.Goal:
-                    StepGoal(item.Term, item.Module, model, fileName, diagnostics, pending);
+                    StepGoal(item.Term, item.Module, model, source, diagnostics, pending);
                     break;
                 // A phrase argument may qualify a whole grammar body, including a sequence.
                 case WalkKind.PhraseBody when item.Term is CompoundTerm { Name: ":", Arguments: [AtomTerm target, var body] }:
@@ -94,10 +100,10 @@ internal static class PrologCallGraphLinter
                     break;
                 case WalkKind.PhraseBody:
                 case WalkKind.GrammarBody:
-                    StepGrammarBody(item.Term, item.Module, model, fileName, diagnostics, pending);
+                    StepGrammarBody(item.Term, item.Module, model, source.FileName, diagnostics, pending);
                     break;
                 case WalkKind.Closure:
-                    StepClosure(item.Term, item.ExtraArguments, item.Module, model, fileName, diagnostics, pending);
+                    StepClosure(item.Term, item.ExtraArguments, item.Module, model, source.FileName, diagnostics, pending);
                     break;
             }
         }
@@ -107,7 +113,7 @@ internal static class PrologCallGraphLinter
         SyntaxTerm term,
         string module,
         PrologLintProgramModel model,
-        string fileName,
+        PrologLintSource source,
         List<Diagnostic> diagnostics,
         Stack<WalkItem> pending
     )
@@ -119,7 +125,7 @@ internal static class PrologCallGraphLinter
             case AtomTerm atom:
                 if (atom.Name is not ("!" or "true" or "fail" or "false" or "[]"))
                 {
-                    CheckOrdinaryCall(atom, new PredicateIndicator(atom.Name, 0), module, model, fileName, diagnostics);
+                    CheckOrdinaryCall(atom, new PredicateIndicator(atom.Name, 0), module, model, source.FileName, diagnostics);
                 }
 
                 return;
@@ -137,25 +143,36 @@ internal static class PrologCallGraphLinter
             case CompoundTerm goal when goal.Name == "\\+" && goal.Arity == 1:
                 pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[0], module));
                 return;
-            case CompoundTerm goal when goal.Name == "^" && goal.Arity == 2:
-                pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[1], module));
-                return;
             case CompoundTerm goal:
-                CheckOrdinaryCall(goal, new PredicateIndicator(goal.Name, goal.Arity), module, model, fileName, diagnostics);
+                CheckOrdinaryCall(
+                    goal,
+                    new PredicateIndicator(goal.Name, goal.Arity),
+                    module,
+                    model,
+                    source.FileName,
+                    diagnostics
+                );
                 if (goal.Name == "phrase" && goal.Arity is 2 or 3)
                 {
                     pending.Push(new WalkItem(WalkKind.PhraseBody, goal.Arguments[0], module));
                     return;
                 }
 
-                PushMetaArguments(goal, module, model, pending);
+                PushMetaArguments(goal, module, model, source.LoadedLanguageMode, pending);
                 return;
         }
     }
 
-    private static void PushMetaArguments(CompoundTerm goal, string module, PrologLintProgramModel model, Stack<WalkItem> pending)
+    private static void PushMetaArguments(
+        CompoundTerm goal,
+        string module,
+        PrologLintProgramModel model,
+        PrologLanguageMode? mode,
+        Stack<WalkItem> pending
+    )
     {
-        var meta = model.MetaArgumentsOf(module, new PredicateIndicator(goal.Name, goal.Arity));
+        var predicate = new PredicateIndicator(goal.Name, goal.Arity);
+        var meta = model.MetaArgumentsOf(module, predicate, mode);
         if (meta is null)
         {
             return;
@@ -165,7 +182,8 @@ internal static class PrologCallGraphLinter
         {
             if (meta[index] == 0)
             {
-                pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[index], module));
+                var (argument, qualifier) = model.GoalArgumentOf(module, predicate, goal.Arguments[index]);
+                pending.Push(new WalkItem(WalkKind.Goal, argument, qualifier ?? module));
             }
             else if (meta[index] > 0)
             {

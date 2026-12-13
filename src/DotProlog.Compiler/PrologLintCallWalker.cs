@@ -1,3 +1,4 @@
+using DotProlog.Runtime;
 using DotProlog.Syntax;
 
 namespace DotProlog.Compiler;
@@ -6,16 +7,19 @@ namespace DotProlog.Compiler;
 internal sealed class PrologLintCallWalker
 {
     private readonly PrologLintProgramModel _model;
+    private readonly PrologLanguageMode? _mode;
     private readonly Action<PredicateIndicator, string, bool> _ordinaryCall;
     private readonly Action<PredicateIndicator, string, bool> _nonterminalCall;
 
     internal PrologLintCallWalker(
         PrologLintProgramModel model,
+        PrologLanguageMode? mode,
         Action<PredicateIndicator, string, bool> ordinaryCall,
         Action<PredicateIndicator, string, bool> nonterminalCall
     )
     {
         _model = model;
+        _mode = mode;
         _ordinaryCall = ordinaryCall;
         _nonterminalCall = nonterminalCall;
     }
@@ -86,9 +90,6 @@ internal sealed class PrologLintCallWalker
                 return;
             case CompoundTerm { Name: "\\+", Arity: 1 } negation:
                 pending.Push(new WalkItem(WalkKind.Goal, negation.Arguments[0], module, explicitlyQualified));
-                return;
-            case CompoundTerm { Name: "^", Arity: 2 } existential:
-                pending.Push(new WalkItem(WalkKind.Goal, existential.Arguments[1], module, explicitlyQualified));
                 return;
             case CompoundTerm goal:
                 if (ChangesProgramOrLoadsSource(goal))
@@ -163,7 +164,8 @@ internal sealed class PrologLintCallWalker
 
     private void PushMetaArguments(CompoundTerm goal, string module, bool explicitlyQualified, Stack<WalkItem> pending)
     {
-        var meta = _model.MetaArgumentsOf(module, new PredicateIndicator(goal.Name, goal.Arity));
+        var predicate = new PredicateIndicator(goal.Name, goal.Arity);
+        var meta = _model.MetaArgumentsOf(module, predicate, _mode);
         if (meta is null)
         {
             return;
@@ -173,7 +175,10 @@ internal sealed class PrologLintCallWalker
         {
             if (meta[index] == 0)
             {
-                pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[index], module, explicitlyQualified));
+                var (argument, qualifier) = _model.GoalArgumentOf(module, predicate, goal.Arguments[index]);
+                pending.Push(
+                    new WalkItem(WalkKind.Goal, argument, qualifier ?? module, explicitlyQualified || qualifier is not null)
+                );
             }
             else if (meta[index] > 0)
             {

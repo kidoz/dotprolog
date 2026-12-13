@@ -72,6 +72,18 @@ public sealed class RenameAnalysisTests
     }
 
     [Fact]
+    public void CaretReferencesDistinguishGroupedQuantifiersFromOrdinaryCalls()
+    {
+        var analysis = Analyze(
+            "'^'(_, _). payload. run :- tag^payload, bagof(ok, tag^payload, _), "
+                + "aggregate(count, tag^payload, _), setof(ok, (true, tag^payload), _)."
+        );
+
+        Assert.Equal(3, analysis.Sites.Count(site => site.Name == "payload"));
+        Assert.Equal(3, analysis.Sites.Count(site => site.Name == "^"));
+    }
+
+    [Fact]
     public void StaticNestedMetaGoalsRetainTheirSourceTargets()
     {
         var analysis = Analyze("p(a). run :- call(call(p(a))), once(p(a)), maplist(p, [a]), bagof(X, p(X), _).");

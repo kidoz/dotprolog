@@ -12,6 +12,21 @@ public sealed class PrologUnusedImportLinterTests : IDisposable
 
     public PrologUnusedImportLinterTests() => Directory.CreateDirectory(_directory);
 
+    [Theory]
+    [InlineData("tag^payload", "payload/0")]
+    [InlineData("findall(ok, tag^payload, _)", "payload/0")]
+    [InlineData("bagof(ok, tag^payload, _)", "^/2")]
+    [InlineData("aggregate(count, tag^payload, _)", "^/2")]
+    public void OnlyOrdinaryCaretCallsUseTheImportedPredicate(string goal, string unused)
+    {
+        var diagnostics = Lint(
+            ("main.pl", $":- module(main, [go/0]). :- use_module('other.pl', [(^)/2, payload/0]). go :- {goal}."),
+            ("other.pl", ":- module(other, [(^)/2, payload/0]). '^'(_, _). payload.")
+        );
+
+        AssertUnused(diagnostics, unused);
+    }
+
     [Fact]
     public void ReportsOnlyUnusedSelectiveBindingsAtTheirSourceSpans()
     {

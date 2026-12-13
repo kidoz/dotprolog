@@ -16,6 +16,7 @@ internal static class PrologCallSites
         List<PrologCallSite> result = [];
         foreach (var clause in model.Clauses)
         {
+            var sourceMode = clause.Source.LoadedLanguageMode ?? mode;
             Stack<Goal> pending = new();
             switch (clause.Clause)
             {
@@ -52,11 +53,6 @@ internal static class PrologCallSites
                             Module = site.Module is null ? null : (qualified.Arguments[0] as AtomTerm)?.Name,
                         }
                     );
-                    continue;
-                }
-                if (site.Existential && term is CompoundTerm { Name: "^", Arity: 2 } existential)
-                {
-                    pending.Push(site with { Term = existential.Arguments[1] });
                     continue;
                 }
                 if (
@@ -107,7 +103,11 @@ internal static class PrologCallSites
                     site.Extra != 0
                     && term is CompoundTerm closure
                     && site.Module is not null
-                    && model.MetaArgumentsOf(site.Module, new PredicateIndicator(closure.Name, closure.Arity + site.Extra))
+                    && model.MetaArgumentsOf(
+                        site.Module,
+                        new PredicateIndicator(closure.Name, closure.Arity + site.Extra),
+                        sourceMode
+                    )
                         is { } closureMeta
                     && closureMeta.Any(argument => argument >= 0)
                 )
@@ -129,20 +129,15 @@ internal static class PrologCallSites
                     && metadata!.MetapredicateTemplate is not null;
                 if (resolution is null && !declaredMeta)
                     continue;
-                var meta = model.MetaArgumentsOf(site.Module, indicator);
+                var meta = model.MetaArgumentsOf(site.Module, indicator, sourceMode);
                 if (meta is null)
                     continue;
                 for (var index = 0; index < Math.Min(meta.Length, goal.Arity); index++)
                     if (meta[index] >= 0)
-                        pending.Push(
-                            new Goal(
-                                goal.Arguments[index],
-                                site.Module,
-                                meta[index],
-                                Existential: resolution is not null && goal.Name is "bagof" or "setof" && index == 1,
-                                HideHover: site.HideHover
-                            )
-                        );
+                    {
+                        var (argument, qualifier) = model.GoalArgumentOf(site.Module, indicator, goal.Arguments[index]);
+                        pending.Push(new Goal(argument, qualifier ?? site.Module, meta[index], HideHover: site.HideHover));
+                    }
             }
 
             PrologBuiltinDocumentation? Add(
@@ -211,12 +206,5 @@ internal static class PrologCallSites
         return result;
     }
 
-    private sealed record Goal(
-        SyntaxTerm Term,
-        string? Module,
-        int Extra = 0,
-        bool Grammar = false,
-        bool Existential = false,
-        bool HideHover = false
-    );
+    private sealed record Goal(SyntaxTerm Term, string? Module, int Extra = 0, bool Grammar = false, bool HideHover = false);
 }

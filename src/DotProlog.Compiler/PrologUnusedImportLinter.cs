@@ -86,7 +86,12 @@ internal static class PrologUnusedImportLinter
         {
             foreach (var clause in _model.Clauses)
             {
-                var walker = new PrologLintCallWalker(_model, AddOrdinaryCall, AddNonterminalCall);
+                var walker = new PrologLintCallWalker(
+                    _model,
+                    clause.Source.LoadedLanguageMode,
+                    AddOrdinaryCall,
+                    AddNonterminalCall
+                );
                 switch (clause.Clause)
                 {
                     case CompoundTerm { Name: ":-", Arity: 2 } rule:
