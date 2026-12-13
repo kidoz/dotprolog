@@ -318,6 +318,19 @@ goal execution; DotProlog currently has no processor debugger. The error context
 tested argument and option validation order of the affected predicate determines which error is
 reported.
 
+For `abolish/1`, DotProlog checks target module qualifiers from left to right, then
+the indicator's shape, arity, name and update permissions. For example,
+`abolish(4/bad)` reports `type_error(integer, bad)`. A negative integer arity raises
+`domain_error(not_less_than_zero, Arity)`. An integer above `max_arity` raises
+`representation_error(max_arity)`. Both rules apply to integers of any size.
+
+Assertions and module-aware retractions check the head and its import permissions
+before validating the body, then check whether the procedure is static. A bad goal
+inside a qualified body such as `user:(true, 4)` retains that qualification in
+`type_error(callable, Body)`. Part 2 body checks apply when the operation, rule
+or head is module-qualified and in ISO module bodies. Plain Part 1 `retract/1`
+matches the body as a pattern.
+
 `halt/0` requests process status zero. `halt/1` accepts the tagged integer representation, narrows
 it to a signed 32-bit host status, and validates other inputs before requesting termination. The
 command-line host returns that signed value to the operating system; on Unix-like systems the

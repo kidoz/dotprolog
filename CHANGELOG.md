@@ -150,6 +150,11 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- `abolish/1` now reports `representation_error(max_arity)` for arbitrarily large
+  positive arities and a domain error for negative ones.
+- `asserta/1`, `assertz/1` and module-qualified `retract/1` now check goals inside
+  qualified rule bodies before changing the database. Callable errors retain
+  the source qualification.
 - Database updates in a module now reject attempts to change built-ins and
   control constructs with `permission_error(modify, static_procedure, Name/Arity)`.
   Rejected assertions leave the module's definitions unchanged.

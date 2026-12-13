@@ -806,8 +806,8 @@ the choice and the probes confirm it.
 | 7.3.2 | `current_predicate/1` | Done | `iso_module_visibility.pl` and host queries cover shared imports, qualifiers and stable enumeration (GAP-20, GAP-73) |
 | 7.4.1 | `asserta/1` | Done | Calling context, imported/static permissions, variable heads, and source culprits are covered (GAP-47, GAP-49, and GAP-52 to GAP-54 fixed) |
 | 7.4.2 | `assertz/1` | Done | Imported/static permissions and source culprits are covered (GAP-49, GAP-53 and GAP-54 fixed) |
-| 7.4.3 | `retract/1` | Done | Calling context, permissions, variable heads, and source culprits are covered (GAP-49 and GAP-52 to GAP-54 fixed) |
-| 7.4.4 | `abolish/1` | Done | Imported/static permissions and source culprits are covered (GAP-49, GAP-53, and GAP-54 fixed) |
+| 7.4.3 | `retract/1` | Done | Tests cover qualified rule bodies, permissions, variable heads and source culprits (GAP-49 and GAP-52 to GAP-54 fixed) |
+| 7.4.4 | `abolish/1` | Done | `iso_module_errors.pl` covers malformed qualifiers, indicator components and large arities alongside the permission tests (GAP-49, GAP-53 and GAP-54 fixed) |
 
 ### Part 3: grammar rules
 
