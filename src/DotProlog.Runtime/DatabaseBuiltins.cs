@@ -29,7 +29,7 @@ internal static class DatabaseBuiltins
         registry.Register("retractall", 1, static machine => RetractAll(machine, "user", machine.Argument(0)));
         registry.Register("$retractall", 2, static machine => RetractAll(machine, Context(machine, 0), machine.Argument(1)));
         registry.Register("$assert", 2, static machine => ContextualAssert(machine, atEnd: true));
-        registry.Register("abolish", 1, Abolish);
+        registry.Register("abolish", 1, static machine => Abolish(machine, "user", machine.Argument(0)));
         registry.Register("$assertz", 2, static machine => ContextualAssert(machine, atEnd: true));
         registry.Register("$asserta", 2, static machine => ContextualAssert(machine, atEnd: false));
         registry.RegisterNondeterministic(
@@ -39,7 +39,7 @@ internal static class DatabaseBuiltins
             RetryRetract
         );
         registry.RegisterNondeterministic("$clause", 3, static machine => Clause(machine, Context(machine, 0), 1), RetryClause);
-        registry.Register("$abolish", 2, ContextualAbolish);
+        registry.Register("$abolish", 2, static machine => Abolish(machine, Context(machine, 0), machine.Argument(1)));
 
         registry.Register(
             "consult",
@@ -190,13 +190,6 @@ internal static class DatabaseBuiltins
             : null;
     }
 
-    private static bool ContextualAbolish(Machine machine)
-    {
-        var module = Context(machine, 0);
-        machine.SetArgument(0, QualifyIndicator(machine, module, machine.Argument(1), "modify"));
-        return Abolish(machine);
-    }
-
     private static string Context(Machine machine, int argument)
     {
         var module = machine.Argument(argument);
@@ -307,34 +300,6 @@ internal static class DatabaseBuiltins
         }
 
         return machine.CreateStructure(machine.Symbols.InternFunctor(qualifiedName, arity), arguments);
-    }
-
-    private static Cell QualifyIndicator(Machine machine, string context, Cell value, string operation)
-    {
-        value = Unqualify(machine, value, ref context);
-        ValidatePredicateIndicator(machine, value, out var name, out var arity);
-        var indicator = new ModulePredicateIndicator(machine.Symbols.AtomName(name.Index), (int)arity.Integer);
-        if (
-            !machine.AllowImplementationGoals
-            && machine.Program.LanguageMode == PrologLanguageMode.StrictIso
-            && indicator.Name.StartsWith('$')
-        )
-        {
-            throw PrologErrors.Permission(machine, operation, "implementation_specific_feature", value);
-        }
-
-        if (machine.Program.Modules.Declare(context).IsImplicitImport(indicator))
-        {
-            throw PrologErrors.Permission(machine, operation, "implicit", value);
-        }
-
-        var qualifiedName = ModuleProcedureName.IsModuleQualified(indicator.Name)
-            ? indicator.Name
-            : ModuleProcedureName.For(context, indicator.Name);
-        return machine.CreateStructure(
-            machine.Symbols.InternFunctor("/", 2),
-            [Cell.Atom(machine.Symbols.InternAtom(qualifiedName)), arity]
-        );
     }
 
     internal static Cell Unqualify(Machine machine, Cell value, ref string context)
@@ -542,19 +507,31 @@ internal static class DatabaseBuiltins
         return true;
     }
 
-    private static bool Abolish(Machine machine)
+    private static bool Abolish(Machine machine, string context, Cell value)
     {
-        var indicator = QualifyIndicator(machine, "user", machine.Argument(0), "modify");
-        machine.SetArgument(0, indicator);
-        ValidatePredicateIndicator(machine, indicator, out var name, out var arity);
+        value = Unqualify(machine, value, ref context);
+        var indicator = ReadPredicateIndicator(machine, value);
+        if (
+            !machine.AllowImplementationGoals
+            && machine.Program.LanguageMode == PrologLanguageMode.StrictIso
+            && indicator.Name.StartsWith('$')
+        )
+        {
+            throw PrologErrors.Permission(machine, "modify", "implementation_specific_feature", value);
+        }
 
-        var functorId = machine.Symbols.InternFunctor(name.Index, (int)arity.Integer);
+        if (machine.Program.Modules.Declare(context).IsImplicitImport(indicator))
+        {
+            throw PrologErrors.Permission(machine, "modify", "implicit", value);
+        }
+
+        var functorId = machine.Symbols.InternFunctor(ModuleProcedureName.For(context, indicator.Name), indicator.Arity);
         RequireModifiable(machine, functorId);
         machine.Program.AbolishDynamic(functorId);
         return true;
     }
 
-    private static void ValidatePredicateIndicator(Machine machine, Cell indicator, out Cell name, out Cell arity)
+    private static ModulePredicateIndicator ReadPredicateIndicator(Machine machine, Cell indicator)
     {
         if (indicator.Tag == CellTag.Reference)
         {
@@ -567,34 +544,47 @@ internal static class DatabaseBuiltins
             throw PrologErrors.Type(machine, "predicate_indicator", indicator);
         }
 
-        name = machine.Dereference(machine.HeapAt(indicator.Index + 1));
-        arity = machine.Dereference(machine.HeapAt(indicator.Index + 2));
-
+        // For competing errors, keep the same arity-first order on every call path.
+        var arity = machine.Dereference(machine.HeapAt(indicator.Index + 2));
         if (arity.Tag == CellTag.Reference)
         {
             throw PrologErrors.Instantiation(machine);
         }
-        else if (arity.Tag != CellTag.Integer)
+
+        if (arity.Tag == CellTag.BigInteger)
+        {
+            throw machine.Symbols.GetBig(arity.Index).Sign < 0
+                ? PrologErrors.Domain(machine, "not_less_than_zero", arity)
+                : PrologErrors.Representation(machine, "max_arity");
+        }
+
+        if (arity.Tag != CellTag.Integer)
         {
             throw PrologErrors.Type(machine, "integer", arity);
         }
-        else if (arity.Integer < 0)
+
+        if (arity.Integer < 0)
         {
             throw PrologErrors.Domain(machine, "not_less_than_zero", arity);
         }
-        else if (arity.Integer >= Machine.ArgumentRegisterCount)
+
+        if (arity.Integer >= Machine.ArgumentRegisterCount)
         {
             throw PrologErrors.Representation(machine, "max_arity");
         }
 
+        var name = machine.Dereference(machine.HeapAt(indicator.Index + 1));
         if (name.Tag == CellTag.Reference)
         {
             throw PrologErrors.Instantiation(machine);
         }
-        else if (name.Tag != CellTag.Atom)
+
+        if (name.Tag != CellTag.Atom)
         {
             throw PrologErrors.Type(machine, "atom", name);
         }
+
+        return new ModulePredicateIndicator(machine.Symbols.AtomName(name.Index), (int)arity.Integer);
     }
 
     private static void Consult(Machine machine, Cell path)

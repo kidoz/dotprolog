@@ -118,6 +118,24 @@ public sealed class PredicateInformationTests
     }
 
     [Fact]
+    public void AbolishClassifiesLargeIntegerAritiesBySign()
+    {
+        using var engine = new PrologEngine();
+        Assert.True(
+            engine
+                .Query("catch((abolish(p/999999999999999999999), fail), error(representation_error(max_arity), _), true)")
+                .Prove()
+        );
+        Assert.True(
+            engine
+                .Query(
+                    "N = -999999999999999999999, catch((abolish(p/N), fail), error(domain_error(not_less_than_zero, N), _), true)"
+                )
+                .Prove()
+        );
+    }
+
+    [Fact]
     public void AbolishRejectsAStaticProcedure()
     {
         var output = PrologTestHost.Run(
