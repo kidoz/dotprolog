@@ -436,17 +436,6 @@ public static class CoreBuiltins
             );
         }
 
-        if (goalName == "^" && functor.Arity == 2)
-        {
-            return machine.Unify(
-                machine.Argument(2),
-                machine.CreateStructure(
-                    machine.Symbols.InternFunctor("^", 2),
-                    [machine.HeapAt(goal.Index + 1), WithCallingContext(machine, module, machine.HeapAt(goal.Index + 2), colon)]
-                )
-            );
-        }
-
         var contextual = (goalName, functor.Arity) switch
         {
             ("predicate_property", 2) => "$predicate_property",
@@ -492,16 +481,34 @@ public static class CoreBuiltins
             arguments[i] = machine.HeapAt(goal.Index + 1 + i);
         }
 
-        foreach (var position in MetaArgumentPositions(goalName, functor.Arity))
+        var indicator = new ModulePredicateIndicator(goalName, functor.Arity);
+        var definingModule = DefiningModule(machine, prefix, indicator);
+        var target = machine.Symbols.InternFunctor(QualifiedName(definingModule, goalName), functor.Arity);
+        var plainTarget = machine.Symbols.InternFunctor(goalName, functor.Arity);
+        var strictModuleContext = machine.Program.Modules.TryGet(prefix, out var targetModule) && targetModule!.InterfacePrepared;
+        if (
+            definingModule == prefix
+            && !machine.Program.IsDefined(target)
+            && !machine.Program.IsDynamic(target)
+            && !machine.Program.Builtins.TryGetId(target, out _)
+            && (!strictModuleContext || IsPredefined(machine, plainTarget))
+        )
         {
-            if (!IsQualified(machine, arguments[position], colon))
+            target = plainTarget;
+        }
+
+        var positions = MetaArgumentPositions(goalName, functor.Arity);
+        if (!positions.IsEmpty && target == plainTarget && IsPredefined(machine, target))
+        {
+            foreach (var position in positions)
             {
-                arguments[position] = WithCallingContext(machine, module, arguments[position], colon);
+                if (!IsQualified(machine, arguments[position], colon))
+                {
+                    arguments[position] = WithCallingContext(machine, module, arguments[position], colon);
+                }
             }
         }
 
-        var indicator = new ModulePredicateIndicator(goalName, functor.Arity);
-        var definingModule = DefiningModule(machine, prefix, indicator);
         if (
             machine.Program.Modules.TryGet(definingModule, out var definition)
             && definition!.TryPredicate(indicator, out var metadata)
@@ -515,20 +522,6 @@ public static class CoreBuiltins
                     arguments[index] = machine.CreateStructure(colon, [module, arguments[index]]);
                 }
             }
-        }
-
-        var target = machine.Symbols.InternFunctor(QualifiedName(definingModule, goalName), functor.Arity);
-        var plainTarget = machine.Symbols.InternFunctor(goalName, functor.Arity);
-        var strictModuleContext = machine.Program.Modules.TryGet(prefix, out var targetModule) && targetModule!.InterfacePrepared;
-        if (
-            definingModule == prefix
-            && !machine.Program.IsDefined(target)
-            && !machine.Program.IsDynamic(target)
-            && !machine.Program.Builtins.TryGetId(target, out _)
-            && (!strictModuleContext || IsPredefined(machine, plainTarget))
-        )
-        {
-            target = plainTarget;
         }
 
         return machine.Unify(machine.Argument(2), machine.CreateStructure(target, arguments));
@@ -575,10 +568,6 @@ public static class CoreBuiltins
             else if (functor.Arity == 1 && name == "\\+")
             {
                 pending.Add(machine.HeapAt(current.Index + 1));
-            }
-            else if (functor.Arity == 2 && name == "^")
-            {
-                pending.Add(machine.HeapAt(current.Index + 2));
             }
         }
     }
@@ -629,7 +618,7 @@ public static class CoreBuiltins
     private static ReadOnlySpan<int> MetaArgumentPositions(string name, int arity) =>
         (name, arity) switch
         {
-            ("findall", 3 or 4) or ("bagof", 3) or ("setof", 3) or ("aggregate_all", 3) or ("aggregate", 3) => [1],
+            ("^", 2) or ("findall", 3 or 4) or ("bagof", 3) or ("setof", 3) or ("aggregate_all", 3) or ("aggregate", 3) => [1],
             ("aggregate_all", 4) or ("aggregate", 4) => [2],
             ("forall", 2) => [0, 1],
             ("once", 1) or ("ignore", 1) or ("not", 1) => [0],

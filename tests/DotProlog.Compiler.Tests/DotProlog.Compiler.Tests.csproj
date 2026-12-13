@@ -14,6 +14,7 @@
             Link="iso_module_assertions.pl"
             CopyToOutputDirectory="PreserveNewest"
         />
+        <None Include="..\conformance\iso_module_caret.pl" Link="iso_module_caret.pl" CopyToOutputDirectory="PreserveNewest" />
         <None Include="..\..\samples\HelloProlog\hello.pl" Link="hello.pl" CopyToOutputDirectory="PreserveNewest" />
         <None
             Include="..\..\samples\GreymereAdventure\*.pl;..\..\samples\GreymereAdventure\*_path.txt"

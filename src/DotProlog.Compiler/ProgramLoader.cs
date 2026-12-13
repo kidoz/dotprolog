@@ -1277,7 +1277,7 @@ public sealed class ProgramLoader
                             continue;
                         }
 
-                        DeclareMeta(meta.Arguments[0], diagnostics, fileName);
+                        DeclareMeta(unit.Module, meta.Arguments[0], diagnostics, fileName);
                         continue;
 
                     case CompoundTerm { Name: "multifile", Arity: 1 } multifile:
@@ -1766,7 +1766,7 @@ public sealed class ProgramLoader
         return null;
     }
 
-    private void DeclareMeta(SyntaxTerm specification, List<Diagnostic> diagnostics, string? fileName)
+    private void DeclareMeta(string module, SyntaxTerm specification, List<Diagnostic> diagnostics, string? fileName)
     {
         foreach (var item in Indicators(specification))
         {
@@ -1783,6 +1783,7 @@ public sealed class ProgramLoader
             }
 
             List<(int Position, int Extra)> arguments = [];
+            var template = new char[spec.Arity];
             for (var i = 0; i < spec.Arity; i++)
             {
                 // An integer says the argument is a closure gaining that many arguments; ':' says it
@@ -1790,19 +1791,22 @@ public sealed class ProgramLoader
                 switch (spec.Arguments[i])
                 {
                     case IntegerTerm count when count.Value >= 0:
+                        template[i] = ':';
                         arguments.Add((i, (int)count.Value));
                         break;
 
                     case AtomTerm { Name: ":" }:
+                        template[i] = ':';
                         arguments.Add((i, 1));
                         break;
 
                     default:
+                        template[i] = '*';
                         break;
                 }
             }
 
-            _modules.DeclareMeta(spec.Name, spec.Arity, arguments);
+            _modules.DeclareMeta(module, spec.Name, spec.Arity, arguments, new string(template));
         }
     }
 

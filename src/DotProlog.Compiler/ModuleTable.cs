@@ -42,6 +42,7 @@ public sealed class ModuleTable
         // is called. Zero means the argument is called as it stands; a positive number means it is a
         // closure that call/N will extend, so it has to carry its module with it rather than being
         // resolved here.
+        DeclareMeta("^", 2, [(1, 0)]);
         DeclareMeta("findall", 3, [(1, 0)]);
         DeclareMeta("findall", 4, [(1, 0)]);
         DeclareMeta("bagof", 3, [(1, 0)]);
@@ -236,7 +237,7 @@ public sealed class ModuleTable
         _metaArguments[new PredicateIndicator(name, arity)] = positions;
     }
 
-    /// <summary>Declares an ISO module-local metapredicate template.</summary>
+    /// <summary>Declares a module-local metapredicate template.</summary>
     public void DeclareMeta(
         string module,
         string name,
@@ -273,7 +274,13 @@ public sealed class ModuleTable
         _metaArguments.TryGetValue(predicate, out var positions) ? positions : null;
 
     /// <summary>Returns the module-local, imported, or predefined metapredicate template.</summary>
-    public int[]? MetaArgumentsOf(string module, PredicateIndicator predicate)
+    public int[]? MetaArgumentsOf(string module, PredicateIndicator predicate) =>
+        DeclaredMetaArgumentsOf(module, predicate) ?? MetaArgumentsOf(predicate);
+
+    internal static bool IsGroupedCollector(PredicateIndicator predicate) =>
+        predicate is { Name: "bagof" or "setof", Arity: 3 } or { Name: "aggregate", Arity: 3 or 4 };
+
+    internal int[]? DeclaredMetaArgumentsOf(string module, PredicateIndicator predicate)
     {
         if (_moduleMetaArguments.TryGetValue((module, predicate), out var local))
         {
@@ -283,10 +290,17 @@ public sealed class ModuleTable
         if (
             Catalog.TryGet(module, out var localDefinition)
             && localDefinition!.TryPredicate(ToRuntime(predicate), out var localMetadata)
-            && localMetadata!.MetapredicateTemplate is string localTemplate
         )
         {
-            return RuntimeMetaArguments(localTemplate);
+            if (localMetadata!.MetapredicateTemplate is string localTemplate)
+            {
+                return RuntimeMetaArguments(localTemplate);
+            }
+
+            if (localMetadata.Defined)
+            {
+                return null;
+            }
         }
 
         var from = DefiningModuleOf(module, predicate);
@@ -305,7 +319,7 @@ public sealed class ModuleTable
             return RuntimeMetaArguments(importedTemplate);
         }
 
-        return MetaArgumentsOf(predicate);
+        return null;
     }
 
     private static int[] RuntimeMetaArguments(string template) =>

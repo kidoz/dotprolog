@@ -173,10 +173,6 @@ internal sealed class ModuleResolver
                 var goal = ResolveGoal(compound.Arguments[0]);
                 return ReferenceEquals(goal, compound.Arguments[0]) ? compound : compound with { Arguments = [goal] };
 
-            // ^/2 qualifies a bagof/3 goal; the goal inside it still has to be resolved.
-            case { Name: "^", Arity: 2 }:
-                return WithArguments(compound, compound.Arguments[0], ResolveGoal(compound.Arguments[1]));
-
             // An explicit qualification is left for run time, since the module named may not be
             // loaded yet and the answer must not depend on load order.
             case { Name: ":", Arity: 2 }:
@@ -187,10 +183,25 @@ internal sealed class ModuleResolver
         }
 
         var indicator = new PredicateIndicator(compound.Name, compound.Arity);
-        var meta = _modules.MetaArgumentsOf(_module, indicator);
-        var arguments = meta is null ? compound.Arguments : ResolveMetaArguments(compound, meta);
-
         var name = Rename(compound.Name, compound.Arity) ?? compound.Name;
+        var meta = _modules.DeclaredMetaArgumentsOf(_module, indicator);
+        var grouped = false;
+        // A replacement has its own argument modes. Only a predefined collector binds
+        // variables in the leading carets of its goal.
+        if (
+            meta is null
+            && name == compound.Name
+            && _modules.MetaArgumentsOf(indicator) is { } predefined
+            && !_local.Contains(indicator)
+            && (_program is null || IsGlobalProcedure(indicator.Name, indicator.Arity))
+        )
+        {
+            meta = predefined;
+            grouped = ModuleTable.IsGroupedCollector(indicator);
+        }
+
+        var arguments = meta is null ? compound.Arguments : ResolveMetaArguments(compound, meta, grouped);
+
         return name == compound.Name && ReferenceEquals(arguments, compound.Arguments)
             ? compound
             : new CompoundTerm(name, arguments, compound.Span);
@@ -228,7 +239,7 @@ internal sealed class ModuleResolver
         return resolved;
     }
 
-    private IReadOnlyList<SyntaxTerm> ResolveMetaArguments(CompoundTerm compound, int[] meta)
+    private IReadOnlyList<SyntaxTerm> ResolveMetaArguments(CompoundTerm compound, int[] meta, bool grouped)
     {
         SyntaxTerm[]? arguments = null;
 
@@ -239,6 +250,7 @@ internal sealed class ModuleResolver
                 ModuleTable.ClauseArgument => ResolveClause(compound.Arguments[i]),
                 ModuleTable.HeadArgument => ResolveLocalHead(compound.Arguments[i]),
                 < 0 => compound.Arguments[i],
+                0 when grouped && !_isoContext => ResolveIteratedGoal(compound.Arguments[i]),
                 0 => _isoContext ? Qualify(compound.Arguments[i]) : ResolveGoal(compound.Arguments[i]),
                 _ => Qualify(compound.Arguments[i]),
             };
@@ -252,6 +264,12 @@ internal sealed class ModuleResolver
 
         return arguments ?? compound.Arguments;
     }
+
+    // Only a leading chain in a grouped collector binds variables, even when the caller defines ^/2.
+    private SyntaxTerm ResolveIteratedGoal(SyntaxTerm goal) =>
+        goal is CompoundTerm { Name: "^", Arity: 2 } caret
+            ? WithArguments(caret, caret.Arguments[0], ResolveIteratedGoal(caret.Arguments[1]))
+            : ResolveGoal(goal);
 
     private static CompoundTerm WithArguments(CompoundTerm compound, SyntaxTerm first, SyntaxTerm second) =>
         ReferenceEquals(first, compound.Arguments[0]) && ReferenceEquals(second, compound.Arguments[1])

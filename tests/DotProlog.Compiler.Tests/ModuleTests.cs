@@ -9,6 +9,115 @@ namespace DotProlog.Compiler.Tests;
 public sealed class ModuleTests : IDisposable
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OrdinaryCaretUsesTheLocalOrImportedPredicateAndKeepsItsData(bool import)
+    {
+        Write("replacement.pl", ":- module(replacement, [(^)/2]). '^'(tag, payload).\n");
+        var definition = import ? ":- use_module('replacement.pl', [(^)/2])." : "'^'(tag, payload).";
+        var path = Write(
+            "client.pl",
+            $"""
+            :- module(client, [go/0]).
+            {definition}
+            payload :- fail.
+            row(a,1).
+            row(b,2).
+            go :- tag^payload, client:(tag^payload),
+                  G = tag^payload, call(G),
+                  findall(ok, tag^payload, [ok]),
+                  aggregate_all(count, tag^payload, 1),
+                  bagof(ok, (true, tag^payload), [ok]),
+                  bagof(X, K^row(K,X), [1,2]),
+                  setof(Y, client:(J^row(J,Y)), [1,2]),
+                  aggregate(count, A^B^row(A,B), 2),
+                  aggregate(count, C, D^row(D,C), 2),
+                  8 is 2^3, write(ok).
+            :- initialization(go).
+            """ + "\n"
+        );
+
+        Assert.Equal("ok", RunFile(path));
+    }
+
+    [Fact]
+    public void ImportedCaretUsesItsOwnMetaDeclarationOnlyInTheImportingModule()
+    {
+        Write(
+            "runner.pl",
+            """
+            :- module(runner, [(^)/2]).
+            :- meta_predicate('^'(0, *)).
+            '^'(G, payload) :- call(G).
+            """ + "\n"
+        );
+        Write(
+            "client.pl",
+            """
+            :- module(client, [go/0]).
+            :- use_module('runner.pl', [(^)/2]).
+            payload :- fail.
+            local.
+            go :- local^payload, G = local^payload, call(G).
+            """ + "\n"
+        );
+        var path = Write(
+            "main.pl",
+            """
+            :- use_module('client.pl', [go/0]).
+            :- initialization((go, fail^true, write(ok))).
+            """ + "\n"
+        );
+
+        Assert.Equal("ok", RunFile(path));
+    }
+
+    [Fact]
+    public void ReplacementCollectorKeepsItsCaretArgumentAsData()
+    {
+        var path = Write(
+            "client.pl",
+            """
+            :- module(client, [go/0]).
+            bagof(ok, tag^payload, [ok]).
+            '^'(_, _) :- fail.
+            payload :- fail.
+            go :- bagof(ok, tag^payload, [ok]), client:bagof(ok, tag^payload, [ok]), write(ok).
+            :- initialization(go).
+            """ + "\n"
+        );
+
+        Assert.Equal("ok", RunFile(path));
+    }
+
+    [Fact]
+    public void PredefinedCaretCallsItsRightOperandInTheCallingModule()
+    {
+        var path = Write(
+            "client.pl",
+            """
+            :- module(client, [go/0]).
+            row(a).
+            row(b).
+            go :- findall(X, tag^row(X), [a,b]), G = tag^row(b), call(G), write(ok).
+            :- initialization(go).
+            """ + "\n"
+        );
+
+        Assert.Equal("ok", RunFile(path));
+    }
+
+    [Fact]
+    public void StrictIsoResolvesImportedCaretAndPreservesExistentialGoals()
+    {
+        const PrologLanguageMode mode = PrologLanguageMode.StrictIso;
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_caret.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "caret.pl");
+        Assert.True(engine.Query("caller:verify").Prove());
+    }
+
+    [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
     public void AssertedRuleBodyContextFollowsTheClauseQualifier(PrologLanguageMode mode)

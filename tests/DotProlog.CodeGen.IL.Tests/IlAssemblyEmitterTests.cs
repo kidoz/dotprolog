@@ -11,6 +11,17 @@ namespace DotProlog.CodeGen.IL.Tests;
 
 public sealed class IlAssemblyEmitterTests
 {
+    [Fact]
+    public void StrictIsoResolvesImportedCaretAndPreservesExistentialGoals()
+    {
+        const PrologLanguageMode mode = PrologLanguageMode.StrictIso;
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_caret.pl"));
+        using var compiled = new LoadedProgram(program, mode);
+        using var engine = new PrologEngine(mode);
+        compiled.Install(engine);
+        Assert.True(engine.Query("caller:verify").Prove());
+    }
+
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]

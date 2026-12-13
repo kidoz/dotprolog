@@ -95,6 +95,19 @@ public sealed class GeneratedFacadeTests
         Assert.True(engine.Query("call_cleanup(p(_), Y = done), !, Y == done").Prove());
     }
 
+    [Fact]
+    public void StrictIsoResolvesImportedCaretAndPreservesExistentialGoals()
+    {
+        const Runtime.PrologLanguageMode mode = Runtime.PrologLanguageMode.StrictIso;
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_caret.pl"));
+        var source = EntryPointGenerator.GenerateTestHost("Generated.Caret", [("caret.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.Caret.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        Assert.True(engine.Query("caller:verify").Prove());
+    }
+
     [Theory]
     [InlineData(Runtime.PrologLanguageMode.Modern)]
     [InlineData(Runtime.PrologLanguageMode.StrictIso)]
