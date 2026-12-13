@@ -1,4 +1,4 @@
-% Part 3 sections 7.4, 7.5, 7.13 and 7.14. Both spellings contribute to one procedure.
+% Part 3 sections 7.4, 7.5, 7.13, 7.14 and 8.18.1.
 :- module(grammar_store).
 :- export([token//1, item//1, part//1, scoped//0]).
 :- end_module(grammar_store).
@@ -27,6 +27,7 @@ part(clause, [x|Tail], Tail).
 verify(Mode) :-
     expansion,
     controls,
+    phrase_checks,
     qualification(Mode),
     current_op(1105, xfy, '|'),
     findall(A, current_predicate(token/A), [3]),
@@ -76,6 +77,24 @@ controls :-
     findall(X, phrase((token(X) -> []), [x]), [first]),
     phrase(([a], [b] -> [c] ; [a], [d]), [a,d]),
     \+ phrase(([] -> [b] | [c]), [c]).
+
+% Validate the expansion before running any braced goal. Implicit module
+% lookup must not change the culprit, even when a branch is unreachable.
+phrase_checks :-
+    catch((phrase(({throw(ran)}, {17}), []), fail), error(type_error(callable, G), _), true),
+    nonvar(G), G = ((throw(ran), []=A), 17, B=C),
+    var(A), A == B, var(C), A \== C,
+    catch((phrase(({throw(ran)}, 17), [], []), fail), error(type_error(callable, 17), _), true),
+    catch((phrase(([] ; [x|_]), []), fail), error(instantiation_error, _), true),
+    catch((phrase([x,y|bad], [], _), fail), error(type_error(list,[x,y|bad]), _), true),
+    catch((phrase([], [x|bad]), fail), error(type_error(list,[x|bad]), _), true),
+    phrase([x], [x|T], R), var(T), T == R,
+    findall(X-Rest, phrase((token(X) ; {X=empty}), [x,y], Rest),
+            [first-[y],middle-[y],last-[y],empty-[x,y]]),
+    findall(X, phrase((token(X) ; {X=empty}), [x,y], [x,y]), [empty]),
+    findall(X, phrase((token(X) ; {X=empty}), [x]), [first,middle,last]),
+    findall(X, phrase((token(X) ; {X=empty}), [x], []), [first,middle,last]),
+    \+ phrase(([], ! ; [x]), [x], []).
 
 % StrictIso expands the colon literally. In Modern the explicit module
 % applies to the whole grammar body, including a delayed non-terminal.

@@ -1090,73 +1090,70 @@ internal static class StandardLibrary
         % complete goal before calling it keeps grammar cuts transparent within that body, matching
         % the scope of cuts emitted by the static translator.
 
+        % Unify the requested remainder only after each answer, including on redo.
         phrase(Body, List) :- phrase(Body, List, []).
-        phrase(Body, List, Rest) :- '$run_phrase'(plain, Body, List, Rest).
-
-        % Carry the module separately until expansion reaches a callable goal. Qualifying
-        % a grammar body as a whole changes the meaning of terminals and control constructs.
-        '$phrase'(M, Body, List) :- '$phrase'(M, Body, List, []).
-        '$phrase'(M, Body, List, Rest) :- '$run_phrase'(in(M), Body, List, Rest).
-
-        % Keeping the body's output fresh makes phrase/3 steadfast for an instantiated Rest.
-        '$run_phrase'(_, Body, _, _) :- var(Body), !, throw(error(instantiation_error, phrase/3)).
-        '$run_phrase'(Ctx, Body, List, Rest) :-
-            '$validate_terminal_sequence'(List),
-            '$phrase_goal'(Ctx, Body, List, ActualRest, Goal),
+        phrase(Body, List, Rest) :-
+            '$expand_phrase'(Body, List, ActualRest, Goal),
             call(Goal),
             Rest = ActualRest.
 
-        '$phrase_call'(plain, Goal, Goal).
-        '$phrase_call'(in(M), Goal, M:Goal).
+        '$phrase'(M, Body, List) :- '$phrase'(M, Body, List, []).
+        '$phrase'(M, Body, List, Rest) :-
+            '$expand_phrase'(Body, List, ActualRest, Goal),
+            % Part 3 8.18.1.3 e names the logical expansion as the culprit.
+            % Validate before adding the implicit calling module.
+            '$validate_callable'(Goal),
+            M:Goal,
+            Rest = ActualRest.
 
-        '$phrase_goal'(Ctx, Body, S0, S, Goal) :- var(Body), !,
-            '$phrase_call'(Ctx, phrase(Body, S0, S), Goal).
-        '$phrase_goal'(Ctx, (A, B), S0, S, (GA, GB)) :- !,
-            '$phrase_goal'(Ctx, A, S0, S1, GA),
-            '$phrase_goal'(Ctx, B, S1, S, GB).
+        '$expand_phrase'(Body, _, _, _) :- var(Body), !, throw(error(instantiation_error, phrase/3)).
+        '$expand_phrase'(Body, List, Rest, Goal) :-
+            '$validate_terminal_sequence'(List),
+            '$phrase_goal'(Body, List, Rest, Goal).
+
+        '$phrase_goal'(Body, S0, S, Goal) :- var(Body), !, Goal = phrase(Body, S0, S).
+        '$phrase_goal'((A, B), S0, S, (GA, GB)) :- !,
+            '$phrase_goal'(A, S0, S1, GA),
+            '$phrase_goal'(B, S1, S, GB).
         % An if-then-else is one construct, not a disjunction of two goals, so it is matched
         % before the plain (A ; B) clause can split it.
-        '$phrase_goal'(Ctx, (If ; E), S0, S, (GC -> GT ; GE)) :- nonvar(If), If = (C -> T), !,
-            '$phrase_goal'(Ctx, C, S0, S1, GC),
-            '$phrase_goal'(Ctx, T, S1, S, GT),
-            '$phrase_goal'(Ctx, E, S0, S, GE).
-        '$phrase_goal'(Ctx, (If ; E), S0, S, (GC *-> GT ; GE)) :-
+        '$phrase_goal'((If ; E), S0, S, (GC -> GT ; GE)) :- nonvar(If), If = (C -> T), !,
+            '$phrase_goal'(C, S0, S1, GC),
+            '$phrase_goal'(T, S1, S, GT),
+            '$phrase_goal'(E, S0, S, GE).
+        '$phrase_goal'((If ; E), S0, S, (GC *-> GT ; GE)) :-
             nonvar(If), If = (C *-> T), '$grammar_soft_cut', !,
-            '$phrase_goal'(Ctx, C, S0, S1, GC),
-            '$phrase_goal'(Ctx, T, S1, S, GT),
-            '$phrase_goal'(Ctx, E, S0, S, GE).
-        '$phrase_goal'(Ctx, (A ; B), S0, S, (GA ; GB)) :- !,
-            '$phrase_goal'(Ctx, A, S0, S, GA),
-            '$phrase_goal'(Ctx, B, S0, S, GB).
-        '$phrase_goal'(Ctx, (A | B), S0, S, (GA ; GB)) :- !,
-            '$phrase_goal'(Ctx, A, S0, S, GA),
-            '$phrase_goal'(Ctx, B, S0, S, GB).
-        '$phrase_goal'(Ctx, (A -> B), S0, S, (GA -> GB)) :- !,
-            '$phrase_goal'(Ctx, A, S0, S1, GA),
-            '$phrase_goal'(Ctx, B, S1, S, GB).
-        '$phrase_goal'(Ctx, (A *-> B), S0, S, (GA *-> GB)) :- '$grammar_soft_cut', !,
-            '$phrase_goal'(Ctx, A, S0, S1, GA),
-            '$phrase_goal'(Ctx, B, S1, S, GB).
+            '$phrase_goal'(C, S0, S1, GC),
+            '$phrase_goal'(T, S1, S, GT),
+            '$phrase_goal'(E, S0, S, GE).
+        '$phrase_goal'((A ; B), S0, S, (GA ; GB)) :- !,
+            '$phrase_goal'(A, S0, S, GA),
+            '$phrase_goal'(B, S0, S, GB).
+        '$phrase_goal'((A | B), S0, S, (GA ; GB)) :- !,
+            '$phrase_goal'(A, S0, S, GA),
+            '$phrase_goal'(B, S0, S, GB).
+        '$phrase_goal'((A -> B), S0, S, (GA -> GB)) :- !,
+            '$phrase_goal'(A, S0, S1, GA),
+            '$phrase_goal'(B, S1, S, GB).
+        '$phrase_goal'((A *-> B), S0, S, (GA *-> GB)) :- '$grammar_soft_cut', !,
+            '$phrase_goal'(A, S0, S1, GA),
+            '$phrase_goal'(B, S1, S, GB).
         % The inner body may depend on bindings made earlier in this grammar.
-        '$phrase_goal'(Ctx, \+ A, S0, S, (\+ GA, S = S0)) :- !,
-            '$phrase_call'(Ctx, phrase(A, S0, _), GA).
-        '$phrase_goal'(_, !, S0, S, (!, S0 = S)) :- !.
-        '$phrase_goal'(Ctx, {Goal}, S0, S, (G, S0 = S)) :- !,
-            (Goal == ! -> G = ! ; '$phrase_call'(Ctx, Goal, G)).
-        '$phrase_goal'(_, [], S0, S, S0 = S) :- !.
-        '$phrase_goal'(_, [H|T], S0, S, S0 = Terminals) :- !,
+        '$phrase_goal'(\+ A, S0, S, (\+ phrase(A, S0, _), S0 = S)) :- !.
+        '$phrase_goal'(!, S0, S, (!, S0 = S)) :- !.
+        '$phrase_goal'({Goal}, S0, S, (Goal, S0 = S)) :- !.
+        '$phrase_goal'([], S0, S, S0 = S) :- !.
+        '$phrase_goal'([H|T], S0, S, S0 = Terminals) :- !,
             '$validate_proper_list'([H|T]),
             '$terminal_sequence'([H|T], S, Terminals).
-        '$phrase_goal'(Ctx, ':'(Module, Body), S0, S, Goal) :-
-            '$grammar_literal_colon', !,
-            '$phrase_call'(Ctx, ':'(Module, Body, S0, S), Goal).
+        '$phrase_goal'(':'(Module, Body), S0, S, ':'(Module, Body, S0, S)) :-
+            '$grammar_literal_colon', !.
         % Modern qualifies the expanded goal as a unit, just as a source rule
         % does. Appending arguments directly would turn M:[a] into M:'.'/4.
-        '$phrase_goal'(_, ':'(Module, Body), S0, S, Module:Goal) :- !,
-            '$phrase_goal'(plain, Body, S0, S, Goal).
-        '$phrase_goal'(Ctx, Body, S0, S, Goal) :-
-            '$add_args'(Body, [S0, S], Expanded),
-            '$phrase_call'(Ctx, Expanded, Goal).
+        '$phrase_goal'(':'(Module, Body), S0, S, Module:Goal) :- !,
+            '$phrase_goal'(Body, S0, S, Goal).
+        '$phrase_goal'(Body, S0, S, Goal) :-
+            '$add_args'(Body, [S0, S], Goal).
 
         '$terminal_sequence'([], Tail, Tail).
         '$terminal_sequence'([H|T], Tail, [H|R]) :- '$terminal_sequence'(T, Tail, R).

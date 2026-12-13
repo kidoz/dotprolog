@@ -208,9 +208,7 @@ public sealed class IsoRecheckTests
     [InlineData(PrologLanguageMode.Modern)]
     public void PhraseDistinguishesFailedExpansionFromAnInvalidExpandedGoal(PrologLanguageMode mode)
     {
-        Run(
-            mode,
-            """
+        const string source = """
             check :-
                 catch((phrase(({write(unexpected)}, 17), [], []), fail),
                       error(type_error(callable, Bare), _), true),
@@ -219,6 +217,48 @@ public sealed class IsoRecheckTests
                       error(type_error(callable, Expanded), _), true),
                 nonvar(Expanded), Expanded = ((write(unexpected), []=Mid), 17, Next=Rest),
                 var(Mid), Mid == Next, var(Rest), Mid \== Rest.
+            """;
+        Run(mode, source);
+        Run(mode, Interface + source);
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void PhraseReportsTheLogicalExpansionBeforeModuleLookup(PrologLanguageMode mode)
+    {
+        const string source = """
+            check :-
+                catch((phrase((\+ [q], {17}), [x], rejected), fail),
+                      error(type_error(callable, G), _), true),
+                nonvar(G), G = ((\+ phrase([q], [x], Ignored), Left=Mid), 17, Next=Rest),
+                Left == [x], var(Ignored), var(Mid), Mid == Next, var(Rest),
+                Ignored \== Mid, Ignored \== Rest, Mid \== Rest,
+                catch((phrase(({other:write(unexpected)}, {17}), []), fail),
+                      error(type_error(callable, Explicit), _), true),
+                nonvar(Explicit), Explicit = ((other:write(unexpected), []=A), 17, B=C),
+                var(A), A == B, var(C), A \== C.
+            """;
+        Run(mode, source);
+        Run(mode, Interface + source);
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void PhraseValidatesTheInputBeforeExpandingANonvariableBody(PrologLanguageMode mode)
+    {
+        Run(
+            mode,
+            """
+            check :-
+                catch((phrase(_, bad), fail), error(instantiation_error, _), true),
+                catch((phrase(17, bad, []), fail), error(type_error(list,bad), _), true),
+                catch((phrase([a|_], bad), fail), error(type_error(list,bad), _), true),
+                Cycle = [a|Cycle],
+                catch((phrase([], Cycle), fail), error(type_error(list,Input), _), true), Input == Cycle,
+                catch((phrase(Cycle, [], _), fail), error(type_error(list,Body), _), true), Body == Cycle,
+                phrase([a], [a|Tail], Rest), var(Tail), Tail == Rest.
             """
         );
     }
