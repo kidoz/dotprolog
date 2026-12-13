@@ -150,6 +150,9 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- ISO module clauses now preserve the module of a variable goal through
+  `clause/2` and `retract/1`. A cut in `M:(Goal, !)` commits the enclosing
+  rule even when the caller supplies `M` at execution time.
 - `abolish/1` now reports `representation_error(max_arity)` for arbitrarily large
   positive arities and a domain error for negative ones.
 - `asserta/1`, `assertz/1` and module-qualified `retract/1` now check goals inside

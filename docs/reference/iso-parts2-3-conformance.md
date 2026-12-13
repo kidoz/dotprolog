@@ -31,7 +31,7 @@ required ISO behavior. Known deviations are recorded in the [conformance tracker
 | 6.2.2, 6.3 visible database | Multiple paths to one procedure share a callable definition. Different defining modules for the same visible indicator conflict. Encoded procedure keys do not collide with colon-bearing user atoms | M/C/A/S |
 | 6.4 calling context | Static and runtime qualification propagates through meta-arguments and control constructs | M/C/A/I |
 | 6.4.2 context-sensitive built-ins | Operators, conversion, flags, term input/output, reflection, and database operations use module state | M/C/A |
-| 6.5 term/clause conversion | Static and dynamic module clauses retain inspectable terms with shared variables and source-level bodies | M/C/I/S |
+| 6.5 term/clause conversion | `iso_module_conversion.pl` checks delayed module and goal bindings, shared variables, cut scope and retrieval of converted bodies for source and asserted clauses | M/C/A/I/S |
 | 6.6–6.7 execution | Qualified calls select the qualifying module; missing modules and procedures carry qualified ISO errors | M/A/S |
 | 6.8 predicate properties | Static/dynamic, public/private, built-in, multifile, exported and metapredicate properties are accepted. Reflection distinguishes each immediate import source from the single defining module. Public and private describe clause access independently of export (GAP-55) | M/C/A/S |
 | 6.9.1 flag | `colon_sets_calling_context` is fixed to `true` | M/P |

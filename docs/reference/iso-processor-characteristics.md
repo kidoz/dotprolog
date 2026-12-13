@@ -405,6 +405,18 @@ of the Part 2 metapredicates, controls, reflection, database operations, operato
 and term I/O. DotProlog provides no optional mechanism for hiding a module procedure from explicit
 qualification, so procedures in ISO modules report `public`; export remains a separate property.
 
+In an ISO module clause, `M:G` with a variable goal becomes `call(M:G)`.
+The module can itself be a variable. An ordinary call to a local predicate
+drops a redundant module qualifier. A variable goal retains its calling
+module inside `call/1` so that the body can be retrieved and run elsewhere.
+Plain Part 1 variable goals keep the form `call(G)`. An explicit `user`
+context gives `call(user:G)`.
+
+Qualification distributes over conjunction, disjunction and if-then. For
+example, `M:(G, !)` becomes `(call(M:G), !)`. The cut commits the enclosing
+rule. Both `clause/2` and `retract/1` expose the converted body and preserve
+the variables shared with the head.
+
 An ISO import or re-export permits calls. Using that binding for `clause/2` raises
 `permission_error(access, implicit, Name/Arity)`. For `asserta/1`, `assertz/1`, `retract/1`
 and `abolish/1` the operation in the error is `modify`. DotProlog applies the same update

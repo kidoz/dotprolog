@@ -268,7 +268,7 @@ separates their evidence from the historical gap descriptions above.
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
-| GAP-47, GAP-61 | `AssertedRuleBodyContextFollowsTheClauseQualifier` runs the same fixture in both modes on consulted bytecode, generated C# and direct IL. Trealla independently checks the retracted body in GAP-47 |
+| GAP-47, GAP-61 | `AssertedRuleBodyContextFollowsTheClauseQualifier` runs the same fixture in both modes on consulted bytecode, generated C# and direct IL. Trealla independently checks the retracted body in GAP-47. `IsoModuleConversionPreservesDelayedGoalsAndCuts` also covers variable qualifiers and shared control terms |
 | GAP-53 | `iso_module_visibility.pl` and `iso_module_updates.pl` cover built-ins and controls through consulted code, generated C# and direct IL. `IsoDatabaseUpdatesRespectPredefinedNamesInTheSelectedMode` checks mode differences and the module catalog after rejected assertions |
 | GAP-43 to GAP-46, GAP-48 to GAP-51, GAP-56, GAP-57 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
 | GAP-62 | `SourceDirectiveTests` and `ModuleTests` negative non-terminal arity cases |
@@ -786,9 +786,9 @@ the choice and the probes confirm it.
 | 6.4.4.1 | Example: trace metapredicate | Partial | GAP-46 |
 | 6.4.4.2 | Example for the flag set to `false` | Optional | The flag is fixed to `true` |
 | 6.5.1 | Converting a term to a clause head | Done | |
-| 6.5.2 | Converting a term to a clause body | Partial | GAP-47, GAP-50, GAP-61 |
+| 6.5.2 | Converting a term to a clause body | Partial | Variable modules, delayed goals and transparent cuts have focused regressions (GAP-47, GAP-50, GAP-61) |
 | 6.5.2.4 | Further conversions | Optional | Permits additional conversions only; none is observable through `clause/2` |
-| 6.5.3 | Converting a clause body back to a term | Partial | GAP-61 |
+| 6.5.3 | Converting a clause body back to a term | Partial | `iso_module_conversion.pl` checks inspection and retraction with shared variables (GAP-61) |
 | 6.6.1–6.6.3 | Execution with a context module; import search | Partial | GAP-43 |
 | 6.6.2 | Goal delivery and the initial context | Done | |
 | 6.6.4 | Clause selection and unknown procedures | Partial | GAP-60 |

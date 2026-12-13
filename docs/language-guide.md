@@ -157,6 +157,12 @@ For example, after importing `p/1` through `left`, the client can append a fact 
 Qualifying the head with `left` still names a reexporter. The same rules apply to
 ISO imports in the default `user` module.
 
+A rule can defer both the module and the goal until it runs. For example, inside
+an ISO module, `first(M, Goal) :- M:(Goal, !).` calls `Goal` in `M` and commits
+to its first answer. The cut also rules out later clauses of `first/2`.
+Inspecting this rule with `clause/2` gives the body `(call(M:Goal), !)`, with
+the same variables as the head.
+
 Module qualification preserves the protection of built-ins and control constructs.
 For example, `assertz(values:write(x))` raises
 `permission_error(modify, static_procedure, write/1)` and leaves `values` unchanged.
