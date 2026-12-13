@@ -1222,7 +1222,12 @@ public sealed class ProgramLoader
         var functor = _program.Symbols.InternFunctor(indicator.Name, indicator.Arity);
         return !_program.IsStrictIsoExtension(functor)
             && (
-                _program.Builtins.TryGetId(functor, out _) || (_program.IsDefined(functor) && !_program.IsUserPredicate(functor))
+                _program.Builtins.TryGetId(functor, out _)
+                || (
+                    _program.IsDefined(functor)
+                    && !_program.IsUserPredicate(functor)
+                    && !_program.Modules.IsLibraryExtension(new(indicator.Name, indicator.Arity))
+                )
             );
     }
 

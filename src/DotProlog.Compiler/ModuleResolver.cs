@@ -153,7 +153,8 @@ internal sealed class ModuleResolver
                 && !_local.Contains(new(name, arity))
                 && !_modules.Defines(_module, new(name, arity))
                 && (name, arity) is not ("!" or "true" or "fail" or "false", 0) and not (":", 2)
-                && !IsGlobalProcedure(name, arity)
+                // A bundled library call can also acquire a local definition or import.
+                && (!IsGlobalProcedure(name, arity) || _modules.Catalog.IsLibraryExtension(indicator))
             )
             {
                 return Qualify(goal);

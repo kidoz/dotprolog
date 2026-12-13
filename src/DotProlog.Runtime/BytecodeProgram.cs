@@ -352,14 +352,9 @@ public sealed class BytecodeProgram
         return Builtins.TryGetId(functorId, out _) || IsDefined(functorId);
     }
 
-    /// <summary>Removes predefined public extensions from the strict mode's callable database.</summary>
-    internal void HideStrictIsoExtensionEntryPoints()
+    /// <summary>Separates bundled Prolog extensions from source definitions after bootstrap.</summary>
+    internal void PrepareLibraryExtensions()
     {
-        if (LanguageMode != PrologLanguageMode.StrictIso)
-        {
-            return;
-        }
-
         for (var functorId = 0; functorId < _entryPoints.Length; functorId++)
         {
             if (!IsDefined(functorId) || IsUserPredicate(functorId))
@@ -371,7 +366,17 @@ public sealed class BytecodeProgram
             var name = Symbols.AtomName(functor.NameAtom);
             if (name.Length > 0 && name[0] != '$' && !IsoLanguageProfile.IsStandardPredicate(name, functor.Arity))
             {
-                _entryPoints[functorId] = Undefined;
+                // Bootstrap compiles in user, but its extensions must not block a later import.
+                var predicate = Modules.User.Predicate(new(name, functor.Arity));
+                predicate.Defined = false;
+                if (LanguageMode == PrologLanguageMode.StrictIso)
+                {
+                    _entryPoints[functorId] = Undefined;
+                }
+                else
+                {
+                    predicate.LibraryExtension = true;
+                }
             }
         }
     }

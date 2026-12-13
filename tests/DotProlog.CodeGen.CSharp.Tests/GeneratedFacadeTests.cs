@@ -142,6 +142,24 @@ public sealed class GeneratedFacadeTests
     [Theory]
     [InlineData(Runtime.PrologLanguageMode.Modern)]
     [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void LibraryNamesRespectLocalDefinitionsAndImports(Runtime.PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_library_names.pl"));
+        var source = EntryPointGenerator.GenerateTestHost("Generated.LibraryNames", [("lists.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.LibraryNames.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        Assert.True(engine.Query("verify_library_names").Prove());
+        if (mode == Runtime.PrologLanguageMode.Modern)
+        {
+            Assert.True(engine.Query("list_observer:verify").Prove());
+        }
+    }
+
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
     public void GrammarPreparationAndExpansionPreserveOrderAndContext(Runtime.PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_grammar_preparation.pl"));

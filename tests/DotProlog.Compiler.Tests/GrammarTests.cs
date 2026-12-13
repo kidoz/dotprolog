@@ -51,6 +51,35 @@ public sealed class GrammarTests
 
     private static string Run(string goal) => PrologTestHost.Run($"{Grammar}:- initialization(({goal})).\n");
 
+    [Fact]
+    public void LibraryNamesCanBeUsedByPlainGrammarRulesButNativeProceduresStayProtected()
+    {
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow("member --> [local].\n", "member.pl");
+        Assert.True(engine.Query("phrase(member,[local]), member([local],[])").Prove());
+        Assert.False(engine.Query("member(x,[x])").Prove());
+
+        var grammar = engine.ConsultText("succ --> [x].\n");
+        Assert.Equal(CompilerDiagnosticIds.InvalidGrammarRule, Assert.Single(grammar.Diagnostics).Id);
+        var module = engine.ConsultText(":- module(numbers). :- export(succ/2). :- end_module(numbers).\n");
+        Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, Assert.Single(module.Diagnostics).Id);
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void LibraryNamesRespectLocalDefinitionsAndImports(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_library_names.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "lists.pl");
+        Assert.True(engine.Query("verify_library_names").Prove());
+        if (mode == PrologLanguageMode.Modern)
+        {
+            Assert.True(engine.Query("list_observer:verify").Prove());
+        }
+    }
+
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]

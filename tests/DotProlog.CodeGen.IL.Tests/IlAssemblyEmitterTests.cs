@@ -48,6 +48,22 @@ public sealed class IlAssemblyEmitterTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void LibraryNamesRespectLocalDefinitionsAndImports(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_library_names.pl"));
+        using var compiled = new LoadedProgram(program, mode);
+        using var engine = new PrologEngine(mode);
+        compiled.Install(engine);
+        Assert.True(engine.Query("verify_library_names").Prove());
+        if (mode == PrologLanguageMode.Modern)
+        {
+            Assert.True(engine.Query("list_observer:verify").Prove());
+        }
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void GrammarPreparationAndExpansionPreserveOrderAndContext(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_grammar_preparation.pl"));

@@ -65,7 +65,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         Program.Flags.DigitSeparators = true;
         LoadLibrary(BootstrapLibrary.Source, "bootstrap");
         LoadLibrary(StandardLibrary.Source, "library");
-        Program.HideStrictIsoExtensionEntryPoints();
+        Program.PrepareLibraryExtensions();
         Program.Flags.DoubleQuotes = Program.InitialDoubleQuotes;
         Program.Flags.IsoReading = isoReading;
         Program.Flags.DigitSeparators = digitSeparators;

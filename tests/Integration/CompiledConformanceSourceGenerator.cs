@@ -65,6 +65,9 @@ internal static class CompiledConformanceSourceGenerator
         var grammarPreparationSource = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_grammar_preparation.pl")
         );
+        var libraryNamesSource = File.ReadAllText(
+            Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_library_names.pl")
+        );
         var updatesSource = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_updates.pl")
         );
@@ -243,6 +246,12 @@ internal static class CompiledConformanceSourceGenerator
                         return 24;
                     }
 
+                    if (!engine.ConsultText({{Literal(libraryNamesSource)}}, "iso_library_names.pl").Success
+                        || !engine.Query("verify_library_names").Prove())
+                    {
+                        return 25;
+                    }
+
                     if (!engine.ConsultText({{Literal(updatesSource)}}, "iso_module_updates.pl").Success
                         || !engine.Query("verify_updates").Prove())
                     {
@@ -375,6 +384,9 @@ internal static class CompiledConformanceSourceGenerator
         var grammarSource = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_grammar_preparation.pl")
         );
+        var libraryNamesSource = File.ReadAllText(
+            Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_library_names.pl")
+        );
         var replacements = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "modern_meta_replacements.pl")
         );
@@ -385,6 +397,7 @@ internal static class CompiledConformanceSourceGenerator
                 ("modern-native.pl", "head(L, Ls) :- \"abc\" = [L|Ls]."),
                 ("modern_meta_replacements.pl", replacements),
                 ("iso_grammar_preparation.pl", grammarSource),
+                ("iso_library_names.pl", libraryNamesSource),
             ],
             "__ModernCompiled",
             [],
@@ -416,6 +429,11 @@ internal static class CompiledConformanceSourceGenerator
                     if (!engine.Query("grammar_client:verify(modern)").Prove())
                     {
                         return 10;
+                    }
+
+                    if (!engine.Query("verify_library_names, list_observer:verify").Prove())
+                    {
+                        return 11;
                     }
 
                     // The clause compiled at build time decomposes its literal as characters.

@@ -34,6 +34,7 @@
             Link="iso_grammar_preparation.pl"
             CopyToOutputDirectory="PreserveNewest"
         />
+        <None Include="..\conformance\iso_library_names.pl" Link="iso_library_names.pl" CopyToOutputDirectory="PreserveNewest" />
         <None
             Include="..\conformance\iso_module_updates.pl"
             Link="iso_module_updates.pl"

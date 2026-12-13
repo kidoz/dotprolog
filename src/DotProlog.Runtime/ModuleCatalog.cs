@@ -21,6 +21,9 @@ public sealed class ModuleCatalog
 
     internal ModuleDefinition User { get; }
 
+    internal bool IsLibraryExtension(ModulePredicateIndicator indicator) =>
+        User.TryPredicate(indicator, out var predicate) && predicate!.LibraryExtension;
+
     /// <summary>All modules in declaration order.</summary>
     public IReadOnlyCollection<ModuleDefinition> Definitions => _modules.Values;
 
@@ -250,6 +253,8 @@ public sealed class ModulePredicateDefinition
 
     /// <summary>Whether the module contains or declares the procedure.</summary>
     public bool Defined { get; set; }
+
+    internal bool LibraryExtension { get; set; }
 
     /// <summary>Whether the procedure uses the dynamic database.</summary>
     public bool Dynamic { get; set; }
