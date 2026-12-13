@@ -106,7 +106,8 @@ The module clause review added GAP-76 through GAP-78. The context-sensitive buil
 review added GAP-79 and GAP-80. The module flag and error review added GAP-81 through
 GAP-83. The module reflection review added GAP-84 and GAP-85. The retrieval review added GAP-86
 and GAP-87. The database update review added GAP-88 through GAP-90.
-The grammar preparation review added GAP-91 through GAP-93. All 93 tracked
+The grammar preparation review added GAP-91 through GAP-93. The grammar control
+review added GAP-94 for assertions in named modules. All 94 tracked
 findings have recorded resolutions. This count covers the register only.
 The historical table above and the checklist counts below have not been independently
 rerun in full.
@@ -227,6 +228,7 @@ in the current regression index and matching checklist rows.
 | GAP-91 | Medium | Part 3 7.4.2, 7.13.3 | A declaration could treat an improper tail as an additional indicator or install valid entries from a malformed selection | Fixed (unreleased) |
 | GAP-92 | High | Part 3 5.5.13, 7.4.4 | Rules could expand to control constructs. The module prepass rejected literal colon heads in StrictIso and could reserve names for rules that failed translation | Fixed (unreleased) |
 | GAP-93 | Medium | Part 3 7.5.1, runtime extension | An asserted grammar rule could execute under the expanded name while its stored term still used `-->/2`. Module qualification could also prevent expansion | Fixed (unreleased) |
+| GAP-94 | High | Part 2 7.4.1–7.4.2, Part 3 7.14.7, 7.14.9, 7.14.11 | StrictIso rejected asserted module clauses that called public module-sensitive predicates. The compiler treated generated helper calls as explicit private calls. This affected ordinary clauses and the grammar assertion extension | Fixed (unreleased) |
 
 ### Additional findings from the implementation recheck
 
@@ -305,6 +307,7 @@ separates their evidence from the historical gap descriptions above.
 | GAP-91 | `GrammarPreparationRejectsInvalidDeclarationsAsAWhole` checks diagnostic positions, improper lists, protected procedures, mixed selections and arities 253 and 254 |
 | GAP-92 | `GrammarPreparationRejectsControlsBeforePublishingNames` and `GrammarPreparationUsesTheSelectedControlSet` check both modes, expanded controls, oversized heads and import after a rejected rule |
 | GAP-93 | `GrammarPreparationStoresTheExpandedAssertion` checks shared variables. `iso_grammar_preparation.pl` checks source order, imports, assertions at both ends, retrieval and removal |
+| GAP-94 | `GrammarPreparationKeepsPublicGoalsInAssertedModuleClauses` checks call, inspection and retraction. `GrammarPreparationRejectsExplicitPrivateCallsInStrictAssertions` checks the reserved-name boundary. `iso_grammar_preparation.pl` exercises variable bodies, nested grammars, braced goals and negation |
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
@@ -848,8 +851,8 @@ the choice and the probes confirm it.
 | 7.2.2 | `predicate_property/2` | Done | Clause access and export are independent. Qualified prototypes and patterns are validated. Active enumerations keep their properties across abolition and additional imports (GAP-55, GAP-81, GAP-82, GAP-85) |
 | 7.3.1 | `clause/2` | Done | Tests cover abolition during backtracking, multifile additions, visibility, permissions, variable heads, distinct source names and complete qualified culprits (GAP-48, GAP-49, GAP-52, GAP-53, GAP-86, GAP-87) |
 | 7.3.2 | `current_predicate/1` | Done | `iso_module_visibility.pl`, `iso_module_retrieval.pl` and host queries cover shared imports, qualifiers, distinct source names and stable enumeration (GAP-20, GAP-73, GAP-86) |
-| 7.4.1 | `asserta/1` | Done | Calling context, imported/static permissions, variable heads, and source culprits are covered (GAP-47, GAP-49, and GAP-52 to GAP-54). Qualified rule heads, delayed negation and recovery after failed compilation (GAP-88 to GAP-90) |
-| 7.4.2 | `assertz/1` | Done | Imported/static permissions and source culprits are covered (GAP-49, GAP-53 and GAP-54). Qualified rule heads, delayed negation and recovery after failed compilation (GAP-88 to GAP-90) |
+| 7.4.1 | `asserta/1` | Done | Calling context, imported/static permissions, variable heads, and source culprits are covered (GAP-47, GAP-49, and GAP-52 to GAP-54). Qualified rule heads, delayed negation and recovery after failed compilation (GAP-88 to GAP-90). Module-sensitive calls in asserted clauses (GAP-94) |
+| 7.4.2 | `assertz/1` | Done | Imported/static permissions and source culprits are covered (GAP-49, GAP-53 and GAP-54). Qualified rule heads, delayed negation and recovery after failed compilation (GAP-88 to GAP-90). Module-sensitive calls in asserted clauses (GAP-94) |
 | 7.4.3 | `retract/1` | Done | Tests cover qualified rule bodies, permissions, variable heads and source culprits (GAP-49 and GAP-52 to GAP-54). Tests also cover negated patterns and duplicate matches across abolition (GAP-89) |
 | 7.4.4 | `abolish/1` | Done | `iso_module_errors.pl` covers malformed qualifiers, indicator components and large arities alongside the permission tests (GAP-49, GAP-53 and GAP-54). Repeating abolition succeeds and an older retraction leaves a new definition intact |
 
@@ -870,18 +873,18 @@ the choice and the probes confirm it.
 | 7.13.3 | Non-terminal indicators | Partial | `Name//N` selects `Name/(N+2)` for declarations and imports (GAP-62, GAP-91) |
 | 7.13.4 | Undefined non-terminals | Done | `GrammarPreparationUsesTheExpandedIndicatorForMissingCalls` checks `unknown=error` and `unknown=fail` for source, asserted and runtime calls |
 | 7.13.5 | Logical expansion | Done | `iso_grammar_preparation.pl` checks literal colon expansion in StrictIso. See also GAP-74 and GAP-75 |
-| 7.14.1 | `[]//0` | Done | |
+| 7.14.1 | `[]//0` | Done | `iso_grammar_preparation.pl` checks generation with an empty prefix, duplicate alternatives and a shared suffix |
 | 7.14.2 | `'.'//2` | Done | |
 | 7.14.3 | `(',')//2` | Done | |
 | 7.14.4 | `(;)//2` | Done | |
-| 7.14.5 | if-then-else | Done | 5/5 examples |
-| 7.14.6 | <code>'&#124;'//2</code> | Partial | GAP-64 |
-| 7.14.7 | `{}//1` | Done | |
-| 7.14.8 | `call//1` | Done | 5/5 |
-| 7.14.9 | `phrase//1` | Done | |
-| 7.14.10 | `!//0` | Done | |
-| 7.14.11 | `(\+)//1` | Optional | Nested grammar expansion waits for execution (GAP-75) |
-| 7.14.12 | `(->)//2` outside if-then-else | Optional | Provided. Documentation: GAP-64 |
+| 7.14.5 | if-then-else | Done | 5/5 examples. A failed condition restores the original input before the else branch |
+| 7.14.6 | <code>'&#124;'//2</code> | Partial | The barred conditional commits to the first successful condition even when the then branch fails (GAP-64) |
+| 7.14.7 | `{}//1` | Done | Transparent cuts and module flag lookup inside an asserted rule (GAP-94) |
+| 7.14.8 | `call//1` | Done | 5/5. `call(scoped)` uses the local non-terminal in source, asserted and runtime bodies |
+| 7.14.9 | `phrase//1` | Done | Nested grammar calls retain their module and cut scope (GAP-94) |
+| 7.14.10 | `!//0` | Done | A nested `phrase(!)` preserves outer alternatives |
+| 7.14.11 | `(\+)//1` | Optional | Nested grammar expansion waits for execution and retains its module (GAP-75, GAP-94) |
+| 7.14.12 | `(->)//2` outside if-then-else | Optional | The first condition solution commits. See GAP-64 |
 | 8.18.1.1 | `phrase/2,3` | Done | GAP-74 |
 | 8.18.1.3 | `phrase` errors a–h | Done | GAP-63, GAP-75 |
 | 8.18.1.4 | Examples | Done | 6/6 |

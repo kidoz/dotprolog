@@ -159,6 +159,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- StrictIso accepts asserted clauses in named modules that call public predicates
+  such as `phrase/3` or `current_prolog_flag/2`. This also fixes asserted grammar
+  rules with variable bodies, nested `phrase//1` or negation. Direct calls to
+  reserved implementation predicates remain unavailable.
 - In Modern, `phrase/2,3` now expands the whole body of a qualified grammar
   call. For example, `phrase(m:([pre], token), Input)` matches the prefix
   and runs `token//0` in `m`, just as a source rule does.

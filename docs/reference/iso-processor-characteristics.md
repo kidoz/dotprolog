@@ -38,7 +38,9 @@ predefined meaning. The bundled implementation library is trusted below this bou
 use private helpers to implement standardized predicates. Names beginning with `$` are reserved for
 those implementation-specific helpers and are not a supported user surface. StrictIso rejects
 user definitions, declarations, calls, meta-calls, and database operations on these predicates;
-resolver-generated calls remain trusted implementation code. The
+resolver-generated calls remain trusted implementation code. This distinction
+also applies to clauses asserted into named modules. A public call such as
+`phrase(local,S,T)` retains that form when retrieved with `clause/2`. The
 default mode is `Modern`, which adds the documented extensions.
 
 ## Source depth

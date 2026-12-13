@@ -146,6 +146,7 @@ Modern has no recorded extension. The remaining special Modern classifications a
 | GAP-40 | Gap, other form | MGAP-04. User text may redefine the same names |
 | GAP-41 | Closed | Both modes require qualification or import for ISO exports (CHG-07) |
 | GAP-69 | Gap, other form | MGAP-04 |
+| GAP-94 | Conforms | The assertion failure affected StrictIso only. Both modes run the same module grammar regressions |
 
 ## Extensions
 

@@ -279,6 +279,15 @@ Body = (Input = [X|Rest]).
 true.
 ```
 
+In either mode, `assertz(words:(late --> phrase(local)))` looks up `local//0`
+in `words` when the rule runs. You can inspect the expansion with
+`clause(words:late(S,T), Body)`. The body is `phrase(local,S,T)`.
+
+A cut inside braces commits the surrounding grammar rule. A cut inside
+`phrase(!)` commits only the nested grammar call. For example, after
+`([a] ; [b])`, `{true,!}` keeps only the first answer during generation,
+while `phrase(!)` leaves both answers available.
+
 A grammar head cannot name a grammar control or expand to a predefined procedure.
 Modern treats `(:)//2` and `(*->)//2` as grammar controls. StrictIso allows them
 as ordinary non-terminals, including in module bodies.

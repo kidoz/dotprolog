@@ -57,8 +57,8 @@ module. Plain aliases are limited to the Modern `module/2` extension.
 | 7.13.1–7.13.2 rules and semicontexts | Two-token look-ahead works for parsing and generation. Empty bodies and asserted rules can push terminals back. Invalid semicontexts are rejected | G/C/A/I |
 | 7.13.4 missing nonterminal | Missing calls use the expanded predicate indicator, including the lookup module where applicable. With `unknown=fail` they fail | G/C/A/P |
 | 7.13.5 logical expansion | Static, asserted, and runtime-built grammar bodies defer nested variables until execution; conditional recognition leaves variable alternatives unbound | G/C/A |
-| 7.14.1–7.14.10 required controls | Empty and non-empty terminals, conjunction, alternatives, if-then-else, braces, `call//1`, `phrase//1`, and cut are implemented. Expansion preserves the calling module for goals and nonterminals (GAP-74) | G/C/A/I |
-| 7.14.11–7.14.12 optional controls | `\+//1` and standalone `->//2` are present. Negation defers the nested grammar until execution (GAP-75) | G/P |
+| 7.14.1–7.14.10 required controls | Empty and non-empty terminals, conjunction, alternatives, if-then-else, braces, `call//1`, `phrase//1`, and cut are implemented. Source, asserted and runtime bodies preserve module lookup. Braced cuts commit outer alternatives and nested grammar cuts stay local (GAP-74, GAP-94) | G/C/A/I |
+| 7.14.11–7.14.12 optional controls | `\+//1` and standalone `->//2` are present. Negation defers the nested grammar until execution and isolates its cut. Standalone if-then commits to the first condition answer (GAP-75, GAP-94) | G/C/A/P |
 | 8.18.1 `phrase/2,3` | Parsing/generation, re-execution, runtime expansion, error priority, and third-argument steadfastness are covered | G/C/A/I |
 | 8.18.1.3 errors | Tests cover variables, non-callable bodies and malformed lists in both forms (GAP-63, GAP-75) | G/I |
 
