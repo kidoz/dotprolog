@@ -691,7 +691,7 @@ internal static class DatabaseBuiltins
         }
 
         var head = machine.HeapAt(clause.Index + 1);
-        var body = CanonicalizeGoal(machine, machine.HeapAt(clause.Index + 2), bodyContext);
+        var body = GoalConversion.ForClause(machine, machine.HeapAt(clause.Index + 2), bodyContext);
         return machine.CreateStructure(RuleFunctor(machine), [head, body]);
     }
 
@@ -710,128 +710,6 @@ internal static class DatabaseBuiltins
     }
 
     private static int RuleFunctor(Machine machine) => machine.Symbols.InternFunctor(":-", 2);
-
-    /// <summary>
-    /// Canonicalizes variable goals without CLR recursion. Only arguments that are themselves goal
-    /// positions in an ISO control construct are traversed; a variable passed to an ordinary
-    /// predicate remains an ordinary argument.
-    /// </summary>
-    private static Cell CanonicalizeGoal(Machine machine, Cell goal, (string? Caller, string Defining)? modules)
-    {
-        // ISO 13211-2 6.5.2. Distribute qualification over controls so cut stays
-        // transparent. Ordinary calls within their defining module lose the prefix.
-        var colon = machine.Symbols.InternFunctor(":", 2);
-        Cell? defining = modules is { } scope ? Cell.Atom(machine.Symbols.InternAtom(scope.Defining)) : null;
-        Cell? caller = modules?.Caller is { } source ? Cell.Atom(machine.Symbols.InternAtom(source)) : null;
-
-        Cell Leaf(Cell term, Cell? context)
-        {
-            // A delayed goal carries the module in call/1 even when that module
-            // also defines the clause. Its value may only be supplied at execution.
-            if (term.Tag == CellTag.Reference)
-            {
-                var goalArgument = context is { } module ? machine.CreateStructure(colon, [module, term]) : term;
-                return machine.CreateStructure(machine.Symbols.InternFunctor("call", 1), [goalArgument]);
-            }
-
-            if (
-                context is null
-                || context == defining
-                || (term.Tag == CellTag.Atom && machine.Symbols.AtomName(term.Index) is "true" or "fail" or "!")
-                || (
-                    term.Tag == CellTag.Structure && machine.HeapAt(term.Index).Index == machine.Symbols.InternFunctor("throw", 1)
-                )
-            )
-            {
-                return term;
-            }
-
-            return machine.CreateStructure(colon, [context.Value, term]);
-        }
-
-        bool IsQualification(Cell term) =>
-            modules.HasValue
-            && machine.HeapAt(term.Index).Index == colon
-            && machine.Dereference(machine.HeapAt(term.Index + 1)).Tag is CellTag.Atom or CellTag.Reference;
-
-        bool IsBranch(Cell term) => term.Tag == CellTag.Structure && (IsQualification(term) || IsControlConstruct(machine, term));
-
-        goal = machine.Dereference(goal);
-        if (!IsBranch(goal))
-        {
-            return Leaf(goal, caller);
-        }
-
-        // A shared control term can occur under different qualifiers in the same
-        // clause. Memoize by context as well as heap address, and never recurse.
-        var rewritten = new Dictionary<(int Index, Cell? Context), Cell>();
-        var active = new HashSet<int>();
-        List<(Cell Goal, Cell? Context, bool Leaving)> work = [(goal, caller, false)];
-
-        Cell Result(Cell term, Cell? context) =>
-            term.Tag == CellTag.Structure && rewritten.TryGetValue((term.Index, context), out var replacement)
-                ? replacement
-                : Leaf(term, context);
-
-        while (work.Count > 0)
-        {
-            var (current, context, leaving) = work[^1];
-            work.RemoveAt(work.Count - 1);
-            var key = (current.Index, Context: context);
-            var qualified = IsQualification(current);
-            if (qualified)
-            {
-                context = machine.Dereference(machine.HeapAt(current.Index + 1));
-            }
-
-            var functor = machine.HeapAt(current.Index).Index;
-            var arity = machine.Symbols.ArityOf(functor);
-            if (leaving)
-            {
-                active.Remove(current.Index);
-                if (qualified)
-                {
-                    rewritten.Add(key, Result(machine.Dereference(machine.HeapAt(current.Index + 2)), context));
-                    continue;
-                }
-
-                var arguments = new Cell[arity];
-                for (var i = 0; i < arity; i++)
-                {
-                    arguments[i] = Result(machine.Dereference(machine.HeapAt(current.Index + i + 1)), context);
-                }
-
-                rewritten.Add(key, machine.CreateStructure(functor, arguments));
-                continue;
-            }
-
-            // Preserve a back edge for the term copier to reject cyclic source.
-            if (rewritten.ContainsKey(key) || !active.Add(current.Index))
-            {
-                continue;
-            }
-
-            work.Add((current, key.Context, true));
-            for (var i = arity; i >= (qualified ? 2 : 1); i--)
-            {
-                var child = machine.Dereference(machine.HeapAt(current.Index + i));
-                if (IsBranch(child))
-                {
-                    work.Add((child, context, false));
-                }
-            }
-        }
-
-        return rewritten[(goal.Index, caller)];
-    }
-
-    private static bool IsControlConstruct(Machine machine, Cell goal)
-    {
-        var functorId = machine.HeapAt(goal.Index).Index;
-        var functor = machine.Symbols.GetFunctor(functorId);
-        var name = machine.Symbols.AtomName(functor.NameAtom);
-        return (functor.Arity == 2 && name is "," or ";" or "->" or "*->") || (functor.Arity == 1 && name == "\\+");
-    }
 
     private static int FunctorOf(Machine machine, Cell clauseOrHead)
     {

@@ -276,6 +276,68 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleControlsPreserveContextAcrossExceptions(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_controls.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "controls.pl");
+        Assert.True(engine.Query("control_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleControlsKeepNestedCutsInTheEnclosingMetaCall(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        Assert.True(engine.Query("findall(X, call(((X = a ; X = b), user:(!, true))), [a])").Prove());
+        Assert.True(engine.Query("findall(X, call(((X = a ; X = b), user:call(!))), [a,b])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleControlsRejectCyclicGoalsButAllowSharing(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        foreach (var goal in new[] { "G = user:G", "G = (true, G)", "G = (true, user:G)" })
+        {
+            Assert.True(
+                engine.Query($"{goal}, catch((call(user:G), fail), error(representation_error(cyclic_term), _), true)").Prove(),
+                goal
+            );
+        }
+
+        Assert.True(engine.Query("G = (true, true), call(user:(G, G))").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleControlsValidateNestedGoalsBeforeAnyEffects(PrologLanguageMode mode)
+    {
+        var output = new StringWriter();
+        using var engine = new PrologEngine(mode) { Output = output };
+        engine.ConsultOrThrow(":- module(m). :- end_module(m).\n", "controls.pl");
+        foreach (var goal in new[] { "(write(side), m:4)", "m:(write(side), user:(fail, 4))", "m:(true ; user:4)" })
+        {
+            Assert.True(
+                engine.Query($"G = {goal}, catch((call(G), fail), error(type_error(callable, C), _), C == G)").Prove(),
+                goal
+            );
+        }
+
+        Assert.True(
+            engine
+                .Query("m:catch((write(side), user:4), error(type_error(callable, C), _), C == m:(write(side), user:4))")
+                .Prove()
+        );
+        Assert.Equal("", output.ToString());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleConversionDistinguishesExplicitUserFromPlainVariableGoals(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);

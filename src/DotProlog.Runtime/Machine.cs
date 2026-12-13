@@ -1537,8 +1537,11 @@ public sealed class Machine : IDisposable
     /// The goal the caller passed, which is what the error names: the standard reports the culprit
     /// as the whole term, not the part of it that turned out not to be callable.
     /// </param>
-    private void RequireCallable(Cell goal, Cell whole)
+    /// <returns>Whether a control contains explicit module qualifications to distribute.</returns>
+    private bool RequireCallable(Cell goal, Cell whole)
     {
+        var root = goal;
+        var hasQualification = false;
         _callableVisited.Clear();
         _callableTop = 0;
         PushCallable(goal, whole);
@@ -1569,9 +1572,14 @@ public sealed class Machine : IDisposable
                 && (name != "*->" || !_program.IsUserPredicate(functorId));
             var unary = functor.Arity == 1 && name == "\\+";
 
+            // A top-level qualifier is checked by $qualify before it validates the
+            // goal. Inside a control, check only the goal position and keep the
+            // original culprit. The module may be bound by an earlier conjunct.
+            var qualified = goal != root && functor.Arity == 2 && name == ":";
+
             // A cyclic control term revisits a construct it already validated; stop rather than
             // walking it forever.
-            if ((binary || unary) && !_callableVisited.Add(goal.Index))
+            if ((binary || unary || qualified) && !_callableVisited.Add(goal.Index))
             {
                 continue;
             }
@@ -1587,7 +1595,14 @@ public sealed class Machine : IDisposable
                 var inner = Dereference(_heap[goal.Index + 1]);
                 PushCallable(inner, inner);
             }
+            else if (qualified)
+            {
+                hasQualification = true;
+                PushCallable(_heap[goal.Index + 2], whole);
+            }
         }
+
+        return hasQualification;
     }
 
     private void PushCallable(Cell goal, Cell whole)
@@ -1958,10 +1973,15 @@ public sealed class Machine : IDisposable
         // A control construct has to be whole before any of it runs: ISO 7.8.3 makes
         // call((fail, 4)) a type error rather than a failure, even though the conjunction would
         // never reach the 4.
-        RequireCallable(goal, goal);
+        var hasQualification = RequireCallable(goal, goal);
 
         if (IsControlGoal(goal) && _program.RuntimeCompiler is not null)
         {
+            if (hasQualification && !implementationResolved)
+            {
+                goal = GoalConversion.ForMetaCall(this, goal, caller: null);
+            }
+
             var entry = _program.RuntimeCompiler.CompileControlGoal(this, goal, _x, out var controlArity, implementationResolved);
             _argumentCount = controlArity;
             _continuation = _pc;
@@ -2037,7 +2057,7 @@ public sealed class Machine : IDisposable
     /// Whether <paramref name="goal"/> needs the clause compiler's inline control lowering to give
     /// cuts reached through <c>call/1</c> their ISO meta-call scope.
     /// </summary>
-    private bool IsControlGoal(Cell goal)
+    internal bool IsControlGoal(Cell goal)
     {
         if (goal.Tag != CellTag.Structure)
         {
@@ -2047,7 +2067,7 @@ public sealed class Machine : IDisposable
         var functorId = _heap[goal.Index].Index;
         var functor = _symbols.GetFunctor(functorId);
         var name = _symbols.AtomName(functor.NameAtom);
-        return (functor.Arity == 2 && name is "," or ";" or "->" || (name == "*->" && !_program.IsUserPredicate(functorId)))
+        return (functor.Arity == 2 && (name is "," or ";" or "->" || (name == "*->" && !_program.IsUserPredicate(functorId))))
             || (functor.Arity == 1 && name == "\\+");
     }
 

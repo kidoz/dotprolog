@@ -328,11 +328,15 @@ public static class CoreBuiltins
 
         // A nested qualification names the innermost module, as M1:M2:G means M2:G.
         var colon = machine.Symbols.InternFunctor(":", 2);
+        HashSet<int>? qualifiers = null;
         while (goal.Tag == CellTag.Structure && machine.HeapAt(goal.Index).Index == colon)
         {
-            // A goal built as m:G where G is the goal itself never ends. Cancellation is the host's
-            // way out, so it is observed here as it is between instructions.
             machine.CancellationToken.ThrowIfCancellationRequested();
+            if (!(qualifiers ??= []).Add(goal.Index))
+            {
+                throw PrologErrors.Representation(machine, "cyclic_term");
+            }
+
             module = machine.Dereference(machine.HeapAt(goal.Index + 1));
             goal = machine.Dereference(machine.HeapAt(goal.Index + 2));
 
@@ -395,45 +399,11 @@ public static class CoreBuiltins
             return machine.Unify(machine.Argument(2), goal);
         }
 
-        if (goalName is "," or ";" or "->" or "*->" && functor.Arity == 2)
+        if (machine.IsControlGoal(goal))
         {
-            var left = machine.Dereference(machine.HeapAt(goal.Index + 1));
-            // Keep the conditional visible to the disjunction. M:(If -> Then) ; M:Else
-            // would leave Else as an alternative even after If succeeds.
-            var conditional =
-                goalName == ";"
-                && left.Tag == CellTag.Structure
-                && (
-                    machine.HeapAt(left.Index).Index == machine.Symbols.InternFunctor("->", 2)
-                    || machine.HeapAt(left.Index).Index == machine.Symbols.InternFunctor("*->", 2)
-                );
-            var first = conditional
-                ? machine.CreateStructure(
-                    machine.HeapAt(left.Index).Index,
-                    [
-                        WithCallingContext(machine, module, machine.HeapAt(left.Index + 1), colon),
-                        WithCallingContext(machine, module, machine.HeapAt(left.Index + 2), colon),
-                    ]
-                )
-                : WithCallingContext(machine, module, left, colon);
-            return machine.Unify(
-                machine.Argument(2),
-                machine.CreateStructure(
-                    machine.HeapAt(goal.Index).Index,
-                    [first, WithCallingContext(machine, module, machine.HeapAt(goal.Index + 2), colon)]
-                )
-            );
-        }
-
-        if (goalName == "\\+" && functor.Arity == 1)
-        {
-            return machine.Unify(
-                machine.Argument(2),
-                machine.CreateStructure(
-                    machine.Symbols.InternFunctor("\\+", 1),
-                    [WithCallingContext(machine, module, machine.HeapAt(goal.Index + 1), colon)]
-                )
-            );
+            // Keep the entire control structure visible to the compiler. Qualifying
+            // each branch separately would give a nested cut its own call barrier.
+            return machine.Unify(machine.Argument(2), GoalConversion.ForMetaCall(machine, goal, module));
         }
 
         var indicator = new ModulePredicateIndicator(goalName, functor.Arity);
@@ -484,7 +454,7 @@ public static class CoreBuiltins
             {
                 if (!IsQualified(machine, arguments[position], colon))
                 {
-                    arguments[position] = WithCallingContext(machine, module, arguments[position], colon);
+                    arguments[position] = machine.CreateStructure(colon, [module, arguments[position]]);
                 }
             }
         }
@@ -514,6 +484,7 @@ public static class CoreBuiltins
             return;
         }
 
+        HashSet<int>? visited = null;
         List<Cell> pending = [goal];
         while (pending.Count > 0)
         {
@@ -535,19 +506,14 @@ public static class CoreBuiltins
                 throw PrologErrors.Permission(machine, "access", "implementation_specific_feature", functorId);
             }
 
-            if (current.Tag != CellTag.Structure)
+            if (!machine.IsControlGoal(current) || !(visited ??= []).Add(current.Index))
             {
                 continue;
             }
 
-            if (functor.Arity == 2 && name is "," or ";" or "->" or "*->")
+            for (var i = functor.Arity; i >= 1; i--)
             {
-                pending.Add(machine.HeapAt(current.Index + 2));
-                pending.Add(machine.HeapAt(current.Index + 1));
-            }
-            else if (functor.Arity == 1 && name == "\\+")
-            {
-                pending.Add(machine.HeapAt(current.Index + 1));
+                pending.Add(machine.HeapAt(current.Index + i));
             }
         }
     }
@@ -596,9 +562,6 @@ public static class CoreBuiltins
         var name = machine.Symbols.AtomName(value.NameAtom);
         return (value.Arity == 1 && name is "call" or "\\+") || (value.Arity == 2 && name is "," or ";" or "->" or "*->");
     }
-
-    private static Cell WithCallingContext(Machine machine, Cell module, Cell goal, int colonFunctor) =>
-        IsQualified(machine, goal, colonFunctor) ? goal : machine.CreateStructure(colonFunctor, [module, goal]);
 
     private static ReadOnlySpan<int> MetaArgumentPositions(string name, int arity) =>
         (name, arity) switch
