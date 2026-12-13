@@ -137,7 +137,8 @@ The command-line whole-program path suppresses it in favor of `DPL3029` when it 
 
 ### All-solutions predicates
 
-`DPL3019` checks `^/2` existential quantifiers, `DPL3020` checks that template and goal share a
+`DPL3019` checks leading `^/2` existential quantifiers in `bagof/3` and `setof/3`.
+`DPL3020` checks that template and goal share a
 variable, and `DPL3021` reports goal-local singletons that also occur elsewhere in the clause so the
 finding does not duplicate the ordinary singleton warning. `DPL3022` recognizes a `findall/3` call
 whose collected result is discarded by immediate failure; a clearer failure-driven loop may be more
@@ -175,6 +176,15 @@ reports `missing/0` when it is undefined. The first argument of `phrase/2,3` is 
 grammar body. In `phrase(([a], token, {check}), Input)` the calls are `token//0`
 and `check/0`. The list contains terminals. Empty braces `{}` still name a
 nonterminal, unlike the braced goal `{check}`.
+
+The call graph, reachability and unused-import checks follow ordinary `^/2` calls
+to their local or imported definition. For example, if a module defines
+`'^'(tag, payload).`, then `findall(ok, tag^payload, Xs)` references `^/2` and
+passes `payload` as data. StrictIso follows the argument modes of a declared
+`metapredicate/1` and skips the templates of unavailable Modern predicates. In `bagof(ok, tag^payload, Xs)`, the predefined collector
+consumes the leading qualifier and calls `payload/0`. The same rule applies to
+`setof/3` and Modern's `aggregate/3,4`. A caret inside a conjunction such as
+`(true, tag^payload)` remains an ordinary call.
 
 `DPL3033` checks direct ground calls against every supplied clause head of the resolved static
 predicate. Atoms, numbers, concrete strings, compounds, and lists are compared without running any

@@ -150,6 +150,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- Ordinary `^/2` calls now use local or imported definitions, including calls built
+  at runtime. Lint counts those references and leaves data arguments alone.
+  Leading carets in predefined `bagof/3`, `setof/3` and `aggregate/3,4` still bind
+  existential variables.
 - An unresolved selective import no longer hides unrelated `DPL3055` numeric-goal
   warnings. Lint follows possible replacements through reexports.
 - The portable package sample restores with `--locked` again. Its lock file now

@@ -143,6 +143,12 @@ missing interfaces, invalid exports, and implicit modification of imports are re
 Modern mode retains `module/2`, `use_module/1,2`, and `meta_predicate/1` as
 compatibility extensions. StrictIso requires the standard Part 2 forms.
 
+Ordinary calls to `^/2` follow module lookup. Modern's predefined `^/2` calls its
+right operand in the caller's module. A local or imported definition determines
+its own argument modes. In `bagof(X, K^row(K, X), Xs)`, the predefined collector
+treats `K` as existential and calls `row/2` even if the module defines `^/2`.
+`setof/3` and Modern's `aggregate/3,4` also consume leading qualifiers.
+
 Definite clause grammars use `-->/2` and run through `phrase/2,3`:
 
 ```prolog
