@@ -331,7 +331,7 @@ and mode-specific observations in the StrictIso notes are not inherited. Where a
 | Ref | Requirement | StrictIso | Modern | Notes |
 |---|---|---|---|---|
 | 5.5.13 | Extra grammar controls are non-terminals in the strictly conforming mode | Done | Extension | EXT-14. Static and runtime paths agree in each mode (GAP-71 fixed) |
-| 7.4.4 | Restrictions on grammar rule heads | Partial | Partial | MGAP-04 |
+| 7.4.4 | Restrictions on grammar rule heads | Partial | Partial | Both modes check the grammar control and the expanded predicate (GAP-92). MGAP-04 remains open for Modern library names |
 
 ## Recheck evidence
 

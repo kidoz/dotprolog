@@ -323,7 +323,7 @@ samples and exercise NativeAOT.
 | Database predicates, predicate enumeration, logical update view | Implemented |
 | Text, list, sorting, and higher-order library | Implemented |
 | `op/3`, `current_op/3`, operator-aware writing | Implemented |
-| DCGs, `phrase/2,3` | Implemented |
+| DCGs, `phrase/2,3` | Grammar rules and ordinary clauses share the expanded predicate in source order. Asserted grammar rules are inspectable and retractable by their expanded heads |
 | Repositionable text and binary streams; close options; configurable EOF actions; term, character, code, and byte I/O | Implemented |
 | ISO Part 2 interfaces, bodies, visibility, context, reflection, and database operations | Implemented |
 | ISO Prolog flags and state-dependent reading/calls | Implemented |

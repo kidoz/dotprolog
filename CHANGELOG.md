@@ -159,6 +159,16 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- A malformed `dynamic/1`, `multifile/1` or `discontiguous/1` selection no longer
+  installs the valid entries from the same directive. A grammar indicator
+  reserves two arguments for the input and remainder.
+- Grammar preparation now rejects heads that expand into control constructs
+  and leaves rejected names available for later imports. StrictIso accepts
+  `(:)//2` inside modules. Modern reserves it for qualified grammar calls.
+- `asserta/1` and `assertz/1` store the expanded grammar clause. Calls through
+  `phrase/2,3`, inspection with `clause/2` and removal with `retract/1` now
+  use the same procedure, including in a named module.
+
 - A failed `asserta/1` or `assertz/1` no longer reserves a local predicate
   name and blocks a later import. Callable errors for invalid rule heads
   retain the head's module qualifiers.

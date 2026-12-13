@@ -262,13 +262,30 @@ Part 3 terminal pushback (semicontexts) is supported:
 look_ahead(X), [X] --> [X].
 ```
 
-`dynamic/1`, `multifile/1`, and `discontiguous/1` accept `Name//Arity` indicators. Grammar rules
-cannot define grammar control constructs or expand over predefined procedures. Both forms of `phrase`
-accept a list, a partial list or a variable as input. They raise `type_error(list, Input)` for an
-invalid input. The three-argument form unifies the remainder after the grammar succeeds.
+`dynamic/1`, `multifile/1`, and `discontiguous/1` accept `Name//Arity` indicators.
+For example, `:- dynamic(token//1).` declares `token/3`. The two additional
+arguments hold the input list and the remainder. The largest supported grammar
+arity is 253. A malformed indicator or improper list invalidates the whole directive.
 
-In Modern mode, soft cut is also recognized as a grammar control extension. In strict mode it is
-an ordinary nonterminal, as required for additional grammar controls by Part 3.
+Grammar rules and ordinary clauses for the expanded predicate run in source order.
+You can inspect or remove a dynamically added rule using its expanded head.
+
+```prolog
+?- assertz((token(X) --> [X])), phrase(token(a), [a]).
+true.
+?- clause(token(X, Input, Rest), Body).
+Body = (Input = [X|Rest]).
+?- retract((token(_, _, _) :- _)).
+true.
+```
+
+A grammar head cannot name a grammar control or expand to a predefined procedure.
+Modern treats `(:)//2` and `(*->)//2` as grammar controls. StrictIso allows them
+as ordinary non-terminals, including in module bodies.
+
+Both forms of `phrase` accept a list, a partial list or a variable as input.
+They raise `type_error(list, Input)` for an invalid input. The three-argument form
+unifies the remainder after the grammar succeeds.
 
 `op/3` changes the program-owned operator table used by both reading and writing terms.
 

@@ -51,9 +51,9 @@ module. Plain aliases are limited to the Modern `module/2` extension.
 
 | Area | Implemented behavior | Evidence |
 |---|---|---|
-| 7.4.2, 7.13.3 indicators | `dynamic/1`, `multifile/1`, and `discontiguous/1` accept `Name//Arity` | G/C |
-| 7.4.4 restrictions | Grammar heads cannot be grammar controls or expand over predefined procedures | G/I |
-| 7.5.1 coexistence choice | Ordinary `Name/(Arity+2)` clauses and `Name//Arity` rules combine in source order | G/P |
+| 7.4.2, 7.13.3 indicators | `dynamic/1`, `multifile/1`, and `discontiguous/1` validate complete selections of `Name//Arity` indicators, including the two extra arguments and proper list tails (GAP-91) | G/C/A/P |
+| 7.4.4 restrictions | Grammar heads cannot be grammar controls or expand over predefined procedures. StrictIso permits literal colon and soft-cut non-terminals inside modules (GAP-92) | G/I/P |
+| 7.5.1 coexistence choice | `iso_grammar_preparation.pl` checks source order across module bodies for mixed ordinary clauses and grammar rules. The same fixture checks inspection and retraction of runtime additions (GAP-93) | G/C/A/P |
 | 7.13.1–7.13.2 rules and semicontexts | Ordinary rules, terminal sequences, empty bodies, pushback, and look-ahead translate at preparation time | G/C/I |
 | 7.13.4 missing nonterminal | The processor uses the Part 1 `existence_error(procedure, Name/Arity)` representation | G/P |
 | 7.13.5 logical expansion | Static, asserted, and runtime-built grammar bodies defer nested variables until execution; conditional recognition leaves variable alternatives unbound | G/C/A |

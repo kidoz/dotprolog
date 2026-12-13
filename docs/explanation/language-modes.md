@@ -6,6 +6,13 @@ StrictIso rejects implementation-specific features. Conformance remains partial.
 The [compatibility ledger](../reference/swi-compatibility.md) describes how individual
 Modern predicates compare with SWI-Prolog.
 
+## Grammar controls
+
+Modern interprets `m:token` in a grammar body as a qualified grammar call and
+`*->` as soft cut. StrictIso expands those terms as calls to `(:)/4` and
+`(*->)/4`. The same distinction applies to rule heads. For example, StrictIso
+accepts `':'(a,b) --> [x].` as a rule for `(:)//2`. Modern rejects that head.
+
 ## Text representation is a separate choice
 
 Modern starts `double_quotes` at `chars`, so `"abc"` is a list of one-character atoms:

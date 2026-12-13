@@ -375,7 +375,7 @@ A `.dplproj` selects its mode with `<DotPrologLanguageMode>`. See the
 | Integers | `succ/2`, `plus/3` |
 | Output | `write/1,2`, `writeq/1,2`, `print/1,2`, `writeln/1`, `write_canonical/1,2`, `write_term/2,3`, `nl/0,1`, `format/1,2,3`, `tab/1,2`, `print_message/2` with `message_hook/3` |
 | Operators | `op/3`, `current_op/3` |
-| Grammars | `-->/2` with `{}/1`, `!`, `\+//1`, `->//2`, `call//1`, `phrase//1`, semicontexts and pushback lists; `phrase/2`, `phrase/3`; `Name//Arity` indicators |
+| Grammars | `-->/2` with `{}/1`, `!`, `\+//1`, `->//2`, `call//1`, `phrase//1`, semicontexts and pushback lists. Both modes support `phrase/2,3` and `Name//Arity` indicators. Modern adds qualified grammar calls and soft cut |
 | Streams | `open/3,4` text and binary streams, `close/1,2`, configurable EOF actions, `current_stream/1`, `stream_property/2`, `set_stream_position/2`, current-stream selection, EOF inspection, flushing |
 | Reading | term, character, character-code, and byte input/output; `read_term_from_atom/3`, `term_to_atom/2`, `atom_to_term/3`; `char_conversion/2`, `current_char_conversion/2` |
 | Modules | ISO interfaces and bodies with `module/1`, `body/1`, export/import/re-export, `metapredicate/1`, reflection, and `Module:Goal`; Quintus-style declarations and explicit `use_module(library(Name))` aliases in Modern mode |
@@ -463,9 +463,8 @@ class(peter, a).  class(ann, b).  class(pat, a).
 ?- bagof(N, C^class(N, C), L).   % L = [peter,ann,pat]
 ```
 
-A definite clause grammar is translated into ordinary clauses when it is loaded — each non-terminal
-gains the list before it and the list after it — so nothing about the engine knows that grammars
-exist. `{Goal}` escapes to a plain goal, `!` is a cut, `\+` consumes nothing, and a pushback list
+DotProlog expands grammar rules into ordinary clauses at load time and on assertion.
+Each non-terminal gains two arguments for the input list and its remainder. `{Goal}` escapes to a plain goal, `!` is a cut, `\+` consumes nothing, and a pushback list
 rewrites the input that the rules after it will see.
 
 ```prolog

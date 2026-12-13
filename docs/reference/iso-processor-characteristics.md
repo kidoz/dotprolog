@@ -565,13 +565,20 @@ Modern mode additionally accepts the Quintus-family `module/2`, `use_module/1,2`
 
 Grammar alternative `|` is predefined as `xfy` at priority 1105. DotProlog supports terminal
 semicontexts, `Name//Arity` in `dynamic/1`, `multifile/1`, and `discontiguous/1`, and the standard
-grammar control constructs. In Modern mode, the additional soft-cut grammar forms follow the
-corresponding DotProlog control semantics. In strict mode, soft cut is translated as an ordinary
-nonterminal rather than an additional grammar control construct.
+grammar control constructs. The indicator `Name//N` selects `Name/(N+2)`, so
+`N` ranges from 0 to 253. The loader validates each indicator and the list tail
+before registering the selection. Modern reserves `(:)//2` and `(*->)//2` for
+qualified calls and soft cut. StrictIso permits both as ordinary non-terminals.
 
 If an ordinary `Name/(Arity+2)` clause and `Name//Arity` grammar rule coexist, DotProlog combines
 their expanded clauses into one procedure in source order. Grammar-rule heads that are themselves
 grammar control constructs or that expand to a predefined procedure are rejected.
+
+DotProlog also expands a grammar rule passed to `asserta/1` or `assertz/1`
+before selecting the dynamic procedure. For example, `assertz(m:(word(X) --> [X]))`
+adds a clause to `m:word/3`. Its body unifies the input with `[X|Rest]`, sharing
+`X` and `Rest` with the head. Use the expanded clause for `clause/2` and `retract/1`.
+This runtime behavior is a DotProlog choice beyond Part 3 source preparation.
 
 Both `phrase/2` and `phrase/3` report `type_error(list, Culprit)` when the input cannot
 be a terminal sequence. The third argument has no separate list check. The grammar runs

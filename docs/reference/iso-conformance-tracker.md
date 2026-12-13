@@ -106,7 +106,8 @@ The module clause review added GAP-76 through GAP-78. The context-sensitive buil
 review added GAP-79 and GAP-80. The module flag and error review added GAP-81 through
 GAP-83. The module reflection review added GAP-84 and GAP-85. The retrieval review added GAP-86
 and GAP-87. The database update review added GAP-88 through GAP-90.
-All 90 tracked findings have recorded resolutions. This count covers the register only.
+The grammar preparation review added GAP-91 through GAP-93. All 93 tracked
+findings have recorded resolutions. This count covers the register only.
 The historical table above and the checklist counts below have not been independently
 rerun in full.
 
@@ -223,6 +224,9 @@ in the current regression index and matching checklist rows.
 | GAP-63 | Low | 8.18.1.3 g, 8.18.1.5 | `phrase([a], foo)` raises `type_error(list, foo)` while `phrase([a], foo, [])` fails. The input check is optional, but the definition of the two-argument form delegates to the three-argument form. The selected check should agree | Fixed (unreleased) |
 | GAP-69 | Medium | 7.4.4, 7.13.4 | In `StrictIso`, grammar rules whose `NT/(N+2)` is a non-ISO DotProlog predicate are rejected with DPL1007: `member --> [a].`, `succ --> [a].`, `between(X) --> [X].`. 7.4.4 forbids only built-in predicates and control constructs, and in the strictly conforming mode these names are neither. The equivalent plain clause `member(_, x).` is accepted | Fixed in 0.18.0 |
 | GAP-71 | Low | 5.5.13, 7.13.5, 8.18.1.1 | `phrase(m:b, [x])` treats `m:b` as a module-qualified non-terminal and succeeds, while the rule `a --> m:b.` expands `m:b` as the non-terminal `(:)//2`, so `phrase(a, [x])` raises `existence_error(procedure, (:)/4)`. The two paths must agree; the TS defines no `:` grammar control, so the rule translation is the literal reading. Contestable, because the TS cites Part 2 | Fixed in 0.18.0 |
+| GAP-91 | Medium | Part 3 7.4.2, 7.13.3 | A declaration could treat an improper tail as an additional indicator or install valid entries from a malformed selection | Fixed (unreleased) |
+| GAP-92 | High | Part 3 5.5.13, 7.4.4 | Rules could expand to control constructs. The module prepass rejected literal colon heads in StrictIso and could reserve names for rules that failed translation | Fixed (unreleased) |
+| GAP-93 | Medium | Part 3 7.5.1, runtime extension | An asserted grammar rule could execute under the expanded name while its stored term still used `-->/2`. Module qualification could also prevent expansion | Fixed (unreleased) |
 
 ### Additional findings from the implementation recheck
 
@@ -298,6 +302,9 @@ separates their evidence from the historical gap descriptions above.
 | GAP-88 | `iso_module_errors.pl` distinguishes qualification of the rule, the asserted head and the head used for a retraction search |
 | GAP-89 | `AssertedNegationRetainsItsArgumentUntilExecution` and `iso_module_updates.pl` check variable sharing, cross-module qualification, retraction, earlier failure and delayed errors |
 | GAP-90 | `IsoDatabaseUpdatesLeaveTheNameFreeAfterCompilationFails` imports the same indicator after a nesting error. `iso_module_updates.pl` checks a recursive first clause |
+| GAP-91 | `GrammarPreparationRejectsInvalidDeclarationsAsAWhole` checks diagnostic positions, improper lists, protected procedures, mixed selections and arities 253 and 254 |
+| GAP-92 | `GrammarPreparationRejectsControlsBeforePublishingNames` and `GrammarPreparationUsesTheSelectedControlSet` check both modes, expanded controls, oversized heads and import after a rejected rule |
+| GAP-93 | `GrammarPreparationStoresTheExpandedAssertion` checks shared variables. `iso_grammar_preparation.pl` checks source order, imports, assertions at both ends, retrieval and removal |
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
@@ -851,16 +858,16 @@ the choice and the probes confirm it.
 | Ref | Requirement | Status | Evidence / notes |
 |---|---|---|---|
 | 5.1 | Part 1 conformance applies to grammar rules | Partial | GAP-64 |
-| 5.5.13 | Extra grammar controls are non-terminals in the strictly conforming mode | Done | Soft cut and `:` follow literal non-terminal expansion in StrictIso on static and runtime paths; Modern documents them as extensions (GAP-71 fixed) |
+| 5.5.13 | Extra grammar controls are non-terminals in the strictly conforming mode | Done | Soft cut and `:` follow literal non-terminal expansion in StrictIso on static and runtime paths; Modern reserves both forms in rule heads (GAP-71, GAP-92) |
 | 6.1.2, 6.2.1.1 | Prolog text may contain grammar rules | Done | |
 | 6.2.1.2, 6.2.1.3 | Grammar rule terms | Done | `--> a.` is a syntax error |
 | 6.3.4.3 | <code>op(1105, xfy, '&#124;')</code> is predefined | Done | |
-| 7.4.2 | Declarations accept `Name//N` | Partial | GAP-62 |
-| 7.4.4 | Restrictions on grammar rule heads | Partial | GAP-69 |
-| 7.5.1 | Rules for `NT//N` combined with clauses for `NT/(N+2)` | Done | Source order, documented |
+| 7.4.2 | Declarations accept `Name//N` | Partial | Expanded arity and whole-selection validation (GAP-62, GAP-91) |
+| 7.4.4 | Restrictions on grammar rule heads | Partial | Mode-specific controls and predefined predicates (GAP-69, GAP-92) |
+| 7.5.1 | Rules for `NT//N` combined with clauses for `NT/(N+2)` | Done | `iso_grammar_preparation.pl` checks mixed definitions and runtime additions (GAP-93) |
 | 7.13.1 | Grammar rule format; invalid semicontexts | Partial | Invalid semicontexts are rejected. GAP-64 |
 | 7.13.2 | Terminals, non-terminals, and pushback | Done | 7/7 |
-| 7.13.3 | Non-terminal indicators | Partial | GAP-62 |
+| 7.13.3 | Non-terminal indicators | Partial | GAP-62, GAP-91 |
 | 7.13.4 | Undefined non-terminals | Done | |
 | 7.13.5 | Logical expansion | Done | GAP-74, GAP-75 |
 | 7.14.1 | `[]//0` | Done | |
