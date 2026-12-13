@@ -7,7 +7,7 @@ namespace DotProlog.CodeGen.IL;
 internal static class InstallationImage
 {
     internal const int Magic = 0x44504C49;
-    internal const int Version = 2;
+    internal const int Version = 3;
 
     internal static string Encode(CompiledProgramModel model) => Encode(model, IlBlockLayout.Create(model));
 
@@ -16,7 +16,12 @@ internal static class InstallationImage
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
         writer.Write(Magic);
-        writer.Write(Version);
+        // An explicit interface already implies ISO database access rules. Only
+        // mixed imports in the default user module need the per-binding flag.
+        var version = model.Modules.Any(module => !module.InterfacePrepared && module.Imports.Any(import => import.IsoImport))
+            ? Version
+            : 2;
+        writer.Write(version);
         writer.Write((int)model.LanguageMode);
         writer.Write((int)model.InitialDoubleQuotes);
         writer.Write(layout.BlockCount);
@@ -85,6 +90,10 @@ internal static class InstallationImage
                 writer.Write(import.Name);
                 writer.Write(import.Arity);
                 writer.Write(import.From);
+                if (version >= 3)
+                {
+                    writer.Write(import.IsoImport);
+                }
             }
         }
         foreach (var index in model.StaticIndexes)

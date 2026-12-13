@@ -101,7 +101,7 @@ public static class IlProgramHost
         }
         var indexes = new int[version >= 2 ? ReadCount(reader) : 0];
         var compiled = new CompiledProgram(functors, builtins, constants, blocks.Length, indexes);
-        ReadModules(reader, runtime, compiled);
+        ReadModules(reader, runtime, compiled, version);
         for (var i = 0; i < blocks.Length; i++)
         {
             compiled.SetTarget(i, runtime.RegisterCompiledBlock(blocks[i], compiled));
@@ -179,7 +179,7 @@ public static class IlProgramHost
     {
         var magic = reader.ReadInt32();
         var version = reader.ReadInt32();
-        if (magic != InstallationImage.Magic || version is not (1 or InstallationImage.Version))
+        if (magic != InstallationImage.Magic || version is < 1 or > InstallationImage.Version)
         {
             throw new InvalidDataException("Unsupported DotProlog IL installation image.");
         }
@@ -225,9 +225,9 @@ public static class IlProgramHost
         return cells;
     }
 
-    private static void ReadModules(BinaryReader reader, BytecodeProgram runtime, CompiledProgram compiled)
+    private static void ReadModules(BinaryReader reader, BytecodeProgram runtime, CompiledProgram compiled, int version)
     {
-        List<(ModuleDefinition Module, ModulePredicateIndicator Indicator, string Source)> additionalImports = [];
+        List<(ModuleDefinition Module, ModulePredicateIndicator Indicator, string Source, bool IsoImport)> additionalImports = [];
         var count = ReadCount(reader);
         for (var i = 0; i < count; i++)
         {
@@ -273,21 +273,22 @@ public static class IlProgramHost
             {
                 var indicator = new ModulePredicateIndicator(reader.ReadString(), reader.ReadInt32());
                 var source = reader.ReadString();
+                var isoImport = version >= 3 && reader.ReadBoolean();
                 if (module.Imports.ContainsKey(indicator))
                 {
-                    additionalImports.Add((module, indicator, source));
+                    additionalImports.Add((module, indicator, source, isoImport));
                 }
                 else
                 {
-                    _ = module.TryImport(indicator, source, out _);
+                    _ = module.TryImport(indicator, source, isoImport, out _);
                 }
             }
         }
 
         // The supplier may follow its client in the installation image.
-        foreach (var (module, indicator, source) in additionalImports)
+        foreach (var (module, indicator, source, isoImport) in additionalImports)
         {
-            _ = module.TryImport(indicator, source, out _);
+            _ = module.TryImport(indicator, source, isoImport, out _);
         }
     }
 }

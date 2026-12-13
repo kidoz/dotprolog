@@ -449,9 +449,10 @@ internal static class CompiledProgramEmitter
             HashSet<(string Name, int Arity)> installed = [];
             foreach (var import in module.Imports)
             {
+                var isoImport = import.IsoImport && !module.InterfacePrepared ? "true, " : string.Empty;
                 var registration = string.Create(
                     CultureInfo.InvariantCulture,
-                    $"        _ = {variable}.TryImport(new global::DotProlog.Runtime.ModulePredicateIndicator({SyntaxFacts.Literal(import.Name)}, {import.Arity}), {SyntaxFacts.Literal(import.From)}, out _);"
+                    $"        _ = {variable}.TryImport(new global::DotProlog.Runtime.ModulePredicateIndicator({SyntaxFacts.Literal(import.Name)}, {import.Arity}), {SyntaxFacts.Literal(import.From)}, {isoImport}out _);"
                 );
                 if (installed.Add((import.Name, import.Arity)))
                 {

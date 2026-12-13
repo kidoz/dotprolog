@@ -48,6 +48,18 @@ public sealed class IlAssemblyEmitterTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoDatabaseUpdatesRequireTheDefiningModule(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_updates.pl"));
+        using var compiled = new LoadedProgram(program, mode);
+        using var engine = new PrologEngine(mode);
+        compiled.Install(engine);
+        Assert.True(engine.Query("verify_updates").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void AssertedRuleBodyContextFollowsTheClauseQualifier(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_assertions.pl"));
@@ -495,20 +507,22 @@ public sealed class IlAssemblyEmitterTests
         Assert.True(engine.Query("findall(X,p(X),[a,b,c])").Prove());
     }
 
-    [Fact]
-    public void VersionOneInstallationImagesRemainReadable()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void EarlierInstallationImagesRemainReadable(int version)
     {
         using var engine = new PrologEngine();
         using var stream = new MemoryStream();
         using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
         {
             writer.Write(InstallationImage.Magic);
-            writer.Write(1);
+            writer.Write(version);
             writer.Write((int)PrologLanguageMode.Modern);
             writer.Write((int)engine.Program.InitialDoubleQuotes);
-            // Version one: blocks, functors, builtins, constants, modules, preparation,
-            // predicates, dynamic predicates, and initialization; no static-index section.
-            for (var i = 0; i < 9; i++)
+            // Version two added the static-index count before the module section.
+            var sections = version == 1 ? 9 : 10;
+            for (var i = 0; i < sections; i++)
             {
                 writer.Write(0);
             }
