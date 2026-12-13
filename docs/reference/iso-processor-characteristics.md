@@ -580,11 +580,17 @@ adds a clause to `m:word/3`. Its body unifies the input with `[X|Rest]`, sharing
 `X` and `Rest` with the head. Use the expanded clause for `clause/2` and `retract/1`.
 This runtime behavior is a DotProlog choice beyond Part 3 source preparation.
 
+With `unknown=error`, a missing `Name//N` raises
+`existence_error(procedure, Name/Arity)` with `Arity` equal to `N + 2`.
+A call in a named module includes the lookup module in the indicator.
+With `unknown=fail`, the call fails.
+
 Both `phrase/2` and `phrase/3` report `type_error(list, Culprit)` when the input cannot
 be a terminal sequence. The third argument has no separate list check. The grammar runs
 with a fresh remainder that is unified with this argument after success.
 A partial terminal list inside the grammar body raises
 `instantiation_error`; an improper terminal list raises `type_error(list, Culprit)`. An invalid
-semicontext is rejected during source preparation. Barred alternatives are recognized as part of a
+semicontext produces DPL1007 in source. Asserting such a rule raises
+`type_error(callable, Rule)` before installing the clause. Barred alternatives are recognized as part of a
 complete if-then-else body, including a body built at run time, rather than being split by the
 condition. Negation and standalone if-then are provided as the optional grammar controls.

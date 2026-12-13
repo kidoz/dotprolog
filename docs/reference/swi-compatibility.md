@@ -10,7 +10,7 @@ Unless a row says otherwise, a supported feature is available in `Modern` and re
 
 ## Version-dependent results
 
-The differential suite compares output directly for 255 goals and ordered answers for
+The differential suite compares output directly for 256 goals and ordered answers for
 24 [module queries](iso-parts2-3-conformance.md#module-comparisons-with-swi-prolog).
 One `msort/2` goal checks each engine's standard term order separately. DotProlog orders
 all integers before rationals. SWI-Prolog orders integers and rationals by numeric value.
@@ -68,7 +68,7 @@ including exact assertions for all 17 version-dependent goals.
 |---|---|
 | ISO Part 1 core | Supported and independently verified — see [COMPATIBILITY.md on GitHub](https://github.com/kidoz/dotprolog/blob/main/COMPATIBILITY.md) for the claim, which is `StrictIso`'s, not SWI alignment |
 | Module system (Quintus/SWI spellings `module/2`, `use_module/1,2`, `meta_predicate/1`) | Supported, alongside the ISO Part 2 forms; `library(Name)` imports use explicit host aliases, verified by `PackageTests.Library_imports_are_explicit_engine_scoped_and_remain_modern_only` |
-| DCGs, `phrase/2,3`, pushback | Modern supports qualified grammar calls and soft cut. DotProlog expands `assertz((late(X) --> [X]))` into a clause for `late/3`. SWI-Prolog 11.0.2 leaves `late/3` undefined after the same assertion |
+| DCGs, `phrase/2,3`, pushback | Modern supports qualified grammar bodies and soft cut. A differential test checks a qualified sequence with alternatives and a cut. DotProlog expands `assertz((late(X) --> [X]))` into a clause for `late/3`. SWI-Prolog 11.0.2 leaves `late/3` undefined after the same assertion |
 | Exceptions, `catch/3` | Supported |
 | Soft cut `*->/2` | Supported |
 | Last-call optimization | Supported |

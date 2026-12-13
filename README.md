@@ -375,7 +375,7 @@ A `.dplproj` selects its mode with `<DotPrologLanguageMode>`. See the
 | Integers | `succ/2`, `plus/3` |
 | Output | `write/1,2`, `writeq/1,2`, `print/1,2`, `writeln/1`, `write_canonical/1,2`, `write_term/2,3`, `nl/0,1`, `format/1,2,3`, `tab/1,2`, `print_message/2` with `message_hook/3` |
 | Operators | `op/3`, `current_op/3` |
-| Grammars | `-->/2` with `{}/1`, `!`, `\+//1`, `->//2`, `call//1`, `phrase//1`, semicontexts and pushback lists. Both modes support `phrase/2,3` and `Name//Arity` indicators. Modern adds qualified grammar calls and soft cut |
+| Grammars | `-->/2` with `{}/1`, `!`, `\+//1`, `->//2`, `call//1`, `phrase//1`, semicontexts and pushback lists. Both modes support `phrase/2,3` and `Name//Arity` indicators. Modern adds soft cut and module qualification for whole grammar bodies |
 | Streams | `open/3,4` text and binary streams, `close/1,2`, configurable EOF actions, `current_stream/1`, `stream_property/2`, `set_stream_position/2`, current-stream selection, EOF inspection, flushing |
 | Reading | term, character, character-code, and byte input/output; `read_term_from_atom/3`, `term_to_atom/2`, `atom_to_term/3`; `char_conversion/2`, `current_char_conversion/2` |
 | Modules | ISO interfaces and bodies with `module/1`, `body/1`, export/import/re-export, `metapredicate/1`, reflection, and `Module:Goal`; Quintus-style declarations and explicit `use_module(library(Name))` aliases in Modern mode |

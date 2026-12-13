@@ -94,7 +94,7 @@ These counts do not represent a new run of the original review.
 | **Total** | **511** | **336** | **11** | **0** | **154** | **2** | **6** | **2** |
 
 - All six remaining [modifications](#modifications) from the review have been corrected in the default configuration.
-- The six Modern-specific findings below are separate from those corrections.
+- The original six Modern-specific findings remain open. The grammar expansion review added and resolved MGAP-07.
 - The extension inventory includes the string and rational types. An explicit host override
   that enables `double_quotes=string` is outside the ISO conformance target.
 
@@ -122,6 +122,7 @@ The following corrections are in the unreleased version. The tests cover these c
 | MGAP-04 | Low | Part 2 6.2.6, Part 3 7.4.4 | Module text and grammar rules cannot define library names that user text may redefine. The Part 2 6.2.6.1 `utilities` example, which defines `length/2` and `reverse/2`, is rejected with DPL1019, and `member --> [a].` is rejected with DPL1007. This is the Modern form of GAP-40 and GAP-69 | Open |
 | MGAP-05 | Medium | 5.4 | These Modern extensions are undocumented: the operators `xor`, `*->`, `module`, `use_module`, and `meta_predicate`, the priorities and types of all extra operators, and the readings they change; `"-"1` under `double_quotes` = `atom` (GAP-05); an end char at the end of input (GAP-06); non-ASCII layout (GAP-07); the write option `spacing/1` (GAP-13); `(^)/2` as a callable predicate; `sumlist/2`; the evaluable functor `infinite/0`; clause conversion and evaluation of strings (5.5.4 c, e); writing and clause conversion of rationals | Open |
 | MGAP-06 | Low | 5.4 | Documentation that the probes contradict in Modern: `print/1` writes unquoted, so its output does not read back as documented; writing depends on the mode, because Modern writes non-ASCII atoms and its extra operators without quotes, and `StrictIso` rejects that output; `occurs_check` is enumerated as a flag, although the ledgers say extension flags are hidden; back-quoted text is said to follow SWI-Prolog, which reads it as codes by default; the SWI ledger omits that SWI accepts the `\s` escape, which Modern rejects; a file loaded by `ensure_loaded/1` starts with the loading file's `double_quotes` value, not the mode or host value | Open |
+| MGAP-07 | Medium | Part 3 5.5.13, 7.13.5, EXT-14 | Modern expanded `m:([a], token)` correctly in a rule but `phrase/2,3` tried to call `m:(',')/4`. The shared grammar fixture checks qualification, binding time, answer order and cut scope | Fixed (unreleased) |
 
 ## ISO tracker gaps in Modern
 
@@ -168,7 +169,7 @@ and before strings. Arithmetic operations still compare their numeric values.
 | EXT-11 | 5.5.5 | Any callable term as a directive; GAP-12 in `StrictIso` | Yes |
 | EXT-12 | 5.5.6 | Side effects of extension predicates: global variables, `freeze/2` wakeups, `print_message/2` output with the `message_hook/3` hook, process exit from `initialization(_, main)`, and the `format/3` and `with_output_to/2` sinks | Yes |
 | EXT-13 | 5.5.7 | The soft cut `*->/2` | Yes; a user definition is ignored (MGAP-03) |
-| EXT-14 | Part 3 5.5.13 | Soft cut and module-qualified non-terminals as grammar control constructs. Static rules and `phrase/2,3` agree in both modes; StrictIso uses literal non-terminal expansion | Yes |
+| EXT-14 | Part 3 5.5.13 | Soft cut and qualification of complete grammar bodies. Source rules and `phrase/2,3` agree on both controls (MGAP-07). StrictIso expands literal non-terminals | Yes |
 | EXT-15 | 5.5.8 | The flag `occurs_check`, with values `false` (initial), `true`, and `error` | Yes |
 | EXT-16 | 5.5.9 | 163 extension predicates, [listed below](#extension-predicates) | Named, mostly by reference to SWI-Prolog; `sumlist/2` and `(^)/2` are not (MGAP-05) |
 | EXT-17 | 5.5.9 | Extra error terms from extension predicates, such as `existence_error(variable, K)`, `domain_error(non_empty_atom, A)`, `type_error(rational, X)`, `type_error(text, X)`, `resource_error(finite_memory)`, and the formal `format_argument_type(D, Culprit)` | In part |

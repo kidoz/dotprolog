@@ -54,8 +54,8 @@ module. Plain aliases are limited to the Modern `module/2` extension.
 | 7.4.2, 7.13.3 indicators | `dynamic/1`, `multifile/1`, and `discontiguous/1` validate complete selections of `Name//Arity` indicators, including the two extra arguments and proper list tails (GAP-91) | G/C/A/P |
 | 7.4.4 restrictions | Grammar heads cannot be grammar controls or expand over predefined procedures. StrictIso permits literal colon and soft-cut non-terminals inside modules (GAP-92) | G/I/P |
 | 7.5.1 coexistence choice | `iso_grammar_preparation.pl` checks source order across module bodies for mixed ordinary clauses and grammar rules. The same fixture checks inspection and retraction of runtime additions (GAP-93) | G/C/A/P |
-| 7.13.1–7.13.2 rules and semicontexts | Ordinary rules, terminal sequences, empty bodies, pushback, and look-ahead translate at preparation time | G/C/I |
-| 7.13.4 missing nonterminal | The processor uses the Part 1 `existence_error(procedure, Name/Arity)` representation | G/P |
+| 7.13.1–7.13.2 rules and semicontexts | Two-token look-ahead works for parsing and generation. Empty bodies and asserted rules can push terminals back. Invalid semicontexts are rejected | G/C/A/I |
+| 7.13.4 missing nonterminal | Missing calls use the expanded predicate indicator, including the lookup module where applicable. With `unknown=fail` they fail | G/C/A/P |
 | 7.13.5 logical expansion | Static, asserted, and runtime-built grammar bodies defer nested variables until execution; conditional recognition leaves variable alternatives unbound | G/C/A |
 | 7.14.1–7.14.10 required controls | Empty and non-empty terminals, conjunction, alternatives, if-then-else, braces, `call//1`, `phrase//1`, and cut are implemented. Expansion preserves the calling module for goals and nonterminals (GAP-74) | G/C/A/I |
 | 7.14.11–7.14.12 optional controls | `\+//1` and standalone `->//2` are present. Negation defers the nested grammar until execution (GAP-75) | G/P |
@@ -65,8 +65,10 @@ module. Plain aliases are limited to the Modern `module/2` extension.
 DotProlog checks the input sequence in both forms. The third argument of `phrase/3`
 is unified with the remainder after the body succeeds, without a separate list check.
 An invalid semicontext is rejected during source preparation. Modern mode additionally recognizes
-soft cut and module-qualified non-terminals as grammar control extensions; StrictIso treats both as
-ordinary non-terminals on static and runtime `phrase/2,3` paths.
+soft cut and module qualification as grammar control extensions. In Modern,
+`iso_grammar_preparation.pl` checks qualification of sequences, delayed calls,
+cuts and terminals (MGAP-07). StrictIso treats both extensions as ordinary
+non-terminals in source rules and in `phrase/2,3`.
 
 The [ISO standards review](iso-part1-conformance.md#iso-standards-review) records the
 interface-reader and runtime grammar defects found in the local PDFs and their regression paths.

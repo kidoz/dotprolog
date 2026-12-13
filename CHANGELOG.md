@@ -159,6 +159,9 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- In Modern, `phrase/2,3` now expands the whole body of a qualified grammar
+  call. For example, `phrase(m:([pre], token), Input)` matches the prefix
+  and runs `token//0` in `m`, just as a source rule does.
 - A malformed `dynamic/1`, `multifile/1` or `discontiguous/1` selection no longer
   installs the valid entries from the same directive. A grammar indicator
   reserves two arguments for the input and remainder.

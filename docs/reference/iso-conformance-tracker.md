@@ -865,11 +865,11 @@ the choice and the probes confirm it.
 | 7.4.2 | Declarations accept `Name//N` | Partial | Expanded arity and whole-selection validation (GAP-62, GAP-91) |
 | 7.4.4 | Restrictions on grammar rule heads | Partial | Mode-specific controls and predefined predicates (GAP-69, GAP-92) |
 | 7.5.1 | Rules for `NT//N` combined with clauses for `NT/(N+2)` | Done | `iso_grammar_preparation.pl` checks mixed definitions and runtime additions (GAP-93) |
-| 7.13.1 | Grammar rule format; invalid semicontexts | Partial | Invalid semicontexts are rejected. GAP-64 |
-| 7.13.2 | Terminals, non-terminals, and pushback | Done | 7/7 |
-| 7.13.3 | Non-terminal indicators | Partial | GAP-62, GAP-91 |
-| 7.13.4 | Undefined non-terminals | Done | |
-| 7.13.5 | Logical expansion | Done | GAP-74, GAP-75 |
+| 7.13.1 | Grammar rule format; invalid semicontexts | Partial | `GrammarPreparationRejectsInvalidSemicontexts` checks source diagnostics and assertion errors (GAP-64) |
+| 7.13.2 | Terminals, non-terminals, and pushback | Done | 7/7. `iso_grammar_preparation.pl` also checks two-token look-ahead in both directions and asserted pushback |
+| 7.13.3 | Non-terminal indicators | Partial | `Name//N` selects `Name/(N+2)` for declarations and imports (GAP-62, GAP-91) |
+| 7.13.4 | Undefined non-terminals | Done | `GrammarPreparationUsesTheExpandedIndicatorForMissingCalls` checks `unknown=error` and `unknown=fail` for source, asserted and runtime calls |
+| 7.13.5 | Logical expansion | Done | `iso_grammar_preparation.pl` checks literal colon expansion in StrictIso. See also GAP-74 and GAP-75 |
 | 7.14.1 | `[]//0` | Done | |
 | 7.14.2 | `'.'//2` | Done | |
 | 7.14.3 | `(',')//2` | Done | |

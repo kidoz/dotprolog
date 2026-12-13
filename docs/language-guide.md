@@ -283,6 +283,10 @@ A grammar head cannot name a grammar control or expand to a predefined procedure
 Modern treats `(:)//2` and `(*->)//2` as grammar controls. StrictIso allows them
 as ordinary non-terminals, including in module bodies.
 
+In Modern, `phrase((m:([pre], token), suffix), Input)` matches `pre`, calls
+`token//0` in `m`, then calls `suffix//0` in the caller's module. Qualification
+has the same scope in a source rule, an asserted rule and a runtime grammar.
+
 Both forms of `phrase` accept a list, a partial list or a variable as input.
 They raise `type_error(list, Input)` for an invalid input. The three-argument form
 unifies the remainder after the grammar succeeds.
