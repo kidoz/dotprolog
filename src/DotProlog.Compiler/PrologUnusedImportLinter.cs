@@ -118,14 +118,12 @@ internal static class PrologUnusedImportLinter
                 return;
             }
 
-            if (
-                !explicitlyQualified
-                && resolution.Module is { } target
-                && _model.IsOrdinary(target, predicate)
-                && _model.Modules.ImportedFrom(module, predicate) is { } imported
-            )
+            if (!explicitlyQualified && resolution.Module is { } target && _model.IsOrdinary(target, predicate))
             {
-                Used.Add(new UsageKey(module, imported, predicate));
+                foreach (var imported in _model.Modules.ImportSources(module, predicate))
+                {
+                    Used.Add(new UsageKey(module, imported, predicate));
+                }
             }
         }
 
@@ -139,14 +137,12 @@ internal static class PrologUnusedImportLinter
                 return;
             }
 
-            if (
-                !explicitlyQualified
-                && resolution.Module is { } target
-                && _model.IsNonterminal(target, compiled)
-                && _model.Modules.ImportedFrom(module, compiled) is { } imported
-            )
+            if (!explicitlyQualified && resolution.Module is { } target && _model.IsNonterminal(target, compiled))
             {
-                Used.Add(new UsageKey(module, imported, compiled));
+                foreach (var imported in _model.Modules.ImportSources(module, compiled))
+                {
+                    Used.Add(new UsageKey(module, imported, compiled));
+                }
             }
         }
     }

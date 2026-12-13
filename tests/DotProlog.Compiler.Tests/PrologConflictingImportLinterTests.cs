@@ -12,6 +12,54 @@ public sealed class PrologConflictingImportLinterTests : IDisposable
 
     public PrologConflictingImportLinterTests() => Directory.CreateDirectory(_directory);
 
+    [Theory]
+    [InlineData("import([left, right])")]
+    [InlineData("import(right, p/0). :- import(left)")]
+    [InlineData("import(joined). :- import(origin, p/0)")]
+    [InlineData("use_module('left.pl'). :- use_module('right.pl', [p/0])")]
+    public void SharedReexportsCountAsOneUsedProcedure(string imports)
+    {
+        var diagnostics = Lint(
+            ("main.pl", $":- module(m, [go/0]). :- {imports}. go :- p."),
+            ("joined.pl", ":- module(joined, []). :- reexport([left, right])."),
+            ("left.pl", ":- module(left, []). :- reexport(origin)."),
+            ("right.pl", ":- module(right, []). :- reexport(origin, p/0)."),
+            ("origin.pl", ":- module(origin, [p/0]). p.")
+        );
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.ConflictingImport));
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.PossiblyUnusedImport));
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.UndefinedPredicate));
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.MissingExport));
+    }
+
+    [Fact]
+    public void SharedGrammarReexportsCountAsUsedAcrossWholeAndSelectiveImports()
+    {
+        var diagnostics = Lint(
+            ("main.pl", ":- module(m, [go//0]). :- import(left, token//0). :- import(right). go --> token."),
+            ("left.pl", ":- module(left, []). :- reexport(origin)."),
+            ("right.pl", ":- module(right, []). :- reexport(origin, token/2)."),
+            ("origin.pl", ":- module(origin, [token//0]). token --> [].")
+        );
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.ConflictingImport));
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.PossiblyUnusedImport));
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.PredicateNonterminalMismatch));
+    }
+
+    [Fact]
+    public void ReexportsWithOneSharedAndOneDistinctDefinitionReportOnlyTheDistinctBinding()
+    {
+        const string main = ":- module(m, []). :- import(left). :- import(right, [p/0, q/0]).";
+        var diagnostics = Lint(
+            ("main.pl", main),
+            ("left.pl", ":- module(left, [q/0]). :- reexport(origin). q."),
+            ("right.pl", ":- module(right, [q/0]). :- reexport(origin). q."),
+            ("origin.pl", ":- module(origin, [p/0]). p.")
+        );
+        var warning = Assert.Single(diagnostics, Id(LintDiagnosticIds.ConflictingImport));
+        Assert.Equal(main.IndexOf("q/0", StringComparison.Ordinal), warning.Span.Start);
+    }
+
     [Fact]
     public void ReportsSelectiveConflictAtLaterBindingByDefault()
     {
