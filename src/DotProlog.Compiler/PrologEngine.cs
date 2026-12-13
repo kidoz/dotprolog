@@ -1657,6 +1657,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             CompoundTerm compound => compound.Name,
             _ => string.Empty,
         };
+        var allowImplementationHelpers = machine.AllowImplementationGoals;
         if (
             body is not null
             && ModuleProcedureName.IsModuleQualified(compiledHeadName)
@@ -1668,7 +1669,24 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             var arity = head is CompoundTerm compound ? compound.Arity : 0;
             var indicator = new PredicateIndicator(sourceName, arity);
             RequireLowerableDepth(machine, body);
-            body = new ModuleResolver(_modules, module, [indicator], Program).ResolveGoal(body);
+            // Check source names before resolution, as the loader does. Resolution
+            // itself introduces private calls such as $phrase for public goals.
+            var reserved = false;
+            var resolver = new ModuleResolver(
+                _modules,
+                module,
+                [indicator],
+                Program,
+                reservedName: Program.LanguageMode == PrologLanguageMode.StrictIso && !allowImplementationHelpers
+                    ? _ => reserved = true
+                    : null
+            );
+            body = resolver.ResolveGoal(body);
+            if (reserved)
+            {
+                throw PrologErrors.Type(machine, "callable", hasBody ? bodyCell : whole);
+            }
+            allowImplementationHelpers = true;
         }
 
         if (body is not null)
@@ -1688,7 +1706,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             reclaimableCode ? null : new ConstantPool(Program),
             diagnostics,
             null,
-            allowImplementationHelpers: machine.AllowImplementationGoals,
+            allowImplementationHelpers: allowImplementationHelpers,
             reclaimableCode: reclaimableCode,
             sourceGoals: !ModuleProcedureName.IsModuleQualified(compiledHeadName)
         );

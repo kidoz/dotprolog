@@ -178,6 +178,51 @@ public sealed class GrammarTests
         );
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void GrammarPreparationKeepsPublicGoalsInAssertedModuleClauses(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(words).
+            :- end_module(words).
+            :- body(words).
+            local --> [ok].
+            :- end_body(words).
+            """ + "\n",
+            "words.pl"
+        );
+        Assert.True(engine.Query("assertz(words:(late --> phrase(local))), words:phrase(late, [ok])").Prove());
+        Assert.True(engine.Query("clause(words:late(S,T), B), B == phrase(local,S,T)").Prove());
+        Assert.True(engine.Query("asserta(words:(check :- phrase(local,[ok]))), words:check").Prove());
+        Assert.True(engine.Query("retract((words:check :- phrase(local,[ok])))").Prove());
+    }
+
+    [Fact]
+    public void GrammarPreparationRejectsExplicitPrivateCallsInStrictAssertions()
+    {
+        using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
+        engine.ConsultOrThrow(":- module(words). :- end_module(words).\n", "words.pl");
+        Assert.True(
+            engine
+                .Query(
+                    "G = '$phrase'(words, [], []), catch((assertz(words:(bad :- G)), fail), error(type_error(callable, G), _), true)"
+                )
+                .Prove()
+        );
+        Assert.True(
+            engine
+                .Query(
+                    "catch((asserta(words:(bad --> {'$phrase'(words, [], [])})), fail), error(type_error(callable, _), _), true)"
+                )
+                .Prove()
+        );
+        Assert.True(engine.Query(@"\+ words:current_predicate(bad/0), \+ words:current_predicate(bad/2)").Prove());
+        Assert.True(engine.Query("assertz(words:(data --> ['$phrase'])), words:phrase(data, ['$phrase'])").Prove());
+    }
+
     [Fact]
     public void GrammarAlternativeOperatorUsesThePartThreePriority() =>
         Assert.Equal("yes", Run("( current_op(1105, xfy, '|') -> write(yes) ; write(no) )"));

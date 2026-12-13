@@ -1,4 +1,4 @@
-% Part 3 sections 7.4, 7.5 and 7.13. Both spellings contribute to one procedure.
+% Part 3 sections 7.4, 7.5, 7.13 and 7.14. Both spellings contribute to one procedure.
 :- module(grammar_store).
 :- export([token//1, item//1, part//1, scoped//0]).
 :- end_module(grammar_store).
@@ -26,6 +26,7 @@ part(clause, [x|Tail], Tail).
 :- import(grammar_store, [token//1, item//1, part//1]).
 verify(Mode) :-
     expansion,
+    controls,
     qualification(Mode),
     current_op(1105, xfy, '|'),
     findall(A, current_predicate(token/A), [3]),
@@ -55,6 +56,26 @@ expansion :-
     findall(Z-R, phrase(prefix(Z), [a,b], R), [a-[a,mark,b]]),
     catch((phrase(missing, []), fail), error(existence_error(procedure, grammar_client:absent/3), _), true),
     catch((phrase(absent(x), []), fail), error(existence_error(procedure, grammar_client:absent/3), _), true).
+
+% Exercise the same module-local calls from source, runtime and asserted bodies.
+guarded(G) --> \+ [blocked], phrase(G), call(scoped), {current_prolog_flag(unknown,error)}.
+controls :-
+    findall(L, phrase(([], ([a] | [b] ; [a]), [z]), L), [[a,z],[b,z],[a,z]]),
+    phrase(guarded(scoped), [client,client]),
+    phrase((\+ [blocked], phrase(scoped), call(scoped)), [client,client]),
+    assertz((late_guard(G) --> \+ [blocked], phrase(G), call(scoped), {current_prolog_flag(unknown,error)})),
+    phrase(late_guard(scoped), [client,client,tail], [tail]),
+    \+ phrase(late_guard([blocked]), [blocked,client]),
+    asserta((forward(G) --> G)),
+    findall(X, phrase(forward(token(X)), [x]), [first,middle,last]),
+    % A cut in braces commits the grammar. A nested phrase owns its cut.
+    findall(X, phrase((token(X), {true,!}), [x]), [first]),
+    findall(X, phrase((token(X), phrase(!)), [x]), [first,middle,last]),
+    findall(X, phrase((token(X), \+ (!, {fail})), [x]), [first,middle,last]),
+    findall(X, phrase((token(X) -> [] | {X=otherwise}), [x]), [first]),
+    findall(X, phrase((token(X) -> []), [x]), [first]),
+    phrase(([a], [b] -> [c] ; [a], [d]), [a,d]),
+    \+ phrase(([] -> [b] | [c]), [c]).
 
 % StrictIso expands the colon literally. In Modern the explicit module
 % applies to the whole grammar body, including a delayed non-terminal.
