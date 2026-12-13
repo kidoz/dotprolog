@@ -108,7 +108,8 @@ GAP-83. The module reflection review added GAP-84 and GAP-85. The retrieval revi
 and GAP-87. The database update review added GAP-88 through GAP-90.
 The grammar preparation review added GAP-91 through GAP-93. The grammar control
 review added GAP-94 for assertions in named modules. The `phrase/2,3` review
-added GAP-95 and GAP-96 for expanded error terms. All 96 tracked
+added GAP-95 and GAP-96 for expanded error terms. The library name review
+added GAP-97 for imports into `user`. All 97 tracked
 findings have recorded resolutions. This count covers the register only.
 The historical table above and the checklist counts below have not been independently
 rerun in full.
@@ -232,6 +233,7 @@ in the current regression index and matching checklist rows.
 | GAP-94 | High | Part 2 7.4.1–7.4.2, Part 3 7.14.7, 7.14.9, 7.14.11 | StrictIso rejected asserted module clauses that called public module-sensitive predicates. The compiler treated generated helper calls as explicit private calls. This affected ordinary clauses and the grammar assertion extension | Fixed (unreleased) |
 | GAP-95 | Medium | Part 3 8.18.1.3 e | The culprit for an invalid expanded goal included implicit module qualifiers. Even an unrelated module interface changed the error term in `user` | Fixed (unreleased) |
 | GAP-96 | Low | Part 3 7.13.5, 7.14.11, 8.18.1.3 e | Runtime grammar negation reversed the input and remainder in its unification. The reversal was visible in the error term when another part of the expanded goal was invalid | Fixed (unreleased) |
+| GAP-97 | Medium | Part 2 6.2.5.2, 6.2.5.3 | In both modes, the loader counted bundled Prolog extensions as local definitions in `user`. This blocked imports of procedures such as `reverse/2` even when StrictIso had removed the library entry point | Fixed (unreleased) |
 
 ### Additional findings from the implementation recheck
 
@@ -313,6 +315,7 @@ separates their evidence from the historical gap descriptions above.
 | GAP-94 | `GrammarPreparationKeepsPublicGoalsInAssertedModuleClauses` checks call, inspection and retraction. `GrammarPreparationRejectsExplicitPrivateCallsInStrictAssertions` checks the reserved-name boundary. `iso_grammar_preparation.pl` exercises variable bodies, nested grammars, braced goals and negation |
 | GAP-95 | `PhraseDistinguishesFailedExpansionFromAnInvalidExpandedGoal` checks the same goal with and without a module interface. `iso_grammar_preparation.pl` checks a named module, including prevention of side effects |
 | GAP-96 | `PhraseReportsTheLogicalExpansionBeforeModuleLookup` checks the direction of unification, shared variables, fresh remainder and explicit qualification |
+| GAP-97 | `LibraryNamesRespectLocalDefinitionsAndImports` checks a selective import into `user`, an import of all exports in a named module, calls and predicate ownership in both modes across bytecode, generated C# and direct IL |
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
@@ -824,11 +827,11 @@ the choice and the probes confirm it.
 | 6.2.4.9 | `end_module/1` | Done | |
 | 6.2.5 | Module bodies | Done | |
 | 6.2.5.1 | `body/1` | Done | |
-| 6.2.5.2 | `import/2` | Partial | Selective imports across consultations and invalid sources or list tails (GAP-43) |
+| 6.2.5.2 | `import/2` | Partial | Selective imports across consultations, library names in `user` and invalid sources or list tails (GAP-43, GAP-97) |
 | 6.2.5.3 | `import/1` | Partial | Earlier bodies see later imports and conflicting definitions leave imports intact (GAP-43) |
 | 6.2.5.4 | `end_body/1` and reader state across bodies | Done | Operator, conversion and flag changes persist across bodies and consultations (GAP-51) |
 | 6.2.6 | Clauses in bodies | Partial | Clause order, grammar indicators, multifile contributions and rejected heads (GAP-40, GAP-76 to GAP-78) |
-| 6.2.6.1 | Examples | Partial | 4/4 once the non-ISO names are renamed. GAP-40 |
+| 6.2.6.1 | Examples | Partial | The original review renamed non-ISO names in four examples. `iso_library_names.pl` now checks `length/2` and `reverse/2` without renaming (GAP-40, GAP-97) |
 | 6.3 | The complete database | Done | Module procedure keys are injective and separate from user atom text (GAP-42 fixed) |
 | 6.3.1, 6.3.2 | Visible database | Partial | Repeated imports expose a single ordered definition (GAP-41, GAP-76 to GAP-78) |
 | 6.4 | `:` sets the calling context | Partial | GAP-44, GAP-45 |

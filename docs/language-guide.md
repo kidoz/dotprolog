@@ -234,6 +234,12 @@ Module qualification preserves the protection of built-ins and control construct
 For example, `assertz(values:write(x))` raises
 `permission_error(modify, static_procedure, write/1)` and leaves `values` unchanged.
 
+An ISO module can define and export its own `length/2`, `reverse/2` or
+`member//0`. The grammar rule `member --> [local].` defines `member/2` in
+that module. Import it with `:- import(my_lists, member//0).` or call it
+with `my_lists:phrase(member, [local])`. In Modern, modules with no such
+definition or import still see the bundled Prolog library.
+
 Modern mode retains `module/2`, `use_module/1,2`, and `meta_predicate/1` as
 compatibility extensions. StrictIso requires the standard Part 2 forms.
 

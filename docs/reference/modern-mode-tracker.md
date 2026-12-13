@@ -94,7 +94,7 @@ These counts do not represent a new run of the original review.
 | **Total** | **511** | **336** | **11** | **0** | **154** | **2** | **6** | **2** |
 
 - All six remaining [modifications](#modifications) from the review have been corrected in the default configuration.
-- The original six Modern-specific findings remain open. The grammar expansion review added and resolved MGAP-07.
+- Five of the original six Modern-specific findings remain open. MGAP-04 and MGAP-07 are fixed.
 - The extension inventory includes the string and rational types. An explicit host override
   that enables `double_quotes=string` is outside the ISO conformance target.
 
@@ -119,7 +119,7 @@ The following corrections are in the unreleased version. The tests cover these c
 | MGAP-01 | Medium | 6.3.3, 6.3.4.2 | A prefix operator followed, in functional notation, by an atom that is an infix operator is read as a different term instead of being rejected, as in GAP-03 for `StrictIso`. `X = - '->'(a, b).` reads as `(X = -) -> (a, b)`, so the clause `c(X) :- X = - '->'(a, b).` calls `a/0`. `X = \+ ;(a, b).`, `X = - ','(a, b).`, and <code>X = - '&#124;'(a, b).</code> are misread in the same way. `X = - '.'(a, []).` is a syntax error because `.` is an operator in Modern. SWI-Prolog 10 reads these texts as ISO does | Open |
 | MGAP-02 | Medium | 7.1.3, 5.5.10, 7.10.5 | The evaluable functors `inf/0`, `infinite/0`, and `nan/0` return IEEE infinity and NaN as floats. These values are outside the float set of 7.1.3. `writeq/1` writes them as `Infinity.0` and `NaN.0`, which read back as `'.'/2` terms, and `nan =:= nan` succeeds. The documentation says float arithmetic rejects NaN and infinity | Open |
 | MGAP-03 | Medium | 5.4, 7.4.3 | A user definition of one of the 41 natively implemented extension predicates (marked † in [the predicate list](#extension-predicates)) or of `'*->'/2` is silently ignored: compiled calls and meta-calls run the built-in, with no diagnostic, and so they do when the definition is in another text unit. A definition of one of the 122 extension predicates written in Prolog replaces the library version. ISO leaves the effect of clauses for a built-in undefined (7.4.3, 7.4.1), but the documentation says user-defined names are unrestricted and does not describe the split. This is the Modern form of GAP-09 | Open |
-| MGAP-04 | Low | Part 2 6.2.6, Part 3 7.4.4 | Module text and grammar rules cannot define library names that user text may redefine. The Part 2 6.2.6.1 `utilities` example, which defines `length/2` and `reverse/2`, is rejected with DPL1019, and `member --> [a].` is rejected with DPL1007. This is the Modern form of GAP-40 and GAP-69 | Open |
+| MGAP-04 | Low | Part 2 6.2.6, Part 3 7.4.4 | Modern rejected module definitions and exports of `length/2` and `reverse/2` (DPL1019) and grammar rules defining `member//0` (DPL1007). `iso_library_names.pl` checks local and imported definitions, earlier calls and library visibility in unrelated modules. See also GAP-97 | Fixed (unreleased) |
 | MGAP-05 | Medium | 5.4 | These Modern extensions are undocumented: the operators `xor`, `*->`, `module`, `use_module`, and `meta_predicate`, the priorities and types of all extra operators, and the readings they change; `"-"1` under `double_quotes` = `atom` (GAP-05); an end char at the end of input (GAP-06); non-ASCII layout (GAP-07); the write option `spacing/1` (GAP-13); `(^)/2` as a callable predicate; `sumlist/2`; the evaluable functor `infinite/0`; clause conversion and evaluation of strings (5.5.4 c, e); writing and clause conversion of rationals | Open |
 | MGAP-06 | Low | 5.4 | Documentation that the probes contradict in Modern: `print/1` writes unquoted, so its output does not read back as documented; writing depends on the mode, because Modern writes non-ASCII atoms and its extra operators without quotes, and `StrictIso` rejects that output; `occurs_check` is enumerated as a flag, although the ledgers say extension flags are hidden; back-quoted text is said to follow SWI-Prolog, which reads it as codes by default; the SWI ledger omits that SWI accepts the `\s` escape, which Modern rejects; a file loaded by `ensure_loaded/1` starts with the loading file's `double_quotes` value, not the mode or host value | Open |
 | MGAP-07 | Medium | Part 3 5.5.13, 7.13.5, EXT-14 | Modern expanded `m:([a], token)` correctly in a rule but `phrase/2,3` tried to call `m:(',')/4`. The shared grammar fixture checks qualification, binding time, answer order and cut scope | Fixed (unreleased) |
@@ -143,9 +143,9 @@ Modern has no recorded extension. The remaining special Modern classifications a
 | GAP-13 | Extension (Cor.3 5.5.12) | Undocumented (MGAP-05) |
 | GAP-15 | Conforms | Every existential example passes, including Cor.3 `setof/3` example 20. A `^` below the top of the goal runs the `(^)/2` extension predicate |
 | GAP-35 | Closed | As in the ISO tracker |
-| GAP-40 | Gap, other form | MGAP-04. User text may redefine the same names |
+| GAP-40 | Closed | MGAP-04 covers bundled Prolog library names in module text |
 | GAP-41 | Closed | Both modes require qualification or import for ISO exports (CHG-07) |
-| GAP-69 | Gap, other form | MGAP-04 |
+| GAP-69 | Closed | MGAP-04 covers grammar rules defining bundled Prolog library names |
 | GAP-94 | Conforms | The assertion failure affected StrictIso only. Both modes run the same module grammar regressions |
 
 ## Extensions
@@ -183,7 +183,8 @@ and before strings. Arithmetic operations still compare their numeric values.
 
 The 163 extension predicates, grouped by area. † marks the 41 natively implemented predicates,
 whose user definitions are ignored (MGAP-03). The others are written in Prolog, and a user
-definition in consulted text replaces them.
+definition in consulted text replaces them. ISO modules may also define or import these
+procedures, including through grammar rules.
 
 - **Arithmetic helpers (4):** `between/3`†, `succ/2`†, `plus/3`†, `rational/1`†
 - **Associations (18):** `empty_assoc/1`, `is_assoc/1`, `put_assoc/4`, `get_assoc/3,5`,
@@ -324,8 +325,8 @@ and mode-specific observations in the StrictIso notes are not inherited. Where a
 | 4.1 e | The strictly conforming mode rejects implementation specific features | Done | N/A | A requirement on the strictly conforming mode |
 | 4.4.2 | The module `user` | Done | Done | No plain aliases from ISO exports |
 | 6.2.4.7 | Interface `char_conversion/2` | Done | Done | Conversion starts enabled |
-| 6.2.6 | Clauses in bodies | Partial | Partial | MGAP-04 |
-| 6.2.6.1 | Examples | Partial | Partial | MGAP-04 |
+| 6.2.6 | Clauses in bodies | Partial | Partial | Both modes accept local definitions of bundled Prolog library names (MGAP-04 fixed) |
+| 6.2.6.1 | Examples | Partial | Partial | Both modes accept the original `length/2` and `reverse/2` indicators (MGAP-04 fixed) |
 | 6.3.1, 6.3.2 | Visible database | Partial | Partial | CHG-07 corrected. See the shared visible database review |
 
 **Part 3: grammar rules**
@@ -333,7 +334,7 @@ and mode-specific observations in the StrictIso notes are not inherited. Where a
 | Ref | Requirement | StrictIso | Modern | Notes |
 |---|---|---|---|---|
 | 5.5.13 | Extra grammar controls are non-terminals in the strictly conforming mode | Done | Extension | EXT-14. Static and runtime paths agree in each mode (GAP-71 fixed) |
-| 7.4.4 | Restrictions on grammar rule heads | Partial | Partial | Both modes check the grammar control and the expanded predicate (GAP-92). MGAP-04 remains open for Modern library names |
+| 7.4.4 | Restrictions on grammar rule heads | Partial | Partial | Both modes check the grammar control and the expanded predicate (GAP-92). Both accept `member//0` (MGAP-04 fixed) |
 
 ## Recheck evidence
 

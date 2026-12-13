@@ -159,6 +159,11 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- Modern accepts bundled Prolog library names in ISO module definitions, exports
+  and grammar rules. Both modes allow `user` to import these names when there is
+  no conflicting source definition. Calls in earlier module bodies see the
+  later local definition or import.
+
 - When `phrase/2,3` expands a grammar into an invalid goal, both modes now
   report the expansion before adding the caller's module. The error preserves
   explicit qualifiers and the order of the list arguments in grammar negation.

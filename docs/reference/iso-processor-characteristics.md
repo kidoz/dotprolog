@@ -426,6 +426,12 @@ the same definition do not duplicate its answers. A declaration of `dynamic/1`,
 `multifile/1` or `discontiguous/1` cannot give a built-in or control construct
 a new local definition.
 
+Public extension predicates written in Prolog, such as `length/2` and
+`reverse/2`, are available as defaults in Modern. A module can define,
+export or import a procedure with the same indicator. This also applies
+to a grammar rule such as `member --> [local].`, which defines `member/2`.
+The bundled library does not count as a local definition in `user`.
+
 Use `multifile/1` in each text that contributes clauses to one procedure.
 Additional source clauses follow any installed generated C# or direct IL clauses.
 The whole procedure shares one cut scope. When a consulted file supplies a new
@@ -540,8 +546,10 @@ Updates to predefined procedures and control constructs raise
 `permission_error(modify, static_procedure, Name/Arity)` even when the update or
 its target is module-qualified. The error identifies the source name and arity.
 The selected mode determines which predicates are predefined. For example,
-StrictIso allows a module to define `length/2` dynamically. Modern provides
-`length/2` as a static library procedure.
+StrictIso allows an assertion to create `length/2` in an empty module.
+In Modern the same assertion targets a static library procedure and raises
+the permission error. A named module can declare its own dynamic `length/2`
+in source before making the assertion.
 
 `M:current_predicate(PI)` enumerates each visible user procedure once, including imports.
 DotProlog also accepts `current_predicate(M:PI)`. Each qualifier must name an existing
