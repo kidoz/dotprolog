@@ -7,20 +7,21 @@ internal static class GoalConversion
     {
         Cell? defining = modules is { } scope ? Cell.Atom(machine.Symbols.InternAtom(scope.Defining)) : null;
         Cell? caller = modules?.Caller is { } source ? Cell.Atom(machine.Symbols.InternAtom(source)) : null;
-        return ConvertGoal(machine, goal, caller, defining, modules.HasValue);
+        return ConvertGoal(machine, goal, caller, defining, metaCall: false);
     }
 
     // Runtime lookups still need their module even when it matches the caller.
     internal static Cell ForMetaCall(Machine machine, Cell goal, Cell? caller) =>
-        ConvertGoal(machine, goal, caller, defining: null, distributeQualifications: true);
+        ConvertGoal(machine, goal, caller, defining: null, metaCall: true);
 
     /// <summary>
     /// Canonicalizes variable goals without CLR recursion. Only arguments that are themselves goal
     /// positions in an ISO control construct are traversed; a variable passed to an ordinary
     /// predicate remains an ordinary argument.
     /// </summary>
-    private static Cell ConvertGoal(Machine machine, Cell goal, Cell? caller, Cell? defining, bool distributeQualifications)
+    private static Cell ConvertGoal(Machine machine, Cell goal, Cell? caller, Cell? defining, bool metaCall)
     {
+        var distributeQualifications = metaCall || defining.HasValue;
         var colon = machine.Symbols.InternFunctor(":", 2);
 
         Cell Leaf(Cell term, Cell? context)
@@ -53,7 +54,8 @@ internal static class GoalConversion
             && machine.HeapAt(term.Index).Index == colon
             && machine.Dereference(machine.HeapAt(term.Index + 1)).Tag is CellTag.Atom or CellTag.Reference;
 
-        bool IsBranch(Cell term) => term.Tag == CellTag.Structure && (IsQualification(term) || machine.IsControlGoal(term));
+        bool IsBranch(Cell term) =>
+            term.Tag == CellTag.Structure && (IsQualification(term) || machine.IsControlGoal(term, includeNegation: metaCall));
 
         goal = machine.Dereference(goal);
         if (!IsBranch(goal))

@@ -18,6 +18,7 @@ verify :-
     check_properties,
     check_indicators,
     check_qualifiers,
+    check_heads,
     check_bodies,
     findall(X, saved(X), [original]),
     \+ current_predicate(error_store:rejected/0).
@@ -72,6 +73,17 @@ check_qualifiers :-
     catch((abolish(error_store:42:bad), fail), error(type_error(atom, 42), _), true),
     catch((abolish(no_store:saved/(-1)), fail), error(existence_error(module, no_store), _), true),
     catch((abolish(saved/1), fail), error(permission_error(modify, implicit, saved/1), _), true).
+
+% The outer qualifier belongs to the clause. An inner one is part of the rule head.
+check_heads :-
+    catch((asserta((error_store:42 :- true)), fail), error(type_error(callable, error_store:42), _), true),
+    Bad = user:error_store:42,
+    Goal = assertz(error_client:(Bad :- true)),
+    catch((call(Goal), fail), error(type_error(callable, Culprit), _), true), Culprit == Bad,
+    catch((assertz(error_store:(42 :- true)), fail), error(type_error(callable, 42), _), true),
+    catch((asserta(error_store:42), fail), error(type_error(callable, 42), _), true),
+    catch((retract((error_store:42 :- true)), fail), error(type_error(callable, 42), _), true),
+    catch((retract((error_store:_ :- true)), fail), error(instantiation_error, _), true).
 
 check_bodies :-
     Bad = user:(true, 4),

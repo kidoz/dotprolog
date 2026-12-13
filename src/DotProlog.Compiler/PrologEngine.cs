@@ -1638,18 +1638,17 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             _ => string.Empty,
         };
         if (
-            ModuleProcedureName.IsModuleQualified(compiledHeadName)
+            body is not null
+            && ModuleProcedureName.IsModuleQualified(compiledHeadName)
             && ModuleProcedureName.TryDecode(compiledHeadName, out var module, out var sourceName)
         )
         {
+            // Resolve recursion locally. DatabaseBuiltins publishes the definition only
+            // after the new clause has compiled and joined the dynamic procedure.
             var arity = head is CompoundTerm compound ? compound.Arity : 0;
             var indicator = new PredicateIndicator(sourceName, arity);
-            _modules.Define(module, indicator);
-            if (body is not null)
-            {
-                RequireLowerableDepth(machine, body);
-                body = new ModuleResolver(_modules, module, [indicator], Program).ResolveGoal(body);
-            }
+            RequireLowerableDepth(machine, body);
+            body = new ModuleResolver(_modules, module, [indicator], Program).ResolveGoal(body);
         }
 
         if (body is not null)

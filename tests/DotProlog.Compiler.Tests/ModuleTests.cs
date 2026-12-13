@@ -2172,6 +2172,36 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoDatabaseUpdatesLeaveTheNameFreeAfterCompilationFails(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(provider). :- export(p/1). :- end_module(provider).
+            :- module(client). :- end_module(client).
+            :- body(provider). p(original). :- end_body(provider).
+            :- body(client). :- end_body(client).
+            nest(0, true) :- !.
+            nest(N, (true -> Body)) :- M is N - 1, nest(M, Body).
+            """ + "\n",
+            "before.pl"
+        );
+        foreach (var assertion in new[] { "asserta", "assertz" })
+        {
+            var goal =
+                $"nest({TermReader.MaxNestingDepth + 1}, Body), "
+                + $"catch(({assertion}(client:(p(rejected) :- Body)), fail), error(resource_error(stack), _), true)";
+            Assert.True(engine.Query(goal).Prove());
+            Assert.False(engine.Query("current_predicate(client:p/1)").Prove());
+        }
+
+        engine.ConsultOrThrow(":- body(client). :- import(provider). :- end_body(client).\n", "after.pl");
+        Assert.True(engine.Query("findall(X,client:p(X),[original])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoDatabaseUpdatesCanImportAfterAbolishingALocalProcedure(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);

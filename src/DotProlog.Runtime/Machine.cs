@@ -2097,7 +2097,7 @@ public sealed class Machine : IDisposable
     /// Whether <paramref name="goal"/> needs the clause compiler's inline control lowering to give
     /// cuts reached through <c>call/1</c> their ISO meta-call scope.
     /// </summary>
-    internal bool IsControlGoal(Cell goal)
+    internal bool IsControlGoal(Cell goal, bool includeNegation = true)
     {
         if (goal.Tag != CellTag.Structure)
         {
@@ -2108,7 +2108,7 @@ public sealed class Machine : IDisposable
         var functor = _symbols.GetFunctor(functorId);
         var name = _symbols.AtomName(functor.NameAtom);
         return (functor.Arity == 2 && (name is "," or ";" or "->" || (name == "*->" && !_program.IsUserPredicate(functorId))))
-            || (functor.Arity == 1 && name == "\\+");
+            || (includeNegation && functor.Arity == 1 && name == "\\+");
     }
 
     /// <summary>Requests that the current run stop with <paramref name="exitCode"/>, as <c>halt/1</c> does.</summary>

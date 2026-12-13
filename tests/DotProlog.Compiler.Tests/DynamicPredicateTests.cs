@@ -75,6 +75,20 @@ public sealed class DynamicPredicateTests
         );
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void AssertedNegationRetainsItsArgumentUntilExecution(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        Assert.True(engine.Query(@"assertz((deny(G) :- \+ G)), clause(deny(V), B), B == (\+ V), var(V)").Prove());
+        Assert.True(engine.Query(@"deny(fail), \+ deny(true)").Prove());
+        Assert.True(engine.Query(@"retract((deny(X) :- Removed)), Removed == (\+ X), var(X)").Prove());
+        Assert.True(engine.Query(@"asserta((bad :- \+ 4))").Prove());
+        Assert.True(engine.Query("catch((bad, fail), error(type_error(callable, 4), _), true)").Prove());
+        Assert.True(engine.Query(@"retract((bad :- \+ 4))").Prove());
+    }
+
     [Fact]
     public void RetractMatchesTheIsoVariableGoalRepresentation()
     {

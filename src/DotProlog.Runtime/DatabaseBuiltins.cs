@@ -76,8 +76,6 @@ internal static class DatabaseBuiltins
 
         clause = QualifyClause(machine, context, clause, out var bodyContext, asserting: true);
 
-        // Compiling a qualified head records its definition in the module catalog.
-        // Reject protected names before a failed assertion can leave one behind.
         var target = FunctorOf(machine, clause);
         RequireModifiable(machine, target);
 
@@ -228,7 +226,9 @@ internal static class DatabaseBuiltins
             // ISO 13211-2 7.4.1: qualifying just the head selects where to store the
             // rule, whereas qualifying the whole clause also selects its body context.
             var originalHead = machine.Dereference(machine.HeapAt(clause.Index + 1));
-            var head = QualifyHead(machine, context, originalHead, "modify", out var definingModule);
+            // An assertion converts the given head. Retract first separates its
+            // module and then matches the unqualified head (Part 2, 7.4.3.1).
+            var head = QualifyHead(machine, context, originalHead, "modify", asserting, out var definingModule);
             // Keep plain Part 1 goals distinct from an explicit user: qualifier.
             // Part 2 applies if the operation, clause or head specifies a module.
             var qualified =
@@ -253,9 +253,16 @@ internal static class DatabaseBuiltins
     }
 
     private static Cell QualifyHead(Machine machine, string context, Cell head, string operation) =>
-        QualifyHead(machine, context, head, operation, out _);
+        QualifyHead(machine, context, head, operation, preserveQualification: operation == "access", out _);
 
-    private static Cell QualifyHead(Machine machine, string context, Cell head, string operation, out string definingModule)
+    private static Cell QualifyHead(
+        Machine machine,
+        string context,
+        Cell head,
+        string operation,
+        bool preserveQualification,
+        out string definingModule
+    )
     {
         var sourceHead = head;
         head = Unqualify(machine, head, ref context);
@@ -287,7 +294,7 @@ internal static class DatabaseBuiltins
         }
         else
         {
-            throw PrologErrors.Type(machine, "callable", operation == "access" ? sourceHead : head);
+            throw PrologErrors.Type(machine, "callable", preserveQualification ? sourceHead : head);
         }
 
         var indicator = new ModulePredicateIndicator(name, arity);
@@ -642,14 +649,14 @@ internal static class DatabaseBuiltins
 
     private static void ValidateClauseBody(Machine machine, Cell body)
     {
-        List<(Cell Goal, Cell Whole)> pending = [(body, body)];
+        var colon = machine.Symbols.InternFunctor(":", 2);
+        List<Cell> pending = [body];
         HashSet<int> visited = [];
         while (pending.Count > 0)
         {
             var index = pending.Count - 1;
-            (var goal, var whole) = pending[index];
+            var goal = machine.Dereference(pending[index]);
             pending.RemoveAt(index);
-            goal = machine.Dereference(goal);
             if (goal.Tag is CellTag.Reference or CellTag.Atom)
             {
                 continue;
@@ -657,15 +664,13 @@ internal static class DatabaseBuiltins
 
             if (goal.Tag != CellTag.Structure)
             {
-                throw PrologErrors.Type(machine, "callable", whole);
+                throw PrologErrors.Type(machine, "callable", body);
             }
 
-            var functor = machine.Symbols.GetFunctor(machine.HeapAt(goal.Index).Index);
-            var name = machine.Symbols.AtomName(functor.NameAtom);
-            var binary = functor.Arity == 2 && name is "," or ";" or "->" or "*->";
-            var unary = functor.Arity == 1 && name == "\\+";
-            var qualified = functor.Arity == 2 && name == ":";
-            if ((!binary && !unary && !qualified) || !visited.Add(goal.Index))
+            // Only binary controls distribute clause conversion over their
+            // operands. Negation receives its argument when the rule executes.
+            var qualified = machine.HeapAt(goal.Index).Index == colon;
+            if ((!qualified && !machine.IsControlGoal(goal, includeNegation: false)) || !visited.Add(goal.Index))
             {
                 continue;
             }
@@ -677,19 +682,13 @@ internal static class DatabaseBuiltins
                 var module = machine.Dereference(machine.HeapAt(goal.Index + 1));
                 if (module.Tag is not (CellTag.Reference or CellTag.Atom))
                 {
-                    throw PrologErrors.Type(machine, "callable", whole);
+                    throw PrologErrors.Type(machine, "callable", body);
                 }
-                pending.Add((machine.HeapAt(goal.Index + 2), whole));
             }
-            else if (binary)
+            pending.Add(machine.HeapAt(goal.Index + 2));
+            if (!qualified)
             {
-                pending.Add((machine.HeapAt(goal.Index + 2), whole));
-                pending.Add((machine.HeapAt(goal.Index + 1), whole));
-            }
-            else
-            {
-                var inner = machine.Dereference(machine.HeapAt(goal.Index + 1));
-                pending.Add((inner, inner));
+                pending.Add(machine.HeapAt(goal.Index + 1));
             }
         }
     }

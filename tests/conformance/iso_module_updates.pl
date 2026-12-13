@@ -28,7 +28,54 @@ check_client :-
     G = retractall(entry(_)),
     catch((call(G), fail), error(permission_error(modify, implicit, entry/1), _), true),
     catch((assertz(entry(extra)), fail), error(permission_error(modify, implicit, entry/1), _), true),
-    findall(X, entry(X), [original,second]).
+    findall(X, entry(X), [original,second]),
+    check_negation,
+    check_recursion,
+    check_redo.
+
+blocked(client).
+
+% Negation receives its argument when the rule runs. Inspection retains the source argument.
+check_negation :-
+    asserta((update_source:allowed(X) :- \+ blocked(X))),
+    clause(update_source:allowed(Y), B), B == update_client:(\+ blocked(Y)),
+    update_source:allowed(other), \+ update_source:allowed(client),
+    retract((update_source:allowed(Z) :- update_client:(\+ blocked(Z)))), var(Z),
+    assertz(update_source:(deny(G) :- \+ G)),
+    clause(update_source:deny(V), Body), Body == (\+ V), var(V),
+    update_source:deny(fail), \+ update_source:deny(true),
+    retract((update_source:deny(A) :- \+ A)), var(A),
+    Bad = (\+ 4),
+    assertz(update_source:(delayed :- (fail, Bad))),
+    \+ update_source:delayed,
+    Rule = (delayed :- Bad), call(asserta(update_source:Rule)),
+    catch((update_source:delayed, fail), error(type_error(callable, 4), _), true),
+    findall(R, retract((update_source:delayed :- R)), [Bad,(fail,Bad)]),
+    \+ retract((update_source:delayed :- Bad)).
+
+% A rule can refer to the new procedure before another clause has defined it.
+check_recursion :-
+    assertz(update_source:(chain(s(N)) :- chain(N))),
+    asserta(update_source:chain(z)),
+    update_source:chain(s(s(z))),
+    abolish(update_source:chain/1),
+    \+ current_predicate(update_source:chain/1).
+
+% Redo still returns a matching clause removed by a nested call. A new definition survives.
+check_redo :-
+    assertz(update_source:item(middle)),
+    asserta(update_source:item(first)),
+    assertz(update_source:item(middle)),
+    findall(X, (retract(update_source:item(X)),
+                (X == first ->
+                    (retract(update_source:item(middle)) -> true),
+                    abolish(update_source:item/1),
+                    assertz(update_source:item(replacement))
+                ; true)), [first,middle,middle]),
+    findall(Y, update_source:item(Y), [replacement]),
+    abolish(update_source:item/1),
+    abolish(update_source:item/1),
+    \+ current_predicate(update_source:item/1).
 :- end_body(update_client).
 
 :- import([update_bridge, update_source]).
