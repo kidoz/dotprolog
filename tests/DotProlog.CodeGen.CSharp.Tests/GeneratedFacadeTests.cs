@@ -142,6 +142,20 @@ public sealed class GeneratedFacadeTests
     [Theory]
     [InlineData(Runtime.PrologLanguageMode.Modern)]
     [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void GrammarPreparationPreservesMixedClauseOrder(Runtime.PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_grammar_preparation.pl"));
+        var source = EntryPointGenerator.GenerateTestHost("Generated.GrammarPreparation", [("grammar.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.GrammarPreparation.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        Assert.True(engine.Query("grammar_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
     public void IsoDatabaseUpdatesRequireTheDefiningModule(Runtime.PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_updates.pl"));

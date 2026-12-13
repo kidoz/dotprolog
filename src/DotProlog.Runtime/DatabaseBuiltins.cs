@@ -80,8 +80,7 @@ internal static class DatabaseBuiltins
         RequireModifiable(machine, target);
 
         var normalized = NormalizeClause(machine, clause, bodyContext);
-        // Keep the callable and inspectable forms in the same context. Facts and
-        // grammar rules still need their original shape for the runtime compiler.
+        // Keep the callable and inspectable forms in the same context.
         if (bodyContext is not null)
         {
             clause = normalized;
@@ -100,7 +99,7 @@ internal static class DatabaseBuiltins
                 machine.Program.ReuseDynamicCode && compiler is IReclaimableClauseCompiler ownedCompiler
                     ? ownedCompiler.CompileDynamicClause(machine, clause, out functorId, out storage)
                     : compiler.CompileClause(machine, clause, out functorId);
-            // A grammar rule expands to a different predicate.
+            // A host compiler can return a different target.
             if (functorId != target)
             {
                 RequireModifiable(machine, functorId);
@@ -220,6 +219,17 @@ internal static class DatabaseBuiltins
         var context = caller ?? "user";
         bodyContext = null;
         var clause = Unqualify(machine, source, ref context);
+        var qualifiedClause = source != clause;
+        if (
+            asserting
+            && clause.Tag == CellTag.Structure
+            && machine.HeapAt(clause.Index).Index == machine.Symbols.InternFunctor("-->", 2)
+            && machine.Program.RuntimeCompiler is IGrammarRuleExpander expander
+        )
+        {
+            clause = expander.ExpandGrammarRule(machine, clause);
+        }
+
         var rule = machine.Symbols.InternFunctor(":-", 2);
         if (clause.Tag == CellTag.Structure && machine.HeapAt(clause.Index).Index == rule)
         {
@@ -233,7 +243,7 @@ internal static class DatabaseBuiltins
             // Part 2 applies if the operation, clause or head specifies a module.
             var qualified =
                 caller is not null
-                || source != clause
+                || qualifiedClause
                 || (
                     originalHead.Tag == CellTag.Structure
                     && machine.HeapAt(originalHead.Index).Index == machine.Symbols.InternFunctor(":", 2)

@@ -62,6 +62,9 @@ internal static class CompiledConformanceSourceGenerator
         var reexportSource = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_reexports.pl")
         );
+        var grammarPreparationSource = File.ReadAllText(
+            Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_grammar_preparation.pl")
+        );
         var updatesSource = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_updates.pl")
         );
@@ -232,6 +235,12 @@ internal static class CompiledConformanceSourceGenerator
                         || !engine.Query("reexport_client:verify").Prove())
                     {
                         return 13;
+                    }
+
+                    if (!engine.ConsultText({{Literal(grammarPreparationSource)}}, "iso_grammar_preparation.pl").Success
+                        || !engine.Query("grammar_client:verify").Prove())
+                    {
+                        return 24;
                     }
 
                     if (!engine.ConsultText({{Literal(updatesSource)}}, "iso_module_updates.pl").Success

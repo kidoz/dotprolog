@@ -12,7 +12,7 @@ namespace DotProlog.Compiler;
 /// never emits CLR IL, so it stays valid inside a NativeAOT process. The build-time path that turns
 /// Prolog into generated C# is a separate component.
 /// </remarks>
-public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler, IDisposable
+public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler, IGrammarRuleExpander, IDisposable
 {
     private const int ControlGoalCacheLimit = 1024;
     internal const int MaxSourceChainDepth = 64;
@@ -1566,6 +1566,34 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         out DynamicCodeBlock storage
     ) => CompileClause(machine, clause, out functorId, true, out storage);
 
+    Cell IGrammarRuleExpander.ExpandGrammarRule(Machine machine, Cell rule)
+    {
+        var grammar = (CompoundTerm)TermReifier.ToSyntax(machine, rule);
+        ExpandGrammarRule(machine, rule, grammar, out var head, out var body);
+        // Reject controls before the database could interpret an expanded :/2
+        // as a qualification and its two list arguments as a module and head.
+        if (head is CompoundTerm expanded && IsoLanguageProfile.IsControlConstruct(expanded.Name, expanded.Arity))
+        {
+            var target = machine.Symbols.InternFunctor(expanded.Name, expanded.Arity);
+            throw PrologErrors.Permission(machine, "modify", "static_procedure", target);
+        }
+
+        Dictionary<string, Cell> variables = [];
+        return machine.CreateStructure(
+            machine.Symbols.InternFunctor(":-", 2),
+            [TermReifier.ToHeap(machine, head, variables), TermReifier.ToHeap(machine, body, variables)]
+        );
+    }
+
+    private void ExpandGrammarRule(Machine machine, Cell whole, CompoundTerm grammar, out SyntaxTerm head, out SyntaxTerm body)
+    {
+        RequireLowerableDepth(machine, grammar.Arguments[1]);
+        if (!DcgTranslator.TryTranslate(grammar, [], null, Program.LanguageMode, out head, out body))
+        {
+            throw PrologErrors.Type(machine, "callable", whole);
+        }
+    }
+
     private int CompileClause(Machine machine, Cell clause, out int functorId, bool reclaimableCode, out DynamicCodeBlock storage)
     {
         storage = default;
@@ -1612,18 +1640,10 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         SyntaxTerm? body = null;
         List<Diagnostic> diagnostics = [];
 
-        // A grammar rule asserted at run time is translated exactly as one read from a file, so
-        // assertz((greeting --> [hello])) defines greeting//0 rather than a clause of -->/2.
+        // A host can also pass a grammar rule directly to CompileClause.
         if (term is CompoundTerm { Name: "-->", Arity: 2 } grammarRule)
         {
-            RequireLowerableDepth(machine, grammarRule.Arguments[1]);
-
-            if (!DcgTranslator.TryTranslate(grammarRule, diagnostics, null, Program.LanguageMode, out head, out var translated))
-            {
-                throw PrologErrors.Type(machine, "callable", whole);
-            }
-
-            body = translated;
+            ExpandGrammarRule(machine, whole, grammarRule, out head, out body);
         }
         else if (term is CompoundTerm { Name: ":-", Arity: 2 } rule)
         {

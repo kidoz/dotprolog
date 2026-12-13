@@ -81,6 +81,12 @@ internal sealed class DcgTranslator
             return false;
         }
 
+        if (IsGrammarControl(left))
+        {
+            Report(left, "A grammar rule head may not be a grammar control construct.");
+            return false;
+        }
+
         var start = NewVariable(rule.Span);
         var end = NewVariable(rule.Span);
 
@@ -107,6 +113,16 @@ internal sealed class DcgTranslator
         body = Conjunction(inner, pushed, rule.Span);
         return true;
     }
+
+    private bool IsGrammarControl(SyntaxTerm head) =>
+        head switch
+        {
+            AtomTerm { Name: "[]" or "!" } => true,
+            CompoundTerm { Name: "," or ";" or "|" or "->" or ".", Arity: 2 } => true,
+            CompoundTerm { Name: "*->" or ":", Arity: 2 } => !_strictIso,
+            CompoundTerm { Name: "\\+" or "{}" or "call" or "phrase", Arity: 1 } => true,
+            _ => false,
+        };
 
     private bool TryTranslateSemicontext(SyntaxTerm semicontext, SyntaxTerm start, SyntaxTerm end, out SyntaxTerm goal)
     {

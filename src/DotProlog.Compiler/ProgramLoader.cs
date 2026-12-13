@@ -148,7 +148,7 @@ public sealed class ProgramLoader
         {
             _modules.UserTextPrepared = true;
         }
-        DeclareMultifilePredicates(unit, diagnostics, fileName);
+        DeclareMultifilePredicates(unit);
 
         var resolver = new ModuleResolver(
             _modules,
@@ -173,7 +173,7 @@ public sealed class ProgramLoader
                 _program.Symbols.InternFunctor(ModuleTable.QualifiedName(unit.Module, indicator.Name), indicator.Arity)
             ),
         ];
-        var dynamicPredicates = DeclareDynamicPredicates(unit, resolver, diagnostics, fileName);
+        var dynamicPredicates = DeclareDynamicPredicates(unit, diagnostics, fileName);
         var accumulated = textClauses ?? [];
         Dictionary<int, List<(SyntaxTerm Head, SyntaxTerm? Body)>> pending = [];
         // ISO module bodies keep source goals for clause/2 and retract/1. Other load units
@@ -401,27 +401,19 @@ public sealed class ProgramLoader
 
         void DefineDeclaredEmptyPredicates()
         {
-            foreach (var declarations in unit.Multifile.Concat(unit.Discontiguous))
+            foreach (var indicator in unit.Multifile.Concat(unit.Discontiguous))
             {
-                foreach (var item in Indicators(declarations))
+                var functorId = _program.Symbols.InternFunctor(
+                    ModuleTable.QualifiedName(unit.Module, indicator.Name),
+                    indicator.Arity
+                );
+                if (
+                    !accumulated.ContainsKey(functorId)
+                    && !dynamicPredicates.Contains(functorId)
+                    && !_program.IsDefined(functorId)
+                )
                 {
-                    if (!TryIndicator(item, out var indicator))
-                    {
-                        continue;
-                    }
-
-                    var functorId = _program.Symbols.InternFunctor(
-                        ModuleTable.QualifiedName(unit.Module, indicator.Name),
-                        indicator.Arity
-                    );
-                    if (
-                        !accumulated.ContainsKey(functorId)
-                        && !dynamicPredicates.Contains(functorId)
-                        && !_program.IsDefined(functorId)
-                    )
-                    {
-                        EmitPredicate(functorId, [], diagnostics, fileName, unitDefinitions);
-                    }
+                    EmitPredicate(functorId, [], diagnostics, fileName, unitDefinitions);
                 }
             }
         }
@@ -844,45 +836,25 @@ public sealed class ProgramLoader
                     return false;
                 }
 
-                List<PredicateIndicator> declared = [];
-                foreach (var item in Indicators(declaration.Arguments[0]))
+                if (!TryReadDeclaration(declaration, diagnostics, fileName, out var declared, isoBody: true))
                 {
-                    if (TryIndicator(item, out var indicator))
-                    {
-                        if (IsPredefinedProcedure(indicator))
-                        {
-                            ReportInvalidIsoModuleText(
-                                diagnostics,
-                                $"A module cannot declare the predefined procedure {indicator}.",
-                                item,
-                                fileName
-                            );
-                            return true;
-                        }
-                        declared.Add(indicator);
-                    }
+                    return true;
                 }
-                foreach (var indicator in declared)
+                foreach (var (indicator, _) in declared)
                 {
                     Predeclare(indicator);
                 }
                 return false;
             }
 
-            var head = clause;
-            var extra = 0;
-            if (clause is CompoundTerm { Name: ":-", Arity: 2 } rule)
+            // A grammar rule defines its expanded predicate only after successful
+            // translation in Collect. Earlier bodies use the normal late lookup.
+            if (clause is CompoundTerm { Name: "-->", Arity: 2 })
             {
-                head = rule.Arguments[0];
-            }
-            else if (clause is CompoundTerm { Name: "-->", Arity: 2 } grammar)
-            {
-                head = grammar.Arguments[0] is CompoundTerm { Name: ",", Arity: 2 } semicontext
-                    ? semicontext.Arguments[0]
-                    : grammar.Arguments[0];
-                extra = 2;
+                return false;
             }
 
+            var head = clause is CompoundTerm { Name: ":-", Arity: 2 } rule ? rule.Arguments[0] : clause;
             if (head is CompoundTerm { Name: ":", Arity: 2 })
             {
                 ReportInvalidIsoModuleText(diagnostics, "A module clause head must be unqualified.", head, fileName);
@@ -895,10 +867,9 @@ public sealed class ProgramLoader
             }
 
             var predicate = head is CompoundTerm compound
-                ? new PredicateIndicator(compound.Name, compound.Arity + extra)
-                : new PredicateIndicator(((AtomTerm)head).Name, extra);
-            // Grammar translation performs its own predefined-head check.
-            if (extra == 0 && IsPredefinedProcedure(predicate))
+                ? new PredicateIndicator(compound.Name, compound.Arity)
+                : new PredicateIndicator(((AtomTerm)head).Name, 0);
+            if (IsPredefinedProcedure(predicate))
             {
                 ReportInvalidIsoModuleText(diagnostics, "A module clause cannot define a predefined procedure.", head, fileName);
                 return true;
@@ -1402,31 +1373,26 @@ public sealed class ProgramLoader
                         DeclareMeta(unit.Module, meta.Arguments[0], diagnostics, fileName);
                         continue;
 
-                    case CompoundTerm { Name: "multifile", Arity: 1 } multifile:
-                        unit.Multifile.Add(multifile.Arguments[0]);
-                        AddDeclaredPredicates(multifile.Arguments[0]);
-                        continue;
-
-                    case CompoundTerm { Name: "discontiguous", Arity: 1 } discontiguous:
-                        ValidateDeclaration(
-                            discontiguous.Arguments[0],
-                            CompilerDiagnosticIds.InvalidDiscontiguousDeclaration,
-                            "discontiguous",
-                            diagnostics,
-                            fileName
-                        );
-                        unit.Discontiguous.Add(discontiguous.Arguments[0]);
-                        AddDeclaredPredicates(discontiguous.Arguments[0]);
-                        continue;
-
-                    // A dynamic declaration changes how later clauses are stored, so it is collected
-                    // here and acted on once the module is known.
-                    case CompoundTerm { Name: "dynamic", Arity: 1 } dynamic:
-                        unit.Dynamic.Add(dynamic.Arguments[0]);
-
-                        // A dynamic predicate belongs to the module whether or not the file holds a
-                        // clause of it, so a call to it resolves the same way as one with clauses.
-                        AddDeclaredPredicates(dynamic.Arguments[0]);
+                    case CompoundTerm { Name: "dynamic" or "multifile" or "discontiguous", Arity: 1 } property:
+                        if (TryReadDeclaration(property, diagnostics, fileName, out var declared))
+                        {
+                            foreach (var (indicator, item) in declared)
+                            {
+                                AddDefinition(indicator, item);
+                                switch (property.Name)
+                                {
+                                    case "dynamic":
+                                        unit.Dynamic.Add((indicator, item));
+                                        break;
+                                    case "multifile":
+                                        unit.Multifile.Add(indicator);
+                                        break;
+                                    default:
+                                        unit.Discontiguous.Add(indicator);
+                                        break;
+                                }
+                            }
+                        }
                         continue;
 
                     default:
@@ -1452,24 +1418,6 @@ public sealed class ProgramLoader
             if (clause is CompoundTerm { Name: "-->", Arity: 2 } grammarRule)
             {
                 if (
-                    GrammarHeadIsReserved(
-                        grammarRule.Arguments[0],
-                        _program.LanguageMode == PrologLanguageMode.StrictIso,
-                        out var culprit
-                    )
-                )
-                {
-                    Report(
-                        diagnostics,
-                        CompilerDiagnosticIds.InvalidGrammarRule,
-                        "A grammar rule head may not be a grammar control construct.",
-                        culprit.Span,
-                        fileName
-                    );
-                    continue;
-                }
-
-                if (
                     !DcgTranslator.TryTranslate(
                         grammarRule,
                         diagnostics,
@@ -1483,7 +1431,19 @@ public sealed class ProgramLoader
                     continue;
                 }
 
-                if (GrammarHeadCollidesWithPredefinedProcedure(head))
+                if (head is CompoundTerm { Arity: >= Machine.ArgumentRegisterCount } oversized)
+                {
+                    Report(
+                        diagnostics,
+                        CompilerDiagnosticIds.ArityTooLarge,
+                        $"Arity {oversized.Arity} exceeds the maximum of {Machine.ArgumentRegisterCount - 1}.",
+                        head.Span,
+                        fileName
+                    );
+                    continue;
+                }
+
+                if (head is CompoundTerm expanded && IsPredefinedProcedure(new(expanded.Name, expanded.Arity)))
                 {
                     Report(
                         diagnostics,
@@ -1539,17 +1499,6 @@ public sealed class ProgramLoader
         }
         return true;
 
-        void AddDeclaredPredicates(SyntaxTerm declarations)
-        {
-            foreach (var item in Indicators(declarations))
-            {
-                if (TryIndicator(item, out var predicate))
-                {
-                    AddDefinition(predicate, item);
-                }
-            }
-        }
-
         // A later plain source also belongs to user. Check its definitions before
         // emitting any clauses or replacing the existing import in the catalog.
         void AddDefinition(PredicateIndicator predicate, SyntaxTerm location)
@@ -1569,50 +1518,6 @@ public sealed class ProgramLoader
                 conflict = true;
             }
         }
-    }
-
-    private bool GrammarHeadCollidesWithPredefinedProcedure(SyntaxTerm head)
-    {
-        string name;
-        int arity;
-        switch (head)
-        {
-            case AtomTerm atom:
-                name = atom.Name;
-                arity = 0;
-                break;
-
-            case CompoundTerm compound:
-                name = compound.Name;
-                arity = compound.Arity;
-                break;
-
-            default:
-                return false;
-        }
-
-        var functor = _program.Symbols.InternFunctor(name, arity);
-        return !_program.IsStrictIsoExtension(functor)
-            && (
-                _program.Builtins.TryGetId(functor, out _) || (_program.IsDefined(functor) && !_program.IsUserPredicate(functor))
-            );
-    }
-
-    private static bool GrammarHeadIsReserved(SyntaxTerm head, bool strictIso, out SyntaxTerm culprit)
-    {
-        culprit = head;
-        var nonTerminal = head is CompoundTerm { Name: ",", Arity: 2 } semicontext ? semicontext.Arguments[0] : head;
-        culprit = nonTerminal;
-
-        return nonTerminal switch
-        {
-            AtomTerm { Name: "[]" or "!" } => true,
-            CompoundTerm { Name: "," or ";" or "|" or "->", Arity: 2 } => true,
-            CompoundTerm { Name: "*->", Arity: 2 } => !strictIso,
-            CompoundTerm { Name: "\\+" or "{}" or "call" or "phrase", Arity: 1 } => true,
-            CompoundTerm { Name: ".", Arity: 2 } => true,
-            _ => false,
-        };
     }
 
     /// <summary>Loads an <c>ensure_loaded/1</c> declaration once, relative to its source unit.</summary>
@@ -1673,29 +1578,55 @@ public sealed class ProgramLoader
         }
     }
 
-    private static void ValidateDeclaration(
-        SyntaxTerm declarations,
-        string diagnosticId,
-        string declarationName,
+    // Check the entire selection before publishing even its first indicator.
+    private bool TryReadDeclaration(
+        CompoundTerm declaration,
         List<Diagnostic> diagnostics,
-        string? fileName
+        string? fileName,
+        out List<(PredicateIndicator Indicator, SyntaxTerm Item)> declared,
+        bool isoBody = false
     )
     {
-        foreach (var item in Indicators(declarations))
+        declared = [];
+        var before = diagnostics.Count;
+        var id = declaration.Name switch
         {
-            if (TryIndicator(item, out _))
-            {
-                continue;
-            }
+            "dynamic" => CompilerDiagnosticIds.InvalidDynamicDeclaration,
+            "multifile" => CompilerDiagnosticIds.InvalidMultifileDeclaration,
+            _ => CompilerDiagnosticIds.InvalidDiscontiguousDeclaration,
+        };
 
-            Report(
-                diagnostics,
-                diagnosticId,
-                $"{declarationName}/1 expected a predicate indicator of the form Name/Arity or Name//Arity.",
-                item.Span,
-                fileName
-            );
+        void BadTail(SyntaxTerm tail) =>
+            Report(diagnostics, id, $"{declaration.Name}/1 expects a proper list.", tail.Span, fileName);
+
+        foreach (var item in Indicators(declaration.Arguments[0], BadTail))
+        {
+            if (!TryIndicator(item, out var indicator))
+            {
+                Report(
+                    diagnostics,
+                    id,
+                    $"{declaration.Name}/1 expected a predicate indicator of the form Name/Arity or Name//Arity.",
+                    item.Span,
+                    fileName
+                );
+            }
+            else if ((isoBody || item is CompoundTerm { Name: "//" }) && IsPredefinedProcedure(indicator))
+            {
+                Report(
+                    diagnostics,
+                    isoBody ? CompilerDiagnosticIds.InvalidIsoModuleText : id,
+                    $"A declaration cannot target the predefined procedure {indicator}.",
+                    item.Span,
+                    fileName
+                );
+            }
+            else
+            {
+                declared.Add((indicator, item));
+            }
         }
+        return diagnostics.Count == before;
     }
 
     private void DeclareModule(CompoundTerm declaration, LoadUnit unit, List<Diagnostic> diagnostics, string? fileName)
@@ -1951,50 +1882,12 @@ public sealed class ProgramLoader
         }
     }
 
-    /// <summary>Acts on the unit's dynamic declarations, now that the module is known.</summary>
-    private HashSet<int> DeclareDynamicPredicates(
-        LoadUnit unit,
-        ModuleResolver resolver,
-        List<Diagnostic> diagnostics,
-        string? fileName
-    )
+    private void DeclareMultifilePredicates(LoadUnit unit)
     {
-        HashSet<int> declared = [];
-
-        foreach (var indicators in unit.Dynamic)
+        foreach (var indicator in unit.Multifile)
         {
-            DeclareDynamic(indicators, declared, diagnostics, fileName, unit.Module);
-        }
-
-        _ = resolver;
-        return declared;
-    }
-
-    /// <summary>Validates and persists the unit's static multifile declarations.</summary>
-    private void DeclareMultifilePredicates(LoadUnit unit, List<Diagnostic> diagnostics, string? fileName)
-    {
-        foreach (var declarations in unit.Multifile)
-        {
-            foreach (var item in Indicators(declarations))
-            {
-                if (!TryIndicator(item, out var indicator))
-                {
-                    Report(
-                        diagnostics,
-                        CompilerDiagnosticIds.InvalidMultifileDeclaration,
-                        "multifile/1 expected a predicate indicator of the form Name/Arity or Name//Arity.",
-                        item.Span,
-                        fileName
-                    );
-                    continue;
-                }
-
-                var functor = _program.Symbols.InternFunctor(
-                    ModuleTable.QualifiedName(unit.Module, indicator.Name),
-                    indicator.Arity
-                );
-                _modules.DeclareMultifile(unit.Module, indicator, _program.EntryPointOf(functor));
-            }
+            var functor = _program.Symbols.InternFunctor(ModuleTable.QualifiedName(unit.Module, indicator.Name), indicator.Arity);
+            _modules.DeclareMultifile(unit.Module, indicator, _program.EntryPointOf(functor));
         }
     }
 
@@ -2003,7 +1896,7 @@ public sealed class ProgramLoader
     /// The spine is followed by a work stack rather than by nested enumerators, because a
     /// declaration may name any number of predicates.
     /// </remarks>
-    private static IEnumerable<SyntaxTerm> Indicators(SyntaxTerm term)
+    private static IEnumerable<SyntaxTerm> Indicators(SyntaxTerm term, Action<SyntaxTerm>? badTail = null)
     {
         Stack<SyntaxTerm> pending = new();
         pending.Push(term);
@@ -2020,7 +1913,15 @@ public sealed class ProgramLoader
 
                 case CompoundTerm { Name: ".", Arity: 2 } cons:
                     yield return cons.Arguments[0];
-                    pending.Push(cons.Arguments[1]);
+                    var tail = cons.Arguments[1];
+                    if (badTail is not null && tail is not AtomTerm { Name: "[]" } and not CompoundTerm { Name: ".", Arity: 2 })
+                    {
+                        badTail(tail);
+                    }
+                    else
+                    {
+                        pending.Push(tail);
+                    }
                     break;
 
                 case AtomTerm { Name: "[]" }:
@@ -2068,11 +1969,11 @@ public sealed class ProgramLoader
 
         internal HashSet<PredicateIndicator> Defines { get; } = [];
 
-        internal List<SyntaxTerm> Dynamic { get; } = [];
+        internal List<(PredicateIndicator Indicator, SyntaxTerm Item)> Dynamic { get; } = [];
 
-        internal List<SyntaxTerm> Multifile { get; } = [];
+        internal List<PredicateIndicator> Multifile { get; } = [];
 
-        internal List<SyntaxTerm> Discontiguous { get; } = [];
+        internal List<PredicateIndicator> Discontiguous { get; } = [];
 
         internal List<LoadItem> Items { get; } = [];
     }
@@ -2136,29 +2037,11 @@ public sealed class ProgramLoader
         return value.Name is "codes" or "chars" or "atom" || (allowString && value.Name == "string");
     }
 
-    /// <summary>Handles <c>:- dynamic Name/Arity</c>, a comma sequence of them, or a list of them.</summary>
-    private void DeclareDynamic(
-        SyntaxTerm indicators,
-        HashSet<int> declared,
-        List<Diagnostic> diagnostics,
-        string? fileName,
-        string module
-    )
+    private HashSet<int> DeclareDynamicPredicates(LoadUnit unit, List<Diagnostic> diagnostics, string? fileName)
     {
-        foreach (var term in Indicators(indicators))
+        HashSet<int> declared = [];
+        foreach (var (indicator, term) in unit.Dynamic)
         {
-            if (!TryIndicator(term, out var indicator))
-            {
-                Report(
-                    diagnostics,
-                    CompilerDiagnosticIds.InvalidDynamicDeclaration,
-                    "Expected a predicate indicator of the form Name/Arity or Name//Arity.",
-                    term.Span,
-                    fileName
-                );
-                continue;
-            }
-
             if (
                 _userPredicates
                 && !_allowReservedSourceNames
@@ -2188,7 +2071,10 @@ public sealed class ProgramLoader
                 continue;
             }
 
-            var functorId = _program.Symbols.InternFunctor(ModuleTable.QualifiedName(module, indicator.Name), indicator.Arity);
+            var functorId = _program.Symbols.InternFunctor(
+                ModuleTable.QualifiedName(unit.Module, indicator.Name),
+                indicator.Arity
+            );
 
             // assertz/1 reports the same condition with a catchable permission error; a load
             // reports it as a diagnostic, like every other rejected declaration.
@@ -2208,10 +2094,11 @@ public sealed class ProgramLoader
                 continue;
             }
 
-            _modules.DeclareDynamic(module, indicator);
+            _modules.DeclareDynamic(unit.Module, indicator);
             _program.DeclareDynamic(functorId, _userPredicates);
             declared.Add(functorId);
         }
+        return declared;
     }
 
     /// <summary>Compiles each clause of a dynamic predicate separately and adds it to the database.</summary>

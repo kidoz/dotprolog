@@ -51,6 +51,132 @@ public sealed class GrammarTests
 
     private static string Run(string goal) => PrologTestHost.Run($"{Grammar}:- initialization(({goal})).\n");
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void GrammarPreparationPreservesMixedClauseOrder(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_grammar_preparation.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "grammar.pl");
+        Assert.True(engine.Query("grammar_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void GrammarPreparationRejectsInvalidDeclarationsAsAWhole(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(":- module(words). :- end_module(words).\n", "interface.pl");
+        foreach (
+            var (directive, id) in new[]
+            {
+                ("dynamic", CompilerDiagnosticIds.InvalidDynamicDeclaration),
+                ("multifile", CompilerDiagnosticIds.InvalidMultifileDeclaration),
+                ("discontiguous", CompilerDiagnosticIds.InvalidDiscontiguousDeclaration),
+            }
+        )
+        {
+            foreach (var list in new[] { "[a//0|b//1]", "[a//0, b//(-1)]", "[a//0, b//254]", "(a//0, b//0.5)" })
+            {
+                var declaration = $":- {directive}({list}).";
+                foreach (var text in new[] { declaration, $":- body(words). {declaration} :- end_body(words)." })
+                {
+                    var error = Assert.Single(engine.ConsultText(text + "\n", "bad.pl").Diagnostics);
+                    Assert.Equal(id, error.Id);
+                    Assert.Equal(text.IndexOf("b//", StringComparison.Ordinal), error.Span.Start);
+                    Assert.False(engine.Query("current_predicate(a/2)").Prove());
+                    Assert.False(engine.Query("current_predicate(b/3)").Prove());
+                    Assert.True(engine.Program.Modules.TryGet("words", out var words));
+                    Assert.Empty(words!.Predicates);
+                }
+            }
+            var protectedList = $":- {directive}([a//0, phrase//0]).\n";
+            Assert.Equal(id, Assert.Single(engine.ConsultText(protectedList).Diagnostics).Id);
+            Assert.False(engine.Query("current_predicate(a/2)").Prove());
+        }
+
+        engine.ConsultOrThrow(":- dynamic([upper//253, lower//0]).\n", "limits.pl");
+        Assert.True(engine.Query("current_predicate(upper/255), current_predicate(lower/2)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void GrammarPreparationRejectsControlsBeforePublishingNames(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(":- module(words). :- end_module(words).\n", "interface.pl");
+        foreach (var head in new[] { "(',')", "(';')", "('->')", "!", "call(_)", "phrase(_)", "('=')" })
+        {
+            foreach (var text in new[] { $"{head} --> [].", $":- body(words). {head} --> []. :- end_body(words)." })
+            {
+                var error = Assert.Single(engine.ConsultText(text + "\n", "reserved.pl").Diagnostics);
+                Assert.Equal(CompilerDiagnosticIds.InvalidGrammarRule, error.Id);
+                Assert.True(engine.Program.Modules.TryGet("words", out var words));
+                Assert.Empty(words!.Predicates);
+            }
+        }
+        var arguments = string.Join(",", Enumerable.Repeat("_", Machine.ArgumentRegisterCount - 2));
+        var oversized = engine.ConsultText($":- body(words). huge({arguments}) --> []. :- end_body(words).\n");
+        Assert.Equal(CompilerDiagnosticIds.ArityTooLarge, Assert.Single(oversized.Diagnostics).Id);
+        Assert.True(engine.Program.Modules.TryGet("words", out var module));
+        Assert.Empty(module!.Predicates);
+
+        var invalid = engine.ConsultText(":- body(words). invalid --> 42. :- end_body(words).\n");
+        Assert.Equal(CompilerDiagnosticIds.InvalidGrammarRule, Assert.Single(invalid.Diagnostics).Id);
+        engine.ConsultOrThrow(
+            ":- module(other). :- export(invalid//0). :- end_module(other).\n"
+                + ":- body(other). invalid --> []. :- end_body(other).\n"
+                + ":- body(words). :- import(other). :- end_body(words).\n",
+            "after.pl"
+        );
+        Assert.True(engine.Query("words:phrase(invalid, [])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void GrammarPreparationUsesTheSelectedControlSet(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        const string rules = "':'(a,b) --> [x].\n'*->'(a,b) --> [y].\n";
+        if (mode == PrologLanguageMode.Modern)
+        {
+            var errors = engine.ConsultText(rules).Diagnostics;
+            Assert.Equal(2, errors.Count);
+            Assert.All(errors, error => Assert.Equal(CompilerDiagnosticIds.InvalidGrammarRule, error.Id));
+            return;
+        }
+
+        engine.ConsultOrThrow(
+            ":- module(words). :- end_module(words).\n:- body(words).\n" + rules + ":- end_body(words).\n",
+            "controls.pl"
+        );
+        Assert.True(engine.Query("words:phrase(':'(a,b),[x]), words:phrase('*->'(a,b),[y])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void GrammarPreparationStoresTheExpandedAssertion(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        Assert.True(engine.Query("assertz((late(X) --> [X])), phrase(late(a), [a])").Prove());
+        Assert.True(engine.Query("clause(late(Y,S,T), B), B == (S = [Y|T])").Prove());
+        Assert.True(engine.Query("retract((late(Y,S,T) :- S = [Y|T])), \\+ phrase(late(a),[a])").Prove());
+        Assert.True(engine.Query("G = (! --> []), catch((asserta(G), fail), error(type_error(callable, G), _), true)").Prove());
+        Assert.False(engine.Query("current_predicate(!/2)").Prove());
+        Assert.True(
+            engine
+                .Query(
+                    "catch((assertz(((':') --> [])), fail), error(permission_error(modify, static_procedure, (:)/2), _), true)"
+                )
+                .Prove()
+        );
+    }
+
     [Fact]
     public void GrammarAlternativeOperatorUsesThePartThreePriority() =>
         Assert.Equal("yes", Run("( current_op(1105, xfy, '|') -> write(yes) ; write(no) )"));
