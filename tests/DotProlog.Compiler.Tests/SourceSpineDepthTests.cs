@@ -70,6 +70,23 @@ public sealed class SourceSpineDepthTests
         AssertSucceedsOnSmallStack(source, "done");
     }
 
+    [Fact]
+    public void IsoModuleConversionHandlesLongQualifiedConjunctions()
+    {
+        var body = string.Concat(Enumerable.Repeat("true, ", 5000)) + "G, !";
+        var source = $"""
+            :- module(chain). :- end_module(chain).
+            :- body(chain).
+            pick(a). pick(b).
+            run(M, G) :- M:({body}).
+            run(_, _).
+            :- end_body(chain).
+            :- initialization((findall(X, chain:run(chain, pick(X)), L), write(L))).
+            """;
+
+        AssertSucceedsOnSmallStack(source + "\n", "[a]");
+    }
+
     [Theory]
     [InlineData(600)]
     [InlineData(20_000)]

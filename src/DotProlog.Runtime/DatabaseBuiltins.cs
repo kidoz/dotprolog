@@ -18,7 +18,7 @@ internal static class DatabaseBuiltins
         // Nondeterministic: on redo, both resume the clause list where they left off. The generation
         // is snapshotted on the first call and carried through every redo, so the whole enumeration
         // sees exactly the clauses that existed when it started — the logical update view.
-        registry.RegisterNondeterministic("retract", 1, static machine => Retract(machine, "user", 0), RetryRetract);
+        registry.RegisterNondeterministic("retract", 1, static machine => Retract(machine, null, 0), RetryRetract);
         registry.RegisterNondeterministic("clause", 2, static machine => Clause(machine, "user", 0), RetryClause);
         registry.RegisterNondeterministic(
             "current_predicate",
@@ -62,19 +62,19 @@ internal static class DatabaseBuiltins
         );
     }
 
-    private static bool Assert(Machine machine, bool atEnd) => Assert(machine, atEnd, "user", machine.Argument(0));
+    private static bool Assert(Machine machine, bool atEnd) => Assert(machine, atEnd, null, machine.Argument(0));
 
     private static bool ContextualAssert(Machine machine, bool atEnd) =>
         Assert(machine, atEnd, Context(machine, 0), machine.Argument(1));
 
-    private static bool Assert(Machine machine, bool atEnd, string context, Cell clause)
+    private static bool Assert(Machine machine, bool atEnd, string? context, Cell clause)
     {
         if (clause.Tag == CellTag.Reference)
         {
             throw PrologErrors.Instantiation(machine);
         }
 
-        clause = QualifyClause(machine, context, clause, out var bodyContext, validateBody: true);
+        clause = QualifyClause(machine, context, clause, out var bodyContext, asserting: true);
 
         // Compiling a qualified head records its definition in the module catalog.
         // Reject protected names before a failed assertion can leave one behind.
@@ -213,12 +213,13 @@ internal static class DatabaseBuiltins
 
     private static Cell QualifyClause(
         Machine machine,
-        string context,
+        string? caller,
         Cell source,
-        out (string Caller, string Defining)? bodyContext,
-        bool validateBody
+        out (string? Caller, string Defining)? bodyContext,
+        bool asserting
     )
     {
+        var context = caller ?? "user";
         bodyContext = null;
         var clause = Unqualify(machine, source, ref context);
         var rule = machine.Symbols.InternFunctor(":-", 2);
@@ -228,19 +229,19 @@ internal static class DatabaseBuiltins
             // rule, whereas qualifying the whole clause also selects its body context.
             var originalHead = machine.Dereference(machine.HeapAt(clause.Index + 1));
             var head = QualifyHead(machine, context, originalHead, "modify", out var definingModule);
-            bodyContext = (context, definingModule);
-
-            var body = machine.HeapAt(clause.Index + 2);
-            // Part 1 retract/1 matches a pattern. Part 2 section 7.4.3 also checks
-            // convertibility when the operation, clause or head is qualified.
-            if (
-                validateBody
-                || !source.Equals(clause)
+            // Keep plain Part 1 goals distinct from an explicit user: qualifier.
+            // Part 2 applies if the operation, clause or head specifies a module.
+            var qualified =
+                caller is not null
+                || source != clause
                 || (
                     originalHead.Tag == CellTag.Structure
                     && machine.HeapAt(originalHead.Index).Index == machine.Symbols.InternFunctor(":", 2)
-                )
-            )
+                );
+            bodyContext = (qualified ? context : null, definingModule);
+
+            var body = machine.HeapAt(clause.Index + 2);
+            if (asserting || qualified)
             {
                 ValidateClauseBody(machine, machine.Dereference(body));
             }
@@ -372,9 +373,9 @@ internal static class DatabaseBuiltins
     /// Retract and clause save the original pattern in argument zero. On redo the saved cursor
     /// and generation still identify the old clauses even if abolish/1 removed the definition.
     /// </summary>
-    private static bool Retract(Machine machine, string context, int argument)
+    private static bool Retract(Machine machine, string? context, int argument)
     {
-        var clause = QualifyClause(machine, context, machine.Argument(argument), out _, validateBody: argument != 0);
+        var clause = QualifyClause(machine, context, machine.Argument(argument), out _, asserting: false);
         var pattern = NormalizeClausePattern(machine, clause);
         var functorId = FunctorOf(machine, pattern);
         RequireModifiable(machine, functorId);
@@ -682,7 +683,7 @@ internal static class DatabaseBuiltins
     /// Rewrites a clause into its ISO database form: facts acquire a <c>true</c> body and variables
     /// used directly as goals become <c>call(Variable)</c>.
     /// </summary>
-    internal static Cell NormalizeClause(Machine machine, Cell clause, (string Caller, string Defining)? bodyContext = null)
+    internal static Cell NormalizeClause(Machine machine, Cell clause, (string? Caller, string Defining)? bodyContext = null)
     {
         if (clause.Tag != CellTag.Structure || machine.HeapAt(clause.Index).Index != RuleFunctor(machine))
         {
@@ -715,49 +716,47 @@ internal static class DatabaseBuiltins
     /// positions in an ISO control construct are traversed; a variable passed to an ordinary
     /// predicate remains an ordinary argument.
     /// </summary>
-    private static Cell CanonicalizeGoal(Machine machine, Cell goal, (string Caller, string Defining)? modules)
+    private static Cell CanonicalizeGoal(Machine machine, Cell goal, (string? Caller, string Defining)? modules)
     {
         // ISO 13211-2 6.5.2. Distribute qualification over controls so cut stays
-        // transparent. Only a goal outside its defining module needs a prefix.
+        // transparent. Ordinary calls within their defining module lose the prefix.
         var colon = machine.Symbols.InternFunctor(":", 2);
-        Cell Leaf(Cell term, string? context)
+        Cell? defining = modules is { } scope ? Cell.Atom(machine.Symbols.InternAtom(scope.Defining)) : null;
+        Cell? caller = modules?.Caller is { } source ? Cell.Atom(machine.Symbols.InternAtom(source)) : null;
+
+        Cell Leaf(Cell term, Cell? context)
         {
-            if (context is not null && (term.Tag == CellTag.Reference || context != modules?.Defining))
+            // A delayed goal carries the module in call/1 even when that module
+            // also defines the clause. Its value may only be supplied at execution.
+            if (term.Tag == CellTag.Reference)
             {
-                if (term.Tag == CellTag.Atom && machine.Symbols.AtomName(term.Index) is "true" or "fail" or "!")
-                {
-                    return term;
-                }
-
-                if (term.Tag == CellTag.Structure)
-                {
-                    var functor = machine.HeapAt(term.Index).Index;
-                    if (functor == colon || functor == machine.Symbols.InternFunctor("throw", 1))
-                    {
-                        return term;
-                    }
-                }
-
-                var qualified = machine.CreateStructure(colon, [Cell.Atom(machine.Symbols.InternAtom(context)), term]);
-                return term.Tag == CellTag.Reference
-                    ? machine.CreateStructure(machine.Symbols.InternFunctor("call", 1), [qualified])
-                    : qualified;
+                var goalArgument = context is { } module ? machine.CreateStructure(colon, [module, term]) : term;
+                return machine.CreateStructure(machine.Symbols.InternFunctor("call", 1), [goalArgument]);
             }
 
-            return term.Tag == CellTag.Reference
-                ? machine.CreateStructure(machine.Symbols.InternFunctor("call", 1), [term])
-                : term;
+            if (
+                context is null
+                || context == defining
+                || (term.Tag == CellTag.Atom && machine.Symbols.AtomName(term.Index) is "true" or "fail" or "!")
+                || (
+                    term.Tag == CellTag.Structure && machine.HeapAt(term.Index).Index == machine.Symbols.InternFunctor("throw", 1)
+                )
+            )
+            {
+                return term;
+            }
+
+            return machine.CreateStructure(colon, [context.Value, term]);
         }
 
         bool IsQualification(Cell term) =>
             modules.HasValue
             && machine.HeapAt(term.Index).Index == colon
-            && machine.Dereference(machine.HeapAt(term.Index + 1)).Tag == CellTag.Atom;
+            && machine.Dereference(machine.HeapAt(term.Index + 1)).Tag is CellTag.Atom or CellTag.Reference;
 
         bool IsBranch(Cell term) => term.Tag == CellTag.Structure && (IsQualification(term) || IsControlConstruct(machine, term));
 
         goal = machine.Dereference(goal);
-        var caller = modules?.Caller == modules?.Defining ? null : modules?.Caller;
         if (!IsBranch(goal))
         {
             return Leaf(goal, caller);
@@ -765,11 +764,11 @@ internal static class DatabaseBuiltins
 
         // A shared control term can occur under different qualifiers in the same
         // clause. Memoize by context as well as heap address, and never recurse.
-        var rewritten = new Dictionary<(int Index, string? Context), Cell>();
+        var rewritten = new Dictionary<(int Index, Cell? Context), Cell>();
         var active = new HashSet<int>();
-        List<(Cell Goal, string? Context, bool Leaving)> work = [(goal, caller, false)];
+        List<(Cell Goal, Cell? Context, bool Leaving)> work = [(goal, caller, false)];
 
-        Cell Result(Cell term, string? context) =>
+        Cell Result(Cell term, Cell? context) =>
             term.Tag == CellTag.Structure && rewritten.TryGetValue((term.Index, context), out var replacement)
                 ? replacement
                 : Leaf(term, context);
@@ -782,7 +781,7 @@ internal static class DatabaseBuiltins
             var qualified = IsQualification(current);
             if (qualified)
             {
-                context = machine.Symbols.AtomName(machine.Dereference(machine.HeapAt(current.Index + 1)).Index);
+                context = machine.Dereference(machine.HeapAt(current.Index + 1));
             }
 
             var functor = machine.HeapAt(current.Index).Index;

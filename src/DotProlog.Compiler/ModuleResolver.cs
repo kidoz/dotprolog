@@ -83,8 +83,46 @@ internal sealed class ModuleResolver
     }
 
     /// <summary>Rewrites a goal, and every goal reachable from it, to the predicates they mean.</summary>
-    internal SyntaxTerm ResolveGoal(SyntaxTerm goal)
+    internal SyntaxTerm ResolveGoal(SyntaxTerm goal, bool clauseBody = false) => ResolveGoal(goal, clauseBody, null);
+
+    private SyntaxTerm ResolveGoal(SyntaxTerm goal, bool clauseBody, SyntaxTerm? qualifier)
     {
+        // ISO 13211-2 6.5.2 distributes a clause's qualification over controls.
+        // Compiling M:(A, !) as one meta-call would limit the cut to that call.
+        while (
+            clauseBody
+            && goal is CompoundTerm { Name: ":", Arity: 2 } qualified
+            && qualified.Arguments[0] is AtomTerm or VariableTerm
+        )
+        {
+            qualifier = qualified.Arguments[0];
+            goal = qualified.Arguments[1];
+        }
+
+        if (goal is CompoundTerm { Name: "," or ";" or "->" or "*->", Arity: 2 } control)
+        {
+            return ResolveControl(control, clauseBody, qualifier);
+        }
+
+        if (goal is CompoundTerm { Name: "\\+", Arity: 1 } negation)
+        {
+            var inner = ResolveGoal(negation.Arguments[0], clauseBody, qualifier);
+            return ReferenceEquals(inner, negation.Arguments[0]) ? negation : negation with { Arguments = [inner] };
+        }
+
+        if (qualifier is not null)
+        {
+            if (goal is AtomTerm { Name: "!" or "true" or "fail" } or CompoundTerm { Name: "throw", Arity: 1 })
+            {
+                return goal;
+            }
+
+            if (qualifier is not AtomTerm atomQualifier || atomQualifier.Name != _module || goal is VariableTerm)
+            {
+                return new CompoundTerm(":", [qualifier, goal], goal.Span);
+            }
+        }
+
         if (goal is AtomTerm or CompoundTerm)
         {
             var name = goal is AtomTerm atom ? atom.Name : ((CompoundTerm)goal).Name;
@@ -108,23 +146,10 @@ internal sealed class ModuleResolver
 
     private CompoundTerm ResolveCompound(CompoundTerm compound)
     {
-        switch (compound)
+        // Outside a module clause, qualification is resolved at execution time.
+        if (compound is { Name: ":", Arity: 2 })
         {
-            // Control constructs are transparent: what matters is the goals inside them.
-            case { Name: "," or ";" or "->" or "*->", Arity: 2 }:
-                return ResolveControl(compound);
-
-            case { Name: "\\+", Arity: 1 }:
-                var goal = ResolveGoal(compound.Arguments[0]);
-                return ReferenceEquals(goal, compound.Arguments[0]) ? compound : compound with { Arguments = [goal] };
-
-            // An explicit qualification is left for run time, since the module named may not be
-            // loaded yet and the answer must not depend on load order.
-            case { Name: ":", Arity: 2 }:
-                return compound;
-
-            default:
-                break;
+            return compound;
         }
 
         var indicator = new PredicateIndicator(compound.Name, compound.Arity);
@@ -170,7 +195,7 @@ internal sealed class ModuleResolver
     // The right-hand side of a sequence or a choice continues the same chain. It is followed by
     // this loop rather than by a recursive call, so a body of any length costs a bounded number of
     // frames. Each link keeps its resolved first goal until the end of the chain is known.
-    private CompoundTerm ResolveControl(CompoundTerm spine)
+    private CompoundTerm ResolveControl(CompoundTerm spine, bool clauseBody, SyntaxTerm? qualifier)
     {
         List<(CompoundTerm Compound, SyntaxTerm First)> links = [];
         var current = spine;
@@ -178,12 +203,12 @@ internal sealed class ModuleResolver
 
         while (true)
         {
-            var first = ResolveGoal(current.Arguments[0]);
+            var first = ResolveGoal(current.Arguments[0], clauseBody, qualifier);
             var second = current.Arguments[1];
 
             if (second is not CompoundTerm { Name: "," or ";" or "->" or "*->", Arity: 2 } continuation)
             {
-                resolved = WithArguments(current, first, ResolveGoal(second));
+                resolved = WithArguments(current, first, ResolveGoal(second, clauseBody, qualifier));
                 break;
             }
 

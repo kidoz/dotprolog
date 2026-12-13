@@ -178,7 +178,9 @@ public sealed class ProgramLoader
             {
                 var resolvedHead = resolver.ResolveHead(clause.Head);
                 SourceMap?.SetDocument(resolvedHead, SourceMap.DocumentOf(clause.Head, fileName));
-                var resolvedBody = clause.Body is null ? null : resolver.ResolveGoal(clause.Body);
+                var resolvedBody = clause.Body is null
+                    ? null
+                    : resolver.ResolveGoal(clause.Body, clauseBody: forcedModule is not null);
 
                 if (!TryGetHeadFunctor(resolvedHead, out var functorId))
                 {
@@ -316,6 +318,7 @@ public sealed class ProgramLoader
                         functorId,
                         pending[functorId],
                         storedPending is null ? pending[functorId] : storedPending[functorId],
+                        forcedModule,
                         diagnostics,
                         fileName,
                         unitDefinitions
@@ -383,7 +386,7 @@ public sealed class ProgramLoader
         var bodyCell = body is null ? Cell.Atom(machine.Symbols.True) : TermReifier.ToHeap(machine, body, variables);
         var clause = machine.CreateStructure(machine.Symbols.InternFunctor(":-", 2), [headCell, bodyCell]);
         var term = new TermBuffer();
-        var root = term.Copy(machine, DatabaseBuiltins.NormalizeClause(machine, clause));
+        var root = term.Copy(machine, DatabaseBuiltins.NormalizeClause(machine, clause, (module, module)));
 
         string compiledName;
         int arity;
@@ -2081,6 +2084,7 @@ public sealed class ProgramLoader
         int functorId,
         List<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
         List<(SyntaxTerm Head, SyntaxTerm? Body)> storedClauses,
+        string? module,
         List<Diagnostic> diagnostics,
         string? fileName,
         IReadOnlySet<int> unitDefinitions
@@ -2129,7 +2133,10 @@ public sealed class ProgramLoader
 
                 var term = new TermBuffer();
                 var clause = machine.CreateStructure(rule, [headCell, bodyCell]);
-                var root = term.Copy(machine, DatabaseBuiltins.NormalizeClause(machine, clause));
+                var root = term.Copy(
+                    machine,
+                    DatabaseBuiltins.NormalizeClause(machine, clause, module is null ? null : (module, module))
+                );
 
                 predicate.Append(
                     new DynamicClause

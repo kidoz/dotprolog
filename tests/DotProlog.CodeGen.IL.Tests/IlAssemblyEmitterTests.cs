@@ -84,6 +84,18 @@ public sealed class IlAssemblyEmitterTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleConversionPreservesDelayedGoalsAndCuts(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_conversion.pl"));
+        using var compiled = new LoadedProgram(program, mode);
+        using var engine = new PrologEngine(mode);
+        compiled.Install(engine);
+        Assert.True(engine.Query("route_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void AssertedRuleBodyContextFollowsTheClauseQualifier(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_assertions.pl"));

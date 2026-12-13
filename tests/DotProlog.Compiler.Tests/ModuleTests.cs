@@ -265,6 +265,29 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleConversionPreservesDelayedGoalsAndCuts(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_conversion.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "conversion.pl");
+        Assert.True(engine.Query("route_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleConversionDistinguishesExplicitUserFromPlainVariableGoals(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        Assert.True(engine.Query("assertz((plain(G) :- G)), clause(plain(X), B), B == call(X)").Prove());
+        Assert.True(engine.Query("assertz(user:(whole(G) :- G)), clause(whole(X), B), B == call(user:X)").Prove());
+        Assert.True(engine.Query("user:assertz((scoped(G) :- G)), clause(scoped(X), B), B == call(user:X)").Prove());
+        Assert.True(engine.Query("assertz((user:head(G) :- G)), retract((head(X) :- B)), B == call(user:X)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleUpdateErrorsDistinguishPlainPatternsFromQualifiedRules(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);
