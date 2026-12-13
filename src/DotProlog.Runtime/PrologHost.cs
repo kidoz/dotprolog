@@ -38,7 +38,7 @@ public sealed class PrologHost
         if (arity >= Machine.ArgumentRegisterCount)
             throw PrologErrors.Representation(_machine, "max_arity");
 
-        var functorId = _machine.Symbols.InternFunctor(name, arity);
+        var functorId = _machine.Symbols.InternFunctor(ModuleProcedureName.For("user", name), arity);
         functorId = ResolveExportedHostPredicate(functorId, name, arity);
         if (
             (!_machine.Program.IsDefined(functorId) || _machine.Program.IsStrictIsoExtension(functorId))

@@ -257,6 +257,7 @@ internal static class DatabaseBuiltins
 
     private static Cell QualifyHead(Machine machine, string context, Cell head, string operation, out string definingModule)
     {
+        var sourceHead = head;
         head = Unqualify(machine, head, ref context);
         definingModule = context;
         if (head.Tag == CellTag.Reference)
@@ -286,7 +287,7 @@ internal static class DatabaseBuiltins
         }
         else
         {
-            throw PrologErrors.Type(machine, "callable", head);
+            throw PrologErrors.Type(machine, "callable", operation == "access" ? sourceHead : head);
         }
 
         var indicator = new ModulePredicateIndicator(name, arity);
@@ -309,7 +310,7 @@ internal static class DatabaseBuiltins
             throw PrologErrors.Permission(machine, operation, "implicit", PredicateIndicator(machine, indicator));
         }
 
-        var qualifiedName = ModuleProcedureName.IsModuleQualified(name) ? name : ModuleProcedureName.For(context, name);
+        var qualifiedName = ModuleProcedureName.For(context, name);
         if (arity == 0)
         {
             return Cell.Atom(machine.Symbols.InternAtom(qualifiedName));
@@ -322,9 +323,12 @@ internal static class DatabaseBuiltins
     {
         value = machine.Dereference(value);
         var colon = machine.Symbols.InternFunctor(":", 2);
+        // Check the qualifier spine only. Cycles inside ordinary arguments are harmless.
+        var checkpoint = value;
+        var interval = 1;
+        var steps = 0;
         while (value.Tag == CellTag.Structure && machine.HeapAt(value.Index).Index == colon)
         {
-            // A term built as m:V where V is the term itself never ends; the host's cancellation stays observed.
             machine.CancellationToken.ThrowIfCancellationRequested();
             var module = machine.Dereference(machine.HeapAt(value.Index + 1));
             if (module.Tag == CellTag.Reference)
@@ -344,6 +348,17 @@ internal static class DatabaseBuiltins
             }
 
             value = machine.Dereference(machine.HeapAt(value.Index + 2));
+            if (value == checkpoint)
+            {
+                throw PrologErrors.Representation(machine, "cyclic_term");
+            }
+
+            if (++steps == interval)
+            {
+                checkpoint = value;
+                interval *= 2;
+                steps = 0;
+            }
         }
 
         return value;

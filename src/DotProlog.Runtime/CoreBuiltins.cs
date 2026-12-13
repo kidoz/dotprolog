@@ -360,11 +360,6 @@ public static class CoreBuiltins
         if (goal.Tag == CellTag.Atom)
         {
             var atomGoalName = machine.Symbols.AtomName(goal.Index);
-            if (ModuleProcedureName.IsModuleQualified(atomGoalName))
-            {
-                return machine.Unify(machine.Argument(2), goal);
-            }
-
             if (atomGoalName is "!" or "true" or "fail" or "false")
             {
                 return machine.Unify(machine.Argument(2), goal);
@@ -378,7 +373,7 @@ public static class CoreBuiltins
             }
 
             var qualified = machine.Symbols.InternFunctor(QualifiedName(atomDefiningModule, atomGoalName), 0);
-            var plain = machine.Symbols.InternFunctor(atomGoalName, 0);
+            var plain = machine.Symbols.InternFunctor(QualifiedName("user", atomGoalName), 0);
             var isoContext = machine.Program.Modules.TryGet(prefix, out var atomDefinition) && atomDefinition!.InterfacePrepared;
             return machine.Unify(
                 machine.Argument(2),
@@ -388,7 +383,7 @@ public static class CoreBuiltins
                 || machine.Program.Builtins.TryGetId(qualified, out _)
                 || (isoContext && !IsPredefined(machine, plain))
                     ? Cell.Atom(machine.Symbols.GetFunctor(qualified).NameAtom)
-                    : goal
+                    : Cell.Atom(machine.Symbols.GetFunctor(plain).NameAtom)
             );
         }
 
@@ -399,11 +394,6 @@ public static class CoreBuiltins
 
         var functor = machine.Symbols.GetFunctor(machine.HeapAt(goal.Index).Index);
         var goalName = machine.Symbols.AtomName(functor.NameAtom);
-        if (ModuleProcedureName.IsModuleQualified(goalName))
-        {
-            return machine.Unify(machine.Argument(2), goal);
-        }
-
         if (machine.IsControlGoal(goal))
         {
             // Keep the entire control structure visible to the compiler. Qualifying
@@ -419,7 +409,7 @@ public static class CoreBuiltins
         }
 
         var target = machine.Symbols.InternFunctor(QualifiedName(definingModule, goalName), functor.Arity);
-        var plainTarget = machine.Symbols.InternFunctor(goalName, functor.Arity);
+        var plainTarget = machine.Symbols.InternFunctor(QualifiedName("user", goalName), functor.Arity);
         var strictModuleContext = machine.Program.Modules.TryGet(prefix, out var targetModule) && targetModule!.InterfacePrepared;
         if (
             definingModule == prefix

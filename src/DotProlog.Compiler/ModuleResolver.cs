@@ -59,33 +59,27 @@ internal sealed class ModuleResolver
     /// <summary>Rewrites a clause head to the name its predicate is compiled under.</summary>
     internal SyntaxTerm ResolveHead(SyntaxTerm head)
     {
-        if (head is AtomTerm or CompoundTerm)
+        if (head is not (AtomTerm or CompoundTerm))
         {
-            var name = head is AtomTerm atom ? atom.Name : ((CompoundTerm)head).Name;
-            if (name.StartsWith('$'))
-            {
-                _reservedName?.Invoke(head);
-            }
+            return head;
         }
 
-        return _module == ModuleTable.UserModule
-            ? head
-            : head switch
-            {
-                AtomTerm atom => new AtomTerm(ModuleTable.QualifiedName(_module, atom.Name), atom.Span),
-                CompoundTerm compound => new CompoundTerm(
-                    ModuleTable.QualifiedName(_module, compound.Name),
-                    compound.Arguments,
-                    compound.Span
-                ),
-                _ => head,
-            };
+        var name = head is AtomTerm atom ? atom.Name : ((CompoundTerm)head).Name;
+        if (name.StartsWith('$'))
+        {
+            _reservedName?.Invoke(head);
+        }
+
+        return BindGoal(head, _module, asTerm: false);
     }
 
     /// <summary>Rewrites a goal, and every goal reachable from it, to the predicates they mean.</summary>
     internal SyntaxTerm ResolveGoal(SyntaxTerm goal, bool clauseBody = false) => ResolveGoal(goal, clauseBody, null);
 
-    private SyntaxTerm ResolveGoal(SyntaxTerm goal, bool clauseBody, SyntaxTerm? qualifier)
+    /// <summary>Resolves a goal that can be inspected or called as a Prolog term.</summary>
+    internal SyntaxTerm ResolveGoalTerm(SyntaxTerm goal) => ResolveGoal(goal, false, null, asTerm: true);
+
+    private SyntaxTerm ResolveGoal(SyntaxTerm goal, bool clauseBody, SyntaxTerm? qualifier, bool asTerm = false)
     {
         // ISO 13211-2 6.5.2 distributes a clause's qualification over controls.
         // Compiling M:(A, !) as one meta-call would limit the cut to that call.
@@ -101,12 +95,12 @@ internal sealed class ModuleResolver
 
         if (goal is CompoundTerm { Name: "," or ";" or "->" or "*->", Arity: 2 } control)
         {
-            return ResolveControl(control, clauseBody, qualifier);
+            return ResolveControl(control, clauseBody, qualifier, asTerm);
         }
 
         if (goal is CompoundTerm { Name: "\\+", Arity: 1 } negation)
         {
-            var inner = ResolveGoal(negation.Arguments[0], clauseBody, qualifier);
+            var inner = ResolveGoal(negation.Arguments[0], clauseBody, qualifier, asTerm);
             return ReferenceEquals(inner, negation.Arguments[0]) ? negation : negation with { Arguments = [inner] };
         }
 
@@ -170,15 +164,30 @@ internal sealed class ModuleResolver
         {
             // A variable goal is only known at run time, so it carries its module and is resolved then.
             VariableTerm => Qualify(goal),
-            AtomTerm atom => atom.Name is "!" or "true" or "fail" or "false" ? atom
-            : Rename(atom.Name, 0) is { } renamed && renamed != atom.Name ? new AtomTerm(renamed, atom.Span)
-            : atom,
-            CompoundTerm compound => ResolveCompound(compound),
+            AtomTerm { Name: "!" or "true" or "fail" or "false" } => goal,
+            AtomTerm atom => BindGoal(atom, Owner(atom.Name, 0), asTerm),
+            CompoundTerm compound => ResolveCompound(compound, asTerm),
             _ => goal,
         };
     }
 
-    private CompoundTerm ResolveCompound(CompoundTerm compound)
+    // Only direct calls may contain compiled keys. A goal passed as data must
+    // have the same representation as one constructed at run time with =../2.
+    private static SyntaxTerm BindGoal(SyntaxTerm goal, string? owner, bool asTerm)
+    {
+        if (asTerm)
+        {
+            return QualifyOwner(owner, goal);
+        }
+
+        var name = goal is AtomTerm atom ? atom.Name : ((CompoundTerm)goal).Name;
+        var compiled = ModuleTable.QualifiedName(owner ?? ModuleTable.UserModule, name);
+        return compiled == name ? goal
+            : goal is CompoundTerm compound ? new CompoundTerm(compiled, compound.Arguments, compound.Span)
+            : new AtomTerm(compiled, goal.Span);
+    }
+
+    private SyntaxTerm ResolveCompound(CompoundTerm compound, bool asTerm)
     {
         // Outside a module clause, qualification is resolved at execution time.
         if (compound is { Name: ":", Arity: 2 })
@@ -187,12 +196,12 @@ internal sealed class ModuleResolver
         }
 
         var indicator = new PredicateIndicator(compound.Name, compound.Arity);
-        var name = Rename(compound.Name, compound.Arity) ?? compound.Name;
+        var owner = Owner(compound.Name, compound.Arity);
         var meta = _modules.DeclaredMetaArgumentsOf(_module, indicator);
         var grouped = false;
         // A replacement has its own argument modes. Only the predefined procedure
         // gets a contextual helper or the library's meta-predicate template.
-        if (name == compound.Name && meta is null)
+        if (owner is null or ModuleTable.UserModule && meta is null)
         {
             var contextual =
                 _isoContext || (_module != ModuleTable.UserModule && indicator is { Name: "phrase", Arity: 2 or 3 })
@@ -235,15 +244,14 @@ internal sealed class ModuleResolver
 
         var arguments = meta is null ? compound.Arguments : ResolveMetaArguments(compound, meta, grouped);
 
-        return name == compound.Name && ReferenceEquals(arguments, compound.Arguments)
-            ? compound
-            : new CompoundTerm(name, arguments, compound.Span);
+        var goal = ReferenceEquals(arguments, compound.Arguments) ? compound : compound with { Arguments = arguments };
+        return BindGoal(goal, owner, asTerm);
     }
 
     // The right-hand side of a sequence or a choice continues the same chain. It is followed by
     // this loop rather than by a recursive call, so a body of any length costs a bounded number of
     // frames. Each link keeps its resolved first goal until the end of the chain is known.
-    private CompoundTerm ResolveControl(CompoundTerm spine, bool clauseBody, SyntaxTerm? qualifier)
+    private CompoundTerm ResolveControl(CompoundTerm spine, bool clauseBody, SyntaxTerm? qualifier, bool asTerm)
     {
         List<(CompoundTerm Compound, SyntaxTerm First)> links = [];
         var current = spine;
@@ -251,12 +259,12 @@ internal sealed class ModuleResolver
 
         while (true)
         {
-            var first = ResolveGoal(current.Arguments[0], clauseBody, qualifier);
+            var first = ResolveGoal(current.Arguments[0], clauseBody, qualifier, asTerm);
             var second = current.Arguments[1];
 
             if (second is not CompoundTerm { Name: "," or ";" or "->" or "*->", Arity: 2 } continuation)
             {
-                resolved = WithArguments(current, first, ResolveGoal(second, clauseBody, qualifier));
+                resolved = WithArguments(current, first, ResolveGoal(second, clauseBody, qualifier, asTerm));
                 break;
             }
 
@@ -284,7 +292,7 @@ internal sealed class ModuleResolver
                 ModuleTable.HeadArgument => ResolveLocalHead(compound.Arguments[i]),
                 < 0 => compound.Arguments[i],
                 0 when grouped && !_isoContext => ResolveIteratedGoal(compound.Arguments[i]),
-                0 => _isoContext ? Qualify(compound.Arguments[i]) : ResolveGoal(compound.Arguments[i]),
+                0 => _isoContext ? Qualify(compound.Arguments[i]) : ResolveGoalTerm(compound.Arguments[i]),
                 _ => Qualify(compound.Arguments[i]),
             };
             if (!ReferenceEquals(resolved, compound.Arguments[i]) && arguments is null)
@@ -302,7 +310,7 @@ internal sealed class ModuleResolver
     private SyntaxTerm ResolveIteratedGoal(SyntaxTerm goal) =>
         goal is CompoundTerm { Name: "^", Arity: 2 } caret
             ? WithArguments(caret, caret.Arguments[0], ResolveIteratedGoal(caret.Arguments[1]))
-            : ResolveGoal(goal);
+            : ResolveGoalTerm(goal);
 
     private static CompoundTerm WithArguments(CompoundTerm compound, SyntaxTerm first, SyntaxTerm second) =>
         ReferenceEquals(first, compound.Arguments[0]) && ReferenceEquals(second, compound.Arguments[1])
@@ -315,40 +323,33 @@ internal sealed class ModuleResolver
     /// <summary>Rewrites a clause handed to <c>assertz/1</c> and its like.</summary>
     private SyntaxTerm ResolveClause(SyntaxTerm clause) =>
         clause is CompoundTerm { Name: ":-", Arity: 2 } rule
-            ? WithArguments(rule, ResolveLocalHead(rule.Arguments[0]), ResolveGoal(rule.Arguments[1]))
+            ? WithArguments(rule, ResolveLocalHead(rule.Arguments[0]), ResolveGoalTerm(rule.Arguments[1]))
             : ResolveLocalHead(clause);
 
-    /// <summary>
-    /// Rewrites a clause head that appears as an argument. Unlike the head of a clause being loaded,
-    /// this one is only renamed when the module actually has that predicate: asserting to something
-    /// it does not define means the global one.
-    /// </summary>
-    private SyntaxTerm ResolveLocalHead(SyntaxTerm head) =>
-        head switch
+    // Database arguments are source terms. Keep the module explicit so a user atom
+    // that happens to look like a compiled key is never treated as a resolved head.
+    private SyntaxTerm ResolveLocalHead(SyntaxTerm head)
+    {
+        if (head is not (AtomTerm or CompoundTerm) || head is CompoundTerm { Name: ":", Arity: 2 })
         {
-            AtomTerm atom when RenameLocalHead(atom.Name, 0) is { } renamed && renamed != atom.Name => new AtomTerm(
-                renamed,
-                atom.Span
-            ),
-            CompoundTerm compound
-                when RenameLocalHead(compound.Name, compound.Arity) is { } renamed && renamed != compound.Name =>
-                new CompoundTerm(renamed, compound.Arguments, compound.Span),
-            _ => head,
-        };
+            return head;
+        }
 
-    // A later plain source can still see an ISO import in user. Rewriting its
-    // database head to the provider would turn an implicit update into an explicit one.
-    private string? RenameLocalHead(string name, int arity) =>
-        _module == ModuleTable.UserModule
-        && _modules.Catalog.TryGet(_module, out var module)
-        && module!.IsImplicitImport(new ModulePredicateIndicator(name, arity))
-            ? null
-            : Rename(name, arity);
+        var name = head is AtomTerm atom ? atom.Name : ((CompoundTerm)head).Name;
+        var arity = head is CompoundTerm compound ? compound.Arity : 0;
+        // A later plain source can still see an ISO import in user. Preserve implicit access checks.
+        if (_module == ModuleTable.UserModule && _modules.Catalog.User.IsImplicitImport(new(name, arity)))
+        {
+            return head;
+        }
 
-    /// <summary>
-    /// The name a call should compile to, or <see langword="null"/> to leave it as written.
-    /// </summary>
-    private string? Rename(string name, int arity)
+        return QualifyOwner(Owner(name, arity), head);
+    }
+
+    private static SyntaxTerm QualifyOwner(string? owner, SyntaxTerm goal) =>
+        owner is null or ModuleTable.UserModule ? goal : new CompoundTerm(":", [new AtomTerm(owner, goal.Span), goal], goal.Span);
+
+    private string? Owner(string name, int arity)
     {
         var indicator = new PredicateIndicator(name, arity);
 
@@ -356,13 +357,13 @@ internal sealed class ModuleResolver
         // helper reachable even when a name it imports would otherwise shadow it.
         if (_local.Contains(indicator) || _modules.Defines(_module, indicator))
         {
-            return ModuleTable.QualifiedName(_module, name);
+            return _module;
         }
 
         var from = _modules.DefiningModuleOf(_module, indicator);
         if (from is not null)
         {
-            return ModuleTable.QualifiedName(from, name);
+            return from;
         }
 
         if (
@@ -372,7 +373,7 @@ internal sealed class ModuleResolver
             && !IsGlobalProcedure(name, arity)
         )
         {
-            return ModuleTable.QualifiedName(_module, name);
+            return _module;
         }
 
         return null;

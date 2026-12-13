@@ -1163,7 +1163,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             new ConstantPool(Program),
             compileDiagnostics,
             null,
-            allowImplementationHelpers: implementation
+            allowImplementationHelpers: implementation,
+            sourceGoals: true
         );
         var address = compiler.Compile(new AtomTerm("$goal", parsed.Clauses[0].Span), parsed.Clauses[0]);
         diagnostics = compileDiagnostics;
@@ -1206,7 +1207,14 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         }
 
         List<Diagnostic> diagnostics = [];
-        var compiler = new ClauseCompiler(Program, new ConstantPool(Program), diagnostics, null, allowQueryBindings: true);
+        var compiler = new ClauseCompiler(
+            Program,
+            new ConstantPool(Program),
+            diagnostics,
+            null,
+            allowQueryBindings: true,
+            sourceGoals: true
+        );
         var address = compiler.Compile(new AtomTerm("$query", goal.Span), body);
 
         return address < 0
@@ -1358,7 +1366,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             new ConstantPool(Program),
             diagnostics,
             null,
-            allowImplementationHelpers: allowImplementationHelpers
+            allowImplementationHelpers: allowImplementationHelpers,
+            sourceGoals: true
         );
         var address = compiler.Compile(head, body);
         argumentCount = names.Length;
@@ -1661,7 +1670,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             diagnostics,
             null,
             allowImplementationHelpers: machine.AllowImplementationGoals,
-            reclaimableCode: reclaimableCode
+            reclaimableCode: reclaimableCode,
+            sourceGoals: !ModuleProcedureName.IsModuleQualified(compiledHeadName)
         );
         var address = compiler.Compile(head, body);
         storage = compiler.CodeStorage;

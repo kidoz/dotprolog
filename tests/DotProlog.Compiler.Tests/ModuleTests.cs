@@ -441,6 +441,47 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleRetrievalDistinguishesUserAtomsFromModuleKeys(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_retrieval.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "retrieval.pl");
+        Assert.True(engine.Query("retrieval_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleRetrievalAgreesWithCallsAndHostBindings(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(store).
+            :- end_module(store).
+            :- body(store).
+            p(stored).
+            :- end_body(store).
+            '\x1f\Mstore\x1f\p'(local).
+            """ + "\n",
+            "store.pl"
+        );
+        const string name = @"'\x1f\Mstore\x1f\p'";
+        Assert.True(engine.Query($"findall(A,current_predicate({name}/A),[1])").Prove());
+        Assert.True(engine.Query($"predicate_property({name}(_),defined_in(user))").Prove());
+        Assert.True(engine.Query($"{name}(local)").Prove());
+        Assert.True(engine.Query($"G = {name}(X), findall(X,call(G),[local])").Prove());
+        Assert.True(engine.Query($"findall(X,({name}(X),true),[local])").Prove());
+        Assert.True(engine.Query("findall(X,store:p(X),[stored])").Prove());
+        var host = new PrologHost(engine.Machine);
+        var predicate = host.Bind("\u001fMstore\u001fp", 1);
+        Assert.True(host.Prove(predicate, PrologInput.Atom("local")));
+        Assert.False(host.Prove(predicate, PrologInput.Atom("stored")));
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleVisibilityIsStableAcrossDatabaseChanges(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_visibility.pl"));
@@ -886,11 +927,12 @@ public sealed class ModuleTests : IDisposable
 
         Assert.NotSame(term, resolved);
         Assert.Equal("once", resolved.Name);
-        Assert.Equal(ModuleTable.QualifiedName("local", "p"), call.Name);
+        Assert.Equal(":", call.Name);
+        Assert.Equal("local", Assert.IsType<AtomTerm>(call.Arguments[0]).Name);
+        Assert.Same(originalCall, call.Arguments[1]);
         Assert.Equal(originalCall.Span, call.Span);
         Assert.Equal(originalGoals.Span, goals.Span);
         Assert.Equal(term.Span, resolved.Span);
-        Assert.Same(originalCall.Arguments, call.Arguments);
         Assert.Same(originalGoals.Arguments[1], goals.Arguments[1]);
         Assert.Equal("p", originalCall.Name);
         Assert.Same(originalGoals, term.Arguments[0]);
@@ -907,7 +949,10 @@ public sealed class ModuleTests : IDisposable
 
         Assert.Equal("findall", resolved.Name);
         Assert.Same(term.Arguments[0], resolved.Arguments[0]);
-        Assert.Equal(ModuleTable.QualifiedName("local", "p"), Assert.IsType<CompoundTerm>(resolved.Arguments[1]).Name);
+        var qualified = Assert.IsType<CompoundTerm>(resolved.Arguments[1]);
+        Assert.Equal(":", qualified.Name);
+        Assert.Equal("local", Assert.IsType<AtomTerm>(qualified.Arguments[0]).Name);
+        Assert.Same(term.Arguments[1], qualified.Arguments[1]);
         Assert.Same(term.Arguments[2], resolved.Arguments[2]);
         Assert.Equal("p", Assert.IsType<CompoundTerm>(term.Arguments[1]).Name);
     }

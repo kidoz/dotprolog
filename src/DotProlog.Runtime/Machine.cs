@@ -2053,6 +2053,14 @@ public sealed class Machine : IDisposable
             functorId = _symbols.InternFunctor(":", 2);
             arity = 2;
         }
+        else if (!implementationResolved)
+        {
+            var compiled = ModuleProcedureName.For("user", procedureName);
+            if (compiled != procedureName)
+            {
+                functorId = _symbols.InternFunctor(compiled, arity);
+            }
+        }
 
         if (
             !implementationResolved

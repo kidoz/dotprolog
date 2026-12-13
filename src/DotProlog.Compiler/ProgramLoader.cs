@@ -189,10 +189,6 @@ public sealed class ProgramLoader
             {
                 var resolvedHead = resolver.ResolveHead(clause.Head);
                 SourceMap?.SetDocument(resolvedHead, SourceMap.DocumentOf(clause.Head, fileName));
-                var resolvedBody = clause.Body is null
-                    ? null
-                    : resolver.ResolveGoal(clause.Body, clauseBody: forcedModule is not null);
-
                 if (!TryGetHeadFunctor(resolvedHead, out var functorId))
                 {
                     Report(
@@ -211,7 +207,12 @@ public sealed class ProgramLoader
                     accumulated[functorId] = allClauses;
                 }
 
-                if (forcedModule is not null && !dynamicPredicates.Contains(functorId) && !_program.IsDynamic(functorId))
+                var dynamicPredicate = dynamicPredicates.Contains(functorId) || _program.IsDynamic(functorId);
+                var resolvedBody =
+                    clause.Body is null ? null
+                    : dynamicPredicate && forcedModule is null ? resolver.ResolveGoalTerm(clause.Body)
+                    : resolver.ResolveGoal(clause.Body, clauseBody: forcedModule is not null);
+                if (forcedModule is not null && !dynamicPredicate)
                 {
                     RetainIsoStaticClause(forcedModule, resolvedHead, clause.Body, allClauses.Count == 0);
                 }
@@ -371,7 +372,10 @@ public sealed class ProgramLoader
                         && _program.LanguageMode == PrologLanguageMode.Modern
                     )
                     {
-                        var alias = _program.Symbols.InternFunctor(sourceIndicator.Name, sourceIndicator.Arity);
+                        var alias = _program.Symbols.InternFunctor(
+                            ModuleTable.QualifiedName(ModuleTable.UserModule, sourceIndicator.Name),
+                            sourceIndicator.Arity
+                        );
                         if (_program.EntryPointOf(alias) == previous)
                         {
                             _program.DefinePredicate(alias, _program.EntryPointOf(functorId));
@@ -1286,7 +1290,8 @@ public sealed class ProgramLoader
 
             var qualified = _program.Symbols.InternFunctor(ModuleTable.QualifiedName(unit.Module, export.Name), export.Arity);
 
-            _program.AliasPredicate(_program.Symbols.InternFunctor(export.Name, export.Arity), qualified);
+            var alias = ModuleTable.QualifiedName(ModuleTable.UserModule, export.Name);
+            _program.AliasPredicate(_program.Symbols.InternFunctor(alias, export.Arity), qualified);
         }
     }
 
@@ -2239,7 +2244,8 @@ public sealed class ProgramLoader
                 trustedImplementation: !_userPredicates,
                 allowImplementationHelpers: true,
                 sourceMap: SourceMap,
-                reclaimableCode: _program.ReuseDynamicCode
+                reclaimableCode: _program.ReuseDynamicCode,
+                sourceGoals: module is null
             );
             var address = compiler.Compile(head, body);
             if (address < 0)
@@ -2326,7 +2332,7 @@ public sealed class ProgramLoader
             _ => (
                 new CompoundTerm(
                     "initialization",
-                    [new CompoundTerm("$initialization_main", [resolver.ResolveGoal(inner)], timed.Span)],
+                    [new CompoundTerm("$initialization_main", [resolver.ResolveGoalTerm(inner)], timed.Span)],
                     timed.Span
                 ),
                 true

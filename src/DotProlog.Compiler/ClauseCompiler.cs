@@ -25,6 +25,7 @@ internal sealed class ClauseCompiler
     private readonly bool _enforceStrictIso;
     private readonly bool _allowImplementationHelpers;
     private readonly bool _allowQueryBindings;
+    private readonly bool _sourceGoals;
     private readonly CompilationSourceMap? _sourceMap;
     private string? _sourceFileName;
     private readonly Dictionary<string, int> _slots = new(StringComparer.Ordinal);
@@ -44,10 +45,12 @@ internal sealed class ClauseCompiler
         bool allowImplementationHelpers = false,
         bool allowQueryBindings = false,
         CompilationSourceMap? sourceMap = null,
-        bool reclaimableCode = false
+        bool reclaimableCode = false,
+        bool sourceGoals = false
     )
     {
         _program = program;
+        _sourceGoals = sourceGoals;
         _reclaimableCode = reclaimableCode;
         _constants = reclaimableCode
             ? new ConstantPool(program)
@@ -322,7 +325,9 @@ internal sealed class ClauseCompiler
             return;
         }
 
-        var functorId = _program.Symbols.InternFunctor(name, arity);
+        // Host queries and dynamically constructed goals have not passed through ModuleResolver.
+        var compiled = _sourceGoals ? ModuleProcedureName.For("user", name) : name;
+        var functorId = _program.Symbols.InternFunctor(compiled, arity);
         var hasUserDefinition = HasUserDefinition(functorId);
 
         if (
