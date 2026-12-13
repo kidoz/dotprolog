@@ -25,7 +25,7 @@ required ISO behavior. Known deviations are recorded in the [conformance tracker
 | 4.4, 6.2.1 module `user` | Unbracketed text is prepared as `user`; an explicit interface may precede its bodies | M/P |
 | 5.1, 6.2.3–6.2.5 module text | Interfaces and multiple bodies are bracketed, paired, ordered per module, non-contiguous, and nestable only through `user` | M/C/A |
 | 5.2.1 module syntax | `:/2` is predefined at priority 600 and module-local operator tables govern reading and writing | M/P |
-| 6.2.4 interface directives | `export/1`, `reexport/1,2`, `metapredicate/1`, `op/3`, `char_conversion/2`, and `set_prolog_flag/2` prepare body state without changing subsequent interface parsing; direct exports require local definitions rather than imports | M/C/A/S |
+| 6.2.4 interface directives | `export/1` and `metapredicate/1` supply names for `reexport/1,2` in either interface order within a text. Direct exports require local definitions. `op/3`, `char_conversion/2` and `set_prolog_flag/2` prepare body state without changing subsequent interface parsing | M/C/A/S |
 | 6.2.5 body directives | `import/1,2` implement whole and selective import; body reader state accumulates across bodies | M/C/I/S |
 | 6.2.6 clauses | Heads belong to their body module; imported definitions and predefined heads are rejected | M |
 | 6.3 visible database | Local definitions, imports, and transitive re-exports resolve without ambiguous visible predicates; encoded procedure keys do not collide with colon-bearing user atoms | M/C/S |

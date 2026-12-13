@@ -163,6 +163,16 @@ resolve among those files; ISO `module/1`, `export/1`, `import/1,2`, and `reexpo
 are also modeled. Local definitions take priority over imports, visible `user` predicates, and
 built-ins. Explicit `Module:Goal` calls resolve only when the module is known.
 
+Lint follows ISO `metapredicate/1` exports through reexports, including when a client
+file comes first. The one-argument forms `import/1` and `reexport/1` accept a module
+atom, a list or a comma sequence. For example, `import([a, b])` processes `a` before
+`b` and points a conflict with `a` at the atom `b`.
+
+If a missing module could replace a built-in, lint skips checks that depend on that
+built-in's argument modes or options. For example, if a bridge reexports only
+`once/1` from an unavailable source, a client importing the bridge can still get a
+warning for `call(missing)`. Lint leaves the argument of `once(data)` alone.
+
 `include/1` expands relative to the including file with a depth limit and cycle detection. Included
 clauses retain their physical file names and source spans. `DPL3032` reports an unreadable include,
 a cycle, or an exceeded limit. Layout checks apply to explicitly named source text; semantic checks

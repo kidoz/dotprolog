@@ -362,6 +362,12 @@ export, re-export, declare metapredicates, and establish module-local reader sta
 import selectively or wholesale, and multiple bodies accumulate state in preparation order.
 Unbracketed module text belongs to `user`; another body may be embedded in that user text.
 
+Within one source text, DotProlog collects direct exports and `metapredicate/1` declarations
+before resolving re-exports. An interface can therefore re-export a procedure from an
+interface that appears later in the same text. A cycle of selective re-exports passes along
+only names that originate in an export. Across separate consultations the source interface
+must already be available.
+
 Selected imports and re-exports must name exported procedures. Malformed selections, duplicate
 interfaces, imported local definitions, and two modules supplying the same
 visible predicate are rejected during source preparation. A direct export must name a procedure

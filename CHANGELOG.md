@@ -150,6 +150,12 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- ISO module interfaces can reexport predicates from later interfaces in the same
+  source text. Failed selections no longer publish missing predicates. Consulted
+  code also respects imports installed by generated code.
+- Lint follows module lists, comma sequences and ISO metapredicate exports through
+  reexports. When a missing source could supply a replacement, lint skips checks
+  that depend on the built-in meaning of that call.
 - Qualified and runtime-built calls now honor local and imported replacements for
   `phrase/2,3` and module-sensitive built-ins such as `clause/2` and `assertz/1`.
   Lint follows the replacement's declared goals, counts grammar imports correctly
