@@ -425,7 +425,7 @@ public static class PrologLintSourceLoader
     {
         if (
             DoubleQuotesLinter.TryDoubleQuotesDirective(clause, out var selected)
-            && (selected != DoubleQuotesMode.String || program.LanguageMode != PrologLanguageMode.StrictIso)
+            && (selected != DoubleQuotesMode.String || program.InitialDoubleQuotes == DoubleQuotesMode.String)
         )
         {
             program.Flags.DoubleQuotes = selected;

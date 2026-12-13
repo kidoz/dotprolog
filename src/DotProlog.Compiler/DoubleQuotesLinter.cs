@@ -38,7 +38,10 @@ internal static class DoubleQuotesLinter
             if (clauseReadings is null)
             {
                 readings[index] = current;
-                if (TryDoubleQuotesDirective(clause, out var selected))
+                if (
+                    TryDoubleQuotesDirective(clause, out var selected)
+                    && (selected != DoubleQuotesMode.String || initialDoubleQuotes == DoubleQuotesMode.String)
+                )
                 {
                     current = selected;
                     continue;

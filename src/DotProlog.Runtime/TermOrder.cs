@@ -225,9 +225,10 @@ public static class TermOrder
         {
             CellTag.Reference => 0,
             CellTag.Float => 1,
-            CellTag.Integer or CellTag.BigInteger or CellTag.Rational => 2,
-            CellTag.String => 3,
-            CellTag.Atom => 4,
-            _ => 5,
+            CellTag.Integer or CellTag.BigInteger => 2,
+            CellTag.Rational => 3,
+            CellTag.String => 4,
+            CellTag.Atom => 5,
+            _ => 6,
         };
 }

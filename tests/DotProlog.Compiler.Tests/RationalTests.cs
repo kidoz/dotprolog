@@ -89,8 +89,11 @@ public sealed class RationalTests
         Assert.Equal("eq", PrologTestHost.RunGoal("X is 1 rdiv 3, Y = 1r3, ( X == Y -> write(eq) ; write(ne) )"));
 
     [Fact]
-    public void RationalsRankWithIntegersInTheStandardOrder() =>
-        Assert.Equal("[1r2,1,3r2,2,foo]", PrologTestHost.RunGoal("msort([1r2, 2, 1, 3r2, foo], L), write(L)"));
+    public void RationalsHaveTheirOwnRankAfterIntegers() =>
+        Assert.Equal(
+            "[1,2,1r2,3r2,foo]",
+            PrologTestHost.RunGoal("1r2 < 1, f(1) @< f(1r2), msort([3r2, 2, 1, 1r2, foo], L), write(L)")
+        );
 
     [Fact]
     public void RationalsSurviveTheDynamicDatabaseAndCopying() =>

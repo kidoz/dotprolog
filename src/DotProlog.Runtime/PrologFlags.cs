@@ -12,7 +12,7 @@ public enum DoubleQuotesMode
     /// <summary>One atom containing the complete text.</summary>
     Atom,
 
-    /// <summary>One string term. An extension value.</summary>
+    /// <summary>One string term. Requires an explicit Modern startup override.</summary>
     String,
 }
 
@@ -48,7 +48,7 @@ public enum UnknownProcedureAction
 public sealed class PrologFlags
 {
     /// <summary>Whether input character conversion is enabled.</summary>
-    public bool CharConversion { get; internal set; }
+    public bool CharConversion { get; internal set; } = true;
 
     /// <summary>Enables or disables input character conversion.</summary>
     public void SetCharConversion(bool enabled) => CharConversion = enabled;

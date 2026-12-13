@@ -8,6 +8,35 @@ namespace DotProlog.Compiler.Tests;
 /// </summary>
 public sealed class ModernModeTests
 {
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void DefaultReadingPreservesConversionsAndDeclaredOperators(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- char_conversion(z, y).
+            converted(z).
+            :- op(200, xf, r3).
+            :- op(200, xf, r0).
+            :- op(200, xfx, r34).
+            example(1r3, 1r0, 1r34 2).
+            """ + "\n",
+            "reading.pl"
+        );
+        Assert.True(engine.Query("current_prolog_flag(char_conversion,on), converted(y), example(r3(1),r0(1),r34(1,2))").Prove());
+        Assert.True(engine.Query("example(1r3,1r0,1r34 2)").Prove());
+    }
+
+    [Fact]
+    public void RemovingThePostfixOperatorRestoresModernRationalSyntax()
+    {
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow(":- op(200, xf, r3). before(1r3). :- op(0, xf, r3). after(1r3).\n", "numbers.pl");
+        Assert.True(engine.Query("before(r3(1)), after(R), R =:= 1 rdiv 3").Prove());
+    }
+
     [Fact]
     public void ModernModeStartsDoubleQuotesAtChars()
     {

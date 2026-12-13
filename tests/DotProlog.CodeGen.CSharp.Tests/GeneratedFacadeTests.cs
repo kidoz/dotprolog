@@ -193,10 +193,9 @@ public sealed class GeneratedFacadeTests
         Assert.True(engine.Query("findall(V, clause(series:step_value(V),true), [old,middle,later])").Prove());
         engine.ConsultOrThrow(":- body(series). :- multifile(step_value/1). step_value(end). :- end_body(series).\n", "end.pl");
         Assert.True(engine.Query("findall(V, series:step_value(V), [old,rule,middle,later,end])").Prove());
-        if (mode == Runtime.PrologLanguageMode.Modern)
-        {
-            Assert.True(engine.Query("findall(V, step_value(V), [old,rule,middle,later,end])").Prove());
-        }
+        Assert.True(
+            engine.Query("catch((step_value(_), fail), error(existence_error(procedure,step_value/1), _), true)").Prove()
+        );
     }
 
     [Theory]
@@ -247,6 +246,21 @@ public sealed class GeneratedFacadeTests
     [Theory]
     [InlineData(Runtime.PrologLanguageMode.Modern)]
     [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void DeclaredPostfixOperatorWinsOverRationalSyntax(Runtime.PrologLanguageMode mode)
+    {
+        const string program = ":- op(200, xf, r3). compiled(1r3).\n";
+        var source = EntryPointGenerator.GenerateTestHost("Generated.Operator", [("operator.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.Operator.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        engine.ConsultOrThrow("consulted(X) :- compiled(X).\n", "client.pl");
+        Assert.True(engine.Query("consulted(r3(1))").Prove());
+    }
+
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
     public void IsoModuleVisibilityIsStableAcrossDatabaseChanges(Runtime.PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_visibility.pl"));
@@ -255,6 +269,7 @@ public sealed class GeneratedFacadeTests
         var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
             .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
         using var engine = factory(TestContext.Current.CancellationToken);
+        Assert.True(engine.Query("catch((item(_), fail), error(existence_error(procedure,item/1), _), true)").Prove());
         Assert.True(engine.Query("visibility_client:verify").Prove());
     }
 
@@ -1548,9 +1563,9 @@ public sealed class GeneratedFacadeTests
     }
 
     [Theory]
-    [InlineData(Runtime.PrologLanguageMode.StrictIso, "on", "z")]
-    [InlineData(Runtime.PrologLanguageMode.Modern, "off", "q")]
-    public void GeneratedReaderUsesTheModeConversionDefault(Runtime.PrologLanguageMode mode, string flag, string predicate)
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    public void GeneratedReaderEnablesConversionByDefault(Runtime.PrologLanguageMode mode)
     {
         var contract = ContractReader.Read(
             """
@@ -1564,10 +1579,10 @@ public sealed class GeneratedFacadeTests
         Assert.True(contract.Success, string.Join("; ", contract.Diagnostics));
         var source = FacadeGenerator.Generate(
             contract.Contract!,
-            $"""
+            """
             :- char_conversion(q, z).
             q.
-            check :- {predicate}, current_prolog_flag(char_conversion, {flag}).
+            check :- z, current_prolog_flag(char_conversion, on).
             """ + "\n",
             "conversion.pl",
             mode
@@ -1941,12 +1956,12 @@ public sealed class GeneratedFacadeTests
         var source = FacadeGenerator.Generate(
             contract.Contract!,
             """
-            :- set_prolog_flag(double_quotes, string).
             str_text("hello").
             check :- str_text(S), string(S), string_length(S, 5), string_concat(S, "!", "hello!").
             """,
             "stringy.pl",
-            Runtime.PrologLanguageMode.Modern
+            Runtime.PrologLanguageMode.Modern,
+            new Runtime.PrologFlagOverrides { DoubleQuotes = Runtime.DoubleQuotesMode.String }
         );
 
         // The build-time constant reaches the generated installer as a string cell.

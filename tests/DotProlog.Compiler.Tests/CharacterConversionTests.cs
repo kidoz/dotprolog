@@ -38,7 +38,7 @@ public sealed class CharacterConversionTests
         Assert.Equal(
             "[z,x,z]\n",
             PrologTestHost.RunGoal(
-                "char_conversion(z, x), "
+                "set_prolog_flag(char_conversion, off), char_conversion(z, x), "
                     + "read_term_from_atom(z, OffBefore, []), "
                     + "set_prolog_flag(char_conversion, on), "
                     + "read_term_from_atom(z, On, []), "
@@ -178,7 +178,7 @@ public sealed class CharacterConversionTests
         using var second = new PrologEngine();
 
         Assert.Equal(RunResult.Success, first.RunGoal("char_conversion(z, x)", out _));
-        Assert.Equal(RunResult.Success, first.RunGoal("current_char_conversion(z, x)", out _));
+        Assert.Equal(RunResult.Success, first.RunGoal("current_char_conversion('z', x)", out _));
         Assert.Equal(RunResult.Failure, second.RunGoal("current_char_conversion(z, _)", out _));
     }
 

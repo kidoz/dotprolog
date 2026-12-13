@@ -7,9 +7,9 @@ namespace DotProlog.Compiler.Tests;
 internal static class PrologTestHost
 {
     /// <summary>Consults and runs <paramref name="source"/>, asserting that it compiles and succeeds.</summary>
-    internal static string Run(string source)
+    internal static string Run(string source, PrologFlagOverrides? overrides = null)
     {
-        (var result, var output, var diagnostics) = Execute(source);
+        (var result, var output, var diagnostics) = Execute(source, overrides);
 
         Assert.Empty(diagnostics);
         Assert.Equal(RunResult.Success, result);
@@ -17,10 +17,13 @@ internal static class PrologTestHost
     }
 
     /// <summary>Consults and runs <paramref name="source"/>, reporting the outcome without asserting.</summary>
-    internal static (RunResult Result, string Output, IReadOnlyList<Diagnostic> Diagnostics) Execute(string source)
+    internal static (RunResult Result, string Output, IReadOnlyList<Diagnostic> Diagnostics) Execute(
+        string source,
+        PrologFlagOverrides? overrides = null
+    )
     {
         var output = new StringWriter();
-        using var engine = new PrologEngine { Output = output };
+        using var engine = new PrologEngine(PrologLanguageMode.Modern, overrides) { Output = output };
 
         var loaded = engine.ConsultText(source, "test.pl");
         if (!loaded.Success)

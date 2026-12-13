@@ -274,10 +274,9 @@ public sealed class ModuleTests : IDisposable
         Assert.True(engine.Query("findall(V, clause(series:step_value(V),true), [old,middle,later])").Prove());
         engine.ConsultOrThrow(":- body(series). :- multifile(step_value/1). step_value(end). :- end_body(series).\n", "end.pl");
         Assert.True(engine.Query("findall(V, series:step_value(V), [old,rule,middle,later,end])").Prove());
-        if (mode == PrologLanguageMode.Modern)
-        {
-            Assert.True(engine.Query("findall(V, step_value(V), [old,rule,middle,later,end])").Prove());
-        }
+        Assert.True(
+            engine.Query("catch((step_value(_), fail), error(existence_error(procedure,step_value/1), _), true)").Prove()
+        );
     }
 
     [Theory]
@@ -487,6 +486,9 @@ public sealed class ModuleTests : IDisposable
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_visibility.pl"));
         using var engine = new PrologEngine(mode);
         engine.ConsultOrThrow(program, "visibility.pl");
+        Assert.True(engine.Query("catch((item(_), fail), error(existence_error(procedure,item/1), _), true)").Prove());
+        var host = new PrologHost(engine.Machine);
+        Assert.True(host.Prove(host.Bind("item", 1), PrologInput.Atom("a")));
         Assert.True(engine.Query("visibility_client:verify").Prove());
     }
 

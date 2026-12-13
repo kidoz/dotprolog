@@ -6,12 +6,12 @@ namespace DotProlog.Compiler.Tests;
 public sealed class StrictIsoReviewTests
 {
     [Theory]
-    [InlineData(PrologLanguageMode.StrictIso, "on", "b")]
-    [InlineData(PrologLanguageMode.Modern, "off", "a")]
-    public void CharacterConversionStartsWithTheModeDefault(PrologLanguageMode mode, string flag, string predicate)
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void CharacterConversionStartsEnabled(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);
-        Assert.True(engine.Query($"current_prolog_flag(char_conversion, {flag})").Prove());
+        Assert.True(engine.Query("current_prolog_flag(char_conversion, on)").Prove());
         var loaded = engine.ConsultText(
             """
             :- char_conversion(a, b).
@@ -20,7 +20,7 @@ public sealed class StrictIsoReviewTests
             "default-conversion.pl"
         );
         Assert.Empty(loaded.Diagnostics);
-        Assert.True(engine.Query(predicate).Prove());
+        Assert.True(engine.Query("b").Prove());
     }
 
     [Theory]

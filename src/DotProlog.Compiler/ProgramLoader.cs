@@ -329,7 +329,12 @@ public sealed class ProgramLoader
             initialization.Add(main);
         }
 
-        PublishExports(unit);
+        // Only the Quintus module/2 extension publishes plain aliases. ISO bodies
+        // are loaded with a forced module and require imports or qualification.
+        if (forcedModule is null)
+        {
+            PublishExports(unit);
+        }
         Module = unit.Module;
         return new LoadResult(diagnostics, directives, initialization);
 
@@ -368,6 +373,7 @@ public sealed class ProgramLoader
                     // the original. Never redirect a plain name claimed by another module.
                     if (
                         installed is not null
+                        && forcedModule is null
                         && unit.Module != ModuleTable.UserModule
                         && _program.LanguageMode == PrologLanguageMode.Modern
                     )
@@ -1267,8 +1273,7 @@ public sealed class ProgramLoader
     public string Module { get; private set; } = ModuleTable.UserModule;
 
     /// <summary>
-    /// Makes each exported predicate reachable by its plain name in Modern, whose documented module
-    /// modification permits that convenience. StrictIso requires qualification or an explicit import.
+    /// Makes a Quintus-style module's exported predicates reachable by their plain names.
     /// </summary>
     /// <remarks>
     /// The plain name is only claimed when nothing else has it, so the first module to export a name
@@ -1428,7 +1433,7 @@ public sealed class ProgramLoader
                         break;
                 }
 
-                if (TryDoubleQuotesDirective(goal, _program.LanguageMode != PrologLanguageMode.StrictIso, out var selected))
+                if (TryDoubleQuotesDirective(goal, _program.InitialDoubleQuotes == DoubleQuotesMode.String, out var selected))
                 {
                     doubleQuotes = selected;
                     _program.Flags.DoubleQuotes = selected;

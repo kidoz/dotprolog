@@ -32,10 +32,12 @@ public sealed class PrologFlagTests
         Assert.Single(engine.Query(inModule ? "flags:snapshot" : "snapshot").Solutions());
     }
 
-    [Fact]
-    public void StrictUnknownFlagRaisesADomainError()
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void UnknownFlagRaisesADomainError(PrologLanguageMode mode)
     {
-        using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
+        using var engine = new PrologEngine(mode);
         Assert.True(
             engine
                 .Query(
@@ -67,7 +69,7 @@ public sealed class PrologFlagTests
     public void EnumeratesEveryIsoFlagInStableOrder()
     {
         Assert.Equal(
-            "[bounded-false,integer_rounding_function-toward_zero,max_arity-255,char_conversion-off,debug-off,"
+            "[bounded-false,integer_rounding_function-toward_zero,max_arity-255,char_conversion-on,debug-off,"
                 + "double_quotes-chars,unknown-error,colon_sets_calling_context-true,occurs_check-false]\n",
             PrologTestHost.RunGoal("findall(F-V, current_prolog_flag(F, V), Flags), write(Flags), nl")
         );

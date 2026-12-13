@@ -929,7 +929,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 case ("double_quotes", "atom"):
                     _program.Flags.DoubleQuotes = DoubleQuotesMode.Atom;
                     break;
-                case ("double_quotes", "string") when _program.LanguageMode != PrologLanguageMode.StrictIso:
+                case ("double_quotes", "string") when _program.InitialDoubleQuotes == DoubleQuotesMode.String:
                     _program.Flags.DoubleQuotes = DoubleQuotesMode.String;
                     break;
                 case ("unknown", "error"):

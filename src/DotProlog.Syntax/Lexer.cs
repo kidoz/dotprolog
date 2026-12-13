@@ -24,6 +24,8 @@ internal sealed class Lexer
     private int _line = 1;
     private int _lineStart;
 
+    internal OperatorTable? Operators { get; init; }
+
     internal Action<int, int>? CommentRead { get; init; }
 
     internal Lexer(
@@ -484,6 +486,7 @@ internal sealed class Lexer
             && InputAt(_position) == 'r'
             && char.IsAsciiDigit(Peek(1))
             && (_flags?.RationalLiterals ?? true)
+            && !StartsDeclaredOperator()
         )
         {
             var numeratorText = digits;
@@ -525,6 +528,24 @@ internal sealed class Lexer
         }
 
         return new Token(TokenKind.Integer, literal, span, layout, Integer: integer);
+    }
+
+    // ISO tokenizes 1r3 as 1 followed by the name r3. Preserve that reading
+    // when the name can follow an operand, even for a zero denominator.
+    private bool StartsDeclaredOperator()
+    {
+        if (Operators is null)
+        {
+            return false;
+        }
+
+        var end = _position;
+        while (end < _text.Length && IsAlphanumericAt(end, out var width))
+        {
+            end += width;
+        }
+
+        return Operators.TryGetInfixOrPostfix(ConvertedText(_position, end - _position), out _);
     }
 
     /// <summary>

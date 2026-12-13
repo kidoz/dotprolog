@@ -62,7 +62,7 @@ public sealed class PrologHost
             return _machine.Symbols.InternFunctor(ModuleProcedureName.For(owner, name), arity);
         }
 
-        if (_machine.Program.LanguageMode != PrologLanguageMode.StrictIso || _machine.Program.IsUserPredicate(functorId))
+        if (_machine.Program.IsUserPredicate(functorId))
         {
             return functorId;
         }

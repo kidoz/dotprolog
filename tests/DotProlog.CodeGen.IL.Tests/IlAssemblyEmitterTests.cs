@@ -93,10 +93,9 @@ public sealed class IlAssemblyEmitterTests
         Assert.True(engine.Query("findall(V, clause(series:step_value(V),true), [old,middle,later])").Prove());
         engine.ConsultOrThrow(":- body(series). :- multifile(step_value/1). step_value(end). :- end_body(series).\n", "end.pl");
         Assert.True(engine.Query("findall(V, series:step_value(V), [old,rule,middle,later,end])").Prove());
-        if (mode == PrologLanguageMode.Modern)
-        {
-            Assert.True(engine.Query("findall(V, step_value(V), [old,rule,middle,later,end])").Prove());
-        }
+        Assert.True(
+            engine.Query("catch((step_value(_), fail), error(existence_error(procedure,step_value/1), _), true)").Prove()
+        );
     }
 
     [Theory]
@@ -143,12 +142,26 @@ public sealed class IlAssemblyEmitterTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void DeclaredPostfixOperatorWinsOverRationalSyntax(PrologLanguageMode mode)
+    {
+        const string program = ":- op(200, xf, r3). compiled(1r3).\n";
+        using var compiled = new LoadedProgram(program, mode);
+        using var engine = new PrologEngine(mode);
+        compiled.Install(engine);
+        engine.ConsultOrThrow("consulted(X) :- compiled(X).\n", "client.pl");
+        Assert.True(engine.Query("consulted(r3(1))").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleVisibilityIsStableAcrossDatabaseChanges(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_visibility.pl"));
         using var compiled = new LoadedProgram(program, mode);
         using var engine = new PrologEngine(mode);
         compiled.Install(engine);
+        Assert.True(engine.Query("catch((item(_), fail), error(existence_error(procedure,item/1), _), true)").Prove());
         Assert.True(engine.Query("visibility_client:verify").Prove());
     }
 
@@ -568,10 +581,7 @@ public sealed class IlAssemblyEmitterTests
         "p([],empty). p([_|_],list). p(f(_),f). p(f(_,_),ff). p(atom,atom).",
         "p([],empty), p([a],list), p(f(a),f), p(f(a,b),ff), p(atom,atom), \\+ p(g(a),_)"
     )]
-    [InlineData(
-        ":- set_prolog_flag(double_quotes,string). p(\"a\",string). p(a,atom).",
-        "atom_string(a,S), findall(V,p(S,V),[string]), findall(V,p(a,V),[atom])"
-    )]
+    [InlineData("p(\"a\",string). p(a,atom).", "atom_string(a,S), findall(V,p(S,V),[string]), findall(V,p(a,V),[atom])", true)]
     [InlineData(
         "p(115292150460684697600,big). p(1r3,rational). p(a,atom).",
         "findall(V,p(115292150460684697600,V),[big]), findall(V,p(1r3,V),[rational])"
@@ -590,11 +600,12 @@ public sealed class IlAssemblyEmitterTests
         "p(a). p(b). choose(X) :- (p(X) *-> true; X=else).",
         "findall(X,choose(X),[a,b]), findall(X,(choose(X);X=outer),[a,b,outer])"
     )]
-    public void IndexedAndLinearIlPreserveClauseSelection(string source, string goal)
+    public void IndexedAndLinearIlPreserveClauseSelection(string source, string goal, bool strings = false)
     {
-        using (var table = new LoadedProgram(source, linearVariableFallback: false))
+        var flags = strings ? new PrologFlagOverrides { DoubleQuotes = DoubleQuotesMode.String } : PrologFlagOverrides.None;
+        using (var table = new LoadedProgram(source, overrides: flags, linearVariableFallback: false))
         {
-            using var engine = new PrologEngine();
+            using var engine = new PrologEngine(PrologLanguageMode.Modern, flags);
             table.Install(engine);
             Assert.True(engine.Query(goal).Prove());
         }
@@ -602,8 +613,8 @@ public sealed class IlAssemblyEmitterTests
         {
             foreach (var fused in new[] { false, true })
             {
-                using var compiled = new LoadedProgram(source, fuseBlocks: fused, indexFirstArgument: indexed);
-                using var engine = new PrologEngine();
+                using var compiled = new LoadedProgram(source, overrides: flags, fuseBlocks: fused, indexFirstArgument: indexed);
+                using var engine = new PrologEngine(PrologLanguageMode.Modern, flags);
                 // Relocation must not rely on the compiling engine's symbol or table IDs.
                 engine.ConsultOrThrow("unrelated(z). unrelated(y). extra(q(r)).", "existing.pl");
                 compiled.Install(engine);

@@ -135,7 +135,7 @@ public sealed class BytecodeProgram
         if (languageMode == PrologLanguageMode.StrictIso && flagOverrides?.DoubleQuotes == DoubleQuotesMode.String)
         {
             throw new ArgumentException(
-                "double_quotes=string is an extension value and is not available in strict ISO mode.",
+                "double_quotes=string is a non-ISO setting and is not available in strict ISO mode.",
                 nameof(flagOverrides)
             );
         }
@@ -149,7 +149,6 @@ public sealed class BytecodeProgram
         SourceReaderState = _rootReaderState;
         InitialDoubleQuotes = flagOverrides?.DoubleQuotes ?? DoubleQuotesMode.Chars;
         Flags.DoubleQuotes = InitialDoubleQuotes;
-        Flags.CharConversion = languageMode == PrologLanguageMode.StrictIso;
         Flags.RationalLiterals = languageMode != PrologLanguageMode.StrictIso;
         Flags.CodePointCharacters = true;
         Flags.IsoReading = languageMode == PrologLanguageMode.StrictIso;

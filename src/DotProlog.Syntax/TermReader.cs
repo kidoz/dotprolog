@@ -51,7 +51,7 @@ public sealed class TermReader
         _diagnostics = diagnostics;
         _conversions = conversions;
         _flags = flags;
-        _lexer = new Lexer(text, fileName, diagnostics, conversions, flags, allowEndAtEof);
+        _lexer = new Lexer(text, fileName, diagnostics, conversions, flags, allowEndAtEof) { Operators = operators };
         _current = ReadToken();
     }
 

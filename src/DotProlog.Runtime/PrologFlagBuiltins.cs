@@ -46,7 +46,7 @@ internal static class PrologFlagBuiltins
 
         var count = FlagCount(machine);
         var snapshot = state == 0 ? CaptureFlags(flags) : (uint)(state >> 32);
-        if (state == 0 && flag.Tag == CellTag.Atom && machine.Program.LanguageMode == PrologLanguageMode.StrictIso)
+        if (state == 0 && flag.Tag == CellTag.Atom)
         {
             var flagName = machine.Symbols.AtomName(flag.Index);
             var known = IsIntegerLimit(flagName);
@@ -161,10 +161,9 @@ internal static class PrologFlagBuiltins
 
     private static bool SetDoubleQuotes(Machine machine, PrologFlags flags, string flag, Cell value)
     {
-        // The string value is an extension gated by mode, the occurs_check pattern:
-        // StrictIso keeps the ISO domain of three values.
+        // Only a host that explicitly opted into string literals can restore that reading.
         var atom =
-            machine.Program.LanguageMode == PrologLanguageMode.StrictIso
+            machine.Program.InitialDoubleQuotes != DoubleQuotesMode.String
                 ? RequireValue(machine, flag, value, "codes", "chars", "atom")
                 : RequireValue(machine, flag, value, "codes", "chars", "atom", "string");
         flags.DoubleQuotes = atom switch

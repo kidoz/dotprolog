@@ -1284,7 +1284,7 @@ public sealed class ToolCommandTests : IDisposable
         (var exitCode, _, var error) = Execute(command, "--mode", "strict-iso", "--flag", "double_quotes=string", path);
 
         Assert.Equal(64, exitCode);
-        Assert.Contains("double_quotes=string is an extension value", error, StringComparison.Ordinal);
+        Assert.Contains("double_quotes=string is a non-ISO setting", error, StringComparison.Ordinal);
     }
 
     [Fact]

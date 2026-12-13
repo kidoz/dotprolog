@@ -337,6 +337,9 @@ internal static class Program
                 % it changes whenever the flag inventory does, deliberately. Integers are
                 % unbounded, so max_integer and min_integer have no value.
                 current_prolog_flag(bounded, false),
+                current_prolog_flag(char_conversion, on),
+                catch((current_prolog_flag(no_such_flag, _), fail), error(domain_error(prolog_flag, no_such_flag), _), true),
+                catch((set_prolog_flag(double_quotes, string), fail), error(domain_error(flag_value, double_quotes+string), _), true),
                 findall(FlagName, current_prolog_flag(FlagName, _), FlagNames),
                 length(FlagNames, 9),
                 memberchk(occurs_check, FlagNames),

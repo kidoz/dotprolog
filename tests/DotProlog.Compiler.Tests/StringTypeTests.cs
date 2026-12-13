@@ -9,12 +9,14 @@ namespace DotProlog.Compiler.Tests;
 /// </summary>
 public sealed class StringTypeTests
 {
+    private static readonly PrologFlagOverrides StringOverride = new() { DoubleQuotes = DoubleQuotesMode.String };
+
     private static string RunString(string goal) =>
         PrologTestHost.Run(
             $"""
-            :- set_prolog_flag(double_quotes, string).
             :- initialization(({goal})).
-            """
+            """,
+            StringOverride
         );
 
     [Fact]
@@ -82,31 +84,38 @@ public sealed class StringTypeTests
             "codes_match",
             PrologTestHost.Run(
                 """
-                :- set_prolog_flag(double_quotes, string).
                 greet --> "hi", [x].
                 :- initialization(( ( phrase(greet, [0'h, 0'i, x]) -> write(codes_match) ; write(codes_no) ) )).
-                """
+                """,
+                StringOverride
             )
         );
 
     [Fact]
-    public void TheFlagValueIsScopedToItsLoadUnitAndAbsentFromStrictMode()
+    public void TheExplicitStringOverrideIsRestoredAfterALoadUnit()
     {
         Assert.Equal(
-            "string chars",
+            "chars string",
             PrologTestHost.Run(
                 """
-                :- set_prolog_flag(double_quotes, string).
+                :- set_prolog_flag(double_quotes, chars).
                 :- current_prolog_flag(double_quotes, V), write(V).
-                """ + "\n:- initialization(( write(' '), current_prolog_flag(double_quotes, W), write(W) )).\n"
+                """ + "\n:- initialization(( write(' '), current_prolog_flag(double_quotes, W), write(W) )).\n",
+                StringOverride
             )
         );
+    }
 
-        using var engine = new PrologEngine(PrologLanguageMode.StrictIso) { Output = new StringWriter() };
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void StringFlagRequiresAnExplicitHostOverride(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode) { Output = new StringWriter() };
         Assert.Equal(
             RunResult.Success,
             engine.RunGoal(
-                "catch(set_prolog_flag(double_quotes, string), error(E, _), E == domain_error(flag_value, double_quotes + string))",
+                "catch(set_prolog_flag(double_quotes, string), error(E, _), true), E == domain_error(flag_value, double_quotes + string), current_prolog_flag(double_quotes, chars)",
                 out _
             )
         );
@@ -124,6 +133,7 @@ public sealed class StringTypeTests
         };
 
         Assert.Equal(DoubleQuotesMode.String, engine.Program.InitialDoubleQuotes);
+        Assert.True(engine.Query("set_prolog_flag(double_quotes, chars), set_prolog_flag(double_quotes, string)").Prove());
         Assert.Equal(RunResult.Success, engine.RunGoal("\"ab\" == \"ab\", string(\"ab\")", out _));
 
         Assert.Throws<ArgumentException>(() =>
