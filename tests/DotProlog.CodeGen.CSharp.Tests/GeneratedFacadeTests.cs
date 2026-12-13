@@ -128,6 +128,20 @@ public sealed class GeneratedFacadeTests
     [Theory]
     [InlineData(Runtime.PrologLanguageMode.Modern)]
     [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void ForwardReexportsPreserveMetaCallsAndProvenance(Runtime.PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_reexports.pl"));
+        var source = EntryPointGenerator.GenerateTestHost("Generated.Reexports", [("reexports.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.Reexports.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        Assert.True(engine.Query("reexport_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
     public void AssertedRuleBodyContextFollowsTheClauseQualifier(Runtime.PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_assertions.pl"));

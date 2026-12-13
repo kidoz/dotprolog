@@ -592,9 +592,19 @@ public sealed class ProgramLoader
             );
         }
 
+        List<(ModuleTable.Reexport Request, CompoundTerm Directive)> reexports = [];
         foreach (var moduleInterface in interfaces)
         {
-            PrepareIsoInterface(moduleInterface, diagnostics, fileName);
+            PrepareIsoInterface(moduleInterface, reexports, diagnostics, fileName);
+        }
+
+        if (reexports.Count > 0)
+        {
+            var available = _modules.ProjectReexports(reexports.Select(item => item.Request));
+            foreach (var (request, directive) in reexports)
+            {
+                ImportIso(request.Importer, request.Source, directive, diagnostics, fileName, available[request.Source]);
+            }
         }
 
         foreach (var body in bodies)
@@ -660,7 +670,12 @@ public sealed class ProgramLoader
         return new LoadResult(diagnostics, directives, initialization);
     }
 
-    private void PrepareIsoInterface(IsoInterface moduleInterface, List<Diagnostic> diagnostics, string? fileName)
+    private void PrepareIsoInterface(
+        IsoInterface moduleInterface,
+        List<(ModuleTable.Reexport Request, CompoundTerm Directive)> reexports,
+        List<Diagnostic> diagnostics,
+        string? fileName
+    )
     {
         foreach (var clause in moduleInterface.Directives)
         {
@@ -678,7 +693,21 @@ public sealed class ProgramLoader
                     break;
 
                 case CompoundTerm { Name: "reexport", Arity: 2 } reexport:
-                    ReexportSelected(moduleInterface.Module, reexport, diagnostics, fileName);
+                    if (reexport.Arguments[0] is not AtomTerm selectedSource)
+                    {
+                        ReportInvalidIsoModuleText(diagnostics, "reexport/2 expects a module atom.", reexport, fileName);
+                        break;
+                    }
+
+                    HashSet<PredicateIndicator> selection = [];
+                    foreach (var item in Indicators(reexport.Arguments[1]))
+                    {
+                        if (TryIndicator(item, out var indicator))
+                        {
+                            selection.Add(indicator);
+                        }
+                    }
+                    reexports.Add((new(moduleInterface.Module, selectedSource.Name, selection), reexport));
                     break;
 
                 case CompoundTerm { Name: "reexport", Arity: 1 } reexport:
@@ -686,7 +715,7 @@ public sealed class ProgramLoader
                     {
                         if (item is AtomTerm source)
                         {
-                            ReexportAll(moduleInterface.Module, source.Name, reexport, diagnostics, fileName);
+                            reexports.Add((new(moduleInterface.Module, source.Name, null), reexport));
                         }
                         else
                         {
@@ -858,7 +887,7 @@ public sealed class ProgramLoader
             {
                 if (import is { Name: "import", Arity: 2 } && import.Arguments[0] is AtomTerm source)
                 {
-                    ImportSelected(body.Module, source.Name, import.Arguments[1], import, diagnostics, fileName);
+                    ImportIso(body.Module, source.Name, import, diagnostics, fileName);
                     continue;
                 }
 
@@ -868,7 +897,7 @@ public sealed class ProgramLoader
                     {
                         if (item is AtomTerm sourceModule)
                         {
-                            ImportAll(body.Module, sourceModule.Name, import, diagnostics, fileName);
+                            ImportIso(body.Module, sourceModule.Name, import, diagnostics, fileName);
                         }
                         else
                         {
@@ -927,22 +956,31 @@ public sealed class ProgramLoader
         _modules.Declare(module, exports);
     }
 
-    private void ImportSelected(
+    private void ImportIso(
         string importer,
         string source,
-        SyntaxTerm declarations,
-        SyntaxTerm location,
+        CompoundTerm directive,
         List<Diagnostic> diagnostics,
-        string? fileName
+        string? fileName,
+        HashSet<PredicateIndicator>? projectedExports = null
     )
     {
         if (!_modules.Catalog.Contains(source))
         {
-            ReportInvalidIsoModuleText(diagnostics, $"Module {source} does not exist.", location, fileName);
+            ReportInvalidIsoModuleText(diagnostics, $"Module {source} does not exist.", directive, fileName);
             return;
         }
 
-        foreach (var item in Indicators(declarations))
+        if (directive.Arity == 1)
+        {
+            foreach (var indicator in projectedExports ?? _modules.ExportsOf(source))
+            {
+                Bind(indicator, directive);
+            }
+            return;
+        }
+
+        foreach (var item in Indicators(directive.Arguments[1]))
         {
             if (!TryIndicator(item, out var indicator))
             {
@@ -950,33 +988,16 @@ public sealed class ProgramLoader
                 continue;
             }
 
-            if (!_modules.Exports(source, indicator))
+            if (!(projectedExports?.Contains(indicator) ?? _modules.Exports(source, indicator)))
             {
                 ReportInvalidIsoModuleText(diagnostics, $"Module {source} does not export {indicator}.", item, fileName);
                 continue;
             }
 
-            if (!_modules.TryImport(importer, indicator, source, out var conflict))
-            {
-                ReportInvalidIsoModuleText(
-                    diagnostics,
-                    $"{indicator} is already visible in {importer} from {conflict}.",
-                    item,
-                    fileName
-                );
-            }
-        }
-    }
-
-    private void ImportAll(string importer, string source, SyntaxTerm location, List<Diagnostic> diagnostics, string? fileName)
-    {
-        if (!_modules.Catalog.Contains(source))
-        {
-            ReportInvalidIsoModuleText(diagnostics, $"Module {source} does not exist.", location, fileName);
-            return;
+            Bind(indicator, item);
         }
 
-        foreach (var indicator in _modules.ExportsOf(source))
+        void Bind(PredicateIndicator indicator, SyntaxTerm location)
         {
             if (!_modules.TryImport(importer, indicator, source, out var conflict))
             {
@@ -987,25 +1008,11 @@ public sealed class ProgramLoader
                     fileName
                 );
             }
+            else if (directive.Name == "reexport")
+            {
+                _modules.Declare(importer, [indicator]);
+            }
         }
-    }
-
-    private void ReexportSelected(string module, CompoundTerm declaration, List<Diagnostic> diagnostics, string? fileName)
-    {
-        if (declaration.Arguments[0] is not AtomTerm source)
-        {
-            ReportInvalidIsoModuleText(diagnostics, "reexport/2 expects a module atom.", declaration, fileName);
-            return;
-        }
-
-        ImportSelected(module, source.Name, declaration.Arguments[1], declaration, diagnostics, fileName);
-        DeclareIsoExports(module, declaration.Arguments[1], diagnostics, fileName);
-    }
-
-    private void ReexportAll(string module, string source, SyntaxTerm location, List<Diagnostic> diagnostics, string? fileName)
-    {
-        ImportAll(module, source, location, diagnostics, fileName);
-        _modules.Declare(module, _modules.ExportsOf(source));
     }
 
     private void DeclareIsoMeta(string module, SyntaxTerm declarations, List<Diagnostic> diagnostics, string? fileName)

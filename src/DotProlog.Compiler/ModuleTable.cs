@@ -27,7 +27,6 @@ public sealed class ModuleTable
     public const int HeadArgument = -3;
 
     private readonly Dictionary<string, HashSet<PredicateIndicator>> _exports = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Dictionary<PredicateIndicator, string>> _imports = new(StringComparer.Ordinal);
     private readonly Dictionary<PredicateIndicator, int[]> _metaArguments = [];
     private readonly Dictionary<(string Module, PredicateIndicator Predicate), int[]> _moduleMetaArguments = [];
     private readonly Dictionary<string, string> _loaded = new(StringComparer.Ordinal);
@@ -144,6 +143,52 @@ public sealed class ModuleTable
         return exports;
     }
 
+    internal readonly record struct Reexport(string Importer, string Source, HashSet<PredicateIndicator>? Selection);
+
+    // Determine which names can flow through the interfaces before binding imports in
+    // declaration order. Each (module, predicate) enters the queue once, even in a cycle.
+    internal Dictionary<string, HashSet<PredicateIndicator>> ProjectReexports(IEnumerable<Reexport> requests)
+    {
+        var clients = requests.ToLookup(request => request.Source, StringComparer.Ordinal);
+        Dictionary<string, HashSet<PredicateIndicator>> available = new(StringComparer.Ordinal);
+        Queue<(string Module, PredicateIndicator Predicate)> pending = new();
+        foreach (var group in clients)
+        {
+            var exports = available[group.Key] = [.. ExportsOf(group.Key)];
+            foreach (var predicate in exports)
+            {
+                pending.Enqueue((group.Key, predicate));
+            }
+        }
+
+        while (pending.TryDequeue(out var item))
+        {
+            foreach (var request in clients[item.Module])
+            {
+                if (
+                    request.Selection?.Contains(item.Predicate) == false
+                    || Defines(request.Importer, item.Predicate)
+                    || (ImportedFrom(request.Importer, item.Predicate) is { } existing && existing != item.Module)
+                )
+                {
+                    continue;
+                }
+
+                if (!available.TryGetValue(request.Importer, out var exports))
+                {
+                    available[request.Importer] = exports = [.. ExportsOf(request.Importer)];
+                }
+
+                if (exports.Add(item.Predicate))
+                {
+                    pending.Enqueue((request.Importer, item.Predicate));
+                }
+            }
+        }
+
+        return available;
+    }
+
     /// <summary>
     /// Records that <paramref name="importer"/> takes <paramref name="predicate"/> from
     /// <paramref name="from"/>, unless another module already supplies the same visible name.
@@ -153,37 +198,19 @@ public sealed class ModuleTable
         ArgumentNullException.ThrowIfNull(importer);
         ArgumentNullException.ThrowIfNull(from);
 
-        if (!_imports.TryGetValue(importer, out var map))
-        {
-            map = [];
-            _imports[importer] = map;
-        }
-
-        if (map.TryGetValue(predicate, out var existing))
-        {
-            conflictingModule = existing;
-            return existing == from;
-        }
-
-        if (Defines(importer, predicate))
+        // Generated programs install their bindings directly in the runtime catalog.
+        if (Defines(importer, predicate) && ImportedFrom(importer, predicate) is null)
         {
             conflictingModule = importer;
             return false;
         }
 
-        map[predicate] = from;
-        _ = Catalog.Declare(importer).TryImport(ToRuntime(predicate), from, out _);
-        conflictingModule = null;
-        return true;
+        return Catalog.Declare(importer).TryImport(ToRuntime(predicate), from, out conflictingModule);
     }
 
     /// <summary>The module <paramref name="importer"/> imported <paramref name="predicate"/> from, if any.</summary>
     public string? ImportedFrom(string importer, PredicateIndicator predicate) =>
-        _imports.TryGetValue(importer, out var map) && map.TryGetValue(predicate, out var from) ? from
-        : Catalog.TryGet(importer, out var definition)
-        && definition!.Imports.TryGetValue(ToRuntime(predicate), out var catalogFrom)
-            ? catalogFrom
-        : null;
+        Catalog.TryGet(importer, out var definition) ? definition!.Imports.GetValueOrDefault(ToRuntime(predicate)) : null;
 
     /// <summary>Follows reexports to the module that contains the procedure's clauses.</summary>
     public string? DefiningModuleOf(string importer, PredicateIndicator predicate)

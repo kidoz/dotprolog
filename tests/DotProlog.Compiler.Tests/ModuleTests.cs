@@ -180,6 +180,17 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void ForwardReexportsPreserveMetaCallsAndProvenance(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_reexports.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "reexports.pl");
+        Assert.True(engine.Query("reexport_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void AssertedRuleBodyContextFollowsTheClauseQualifier(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_assertions.pl"));
@@ -1491,6 +1502,42 @@ public sealed class ModuleTests : IDisposable
         Assert.Equal("okdone", output.ToString());
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void SelectiveReexportCyclesPropagateOnlyAvailableNames(PrologLanguageMode mode)
+    {
+        const string source = """
+            :- module(a). :- export(a/0). :- reexport(b, [b/0, c/0]). :- end_module(a).
+            :- module(b). :- export(b/0). :- reexport(c, c/0). :- end_module(b).
+            :- module(c). :- export(c/0). :- reexport(a, a/0). :- end_module(c).
+            :- body(a). a. :- end_body(a).
+            :- body(b). b. :- end_body(b).
+            :- body(c). c. :- end_body(c).
+            """;
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(source + "\n", "cycle.pl");
+        Assert.True(engine.Query("a:c, c:a, a:b").Prove());
+        var modules = new ModuleTable(engine.Program.Modules);
+        Assert.Equal("c", modules.DefiningModuleOf("a", new PredicateIndicator("c", 0)));
+        Assert.False(modules.Exports("b", new PredicateIndicator("a", 0)));
+    }
+
+    [Theory]
+    [InlineData(":- module(provider). :- end_module(provider).")]
+    [InlineData("")]
+    public void RejectedReexportDoesNotPublishAnAbsentPredicate(string provider)
+    {
+        using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
+        var loaded = engine.ConsultText(
+            provider + " :- module(bridge). :- reexport(provider, missing/0). :- end_module(bridge).\n",
+            "missing.pl"
+        );
+        var error = Assert.Single(loaded.Diagnostics);
+        Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, error.Id);
+        Assert.False(new ModuleTable(engine.Program.Modules).Exports("bridge", new PredicateIndicator("missing", 0)));
+    }
+
     [Fact]
     public void MissingImportsPreserveMetaDefaultsAndObserveLaterImports()
     {
@@ -1524,6 +1571,9 @@ public sealed class ModuleTests : IDisposable
         var modules = new ModuleTable(catalog);
         var compilerIndicator = new PredicateIndicator("apply", 1);
 
+        Assert.False(modules.TryImport("runtime", compilerIndicator, "other", out var conflict));
+        Assert.True(modules.TryImport("runtime", compilerIndicator, "generated", out _));
+        Assert.Equal("generated", conflict);
         Assert.True(modules.Exports("generated", compilerIndicator));
         Assert.Contains(compilerIndicator, modules.ExportsOf("generated"));
         Assert.Equal("generated", modules.ImportedFrom("runtime", compilerIndicator));

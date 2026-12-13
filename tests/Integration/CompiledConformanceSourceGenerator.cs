@@ -59,6 +59,9 @@ internal static class CompiledConformanceSourceGenerator
     internal static string GenerateStrictIsoSmoke()
     {
         var caretSource = File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_caret.pl"));
+        var reexportSource = File.ReadAllText(
+            Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_reexports.pl")
+        );
         var reviewSource = File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "strict_iso_review.pl"));
         var reviewCompiled = CompiledProgramEmitter.Generate(
             [("strict-iso-review.pl", reviewSource)],
@@ -196,6 +199,12 @@ internal static class CompiledConformanceSourceGenerator
                         || !engine.Query("caller:verify").Prove())
                     {
                         return 12;
+                    }
+
+                    if (!engine.ConsultText({{Literal(reexportSource)}}, "iso_module_reexports.pl").Success
+                        || !engine.Query("reexport_client:verify").Prove())
+                    {
+                        return 13;
                     }
 
                     global::DotProlog.Compiler.LoadResult undefinedName =
