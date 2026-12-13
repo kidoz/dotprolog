@@ -103,7 +103,8 @@ The 0.18.0 review marked 71 findings resolved. The [implementation recheck](#imp
 reopened GAP-20, GAP-55 and GAP-63 and added GAP-72 through GAP-75. All seven have
 [unreleased fixes](#verification-after-fixes). Later module checks reopened GAP-43, GAP-46,
 GAP-47, GAP-51, GAP-53, GAP-57, GAP-58, GAP-59 and GAP-61 and supplied regressions for all nine.
-The module clause review added GAP-76 through GAP-78. All 78 tracked findings now have
+The module clause review added GAP-76 through GAP-78. The context-sensitive built-in
+review added GAP-79 and GAP-80. All 80 tracked findings now have
 recorded resolutions. This count covers the register only. The historical table above and
 the checklist counts below have not been independently rerun in full.
 
@@ -232,6 +233,8 @@ in the current regression index and matching checklist rows.
 | GAP-76 | High | Part 2 6.2.6, 6.3, 7.3.1 | Calls to a discontiguous procedure kept only the last body, while `clause/2` returned every clause. After a static replacement, inspection still included the old clauses | Fixed (unreleased) |
 | GAP-77 | High | Part 1 7.4.2.2, Part 2 6.2.6, 6.3.1 | Extending an installed multifile procedure lost the generated clauses and their cuts. Reloading a contributing source file duplicated its static clauses | Fixed (unreleased) |
 | GAP-78 | Medium | Part 1 7.4.2.1–7.4.2.3, Part 2 6.2.6, 6.3 | A module could declare a built-in or control construct as a local procedure. A diagnosed clause head could still enter the visible database | Fixed (unreleased) |
+| GAP-79 | High | Part 2 6.4.2 | Plain calls and explicit `user:` calls could see different operators, character conversions and flags. This also affected term input and output | Fixed (unreleased) |
+| GAP-80 | Medium | Part 2 6.4.2 | Generated C# and direct IL installed module readers without the language mode's lexical settings. Modern digit separators could fail and StrictIso could accept rational literals | Fixed (unreleased) |
 
 ### Documentation
 
@@ -272,6 +275,8 @@ separates their evidence from the historical gap descriptions above.
 | GAP-76 | `iso_module_clauses.pl` checks clause order and visibility on consulted bytecode, generated C# and direct IL. `IsoModuleClausesKeepActiveEnumerationAcrossReplacement` checks old and new inspections |
 | GAP-77 | `IsoModuleClausesExtendInstalledMultifileProcedures` exercises both compiled backends and consultation. `IsoModuleClausesReplaceTheSameFileAndKeepOtherContributions` checks source identity |
 | GAP-78 | `IsoModuleClausesRejectPredefinedDeclarationsWithoutShadowingThem` checks diagnostics and the catalog in both modes |
+| GAP-79 | `IsoModuleContextSharesUserStateAcrossQualification` checks both directions with and without a user interface. `IsoModuleContextKeepsUserStateDuringNamedPreparation` checks Modern directives |
+| GAP-80 | `iso_module_context.pl` and `IsoModuleContextFollowsTheCallingModule` exercise consulted, generated C# and direct IL readers in both modes. The published StrictIso test checks the generated reader |
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
@@ -792,7 +797,7 @@ the choice and the probes confirm it.
 | 6.3.1, 6.3.2 | Visible database | Partial | Repeated imports expose a single ordered definition (GAP-41, GAP-76 to GAP-78) |
 | 6.4 | `:` sets the calling context | Partial | GAP-44, GAP-45 |
 | 6.4.1 | Built-in metapredicates | Partial | All eleven argument templates checked through `predicate_property/2` (GAP-45, GAP-48, GAP-57) |
-| 6.4.2 | Context-sensitive built-ins | Done | 17/17 |
+| 6.4.2 | Context-sensitive built-ins | Done | The 13 predicates listed in this clause are exercised by `iso_module_context.pl`. User context and installed reader settings covered by GAP-79 and GAP-80 |
 | 6.4.3 | Meta-arguments are qualified | Partial | Direct, forwarded and runtime-built calls preserve explicit qualifiers and shared variables (GAP-46) |
 | 6.4.4.1 | Trace metapredicate example | Partial | An independent trace case observes the caller and each answer on redo (GAP-46) |
 | 6.4.4.2 | Example for the flag set to `false` | Optional | The flag is fixed to `true` |

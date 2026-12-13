@@ -396,6 +396,14 @@ source order. A later local definition cannot replace an ISO import. Body direct
 for operators, character conversion and flags accumulate in the module across
 consultations without changing the reader for surrounding text.
 
+Plain host calls and calls qualified with `user:` use the same reader and writer
+state. An explicit `user` interface supplies its initial settings. A Modern
+preparation directive that calls `user:Goal` from another module uses the
+user settings even while that module's body is being prepared. Each term read
+from a stream uses the calling module's settings, including when a previous
+read buffered more than one term. Generated C# and direct IL retain the
+engine's lexical rules for digit separators and rational literals.
+
 Within one module text, clauses of a discontiguous procedure accumulate in body
 order. The defining module, name and arity identify the procedure. Two imports of
 the same definition do not duplicate its answers. A declaration of `dynamic/1`,

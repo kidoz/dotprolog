@@ -150,6 +150,14 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- Plain host calls and `user:` calls now share operators, character conversions
+  and flags. This also keeps term input and output consistent when a program
+  declares a `user` interface. Modern unification observes that interface’s
+  `occurs_check` setting.
+- Generated C# and direct IL now preserve the language mode when reading terms
+  in a module. Modern accepts digit separators and StrictIso rejects rational
+  literals, as in consulted code.
+
 - A discontiguous procedure now keeps its clause order across module bodies.
   Calls and `clause/2` agree on which clauses belong to the procedure.
 - Adding clauses to a compiled multifile procedure keeps its original answers

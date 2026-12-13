@@ -142,6 +142,11 @@ Interfaces use `export/1`, `reexport/1,2`, and `metapredicate/1`; bodies use `im
 database operations, and meta-arguments all observe the calling module. Conflicting visibility,
 missing interfaces, invalid exports, and implicit modification of imports are rejected.
 
+In a host query, `user:op(500, xfx, joins)` makes `writeq(joins(a,b))` print
+`a joins b`. A later query can also use `a joins b` directly. Plain calls and
+`user:` share the same operators, character conversions and flags, including
+when you declare an explicit `user` interface.
+
 You can load an interface and its bodies from separate files. Load the interface
 first. An import applies to the whole module once its body loads, including calls
 written in an earlier body. For example, if an earlier body defines
