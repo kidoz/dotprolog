@@ -264,7 +264,7 @@ variants.
 | 8.6 | `is/2` | R/D/I/C/A |
 | 8.7 | `=:=/2`, `=\=/2`, `</2`, `=</2`, `>/2`, `>=/2` | R/D/I/C/A |
 | 8.8 | `clause/2`, `current_predicate/1` with whole-indicator validation and stable answers on retry (GAP-20, GAP-73) | R/D/I/C/CB/BC/A |
-| 8.9 | `asserta/1`, `assertz/1`, `retract/1`, `abolish/1`, `retractall/1` | R/D/I/C/CB/BC/A |
+| 8.9 | `asserta/1`, `assertz/1`, `retract/1`, `abolish/1`, `retractall/1`. Clause conversion preserves the argument of `\+/1` for execution (GAP-89) | R/D/I/C/CB/BC/A |
 | 8.10 | `findall/3`, `bagof/3`, `setof/3` with instantiation errors for unbound quantified goals (GAP-72) | R/D/I/C/A |
 | 8.11.1-4 | `current_input/1`, `current_output/1`, `set_input/1`, `set_output/1` | R/D/I/A |
 | 8.11.5 | `open/3`, `open/4` | R/D/I/A |

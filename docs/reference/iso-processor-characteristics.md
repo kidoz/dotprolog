@@ -344,6 +344,18 @@ inside a qualified body such as `user:(true, 4)` retains that qualification in
 or head is module-qualified and in ISO module bodies. Plain Part 1 `retract/1`
 matches the body as a pattern.
 
+In `assertz((store:42 :- true))`, the invalid head is `store:42`. In
+`assertz(store:(42 :- true))`, the qualifier applies to the whole clause,
+so the invalid head is `42`. The same distinction applies to `asserta/1`.
+For `retract((store:42 :- true))`, the search first separates the module
+from the head and reports `42`. A rejected assertion leaves the name
+available for a later import, even if compilation reached the nesting limit.
+
+Clause conversion preserves the argument of `\+/1`. If a rule asserted in
+`client` has the head `store:p(X)` and the body `\+ blocked(X)`, both
+`clause/2` and `retract/1` return the body `client:(\+ blocked(X))`.
+This retains the calling module and the variable shared with the head.
+
 `halt/0` requests process status zero. `halt/1` accepts the tagged integer representation, narrows
 it to a signed 32-bit host status, and validates other inputs before requesting termination. The
 command-line host returns that signed value to the operating system; on Unix-like systems the

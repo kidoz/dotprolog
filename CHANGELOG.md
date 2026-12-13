@@ -159,6 +159,13 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- A failed `asserta/1` or `assertz/1` no longer reserves a local predicate
+  name and blocks a later import. Callable errors for invalid rule heads
+  retain the head's module qualifiers.
+- Stored clauses preserve the argument of `\+/1`. A rule with `\+ 4` now
+  raises a callable error only when execution reaches the negation.
+  `clause/2` and `retract/1` preserve variables shared with the head.
+
 - A quoted predicate name that matches an internal module key now stays distinct
   from the module procedure in calls, database updates and reflection. In Modern
   compatibility modules, a retrieved rule body uses ordinary module qualification

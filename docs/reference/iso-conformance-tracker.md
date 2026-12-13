@@ -105,9 +105,10 @@ GAP-47, GAP-51, GAP-53, GAP-57, GAP-58, GAP-59 and GAP-61 and supplied regressio
 The module clause review added GAP-76 through GAP-78. The context-sensitive built-in
 review added GAP-79 and GAP-80. The module flag and error review added GAP-81 through
 GAP-83. The module reflection review added GAP-84 and GAP-85. The retrieval review added GAP-86
-and GAP-87. All 87 tracked findings now have recorded resolutions. This count covers
-the register only. The historical table above and the checklist counts below have
-not been independently rerun in full.
+and GAP-87. The database update review added GAP-88 through GAP-90.
+All 90 tracked findings have recorded resolutions. This count covers the register only.
+The historical table above and the checklist counts below have not been independently
+rerun in full.
 
 ## Gap register
 
@@ -243,6 +244,9 @@ in the current regression index and matching checklist rows.
 | GAP-85 | Medium | Part 2 7.2.2 | `predicate_property/2` recomputed properties on backtracking. Abolition could remove remaining answers and a later import could add a supplier | Fixed (unreleased) |
 | GAP-86 | High | Part 2 6.3, 7.3.1, 7.3.2 | A user atom matching a compiled module key could merge two procedures. Calls and `clause/2` could reach the other procedure and `current_predicate/1` could omit the user indicator | Fixed (unreleased) |
 | GAP-87 | Medium | Part 2 7.3.1.3 d, e | `clause(M:42, _)` reported only `42` as the culprit, dropping the qualification from the invalid head | Fixed (unreleased) |
+| GAP-88 | Medium | Part 2 7.4.1.3 d, 7.4.2.3 d | Assertions dropped the qualifiers of an invalid rule head from the callable type error | Fixed (unreleased) |
+| GAP-89 | Medium | Part 1 7.6.2, 8.9.1–3, Part 2 6.5.2, 7.4.1–3 | Clause conversion rewrote the argument of `\+/1`, broke matching against the original body and rejected a numeric argument before execution | Fixed (unreleased) |
+| GAP-90 | High | Part 2 6.3, 7.4.1, 7.4.2 | A failed runtime compilation could leave a local definition in the module catalog and prevent a later import | Fixed (unreleased) |
 
 ### Documentation
 
@@ -291,6 +295,9 @@ separates their evidence from the historical gap descriptions above.
 | GAP-85 | `iso_module_visibility.pl` checks filtered and complete property lists across abolition. `IsoModuleReflectionKeepsPlainPropertiesAcrossAbolition` and `IsoModuleReflectionExcludesLaterImportPathsUntilTheNextCall` check plain and qualified host queries |
 | GAP-86 | `iso_module_retrieval.pl` checks distinct zero- and one-argument names, updates, enumeration and clause access. `IsoModuleRetrievalAgreesWithCallsAndHostBindings` checks plain queries, constructed goals and host calls |
 | GAP-87 | `iso_module_retrieval.pl` checks direct and constructed goals, nested qualification, unbound heads, invalid bodies and implicit access errors |
+| GAP-88 | `iso_module_errors.pl` distinguishes qualification of the rule, the asserted head and the head used for a retraction search |
+| GAP-89 | `AssertedNegationRetainsItsArgumentUntilExecution` and `iso_module_updates.pl` check variable sharing, cross-module qualification, retraction, earlier failure and delayed errors |
+| GAP-90 | `IsoDatabaseUpdatesLeaveTheNameFreeAfterCompilationFails` imports the same indicator after a nesting error. `iso_module_updates.pl` checks a recursive first clause |
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
@@ -432,7 +439,7 @@ separates their evidence from the historical gap descriptions above.
 | 7.5.3 | Private and public procedures | Partial | GAP-16 |
 | 7.5.4 | Logical update view | Done | 5/5 |
 | 7.6.1 | Converting a term to a clause head | Done | |
-| 7.6.2 | Converting a term to a clause body | Partial | GAP-17 |
+| 7.6.2 | Converting a term to a clause body | Partial | GAP-17, GAP-89 |
 | 7.6.3, 7.6.4 | Converting a clause back to a term | Done | |
 | 7.7.1–7.7.3 | Execution model, answers, goal delivery | Done | |
 | 7.7.4–7.7.6 | Success, failure, re-execution | Done | |
@@ -532,9 +539,9 @@ separates their evidence from the historical gap descriptions above.
 | 8.7.1 | `(=:=)/2`, `(=\=)/2`, `(<)/2`, `(=<)/2`, `(>)/2`, `(>=)/2` | Partial | 24/24 examples, 6/12 errors. GAP-37, GAP-38 |
 | 8.8.1 | `clause/2` | Partial | 10/10 examples, 8/12 errors. GAP-11, GAP-16 |
 | 8.8.2 | `current_predicate/1` | Done | Whole-indicator errors and enumeration during updates (GAP-20, GAP-73) |
-| 8.9.1 | `asserta/1` | Partial | 7/7 examples, 5/9 errors. GAP-11, GAP-16, GAP-17, GAP-18 |
-| 8.9.2 | `assertz/1` | Partial | 7/7 examples, 5/6 errors. GAP-11, GAP-16, GAP-17, GAP-18 |
-| 8.9.3 | `retract/1` | Partial | 10/10 examples, 6/8 errors. GAP-11, GAP-16 |
+| 8.9.1 | `asserta/1` | Partial | 7/7 examples, 5/9 errors. GAP-11, GAP-16, GAP-17, GAP-18, GAP-89 |
+| 8.9.2 | `assertz/1` | Partial | 7/7 examples, 5/6 errors. GAP-11, GAP-16, GAP-17, GAP-18, GAP-89 |
+| 8.9.3 | `retract/1` | Partial | 10/10 examples, 6/8 errors. GAP-11, GAP-16, GAP-89 |
 | 8.9.4 | `abolish/1` | Partial | 5/5 examples, 11/15 errors. GAP-11, GAP-16 |
 | Cor.2 8.9.5 | `retractall/1` | Partial | 6/6 examples, 3/5 errors. GAP-11, GAP-16, GAP-19 |
 | 8.10.1 | `findall/3` | Partial | 8/8 examples, 4/4 errors. GAP-10 |
@@ -834,10 +841,10 @@ the choice and the probes confirm it.
 | 7.2.2 | `predicate_property/2` | Done | Clause access and export are independent. Qualified prototypes and patterns are validated. Active enumerations keep their properties across abolition and additional imports (GAP-55, GAP-81, GAP-82, GAP-85) |
 | 7.3.1 | `clause/2` | Done | Tests cover abolition during backtracking, multifile additions, visibility, permissions, variable heads, distinct source names and complete qualified culprits (GAP-48, GAP-49, GAP-52, GAP-53, GAP-86, GAP-87) |
 | 7.3.2 | `current_predicate/1` | Done | `iso_module_visibility.pl`, `iso_module_retrieval.pl` and host queries cover shared imports, qualifiers, distinct source names and stable enumeration (GAP-20, GAP-73, GAP-86) |
-| 7.4.1 | `asserta/1` | Done | Calling context, imported/static permissions, variable heads, and source culprits are covered (GAP-47, GAP-49, and GAP-52 to GAP-54 fixed) |
-| 7.4.2 | `assertz/1` | Done | Imported/static permissions and source culprits are covered (GAP-49, GAP-53 and GAP-54 fixed) |
-| 7.4.3 | `retract/1` | Done | Tests cover qualified rule bodies, permissions, variable heads and source culprits (GAP-49 and GAP-52 to GAP-54 fixed) |
-| 7.4.4 | `abolish/1` | Done | `iso_module_errors.pl` covers malformed qualifiers, indicator components and large arities alongside the permission tests (GAP-49, GAP-53 and GAP-54 fixed) |
+| 7.4.1 | `asserta/1` | Done | Calling context, imported/static permissions, variable heads, and source culprits are covered (GAP-47, GAP-49, and GAP-52 to GAP-54). Qualified rule heads, delayed negation and recovery after failed compilation (GAP-88 to GAP-90) |
+| 7.4.2 | `assertz/1` | Done | Imported/static permissions and source culprits are covered (GAP-49, GAP-53 and GAP-54). Qualified rule heads, delayed negation and recovery after failed compilation (GAP-88 to GAP-90) |
+| 7.4.3 | `retract/1` | Done | Tests cover qualified rule bodies, permissions, variable heads and source culprits (GAP-49 and GAP-52 to GAP-54). Tests also cover negated patterns and duplicate matches across abolition (GAP-89) |
+| 7.4.4 | `abolish/1` | Done | `iso_module_errors.pl` covers malformed qualifiers, indicator components and large arities alongside the permission tests (GAP-49, GAP-53 and GAP-54). Repeating abolition succeeds and an older retraction leaves a new definition intact |
 
 ### Part 3: grammar rules
 

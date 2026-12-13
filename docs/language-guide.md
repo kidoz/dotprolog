@@ -125,6 +125,12 @@ it began. For example, if you abolish a predicate after the first answer from `c
 `retract/1`, backtracking still returns the remaining original matches. A fresh call sees the
 updated database.
 
+When you assert a rule such as `assertz((deny(G) :- \+ G))`, the database keeps
+the variable shared between the head and negation. For example,
+`clause(deny(X), Body)` gives `Body = (\+ X)`. Calling `deny(fail)` succeeds,
+and calling `deny(true)` fails. The argument of `\+` is checked when the rule
+reaches it.
+
 ## Modules, grammars, and operators
 
 ISO modules separate their interface from one or more bodies:

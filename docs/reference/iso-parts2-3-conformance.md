@@ -39,7 +39,7 @@ required ISO behavior. Known deviations are recorded in the [conformance tracker
 | 6.10.1 module errors | `iso_module_errors.pl` checks missing modules, implicit access and modification, unbound prototypes and malformed property patterns. Invalid mode declarations receive a source diagnostic before any entry in the directive is exported | M/C/A/P |
 | 7.2 module predicates | `current_module/1` includes interfaces without bodies. `iso_module_visibility.pl` checks both predicates and verifies property answers across abolition. Host queries check interfaces and import paths added between answers (GAP-84, GAP-85) | M/C/A/S/P |
 | 7.3 retrieval | `clause/2` preserves the initial matches across abolition and multifile additions. `current_predicate/1` validates indicators and enumerates each visible procedure once across updates and shared import paths (GAP-20, GAP-73). `iso_module_retrieval.pl` checks source atoms that resemble compiled keys and the complete culprit for invalid qualified heads (GAP-86, GAP-87) | M/C/A/I/S/P |
-| 7.4 modification | `asserta/1`, `assertz/1`, `retract/1` and `abolish/1` reject implicit updates through imports and re-exports, including in the default `user` module. Explicit updates at the defining module are visible through each import path. Qualification preserves static protection for built-ins and controls (GAP-53). `iso_module_errors.pl` checks malformed indicators, competing errors and body validation before updates | M/C/A/I/S |
+| 7.4 modification | `asserta/1`, `assertz/1`, `retract/1` and `abolish/1` reject implicit updates through imports and re-exports, including in the default `user` module. Explicit updates at the defining module are visible through each import path. Qualification preserves static protection for built-ins and controls (GAP-53). `iso_module_errors.pl` checks malformed indicators, competing errors and qualified heads (GAP-88). `iso_module_updates.pl` checks negation, recursive assertions and duplicate matches across abolition and redefinition. Host tests check imports after a rejected assertion (GAP-89, GAP-90) | M/C/A/I/S/P |
 
 Part 2 permits optional inaccessible-procedure and dynamic-module extensions. DotProlog implements
 neither: every ISO-module procedure is reachable by explicit qualification, and modules are created
@@ -176,6 +176,7 @@ source goals. The ISO clause conversion rules do not make a number callable.
 | `p(G) :- G.` or `p(G) --> {G}.` | The runtime binding determines what gets called. `true` succeeds and `42` raises a callable error. |
 | `p --> 42.` | Preparation rejects a number in nonterminal position with `DPL1007`. |
 | `phrase({42}, [])` | Runtime conversion reports the expanded goal as the culprit under 8.18.1.3 e. |
+| `assertz((p :- \+ 42))` | The rule is stored. Calling `p` raises `type_error(callable, 42)`. A preceding failure in the body prevents the error. |
 | `assertz((p :- fail, 42))` | Assertion checks the whole body before changing the database and reports `type_error(callable, (fail, 42))`. |
 
 `IsoRecheckTests.LiteralGoalsInClausesAndGrammarBracesRaiseOnlyWhenReached`
