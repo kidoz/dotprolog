@@ -37,7 +37,9 @@ internal static class DatabaseBuiltins
             static machine => CurrentPredicate(machine, 0),
             CurrentPredicate
         );
-        registry.Register("retractall", 1, RetractAll);
+        registry.Register("retractall", 1, static machine => RetractAll(machine, "user", machine.Argument(0)));
+        registry.Register("$retractall", 2, static machine => RetractAll(machine, Context(machine, 0), machine.Argument(1)));
+        registry.Register("$assert", 2, static machine => ContextualAssert(machine, atEnd: true));
         registry.Register("abolish", 1, Abolish);
         registry.Register("$assertz", 2, static machine => ContextualAssert(machine, atEnd: true));
         registry.Register("$asserta", 2, static machine => ContextualAssert(machine, atEnd: false));
@@ -333,11 +335,7 @@ internal static class DatabaseBuiltins
             );
         }
 
-        var definition = machine.Program.Modules.Declare(context);
-        var locallyDefined =
-            definition.TryPredicate(indicator, out var local)
-            && local! is { Defined: true } or { Dynamic: true } or { Multifile: true };
-        if (definition.InterfacePrepared && !locallyDefined && definition.Imports.ContainsKey(indicator))
+        if (machine.Program.Modules.Declare(context).IsImplicitImport(indicator))
         {
             throw PrologErrors.Permission(machine, operation, "implicit", PredicateIndicator(machine, indicator));
         }
@@ -365,11 +363,7 @@ internal static class DatabaseBuiltins
             throw PrologErrors.Permission(machine, operation, "implementation_specific_feature", value);
         }
 
-        var definition = machine.Program.Modules.Declare(context);
-        var locallyDefined =
-            definition.TryPredicate(indicator, out var local)
-            && local! is { Defined: true } or { Dynamic: true } or { Multifile: true };
-        if (definition.InterfacePrepared && !locallyDefined && definition.Imports.ContainsKey(indicator))
+        if (machine.Program.Modules.Declare(context).IsImplicitImport(indicator))
         {
             throw PrologErrors.Permission(machine, operation, "implicit", value);
         }
@@ -553,15 +547,14 @@ internal static class DatabaseBuiltins
         return false;
     }
 
-    private static bool RetractAll(Machine machine)
+    private static bool RetractAll(Machine machine, string context, Cell head)
     {
-        var head = machine.Argument(0);
         if (head.Tag == CellTag.Reference)
         {
             throw PrologErrors.Instantiation(machine);
         }
 
-        head = QualifyHead(machine, "user", head, "modify");
+        head = QualifyHead(machine, context, head, "modify");
         machine.SetArgument(0, head);
 
         // An unknown procedure is not created by retractall/1.

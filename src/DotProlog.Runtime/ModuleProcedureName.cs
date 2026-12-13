@@ -66,7 +66,7 @@ public static class ModuleProcedureName
     }
 
     // These built-ins receive the calling module as an extra first argument.
-    internal static string? ContextualBuiltin(string name, int arity) =>
+    internal static string? ContextualBuiltin(string name, int arity, PrologLanguageMode? mode) =>
         (name, arity) switch
         {
             ("predicate_property", 2) => "$predicate_property",
@@ -78,9 +78,11 @@ public static class ModuleProcedureName
             ("current_char_conversion", 2) => "$current_char_conversion",
             ("set_prolog_flag", 2) => "$set_prolog_flag",
             ("current_prolog_flag", 2) => "$current_prolog_flag",
+            ("assert", 1) when mode == PrologLanguageMode.Modern => "$assert",
             ("asserta", 1) => "$asserta",
             ("assertz", 1) => "$assertz",
             ("retract", 1) => "$retract",
+            ("retractall", 1) => "$retractall",
             ("clause", 2) => "$clause",
             ("abolish", 1) => "$abolish",
             ("write", 1 or 2) => "$write",

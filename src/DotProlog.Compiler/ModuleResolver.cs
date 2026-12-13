@@ -137,7 +137,7 @@ internal sealed class ModuleResolver
         {
             var contextual =
                 _isoContext || (_module != ModuleTable.UserModule && indicator is { Name: "phrase", Arity: 2 or 3 })
-                    ? ModuleProcedureName.ContextualBuiltin(indicator.Name, indicator.Arity)
+                    ? ModuleProcedureName.ContextualBuiltin(indicator.Name, indicator.Arity, _program?.LanguageMode)
                     : null;
             var predefined = _modules.MetaArgumentsOf(indicator);
             if (
@@ -253,11 +253,24 @@ internal sealed class ModuleResolver
     private SyntaxTerm ResolveLocalHead(SyntaxTerm head) =>
         head switch
         {
-            AtomTerm atom when Rename(atom.Name, 0) is { } renamed && renamed != atom.Name => new AtomTerm(renamed, atom.Span),
-            CompoundTerm compound when Rename(compound.Name, compound.Arity) is { } renamed && renamed != compound.Name =>
+            AtomTerm atom when RenameLocalHead(atom.Name, 0) is { } renamed && renamed != atom.Name => new AtomTerm(
+                renamed,
+                atom.Span
+            ),
+            CompoundTerm compound
+                when RenameLocalHead(compound.Name, compound.Arity) is { } renamed && renamed != compound.Name =>
                 new CompoundTerm(renamed, compound.Arguments, compound.Span),
             _ => head,
         };
+
+    // A later plain source can still see an ISO import in user. Rewriting its
+    // database head to the provider would turn an implicit update into an explicit one.
+    private string? RenameLocalHead(string name, int arity) =>
+        _module == ModuleTable.UserModule
+        && _modules.Catalog.TryGet(_module, out var module)
+        && module!.IsImplicitImport(new ModulePredicateIndicator(name, arity))
+            ? null
+            : Rename(name, arity);
 
     /// <summary>
     /// The name a call should compile to, or <see langword="null"/> to leave it as written.

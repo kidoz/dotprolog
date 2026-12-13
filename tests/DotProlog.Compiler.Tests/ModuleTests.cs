@@ -191,6 +191,17 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoDatabaseUpdatesRequireTheDefiningModule(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_updates.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "updates.pl");
+        Assert.True(engine.Query("verify_updates").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void AssertedRuleBodyContextFollowsTheClauseQualifier(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_assertions.pl"));
@@ -1213,6 +1224,105 @@ public sealed class ModuleTests : IDisposable
             "existence_error(module,missing)",
             PrologTestHost.RunGoal("catch(missing:true, error(E, _), write_canonical(E))")
         );
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoDatabaseUpdatesInDefaultUserBodyRejectImportsAcrossConsults(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(store). :- export(p/1). :- end_module(store).
+            :- body(store). :- dynamic(p/1). p(original). :- end_body(store).
+            :- body(user). :- import(store). :- end_body(user).
+            """ + "\n",
+            "default-user.pl"
+        );
+        engine.ConsultOrThrow("later :- asserta(p(later)).\n", "later.pl");
+        Assert.True(engine.Query("catch((later, fail), error(permission_error(modify,implicit,p/1), _), true)").Prove());
+        foreach (var operation in new[] { "asserta(p(a))", "assertz(p(b))", "retract(p(_))", "retractall(p(_))", "abolish(p/1)" })
+        {
+            Assert.True(
+                engine.Query($"catch(({operation}, fail), error(permission_error(modify,implicit,p/1), _), true)").Prove(),
+                operation
+            );
+        }
+        Assert.True(engine.Query("findall(X, store:p(X), [original])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoDatabaseUpdatesCanImportAfterAbolishingALocalProcedure(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(store). :- export(p/1). :- end_module(store).
+            :- module(client). :- end_module(client).
+            :- body(store). :- dynamic(p/1). p(original). :- end_body(store).
+            :- body(client). :- dynamic(p/1). p(local). :- end_body(client).
+            """ + "\n",
+            "local.pl"
+        );
+        Assert.True(engine.Query("abolish(client:p/1)").Prove());
+        engine.ConsultOrThrow(":- body(client). :- import(store). :- end_body(client).\n", "import.pl");
+        Assert.True(engine.Query("predicate_property(client:p(_), imported_from(store))").Prove());
+        Assert.True(
+            engine.Query("catch((client:retract(p(_)), fail), error(permission_error(modify,implicit,p/1), _), true)").Prove()
+        );
+        Assert.True(engine.Query("findall(X, client:p(X), [original])").Prove());
+    }
+
+    [Fact]
+    public void IsoDatabaseUpdatesKeepModernUseModuleAliasesSeparateFromIsoImports()
+    {
+        Write(
+            "legacy.pl",
+            ":- module(legacy,[thing/1,other/1]). :- dynamic thing/1. :- dynamic other/1. thing(original). other(a).\n"
+        );
+        var path = Write(
+            "main.pl",
+            """
+            :- body(user).
+            :- use_module(legacy).
+            :- end_body(user).
+            :- body(user).
+            :- import(legacy, thing/1).
+            :- initialization((
+                catch((abolish(thing/1), fail), error(permission_error(modify,implicit,thing/1), _), true),
+                abolish(other/1),
+                legacy:thing(original), \+ current_predicate(legacy:other/1), write(ok)
+            )).
+            :- end_body(user).
+            """ + "\n"
+        );
+        Assert.Equal("ok", RunFile(path));
+    }
+
+    [Fact]
+    public void IsoDatabaseUpdatesWithModernAssertRespectCallerAndExplicitOwner()
+    {
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow(
+            """
+            :- module(store). :- export(p/1). :- end_module(store).
+            :- module(client). :- export(test/0). :- end_module(client).
+            :- body(store). :- dynamic(p/1). p(original). :- end_body(store).
+            :- body(client).
+            :- import(store).
+            test :-
+                catch((assert(p(hidden)), fail), error(permission_error(modify,implicit,p/1), _), true),
+                G = assert(p(hidden)),
+                catch((call(G), fail), error(permission_error(modify,implicit,p/1), _), true),
+                assert(store:p(explicit)), findall(X,p(X),[original,explicit]).
+            :- end_body(client).
+            """ + "\n",
+            "modern-assert.pl"
+        );
+        Assert.True(engine.Query("client:test").Prove());
+    }
 
     [Fact]
     public void IsoDatabaseOperationsUseTheirCallingModuleAndRejectImplicitImports()

@@ -999,7 +999,7 @@ public sealed class ProgramLoader
 
         void Bind(PredicateIndicator indicator, SyntaxTerm location)
         {
-            if (!_modules.TryImport(importer, indicator, source, out var conflict))
+            if (!_modules.TryImport(importer, indicator, source, isoImport: true, out var conflict))
             {
                 ReportInvalidIsoModuleText(
                     diagnostics,

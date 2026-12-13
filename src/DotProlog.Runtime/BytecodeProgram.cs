@@ -314,7 +314,7 @@ public sealed class BytecodeProgram
                 (name is "$char_conversion" or "$current_char_conversion" or "$set_prolog_flag" or "$current_prolog_flag")
                 && functor.Arity == 3
             )
-            || ((name is "$asserta" or "$assertz" or "$retract" or "$abolish") && functor.Arity == 2)
+            || ((name is "$asserta" or "$assertz" or "$retract" or "$retractall" or "$abolish") && functor.Arity == 2)
             || (name == "$clause" && functor.Arity == 3)
             || ((name is "$write" or "$writeq") && functor.Arity is 2 or 3)
             || (name == "$write_term" && functor.Arity is 3 or 4)
@@ -495,6 +495,21 @@ public sealed class BytecodeProgram
             _dynamicPredicates.Remove(alias);
             _entryPoints[alias] = Undefined;
             _userPredicates[alias] = false;
+
+            // A later body may import this name. Keep the interface available
+            // for a new definition, but retire the local procedure with its clauses.
+            var functor = Symbols.GetFunctor(alias);
+            if (
+                ModuleProcedureName.TryDecode(Symbols.AtomName(functor.NameAtom), out var module, out var name)
+                && Modules.TryGet(module, out var definition)
+                && definition!.TryPredicate(new ModulePredicateIndicator(name, functor.Arity), out var metadata)
+                && metadata!.Dynamic
+            )
+            {
+                metadata.Defined = false;
+                metadata.Dynamic = false;
+                metadata.Multifile = false;
+            }
         }
 
         NoteRetraction(retired);

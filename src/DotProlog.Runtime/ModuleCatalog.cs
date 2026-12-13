@@ -76,6 +76,7 @@ public sealed class ModuleDefinition
     private readonly Dictionary<ModulePredicateIndicator, ModulePredicateDefinition> _predicates = [];
     private readonly ModuleCatalog _catalog;
     private readonly Dictionary<ModulePredicateIndicator, string> _imports = [];
+    private HashSet<ModulePredicateIndicator>? _isoImports;
     private Dictionary<ModulePredicateIndicator, List<string>>? _additionalSources;
     private readonly Queue<ModuleReaderState> _preparedBodies = [];
 
@@ -154,6 +155,29 @@ public sealed class ModuleDefinition
                 }
             }
         }
+    }
+
+    // The default user module can mix ISO imports and Modern use_module aliases
+    // without an explicit interface. Remember which bindings came from import/1,2.
+    internal bool IsIsoImport(ModulePredicateIndicator indicator) =>
+        InterfacePrepared ? _imports.ContainsKey(indicator) : _isoImports?.Contains(indicator) == true;
+
+    internal bool IsImplicitImport(ModulePredicateIndicator indicator) =>
+        IsIsoImport(indicator)
+        && (!_predicates.TryGetValue(indicator, out var local) || !(local.Defined || local.Dynamic || local.Multifile));
+
+    /// <summary>Registers an import with its ISO database access rules, including in the default user module.</summary>
+    public bool TryImport(ModulePredicateIndicator indicator, string from, bool isoImport, out string? conflictingModule)
+    {
+        if (!TryImport(indicator, from, out conflictingModule))
+        {
+            return false;
+        }
+        if (isoImport && !InterfacePrepared)
+        {
+            (_isoImports ??= []).Add(indicator);
+        }
+        return true;
     }
 
     /// <summary>Adds an unqualified import unless it conflicts with a different procedure.</summary>

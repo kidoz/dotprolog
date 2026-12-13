@@ -244,7 +244,16 @@ public sealed class ModuleTable
     /// Records that <paramref name="importer"/> takes <paramref name="predicate"/> from
     /// <paramref name="from"/>, unless the name already refers to another procedure.
     /// </summary>
-    public bool TryImport(string importer, PredicateIndicator predicate, string from, out string? conflictingModule)
+    public bool TryImport(string importer, PredicateIndicator predicate, string from, out string? conflictingModule) =>
+        TryImport(importer, predicate, from, isoImport: false, out conflictingModule);
+
+    internal bool TryImport(
+        string importer,
+        PredicateIndicator predicate,
+        string from,
+        bool isoImport,
+        out string? conflictingModule
+    )
     {
         ArgumentNullException.ThrowIfNull(importer);
         ArgumentNullException.ThrowIfNull(from);
@@ -256,7 +265,7 @@ public sealed class ModuleTable
             return false;
         }
 
-        return Catalog.Declare(importer).TryImport(ToRuntime(predicate), from, out conflictingModule);
+        return Catalog.Declare(importer).TryImport(ToRuntime(predicate), from, isoImport, out conflictingModule);
     }
 
     /// <summary>The immediate source used to call <paramref name="predicate"/> in <paramref name="importer"/>, if any.</summary>

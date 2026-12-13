@@ -454,7 +454,7 @@ public static class CoreBuiltins
 
         // A contextual helper is an implementation of the predefined procedure only.
         // A local or imported replacement must receive its own arguments unchanged.
-        var contextual = ModuleProcedureName.ContextualBuiltin(goalName, functor.Arity);
+        var contextual = ModuleProcedureName.ContextualBuiltin(goalName, functor.Arity, machine.Program.LanguageMode);
         if (contextual is not null && target == plainTarget && IsPredefined(machine, target))
         {
             var contextualArguments = new Cell[functor.Arity + 1];
