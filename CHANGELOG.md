@@ -150,6 +150,13 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- The default `user` module now rejects implicit database updates through ISO
+  imports, including in later source files. `retractall/1` and Modern `assert/1`
+  honor the caller's module. After `abolish/1`, a later body can import the
+  former local predicate's name and arity.
+- Generated C# and direct IL preserve ISO import permissions in `user`. Rebuild
+  existing compiled programs to include this information. The IL host still
+  reads installation images from versions 1 and 2.
 - Imports and reexports that reach the same procedure through different modules
   now share one callable definition. `imported_from/1` reports each distinct
   immediate source. The `exported` property now checks the queried module's own

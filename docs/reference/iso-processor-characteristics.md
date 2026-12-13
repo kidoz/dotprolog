@@ -392,6 +392,17 @@ of the Part 2 metapredicates, controls, reflection, database operations, operato
 and term I/O. DotProlog provides no optional mechanism for hiding a module procedure from explicit
 qualification, so procedures in ISO modules report `public`; export remains a separate property.
 
+An ISO import or re-export permits calls. Using that binding for `clause/2` raises
+`permission_error(access, implicit, Name/Arity)`. For `asserta/1`, `assertz/1`, `retract/1`
+and `abolish/1` the operation in the error is `modify`. DotProlog applies the same update
+check to `retractall/1` and to Modern `assert/1`. The default `user` module retains these
+rules for each ISO import even without an explicit interface. A Modern `use_module`
+alias alone keeps its compatibility behavior.
+
+Removing the last clause by retraction leaves a dynamic procedure in place.
+Abolishing it removes the local definition so a later body can import that name and
+arity. An existing interface can still supply an export when the owner defines it again.
+
 In Modern, an exported predicate is also published under its plain name when that name is still
 free. The first loaded export therefore owns a plain-name alias; later modules remain reachable
 through qualification or an unambiguous import. This changes the result of conforming goals and is

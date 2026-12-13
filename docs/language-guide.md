@@ -148,6 +148,13 @@ yields `origin` once. The `exported` property holds in `origin`, `left` and `rig
 and fails in the client. If `left` and `right` each define their own `p/1`, the
 second import conflicts with the first.
 
+For dynamic predicates, use the defining module for clause access and updates.
+For example, after importing `p/1` through `left`, the client can append a fact with
+`predicate_property(p(_), defined_in(M)), assertz(M:p(new))`. The unqualified
+`assertz(p(new))` raises `permission_error(modify, implicit, p/1)` in the client.
+Qualifying the head with `left` still names a reexporter. The same rules apply to
+ISO imports in the default `user` module.
+
 Modern mode retains `module/2`, `use_module/1,2`, and `meta_predicate/1` as
 compatibility extensions. StrictIso requires the standard Part 2 forms.
 
