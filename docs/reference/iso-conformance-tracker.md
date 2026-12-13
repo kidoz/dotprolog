@@ -107,7 +107,8 @@ review added GAP-79 and GAP-80. The module flag and error review added GAP-81 th
 GAP-83. The module reflection review added GAP-84 and GAP-85. The retrieval review added GAP-86
 and GAP-87. The database update review added GAP-88 through GAP-90.
 The grammar preparation review added GAP-91 through GAP-93. The grammar control
-review added GAP-94 for assertions in named modules. All 94 tracked
+review added GAP-94 for assertions in named modules. The `phrase/2,3` review
+added GAP-95 and GAP-96 for expanded error terms. All 96 tracked
 findings have recorded resolutions. This count covers the register only.
 The historical table above and the checklist counts below have not been independently
 rerun in full.
@@ -229,6 +230,8 @@ in the current regression index and matching checklist rows.
 | GAP-92 | High | Part 3 5.5.13, 7.4.4 | Rules could expand to control constructs. The module prepass rejected literal colon heads in StrictIso and could reserve names for rules that failed translation | Fixed (unreleased) |
 | GAP-93 | Medium | Part 3 7.5.1, runtime extension | An asserted grammar rule could execute under the expanded name while its stored term still used `-->/2`. Module qualification could also prevent expansion | Fixed (unreleased) |
 | GAP-94 | High | Part 2 7.4.1–7.4.2, Part 3 7.14.7, 7.14.9, 7.14.11 | StrictIso rejected asserted module clauses that called public module-sensitive predicates. The compiler treated generated helper calls as explicit private calls. This affected ordinary clauses and the grammar assertion extension | Fixed (unreleased) |
+| GAP-95 | Medium | Part 3 8.18.1.3 e | The culprit for an invalid expanded goal included implicit module qualifiers. Even an unrelated module interface changed the error term in `user` | Fixed (unreleased) |
+| GAP-96 | Low | Part 3 7.13.5, 7.14.11, 8.18.1.3 e | Runtime grammar negation reversed the input and remainder in its unification. The reversal was visible in the error term when another part of the expanded goal was invalid | Fixed (unreleased) |
 
 ### Additional findings from the implementation recheck
 
@@ -308,6 +311,8 @@ separates their evidence from the historical gap descriptions above.
 | GAP-92 | `GrammarPreparationRejectsControlsBeforePublishingNames` and `GrammarPreparationUsesTheSelectedControlSet` check both modes, expanded controls, oversized heads and import after a rejected rule |
 | GAP-93 | `GrammarPreparationStoresTheExpandedAssertion` checks shared variables. `iso_grammar_preparation.pl` checks source order, imports, assertions at both ends, retrieval and removal |
 | GAP-94 | `GrammarPreparationKeepsPublicGoalsInAssertedModuleClauses` checks call, inspection and retraction. `GrammarPreparationRejectsExplicitPrivateCallsInStrictAssertions` checks the reserved-name boundary. `iso_grammar_preparation.pl` exercises variable bodies, nested grammars, braced goals and negation |
+| GAP-95 | `PhraseDistinguishesFailedExpansionFromAnInvalidExpandedGoal` checks the same goal with and without a module interface. `iso_grammar_preparation.pl` checks a named module, including prevention of side effects |
+| GAP-96 | `PhraseReportsTheLogicalExpansionBeforeModuleLookup` checks the direction of unification, shared variables, fresh remainder and explicit qualification |
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
@@ -885,10 +890,10 @@ the choice and the probes confirm it.
 | 7.14.10 | `!//0` | Done | A nested `phrase(!)` preserves outer alternatives |
 | 7.14.11 | `(\+)//1` | Optional | Nested grammar expansion waits for execution and retains its module (GAP-75, GAP-94) |
 | 7.14.12 | `(->)//2` outside if-then-else | Optional | The first condition solution commits. See GAP-64 |
-| 8.18.1.1 | `phrase/2,3` | Done | GAP-74 |
-| 8.18.1.3 | `phrase` errors a–h | Done | GAP-63, GAP-75 |
+| 8.18.1.1 | `phrase/2,3` | Done | `iso_grammar_preparation.pl` checks answer order, a fixed remainder on redo, cuts and partial inputs (GAP-74) |
+| 8.18.1.3 | `phrase` errors a–h | Done | Input checking is enabled and remainder checking is omitted. Both optional controls are present. Tests cover validation order, incomplete and cyclic lists, and the exact expanded culprit (GAP-63, GAP-75, GAP-95, GAP-96) |
 | 8.18.1.4 | Examples | Done | 6/6 |
-| 8.18.1.5 | `phrase/2` is `phrase(G, S0, [])` | Done | GAP-63 |
+| 8.18.1.5 | `phrase/2` is `phrase(G, S0, [])` | Done | Both forms enumerate the same answers with an empty remainder (GAP-63) |
 
 ## Implementation recheck
 

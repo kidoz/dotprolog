@@ -297,8 +297,20 @@ In Modern, `phrase((m:([pre], token), suffix), Input)` matches `pre`, calls
 has the same scope in a source rule, an asserted rule and a runtime grammar.
 
 Both forms of `phrase` accept a list, a partial list or a variable as input.
-They raise `type_error(list, Input)` for an invalid input. The three-argument form
-unifies the remainder after the grammar succeeds.
+An improper or cyclic input raises `type_error(list, Input)`. A list of terminals
+in the grammar body must be complete. For example, `phrase([a], [a|T], R)`
+leaves `T` and `R` sharing a variable, while `phrase([a|T], [a])` raises
+`instantiation_error` if `T` is unbound.
+
+The three-argument form unifies the requested remainder after each answer.
+If it does not match, execution backtracks to the next available grammar answer.
+The two-argument form requests an empty remainder.
+
+A number used directly as a grammar body, as in `phrase(17, [])`, raises
+`type_error(callable, 17)`. Inside braces the number becomes part of the
+expanded goal. For `phrase({17}, [])` the error is
+`type_error(callable, (17, [] = Rest))`, where `Rest` is fresh. This check
+happens before any goal in the expansion runs.
 
 `op/3` changes the program-owned operator table used by both reading and writing terms.
 

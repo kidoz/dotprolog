@@ -159,6 +159,9 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- When `phrase/2,3` expands a grammar into an invalid goal, both modes now
+  report the expansion before adding the caller's module. The error preserves
+  explicit qualifiers and the order of the list arguments in grammar negation.
 - StrictIso accepts asserted clauses in named modules that call public predicates
   such as `phrase/3` or `current_prolog_flag/2`. This also fixes asserted grammar
   rules with variable bodies, nested `phrase//1` or negation. Direct calls to

@@ -587,9 +587,18 @@ With `unknown=error`, a missing `Name//N` raises
 A call in a named module includes the lookup module in the indicator.
 With `unknown=fail`, the call fails.
 
-Both `phrase/2` and `phrase/3` report `type_error(list, Culprit)` when the input cannot
-be a terminal sequence. The third argument has no separate list check. The grammar runs
-with a fresh remainder that is unified with this argument after success.
+Both `phrase/2` and `phrase/3` check for an unbound body first, then validate the
+input before expanding the body. Improper and cyclic inputs raise
+`type_error(list, Input)` (8.18.1.3 g). The third argument has no separate list
+check (8.18.1.3 h). The grammar runs with a fresh remainder that is unified with
+this argument after each success.
+
+An invalid element that prevents expansion is the culprit of a callable type
+error. If expansion succeeds but the resulting goal is invalid, the culprit
+is the expanded goal before implicit module lookup. Explicit qualifiers and
+variable sharing are preserved. Both optional controls are available, so the
+missing-control error in 8.18.1.3 f does not arise.
+
 A partial terminal list inside the grammar body raises
 `instantiation_error`; an improper terminal list raises `type_error(list, Culprit)`. An invalid
 semicontext produces DPL1007 in source. Asserting such a rule raises

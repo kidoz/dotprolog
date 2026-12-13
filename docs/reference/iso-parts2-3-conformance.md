@@ -60,7 +60,7 @@ module. Plain aliases are limited to the Modern `module/2` extension.
 | 7.14.1–7.14.10 required controls | Empty and non-empty terminals, conjunction, alternatives, if-then-else, braces, `call//1`, `phrase//1`, and cut are implemented. Source, asserted and runtime bodies preserve module lookup. Braced cuts commit outer alternatives and nested grammar cuts stay local (GAP-74, GAP-94) | G/C/A/I |
 | 7.14.11–7.14.12 optional controls | `\+//1` and standalone `->//2` are present. Negation defers the nested grammar until execution and isolates its cut. Standalone if-then commits to the first condition answer (GAP-75, GAP-94) | G/C/A/P |
 | 8.18.1 `phrase/2,3` | Parsing/generation, re-execution, runtime expansion, error priority, and third-argument steadfastness are covered | G/C/A/I |
-| 8.18.1.3 errors | Tests cover variables, non-callable bodies and malformed lists in both forms (GAP-63, GAP-75) | G/I |
+| 8.18.1.3 errors | Tests distinguish an invalid body element from an invalid expanded goal, preserve explicit qualification and shared variables, and cover partial, improper and cyclic lists (GAP-63, GAP-75, GAP-95, GAP-96) | G/C/A/I/P |
 
 DotProlog checks the input sequence in both forms. The third argument of `phrase/3`
 is unified with the remainder after the body succeeds, without a separate list check.
