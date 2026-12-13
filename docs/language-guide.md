@@ -140,6 +140,14 @@ Interfaces use `export/1`, `reexport/1,2`, and `metapredicate/1`; bodies use `im
 database operations, and meta-arguments all observe the calling module. Conflicting visibility,
 missing interfaces, invalid exports, and implicit modification of imports are rejected.
 
+If `left` and `right` both reexport `p/1` from `origin`, a client can use
+`:- import([left, right]).` Calls to `p/1` produce the same solutions as a single
+import. In the client, `predicate_property(p(_), imported_from(M))` yields
+`left` and `right` on backtracking, while `predicate_property(p(_), defined_in(M))`
+yields `origin` once. The `exported` property holds in `origin`, `left` and `right`,
+and fails in the client. If `left` and `right` each define their own `p/1`, the
+second import conflicts with the first.
+
 Modern mode retains `module/2`, `use_module/1,2`, and `meta_predicate/1` as
 compatibility extensions. StrictIso requires the standard Part 2 forms.
 

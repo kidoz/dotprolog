@@ -97,7 +97,7 @@ These rules run in every profile:
 | `DPL3044` | Opt-in: a user-defined predicate or nonterminal name is outside lower `snake_case` |
 | `DPL3045` | Opt-in: a user-defined predicate or nonterminal exceeds the configured source-arity limit |
 | `DPL3046` | Opt-in: a rule exceeds the configured direct-subgoal limit |
-| `DPL3047` | A later import conflicts with an earlier import from a different module |
+| `DPL3047` | A later import supplies a different definition for an already imported name and arity |
 | `DPL3048` | Opt-in: a local procedure shadows an import of the same lowered identity |
 | `DPL3049` | Opt-in: a local procedure shares a native or bundled-library predicate identity |
 | `DPL3050` | Meta-predicate declarations for one module and predicate have conflicting argument modes |
@@ -261,8 +261,8 @@ behavior.
 
 ### Conflicting imports
 
-`DPL3047` runs in the default semantic profile. It reports each later import binding rejected because
-a different module already supplied the same lowered predicate or nonterminal identity. The message
+`DPL3047` runs in the default semantic profile. It reports a later import when the same
+lowered name and arity would refer to two different defining modules. The message
 identifies the importer, earlier and later source modules, and rejected identity, and states that the
 later binding is not resolved. No call to the rejected binding is required.
 
@@ -271,10 +271,12 @@ Whole-module findings occur at the module or file argument, one per conflicting 
 within a module determines the earlier accepted binding. Successful reexports participate in the same
 model; rejected reexport bindings produce findings and are not exported.
 
-Repeated imports from the same source module are idempotent. Local definitions override imports and
+Repeated imports from the same source module are idempotent. Paths through several reexports
+also agree when they reach one procedure. An unqualified reference to that procedure counts
+as usage of each equivalent import for `DPL3035`. Local definitions override imports and
 `user` fallback is not another import source, so neither produces this conflict. Dynamic and multifile
-declarations do not merge identities supplied by different modules. Ordinary predicates and DCG
-nonterminals sharing a lowered identity conflict.
+declarations do not merge definitions from different modules. A DCG nonterminal uses its
+lowered arity for the same comparison.
 
 Unknown modules, unresolved file imports, unknown exports, and selective bindings not exported by
 their source remain unknown and produce no `DPL3047`; they do not suppress independently resolved

@@ -28,12 +28,12 @@ required ISO behavior. Known deviations are recorded in the [conformance tracker
 | 6.2.4 interface directives | `export/1` and `metapredicate/1` supply names for `reexport/1,2` in either interface order within a text. Direct exports require local definitions. `op/3`, `char_conversion/2` and `set_prolog_flag/2` prepare body state without changing subsequent interface parsing | M/C/A/S |
 | 6.2.5 body directives | `import/1,2` implement whole and selective import; body reader state accumulates across bodies | M/C/I/S |
 | 6.2.6 clauses | Heads belong to their body module; imported definitions and predefined heads are rejected | M |
-| 6.3 visible database | Local definitions, imports, and transitive re-exports resolve without ambiguous visible predicates; encoded procedure keys do not collide with colon-bearing user atoms | M/C/S |
+| 6.2.2, 6.3 visible database | Multiple paths to one procedure share a callable definition. Different defining modules for the same visible indicator conflict. Encoded procedure keys do not collide with colon-bearing user atoms | M/C/A/S |
 | 6.4 calling context | Static and runtime qualification propagates through meta-arguments and control constructs | M/C/A/I |
 | 6.4.2 context-sensitive built-ins | Operators, conversion, flags, term input/output, reflection, and database operations use module state | M/C/A |
 | 6.5 term/clause conversion | Static and dynamic module clauses retain inspectable terms with shared variables and source-level bodies | M/C/I/S |
 | 6.6–6.7 execution | Qualified calls select the qualifying module; missing modules and procedures carry qualified ISO errors | M/A/S |
-| 6.8 predicate properties | Static/dynamic, public/private, built-in, multifile, exported, metapredicate, imported-from, and defined-in properties are accepted. Public and private describe clause access independently of export (GAP-55) | M/C/S |
+| 6.8 predicate properties | Static/dynamic, public/private, built-in, multifile, exported and metapredicate properties are accepted. Reflection distinguishes each immediate import source from the single defining module. Public and private describe clause access independently of export (GAP-55) | M/C/A/S |
 | 6.9.1 flag | `colon_sets_calling_context` is fixed to `true` | M/P |
 | 6.10 module errors | Module existence, implicit access/modification, property domain, and qualification type errors are catchable `error/2` terms with source-level culprits | M |
 | 7.2 module predicates | `current_module/1` and `predicate_property/2` enumerate the prepared module database | M/C/S |

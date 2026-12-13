@@ -150,6 +150,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- Imports and reexports that reach the same procedure through different modules
+  now share one callable definition. `imported_from/1` reports each distinct
+  immediate source. The `exported` property now checks the queried module's own
+  interface. Lint accepts shared paths and still reports competing definitions.
 - ISO module interfaces can reexport predicates from later interfaces in the same
   source text. Failed selections no longer publish missing predicates. Consulted
   code also respects imports installed by generated code.

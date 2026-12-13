@@ -368,9 +368,16 @@ interface that appears later in the same text. A cycle of selective re-exports p
 only names that originate in an export. Across separate consultations the source interface
 must already be available.
 
-Selected imports and re-exports must name exported procedures. Malformed selections, duplicate
-interfaces, imported local definitions, and two modules supplying the same
-visible predicate are rejected during source preparation. A direct export must name a procedure
+Several imports or re-exports can make one procedure visible through different modules.
+DotProlog follows the paths to the defining module and keeps a single route for calls.
+`predicate_property/2` enumerates each distinct immediate supplier with `imported_from/1`
+and reports the defining module once with `defined_in/1`. The `exported` property describes
+the queried module's interface. It holds for a direct export or re-export and fails for
+an import used only inside that module.
+
+Selected imports and re-exports must name exported procedures. Source preparation rejects
+malformed selections, duplicate interfaces, local definitions of imported predicates and
+distinct definitions competing for the same visible name and arity. A direct export must name a procedure
 defined in a body of that module; imported procedures use `reexport/1,2`. An interface prepared on
 its own defers the definition check because its body may arrive in a later module text.
 
