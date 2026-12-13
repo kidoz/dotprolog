@@ -100,7 +100,7 @@ internal static class PrologCallGraphLinter
                     break;
                 case WalkKind.PhraseBody:
                 case WalkKind.GrammarBody:
-                    StepGrammarBody(item.Term, item.Module, model, source.FileName, diagnostics, pending);
+                    StepGrammarBody(item.Term, item.Module, model, source, diagnostics, pending);
                     break;
                 case WalkKind.Closure:
                     StepClosure(item.Term, item.ExtraArguments, item.Module, model, source.FileName, diagnostics, pending);
@@ -144,41 +144,35 @@ internal static class PrologCallGraphLinter
                 pending.Push(new WalkItem(WalkKind.Goal, goal.Arguments[0], module));
                 return;
             case CompoundTerm goal:
-                CheckOrdinaryCall(
-                    goal,
-                    new PredicateIndicator(goal.Name, goal.Arity),
-                    module,
-                    model,
-                    source.FileName,
-                    diagnostics
-                );
-                if (goal.Name == "phrase" && goal.Arity is 2 or 3)
-                {
-                    pending.Push(new WalkItem(WalkKind.PhraseBody, goal.Arguments[0], module));
-                    return;
-                }
-
-                PushMetaArguments(goal, module, model, source.LoadedLanguageMode, pending);
+                var predicate = new PredicateIndicator(goal.Name, goal.Arity);
+                CheckOrdinaryCall(goal, predicate, module, model, source.FileName, diagnostics);
+                PushMetaArguments(goal, predicate, module, model, source.LoadedLanguageMode, pending);
                 return;
         }
     }
 
     private static void PushMetaArguments(
         CompoundTerm goal,
+        PredicateIndicator predicate,
         string module,
         PrologLintProgramModel model,
         PrologLanguageMode? mode,
         Stack<WalkItem> pending
     )
     {
-        var predicate = new PredicateIndicator(goal.Name, goal.Arity);
+        if (model.IsPredefinedPhrase(module, predicate))
+        {
+            pending.Push(new WalkItem(WalkKind.PhraseBody, goal.Arguments[0], module));
+            return;
+        }
+
         var meta = model.MetaArgumentsOf(module, predicate, mode);
         if (meta is null)
         {
             return;
         }
 
-        for (var index = meta.Length - 1; index >= 0; index--)
+        for (var index = goal.Arity - 1; index >= 0; index--)
         {
             if (meta[index] == 0)
             {
@@ -238,7 +232,7 @@ internal static class PrologCallGraphLinter
         SyntaxTerm term,
         string module,
         PrologLintProgramModel model,
-        string fileName,
+        PrologLintSource source,
         List<Diagnostic> diagnostics,
         Stack<WalkItem> pending
     )
@@ -254,7 +248,7 @@ internal static class PrologCallGraphLinter
             case AtomTerm { Name: "!" or "[]" }:
                 return;
             case AtomTerm atom:
-                CheckNonterminalCall(atom, module, model, fileName, diagnostics);
+                CheckNonterminalCall(atom, module, model, source.FileName, diagnostics);
                 return;
             case CompoundTerm goal when goal.Arity == 2 && goal.Name is "," or ";" or "|" or "->" or "*->":
                 pending.Push(new WalkItem(WalkKind.GrammarBody, goal.Arguments[1], module));
@@ -263,14 +257,17 @@ internal static class PrologCallGraphLinter
             case CompoundTerm goal when goal.Name == "\\+" && goal.Arity == 1:
                 pending.Push(new WalkItem(WalkKind.GrammarBody, goal.Arguments[0], module));
                 return;
-            case CompoundTerm { Name: "call", Arity: 1 } call:
-                pending.Push(new WalkItem(WalkKind.Closure, call.Arguments[0], module, ExtraArguments: 2));
-                return;
-            case CompoundTerm { Name: "phrase", Arity: 1 } phrase:
-                pending.Push(new WalkItem(WalkKind.PhraseBody, phrase.Arguments[0], module));
+            case CompoundTerm { Name: "call" or "phrase", Arity: 1 } meta:
+                var compiled = new PredicateIndicator(meta.Name, 3);
+                if (!model.ResolvesToNonterminal(module, compiled))
+                {
+                    CheckOrdinaryCall(meta, compiled, module, model, source.FileName, diagnostics, allowTrivialFailure: false);
+                    PushMetaArguments(meta, compiled, module, model, source.LoadedLanguageMode, pending);
+                }
+
                 return;
             case CompoundTerm nonterminal:
-                CheckNonterminalCall(nonterminal, module, model, fileName, diagnostics);
+                CheckNonterminalCall(nonterminal, module, model, source.FileName, diagnostics);
                 return;
         }
     }
@@ -357,7 +354,7 @@ internal static class PrologCallGraphLinter
             diagnostics.Add(
                 Warning(
                     LintDiagnosticIds.PredicateNonterminalMismatch,
-                    $"Nonterminal {LintSyntax.Display(sourceIndicator, nonterminal: true)} is called here, but only an ordinary predicate with that source arity is defined.",
+                    $"Nonterminal {LintSyntax.Display(compiled, nonterminal: true)} is called here, but only an ordinary predicate with that source arity is defined.",
                     site.Span,
                     fileName
                 )

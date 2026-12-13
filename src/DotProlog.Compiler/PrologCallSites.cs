@@ -69,7 +69,8 @@ internal static class PrologCallSites
                         pending.Push(site with { Term = control.Arguments[index] });
                     continue;
                 }
-                if (site.Grammar)
+                var grammarMeta = site.Grammar && term is CompoundTerm { Name: "call" or "phrase", Arity: 1 };
+                if (site.Grammar && !grammarMeta)
                 {
                     if (term is StringTerm)
                         continue;
@@ -77,19 +78,6 @@ internal static class PrologCallSites
                         pending.Push(site with { Term = ordinary.Arguments[0], Grammar = false });
                     else if (term is AtomTerm { Name: "!" })
                         Add(term, site.Module, 0, grammar: site.HideHover, intrinsic: true);
-                    else if (term is CompoundTerm { Name: "call" or "phrase", Arity: 1 } metaGrammar)
-                    {
-                        if (Add(term, site.Module, 2, grammar: true) is not null)
-                            pending.Push(
-                                new Goal(
-                                    metaGrammar.Arguments[0],
-                                    site.Module,
-                                    Extra: metaGrammar.Name == "call" ? 2 : 0,
-                                    Grammar: metaGrammar.Name == "phrase",
-                                    HideHover: true
-                                )
-                            );
-                    }
                     else if (term is not AtomTerm { Name: "[]" or "{}" } && term is not CompoundTerm { Name: ".", Arity: 2 })
                     {
                         if (Add(term, site.Module, 2, grammar: true) is not null)
@@ -98,7 +86,7 @@ internal static class PrologCallSites
                     // DCG sites are retained for navigation but excluded from ordinary builtin hover.
                     continue;
                 }
-                var resolution = Add(term, site.Module, site.Extra, grammar: site.HideHover);
+                var resolution = Add(term, site.Module, grammarMeta ? 2 : site.Extra, grammar: grammarMeta || site.HideHover);
                 if (
                     site.Extra != 0
                     && term is CompoundTerm closure
@@ -114,20 +102,15 @@ internal static class PrologCallSites
                     incomplete?.Invoke("Nested meta closures require additional rename analysis.");
                 if (site.Extra != 0 || term is not CompoundTerm goal || site.Module is null)
                     continue;
-                var indicator = new PredicateIndicator(goal.Name, goal.Arity);
-                if (goal.Name == "phrase" && goal.Arity is 2 or 3 && resolution is not null)
+                var indicator = new PredicateIndicator(goal.Name, grammarMeta ? 3 : goal.Arity);
+                if (resolution is not null && model.IsPredefinedPhrase(site.Module, indicator))
                 {
-                    pending.Push(new Goal(goal.Arguments[0], site.Module, Grammar: true, HideHover: site.HideHover));
+                    pending.Push(
+                        new Goal(goal.Arguments[0], site.Module, Grammar: true, HideHover: grammarMeta || site.HideHover)
+                    );
                     continue;
                 }
-                // Do not apply a predefined meta template to an overriding ordinary user predicate.
-                var resolved = model.Resolve(site.Module, indicator);
-                var declaredMeta =
-                    resolved.Module is { } owner
-                    && model.Modules.Catalog.TryGet(owner, out var definition)
-                    && definition!.TryPredicate(new ModulePredicateIndicator(goal.Name, goal.Arity), out var metadata)
-                    && metadata!.MetapredicateTemplate is not null;
-                if (resolution is null && !declaredMeta)
+                if (resolution is null && !model.Resolve(site.Module, indicator).IsDefined)
                     continue;
                 var meta = model.MetaArgumentsOf(site.Module, indicator, sourceMode);
                 if (meta is null)
@@ -136,7 +119,9 @@ internal static class PrologCallSites
                     if (meta[index] >= 0)
                     {
                         var (argument, qualifier) = model.GoalArgumentOf(site.Module, indicator, goal.Arguments[index]);
-                        pending.Push(new Goal(argument, qualifier ?? site.Module, meta[index], HideHover: site.HideHover));
+                        pending.Push(
+                            new Goal(argument, qualifier ?? site.Module, meta[index], HideHover: grammarMeta || site.HideHover)
+                        );
                     }
             }
 

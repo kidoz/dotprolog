@@ -5,14 +5,20 @@ namespace DotProlog.Compiler;
 /// <summary>Checks variable usage and failure-driven iteration in all-solutions predicates.</summary>
 internal static class PrologAllSolutionsLinter
 {
-    internal static void Analyze(IReadOnlyList<SyntaxTerm> clauses, string? fileName, List<Diagnostic> diagnostics)
+    internal static void Analyze(
+        IReadOnlyList<SyntaxTerm> clauses,
+        string? fileName,
+        PrologLintProgramModel model,
+        List<Diagnostic> diagnostics
+    )
     {
         foreach (var clause in clauses)
         {
             var clauseCounts = VariableCounts(clause);
+            var module = model.ModuleOf(clause);
             foreach (var body in LintGoalWalker.Bodies(clause))
             {
-                foreach (var goal in LintGoalWalker.Goals(body))
+                foreach (var goal in LintGoalWalker.Goals(body, module, model, model.ModeOf(clause)))
                 {
                     if (goal.Name is not ("findall" or "bagof" or "setof") || goal.Arity != 3)
                     {
@@ -31,7 +37,10 @@ internal static class PrologAllSolutionsLinter
                     }
                 }
 
-                CheckFindallBacktracking(body, fileName, diagnostics);
+                if (!model.Resolve(module, new PredicateIndicator("findall", 3)).IsDefined)
+                {
+                    CheckFindallBacktracking(body, fileName, diagnostics);
+                }
             }
         }
     }

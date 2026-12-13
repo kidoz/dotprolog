@@ -26,6 +26,28 @@ public sealed class PrologReachabilityLinterTests : IDisposable
         Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.UndefinedPredicate));
     }
 
+    [Theory]
+    [InlineData("phrase(_, _). go :- phrase({payload}, []).")]
+    [InlineData("phrase(_, _, _). go :- phrase({payload}, [], []).")]
+    [InlineData("phrase(_, _, _). go :- rule([], []). rule(A, B) :- phrase({payload}, A, B).")]
+    [InlineData("assertz(_). go :- assertz(payload).")]
+    [InlineData("retract(_). go :- retract(payload).")]
+    public void MetaReplacementsKeepDataOutOfReachability(string clauses)
+    {
+        AssertUnreferenced(Lint(":- module(m, [go/0]). payload. " + clauses), "payload/0");
+    }
+
+    [Theory]
+    [InlineData("phrase(_, _, _). go --> phrase({payload}).")]
+    [InlineData("call(_, _, _). go --> call(payload).")]
+    [InlineData("phrase(_) --> []. go --> phrase({payload}).")]
+    public void GrammarMetaReplacementsReachTheExpandedPredicate(string clauses)
+    {
+        var diagnostics = Lint(":- module(m, [go//0]). payload. " + clauses);
+        AssertUnreferenced(diagnostics, "payload/0");
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.PossibleUnreferencedNonterminal));
+    }
+
     [Fact]
     public void StrictIsoDoesNotApplyTheModernCaretTemplate()
     {

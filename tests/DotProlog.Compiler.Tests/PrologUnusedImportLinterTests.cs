@@ -27,6 +27,20 @@ public sealed class PrologUnusedImportLinterTests : IDisposable
         AssertUnused(diagnostics, unused);
     }
 
+    [Theory]
+    [InlineData("phrase/3", "phrase(_, _, _).", "phrase({payload})")]
+    [InlineData("call/3", "call(_, _, _).", "call(payload)")]
+    [InlineData("phrase//1", "phrase(_) --> [].", "phrase({payload})")]
+    public void GrammarMetaReplacementsCountAsUsedImports(string indicator, string definition, string body)
+    {
+        var diagnostics = Lint(
+            ("main.pl", $":- module(main, [go//0]). :- use_module('other.pl', [{indicator}, payload/0]). go --> {body}."),
+            ("other.pl", $":- module(other, [{indicator}, payload/0]). {definition} payload.")
+        );
+
+        AssertUnused(diagnostics, "payload/0");
+    }
+
     [Fact]
     public void ReportsOnlyUnusedSelectiveBindingsAtTheirSourceSpans()
     {

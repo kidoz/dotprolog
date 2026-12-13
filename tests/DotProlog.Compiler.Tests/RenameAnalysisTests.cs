@@ -6,6 +6,18 @@ namespace DotProlog.Compiler.Tests;
 public sealed class RenameAnalysisTests
 {
     [Fact]
+    public void GrammarMetaReplacementUsesItsDeclaredArgumentMode()
+    {
+        var analysis = Analyze(":- meta_predicate(phrase(0, *, *)). phrase(_, _, _). helper. go --> phrase(helper).");
+
+        Assert.Equal(2, analysis.Sites.Count(site => site.Name == "helper" && site.Arity == 0));
+        Assert.Equal(
+            3,
+            Assert.Single(analysis.Sites, site => site.Name == "phrase" && !site.IsDefinition && !site.IsDeclaration).Arity
+        );
+    }
+
+    [Fact]
     public void DeclarationsCallsAndHeadsUsePreciseTokensAndCallableArity()
     {
         const string text =

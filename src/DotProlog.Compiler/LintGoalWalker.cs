@@ -1,3 +1,4 @@
+using DotProlog.Runtime;
 using DotProlog.Syntax;
 
 namespace DotProlog.Compiler;
@@ -25,80 +26,67 @@ internal static class LintGoalWalker
         }
     }
 
-    internal static IEnumerable<CompoundTerm> Goals(SyntaxTerm body)
+    // Literal and all-solutions checks apply only to the predefined meaning of a
+    // predicate. Replacements can still expose goals through their own declarations.
+    internal static IEnumerable<CompoundTerm> Goals(
+        SyntaxTerm body,
+        string module,
+        PrologLintProgramModel model,
+        PrologLanguageMode? mode
+    )
     {
-        Stack<SyntaxTerm> pending = new();
-        pending.Push(body);
+        Stack<(SyntaxTerm Term, string Module)> pending = new();
+        pending.Push((body, module));
 
-        while (pending.TryPop(out var term))
+        while (pending.TryPop(out var item))
         {
-            if (term is not CompoundTerm goal)
+            if (item.Term is not CompoundTerm goal)
             {
                 continue;
             }
 
-            yield return goal;
-
-            if (goal.Name == ":" && goal.Arity == 2)
+            if (goal is { Name: ":", Arity: 2 })
             {
-                pending.Push(goal.Arguments[1]);
+                if (goal.Arguments[0] is AtomTerm target)
+                {
+                    pending.Push((goal.Arguments[1], target.Name));
+                }
                 continue;
             }
 
             if (goal.Arity == 2 && goal.Name is "," or ";" or "|" or "->" or "*->")
             {
-                pending.Push(goal.Arguments[1]);
-                pending.Push(goal.Arguments[0]);
+                pending.Push((goal.Arguments[1], item.Module));
+                pending.Push((goal.Arguments[0], item.Module));
                 continue;
             }
 
-            if (goal.Arity == 1 && goal.Name is "\\+" or "once" or "ignore" or "not" or "call")
+            if (goal is { Name: "\\+" or "initialization", Arity: 1 })
             {
-                pending.Push(goal.Arguments[0]);
+                pending.Push((goal.Arguments[0], item.Module));
                 continue;
             }
 
-            switch (goal.Name, goal.Arity)
+            var predicate = new PredicateIndicator(goal.Name, goal.Arity);
+            var resolution = model.Resolve(item.Module, predicate);
+            if (!resolution.IsDefined)
             {
-                case ("call", >= 2 and <= 8):
-                case ("freeze", 2):
-                case ("with_output_to", 2):
-                case ("initialization", 1 or 2):
-                case ("call_nth", 2):
-                case ("countall", 2):
-                    pending.Push(
-                        goal.Arguments[
-                            goal.Name == "initialization" ? 0
-                            : goal.Name == "freeze" || goal.Name == "with_output_to" ? 1
-                            : 0
-                        ]
-                    );
-                    break;
-                case ("catch", 3):
-                    pending.Push(goal.Arguments[2]);
-                    pending.Push(goal.Arguments[0]);
-                    break;
-                case ("forall", 2):
-                case ("call_cleanup", 2):
-                    pending.Push(goal.Arguments[1]);
-                    pending.Push(goal.Arguments[0]);
-                    break;
-                case ("setup_call_cleanup", 3):
-                    pending.Push(goal.Arguments[2]);
-                    pending.Push(goal.Arguments[1]);
-                    pending.Push(goal.Arguments[0]);
-                    break;
-                case ("findall", 3 or 4):
-                case ("bagof", 3):
-                case ("setof", 3):
-                case ("aggregate_all", 3):
-                case ("aggregate", 3):
-                    pending.Push(goal.Arguments[1]);
-                    break;
-                case ("aggregate_all", 4):
-                case ("aggregate", 4):
-                    pending.Push(goal.Arguments[2]);
-                    break;
+                yield return goal;
+            }
+
+            var meta = model.MetaArgumentsOf(item.Module, predicate, mode, resolution);
+            if (meta is null)
+            {
+                continue;
+            }
+
+            for (var index = meta.Length - 1; index >= 0; index--)
+            {
+                if (meta[index] == 0)
+                {
+                    var (argument, qualifier) = model.GoalArgumentOf(item.Module, predicate, goal.Arguments[index]);
+                    pending.Push((argument, qualifier ?? item.Module));
+                }
             }
         }
     }

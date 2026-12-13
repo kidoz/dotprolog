@@ -12,6 +12,51 @@ public sealed class PrologCallGraphLinterTests : IDisposable
 
     public PrologCallGraphLinterTests() => Directory.CreateDirectory(_directory);
 
+    [Theory]
+    [InlineData("phrase(payload, []). go :- phrase(payload, []). payload.")]
+    [InlineData("phrase(_, _, _). go :- m:phrase({missing}, [], []).")]
+    [InlineData("phrase(_, _, _). go --> phrase({missing}).")]
+    [InlineData("call(_, _, _). go --> call(missing).")]
+    public void MetaReplacementsDoNotTurnDataIntoGrammarCalls(string clauses)
+    {
+        var diagnostics = Lint(":- module(m, []). " + clauses);
+
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.UndefinedPredicate));
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.PredicateNonterminalMismatch));
+    }
+
+    [Fact]
+    public void ImportedMetaReplacementsLeavePredefinedOptionsInOtherModulesVisible()
+    {
+        const string client =
+            ":- module(client, [go/0]). :- use_module('other.pl', [write_term/2]). "
+            + "go :- write_term(x, data), user:write_term(x, bad).";
+        var diagnostics = Lint(("main.pl", client), ("other.pl", ":- module(other, [write_term/2]). write_term(_, _)."));
+        var warning = Assert.Single(diagnostics, Id(LintDiagnosticIds.InvalidPredicateOption));
+        Assert.Equal(client.IndexOf("bad", StringComparison.Ordinal), warning.Span.Start);
+    }
+
+    [Fact]
+    public void MetaReplacementUsesItsDeclaredGoalInsteadOfAPhraseBody()
+    {
+        var diagnostics = Lint(
+            ":- module(m, [go/0]). :- meta_predicate(phrase(*, 0)). phrase(_, _). go :- phrase(data, missing)."
+        );
+        var warning = Assert.Single(diagnostics, Id(LintDiagnosticIds.UndefinedPredicate));
+
+        Assert.Contains("missing/0", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NonterminalMismatchReportsSourceArity()
+    {
+        var warning = Assert.Single(
+            Lint("payload. go :- phrase(payload, [])."),
+            Id(LintDiagnosticIds.PredicateNonterminalMismatch)
+        );
+        Assert.Contains("payload//0", warning.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ResolvesAnImportedPredicateAcrossNamedFiles()
     {

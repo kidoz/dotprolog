@@ -7,7 +7,9 @@ namespace DotProlog.Compiler;
 internal sealed class PrologLintProgramModel
 {
     private readonly Dictionary<string, string> _moduleByPath;
-    private readonly Dictionary<SyntaxTerm, int> _sourceContexts = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SyntaxTerm, (int Scope, PrologLanguageMode? Mode)> _scopeByClause = new(
+        ReferenceEqualityComparer.Instance
+    );
     private readonly HashSet<string> _unresolvedImportModules = new(StringComparer.Ordinal);
     private Dictionary<PredicateIndicator, HashSet<string>>? _uncertainPredefinedCalls;
     private readonly HashSet<(string Module, PredicateIndicator Predicate)> _unresolvedImportPredicates = [];
@@ -30,7 +32,13 @@ internal sealed class PrologLintProgramModel
 
     internal IReadOnlyList<PrologLintSource> Sources { get; }
 
-    internal int ContextOf(SyntaxTerm clause) => _sourceContexts.GetValueOrDefault(clause);
+    internal int ContextOf(SyntaxTerm clause) =>
+        _scopeByClause.TryGetValue(clause, out var index) ? ModuleScopes[index.Scope].Context : 0;
+
+    internal string ModuleOf(SyntaxTerm clause) =>
+        _scopeByClause.TryGetValue(clause, out var index) ? ModuleScopes[index.Scope].Module : ModuleTable.UserModule;
+
+    internal PrologLanguageMode? ModeOf(SyntaxTerm clause) => _scopeByClause.GetValueOrDefault(clause).Mode;
 
     internal bool HasUnresolvedImports => _unresolvedImportModules.Count > 0 || _unresolvedImportPredicates.Count > 0;
     internal ModuleTable Modules { get; }
@@ -214,9 +222,25 @@ internal sealed class PrologLintProgramModel
 
     internal bool HasNonPredicateEffects(string module) => _effectfulModules.Contains(module);
 
-    internal int[]? MetaArgumentsOf(string module, PredicateIndicator predicate, PrologLanguageMode? mode)
+    internal bool IsPredefinedPhrase(string module, PredicateIndicator predicate) =>
+        predicate is { Name: "phrase", Arity: 2 or 3 } && Resolve(module, predicate).IsBuiltin;
+
+    // call//1 and phrase//1 expand to arity three. A grammar definition at that
+    // arity is a nonterminal, while a regular definition uses its own argument modes.
+    internal bool ResolvesToNonterminal(string module, PredicateIndicator compiled) =>
+        Resolve(module, compiled).Module is { } target && IsNonterminal(target, compiled);
+
+    internal int[]? MetaArgumentsOf(string module, PredicateIndicator predicate, PrologLanguageMode? mode) =>
+        MetaArgumentsOf(module, predicate, mode, Resolve(module, predicate));
+
+    internal int[]? MetaArgumentsOf(
+        string module,
+        PredicateIndicator predicate,
+        PrologLanguageMode? mode,
+        LintResolution resolution
+    )
     {
-        if (Resolve(module, predicate).Module is { } target)
+        if (resolution.Module is { } target)
         {
             return Modules.DeclaredMetaArgumentsOf(target, predicate);
         }
@@ -343,7 +367,7 @@ internal sealed class PrologLintProgramModel
             }
             if (clause is null)
                 continue;
-            _sourceContexts[clause] = context;
+            _scopeByClause[clause] = (ModuleScopes.Count, source.LoadedLanguageMode);
             ModuleScopes.Add((file, clause.Span.Start, module, context));
             if (clause is CompoundTerm { Name: ":-", Arity: 1, Arguments: [CompoundTerm directive] })
             {

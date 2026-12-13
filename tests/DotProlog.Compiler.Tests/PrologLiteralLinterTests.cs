@@ -57,6 +57,24 @@ public sealed class PrologLiteralLinterTests
     public void AcceptsValidArithmeticExpressions(string source) =>
         Assert.DoesNotContain(Lint(source), Id(LintDiagnosticIds.InvalidArithmeticExpression));
 
+    [Theory]
+    [InlineData("read_term(_, _). run :- read_term(x, data).")]
+    [InlineData("write_term(_, _, _). run :- write_term(x, y, data).")]
+    [InlineData("once(_). run :- once(write_term(x, data)).")]
+    [InlineData("findall(_, _, _). run :- findall(x, read_term(y, data), []).")]
+    public void MetaReplacementsKeepDataOutOfLiteralChecks(string source) =>
+        Assert.DoesNotContain(Lint(source), Id(LintDiagnosticIds.InvalidPredicateOption));
+
+    [Fact]
+    public void MetaReplacementFollowsOnlyTheDeclaredGoalPosition()
+    {
+        const string text =
+            ":- meta_predicate(phrase(*, 0)). phrase(_, _). run :- phrase(write_term(x, data), read_term(y, bad)).";
+        var warning = Assert.Single(Lint(text), Id(LintDiagnosticIds.InvalidPredicateOption));
+
+        Assert.Equal(text.IndexOf("bad", StringComparison.Ordinal), warning.Span.Start);
+    }
+
     [Fact]
     public void ReportsAPossibleBuiltinArityMismatch() =>
         Assert.Contains(Lint("run :- member(1, [1], extra)."), Id(LintDiagnosticIds.PossibleBuiltinArityMismatch));

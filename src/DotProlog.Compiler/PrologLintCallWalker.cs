@@ -92,20 +92,15 @@ internal sealed class PrologLintCallWalker
                 pending.Push(new WalkItem(WalkKind.Goal, negation.Arguments[0], module, explicitlyQualified));
                 return;
             case CompoundTerm goal:
-                if (ChangesProgramOrLoadsSource(goal))
+                var predicate = new PredicateIndicator(goal.Name, goal.Arity);
+                if (ChangesProgramOrLoadsSource(goal) && !_model.Resolve(module, predicate).IsDefined)
                 {
                     Incomplete = true;
                     return;
                 }
 
-                _ordinaryCall(new PredicateIndicator(goal.Name, goal.Arity), module, explicitlyQualified);
-                if (goal.Name == "phrase" && goal.Arity is 2 or 3)
-                {
-                    pending.Push(new WalkItem(WalkKind.PhraseBody, goal.Arguments[0], module, explicitlyQualified));
-                    return;
-                }
-
-                PushMetaArguments(goal, module, explicitlyQualified, pending);
+                _ordinaryCall(predicate, module, explicitlyQualified);
+                PushMetaArguments(goal, predicate, module, explicitlyQualified, pending);
                 return;
         }
     }
@@ -135,11 +130,16 @@ internal sealed class PrologLintCallWalker
             case CompoundTerm { Name: "\\+", Arity: 1 } negation:
                 pending.Push(new WalkItem(WalkKind.GrammarBody, negation.Arguments[0], module, explicitlyQualified));
                 return;
-            case CompoundTerm { Name: "call", Arity: 1 } call:
-                pending.Push(new WalkItem(WalkKind.Closure, call.Arguments[0], module, explicitlyQualified, ExtraArguments: 2));
-                return;
-            case CompoundTerm { Name: "phrase", Arity: 1 } phrase:
-                pending.Push(new WalkItem(WalkKind.PhraseBody, phrase.Arguments[0], module, explicitlyQualified));
+            case CompoundTerm { Name: "call" or "phrase", Arity: 1 } meta:
+                var compiled = new PredicateIndicator(meta.Name, 3);
+                if (_model.ResolvesToNonterminal(module, compiled))
+                {
+                    _nonterminalCall(new PredicateIndicator(meta.Name, 1), module, explicitlyQualified);
+                    return;
+                }
+
+                _ordinaryCall(compiled, module, explicitlyQualified);
+                PushMetaArguments(meta, compiled, module, explicitlyQualified, pending);
                 return;
             case CompoundTerm nonterminal:
                 _nonterminalCall(new PredicateIndicator(nonterminal.Name, nonterminal.Arity), module, explicitlyQualified);
@@ -162,16 +162,27 @@ internal sealed class PrologLintCallWalker
                 or "ensure_loaded"
                 or "load_files";
 
-    private void PushMetaArguments(CompoundTerm goal, string module, bool explicitlyQualified, Stack<WalkItem> pending)
+    private void PushMetaArguments(
+        CompoundTerm goal,
+        PredicateIndicator predicate,
+        string module,
+        bool explicitlyQualified,
+        Stack<WalkItem> pending
+    )
     {
-        var predicate = new PredicateIndicator(goal.Name, goal.Arity);
+        if (_model.IsPredefinedPhrase(module, predicate))
+        {
+            pending.Push(new WalkItem(WalkKind.PhraseBody, goal.Arguments[0], module, explicitlyQualified));
+            return;
+        }
+
         var meta = _model.MetaArgumentsOf(module, predicate, _mode);
         if (meta is null)
         {
             return;
         }
 
-        for (var index = meta.Length - 1; index >= 0; index--)
+        for (var index = goal.Arity - 1; index >= 0; index--)
         {
             if (meta[index] == 0)
             {

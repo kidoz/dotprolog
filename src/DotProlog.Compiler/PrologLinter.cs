@@ -32,11 +32,15 @@ public static class PrologLinter
         IReadOnlyList<SyntaxTerm> clauses,
         string? fileName,
         DoubleQuotesMode initialDoubleQuotes,
-        IReadOnlyList<DoubleQuotesMode>? clauseReadings
+        IReadOnlyList<DoubleQuotesMode>? clauseReadings,
+        PrologLintProgramModel? model = null
     )
     {
         ArgumentNullException.ThrowIfNull(clauses);
 
+        model ??= PrologLintProgramModel.Build([
+            new PrologLintSource(fileName ?? string.Empty, string.Empty, clauses, initialDoubleQuotes, true),
+        ]);
         List<Diagnostic> diagnostics = [];
         foreach (var clause in clauses)
         {
@@ -44,8 +48,8 @@ public static class PrologLinter
         }
 
         DoubleQuotesLinter.Analyze(clauses, initialDoubleQuotes, fileName, diagnostics, clauseReadings);
-        PrologLiteralLinter.Analyze(clauses, fileName, diagnostics);
-        PrologAllSolutionsLinter.Analyze(clauses, fileName, diagnostics);
+        PrologLiteralLinter.Analyze(clauses, fileName, model, diagnostics);
+        PrologAllSolutionsLinter.Analyze(clauses, fileName, model, diagnostics);
         PrologStructureLinter.Analyze(clauses, fileName, diagnostics);
         PrologMetaPredicateDeclarationLinter.Analyze(clauses, fileName, diagnostics);
         PrologSemanticSingletonLinter.Analyze(clauses, fileName, diagnostics);
@@ -87,13 +91,18 @@ public static class PrologLinter
         PrologLintOptions? options,
         DoubleQuotesMode initialDoubleQuotes,
         bool codePoints,
-        IReadOnlyList<DoubleQuotesMode>? clauseReadings
+        IReadOnlyList<DoubleQuotesMode>? clauseReadings,
+        PrologLintProgramModel? model = null
     )
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(clauses);
 
-        List<Diagnostic> diagnostics = [.. AnalyzeCore(clauses, fileName, initialDoubleQuotes, clauseReadings)];
+        model ??= PrologLintProgramModel.Build(
+            [new PrologLintSource(fileName ?? string.Empty, source, clauses, initialDoubleQuotes, codePoints)],
+            options?.DefaultLanguageMode
+        );
+        List<Diagnostic> diagnostics = [.. AnalyzeCore(clauses, fileName, initialDoubleQuotes, clauseReadings, model)];
         PrologNonSteadfastLinter.Analyze(clauses, fileName, options, diagnostics);
         PrologNonTailRecursionLinter.Analyze(clauses, fileName, options, diagnostics);
         PrologMultifileCutLinter.Analyze(clauses, fileName, options, diagnostics);
@@ -107,13 +116,7 @@ public static class PrologLinter
         PrologBuiltinShadowLinter.Analyze(clauses, fileName, options, diagnostics);
         if (options?.Enables(LintDiagnosticIds.NumericGoal) == true)
         {
-            var unit = new PrologLintSource(fileName ?? string.Empty, source, clauses, initialDoubleQuotes, codePoints);
-            PrologNumericGoalLinter.Analyze(
-                PrologLintProgramModel.Build([unit]),
-                diagnostics,
-                options.DefaultLanguageMode,
-                anonymous: fileName is null
-            );
+            PrologNumericGoalLinter.Analyze(model, diagnostics, options.DefaultLanguageMode, anonymous: fileName is null);
         }
 
         PrologLayoutLinter.Analyze(source, clauses, options ?? PrologLintOptions.SemanticOnly, fileName, diagnostics, codePoints);
@@ -158,13 +161,15 @@ public static class PrologLinter
                             localOptions,
                             source.InitialDoubleQuotes,
                             source.CodePoints,
-                            clauseReadings
+                            clauseReadings,
+                            model
                         )
                         : AnalyzeCore(
                             [.. items.Select(item => item.clause)],
                             clauses.Key,
                             source.InitialDoubleQuotes,
-                            clauseReadings
+                            clauseReadings,
+                            model
                         );
                 diagnostics.AddRange(
                     local.Where(diagnostic =>

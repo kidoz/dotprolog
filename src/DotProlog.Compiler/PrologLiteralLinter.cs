@@ -38,14 +38,20 @@ internal static class PrologLiteralLinter
         "char_conversion",
     ];
 
-    internal static void Analyze(IReadOnlyList<SyntaxTerm> clauses, string? fileName, List<Diagnostic> diagnostics)
+    internal static void Analyze(
+        IReadOnlyList<SyntaxTerm> clauses,
+        string? fileName,
+        PrologLintProgramModel model,
+        List<Diagnostic> diagnostics
+    )
     {
         var definitions = Definitions(clauses);
         foreach (var clause in clauses)
         {
+            var module = model.ModuleOf(clause);
             foreach (var body in LintGoalWalker.Bodies(clause))
             {
-                foreach (var goal in LintGoalWalker.Goals(body))
+                foreach (var goal in LintGoalWalker.Goals(body, module, model, model.ModeOf(clause)))
                 {
                     CheckArity(goal, definitions, fileName, diagnostics);
                     CheckFormat(goal, fileName, diagnostics);
