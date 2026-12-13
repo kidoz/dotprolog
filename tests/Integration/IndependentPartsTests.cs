@@ -23,13 +23,21 @@ public sealed partial class LogtalkConformanceTests
             "swi/meta_predicate/qualify/118" => "Result == success, X == m2:m1:x",
             "logtalk/dcgs_graphic_02" => "predefined predicate",
             "logtalk/dcgs_bypass_02" => "accepted at preparation",
-            "logtalk/phrase_3_06" => "Result = threw(error(type_error(callable,(1,_=_)),_))",
-            "logtalk/phrase_3_07" => "Result = threw(error(type_error(callable,([]=[_|T],1,T=_)),_))",
-            "logtalk/phrase_3_08" or "logtalk/phrase_3_09" => "Result = threw(error(type_error(callable,([A]=[_|T];1,[A]=T)),_))",
+            "logtalk/phrase_3_06" => ExpandedCulprit("[Input,Rest]", "(1,Input=Rest)"),
+            "logtalk/phrase_3_07" => ExpandedCulprit("[Token,Mid,Rest]", "([]=[Token|Mid],1,Mid=Rest)"),
+            "logtalk/phrase_3_08" or "logtalk/phrase_3_09" => ExpandedCulprit(
+                "[Input,Token,Rest]",
+                "([Input]=[Token|Rest];1,[Input]=Rest)"
+            ),
             "logtalk/phrase_3_11" or "logtalk/phrase_3_13" => "Result = threw(error(existence_error(procedure,foo/2),_))",
             "logtalk/phrase_3_15" => "Result = threw(error(existence_error(procedure,{}/2),_))",
             _ => null,
         };
+
+    // Name the actual variables in first-occurrence order. Identity then checks
+    // the whole expansion without binding its variables to fit the expectation.
+    private static string ExpandedCulprit(string variables, string goal) =>
+        $"Result = threw(error(type_error(callable,Expansion),_)), term_variables(Expansion,{variables}), Expansion == {goal}";
 
     [Theory]
     [InlineData("consulted")]
@@ -49,6 +57,33 @@ public sealed partial class LogtalkConformanceTests
         Run(tests[0]);
         foreach (var test in tests.Skip(1))
             Assert.Throws<InvalidOperationException>(() => Run(test));
+    }
+
+    [Theory]
+    [InlineData("consulted")]
+    [InlineData("direct-il")]
+    public void IndependentGrammarDifferencesCheckVariableSharing(string path)
+    {
+        // These malformed expansions unify with the expected goals. They bind
+        // a fresh variable, split a shared tail, or change which token is shared.
+        const string fixture = """
+            test(phrase_3_06, error(type_error(callable,1))) :- throw(error(type_error(callable,(1,X=[])),ctx)).
+            test(phrase_3_07, error(type_error(callable,1))) :- throw(error(type_error(callable,([]=[_|T],1,U=_)),ctx)).
+            test(phrase_3_08, error(type_error(callable,1))) :- throw(error(type_error(callable,([A]=[B|T];1,[B]=T)),ctx)).
+            """;
+        foreach (var test in ReadTests(fixture, "fixture", 3))
+        {
+            var id = "logtalk/" + test.Id;
+            var expected = ExpectedDifference(id);
+            Assert.NotNull(expected);
+            var output = RunStrictExample(
+                id,
+                Assertion(test, expected),
+                path == "direct-il",
+                TestContext.Current.CancellationToken
+            );
+            Assert.StartsWith("threw(", output, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
