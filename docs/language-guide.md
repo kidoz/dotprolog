@@ -142,6 +142,17 @@ Interfaces use `export/1`, `reexport/1,2`, and `metapredicate/1`; bodies use `im
 database operations, and meta-arguments all observe the calling module. Conflicting visibility,
 missing interfaces, invalid exports, and implicit modification of imports are rejected.
 
+A declaration such as `:- metapredicate(inspect(:, *)).` exports `inspect/2`.
+The `:` marks a module-sensitive argument and the `*` marks ordinary data.
+Suppose the body defines `inspect(Goal, Goal).` and `client` imports it.
+In `client`, `inspect(task, Seen)` binds `Seen` to `client:task`.
+With `G = other:task, inspect(G, Seen)`, the result is `other:task`.
+Forwarding the goal through another metapredicate preserves that qualifier.
+
+Use `predicate_property(findall(_, _, _), metapredicate(Template))` to
+inspect a built-in template. It yields `findall(*, :, *)`, so only the
+second argument receives the calling module.
+
 If `left` and `right` both reexport `p/1` from `origin`, a client can use
 `:- import([left, right]).` Calls to `p/1` produce the same solutions as a single
 import. In the client, `predicate_property(p(_), imported_from(M))` yields

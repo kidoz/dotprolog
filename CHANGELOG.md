@@ -150,6 +150,13 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- A metapredicate now preserves an explicit module qualifier when a variable
+  supplies the goal. Forwarding a goal adds the calling module only when needed.
+  Queries in `user` also honor local metapredicate declarations.
+- `predicate_property/2` now reports the argument modes of all eleven ISO
+  built-in metapredicates, including `findall/3` and `once/1`.
+- A module that declares a metapredicate and supplies a body must define the
+  procedure locally, just as for an explicit export.
 - An undefined procedure now follows the lookup module's `unknown` flag. Warnings
   show the module and predicate name. Plain calls and `user:` calls share the
   same setting.

@@ -402,7 +402,8 @@ an import used only inside that module.
 Selected imports and re-exports must name exported procedures. Source preparation rejects
 malformed selections, duplicate interfaces, local definitions of imported predicates and
 distinct definitions competing for the same visible name and arity. A direct export must name a procedure
-defined in a body of that module; imported procedures use `reexport/1,2`. An interface prepared on
+defined in a body of that module; imported procedures use `reexport/1,2`. The same local definition
+check applies to the implicit export made by `metapredicate/1`. An interface prepared on
 its own defers the definition check because its body may arrive in a later module text.
 
 Compiled module procedure keys are distinct from source atom text. A reversible private encoding
@@ -415,6 +416,17 @@ an atom as implicit module qualification.
 of the Part 2 metapredicates, controls, reflection, database operations, operator and flag access,
 and term I/O. DotProlog provides no optional mechanism for hiding a module procedure from explicit
 qualification, so procedures in ISO modules report `public`; export remains a separate property.
+
+A metapredicate receives an unqualified `:` argument with the calling module
+attached when the call starts. If the argument is already a `:/2` term,
+the metapredicate receives that term unchanged, including any nested qualifiers.
+An unbound argument becomes `M:Variable` and retains its original variable.
+Arguments marked `*` pass through unchanged.
+
+`predicate_property/2` reports `metapredicate(Template)` for declared
+metapredicates and the eleven built-ins in Part 2 section 6.4.1.
+The database predicates, `once/1` and `\+/1` mark their first argument.
+`findall/3`, `bagof/3` and `setof/3` mark their second argument.
 
 In an ISO module clause, `M:G` with a variable goal becomes `call(M:G)`.
 The module can itself be a variable. An ordinary call to a local predicate

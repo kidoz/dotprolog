@@ -101,8 +101,8 @@ fixed after that review, and the per-gap status column below is the current reco
 
 The 0.18.0 review marked 71 findings resolved. The [implementation recheck](#implementation-recheck)
 reopened GAP-20, GAP-55 and GAP-63 and added GAP-72 through GAP-75. All seven have
-[unreleased fixes](#verification-after-fixes). Later module checks reopened GAP-43, GAP-47,
-GAP-53, GAP-59 and GAP-61 and supplied new regressions for all five. All 75 tracked findings now have recorded
+[unreleased fixes](#verification-after-fixes). Later module checks reopened GAP-43, GAP-46,
+GAP-47, GAP-53, GAP-57, GAP-58, GAP-59 and GAP-61 and supplied regressions for all eight. All 75 tracked findings now have recorded
 resolutions. This count covers the register only. The historical table above and the
 checklist counts below have not been independently rerun in full.
 
@@ -193,7 +193,7 @@ in the current regression index and matching checklist rows.
 | GAP-43 | High | 6.6.3, 6.6.4 | At run time, a qualified goal `M:G` does not search `M`'s visible database. If `c` imports `q/1` from `m2`, `c:q(X)` returns the `q/1` of a different module, `m1`. `k:a1` succeeds although `k` imports nothing. Calls written literally in body text are resolved correctly, but goals known only at run time are not, including `call(G)` inside the importing module's own body. When `user` defines the same name, `c:q(X)` runs `user`'s `q/1`. A later recheck found that host queries could miss explicit imports in `user` or select a competing Modern alias | Reopened and fixed (unreleased) |
 | GAP-44 | High | 6.2, 6.5.2.2 b 3, 6.7.1 | `M:call(G)` raises `existence_error(procedure, M:call/1)` | Fixed in 0.18.0 |
 | GAP-45 | High | 6.4, 6.4.3, 6.6.7 | Qualified built-in metapredicates run their goal in `user`, whatever the calling context: `c:once(G)`, `c:findall(T, G, L)`, `c:bagof/3`, `c:setof/3`, and `c:catch/3` (goal and recovery) look `G` up in `user` instead of `c`, including when they are called from another module's body. Qualified control constructs and context-sensitive built-ins are correct | Fixed in 0.18.0 |
-| GAP-46 | High | 6.4.3, 6.4.4.1 | The meta-arguments of user metapredicates are not passed as `M:X`. They arrive as internal atoms such as `'s:sp'(X)`, or unqualified. The standard's 6.4.4.1 trace example fails silently | Fixed in 0.18.0 |
+| GAP-46 | High | 6.4.3, 6.4.4.1 | The meta-arguments of user metapredicates are not passed as `M:X`. They arrive as internal atoms such as `'s:sp'(X)`, or unqualified. A later recheck found a second qualifier on forwarded goals and missing qualification in direct queries of `user` metapredicates | Reopened and fixed (unreleased) |
 | GAP-47 | High | 6.5.2, 7.4.1.4 | An asserted clause body loses the asserting context. In the standard's 7.4.1.4 example b, the stored clause is `horns(X) :- moose(X)`, and calling it raises `existence_error(procedure, animals:moose/1)` | Reopened and fixed (unreleased) |
 | GAP-48 | Medium | 6.4.1, 7.3, 7.4 | From `user`, database built-ins whose qualified argument is only known at run time raise errors about `(:)/2`. For example, `G = clause(m:s(X), B), call(G)` raises `permission_error(access, private_procedure, (:)/2)`, and `G = abolish(m:foo/a), call(G)` raises `type_error(predicate_indicator, m:foo/a)`. The same goals written literally work, even inside `findall/3` or `call/1` | Fixed in 0.18.0 |
 | GAP-49 | Medium | 6.2.2, 7.3.1.3 g, 7.4.1.3 g–7.4.4.3 k | Modifying an imported procedure through a `DM:` qualification is not rejected. `asserta(imp:e(zed))` creates a local `imp:e/1` that shadows the import, `abolish(imp:f/0)` succeeds, and `retract(imp:e(orig))` fails silently. ISO requires `permission_error(modify, implicit, PI)`. `clause(imp:e(X), B)` fails instead of raising `permission_error(access, implicit, e/1)`. For `retract/1`, error g takes precedence over the conflicting 7.4.3.4 example | Fixed in 0.18.0 |
@@ -204,8 +204,8 @@ in the current regression index and matching checklist rows.
 | GAP-54 | Low | 7.4.1.3 f–7.4.4.3 j | Culprits in permission errors are internal names: `permission_error(modify, static_procedure, 'mammals:legs'/1)` instead of `legs/1` | Fixed in 0.18.0 |
 | GAP-55 | Low | Part 2 6.8 and 7.2.2, Part 1 7.5.2–3 | With an unrelated module interface, a dynamic procedure in `user` reports `private`. The built-in `var/1` and the control construct `true/0` report `public`. These properties are reversed | Fixed (unreleased) |
 | GAP-56 | Low | 6.8 | `exported` is reported for a procedure that the module only imports | Fixed in 0.18.0 |
-| GAP-57 | Low | 6.4.1, 6.8 | The built-in metapredicates, such as `findall/3`, `clause/2`, `asserta/1`, `once/1`, `\+/1`, `bagof/3`, and `setof/3`, have no `metapredicate(MI)` property | Fixed in 0.18.0 |
-| GAP-58 | Low | 6.2.4.2 | Exporting an imported procedure is accepted without a diagnostic. The standard's own 7.2 example text does the same. Exporting a procedure that no body defines is also accepted silently | Fixed in 0.18.0 |
+| GAP-57 | Low | 6.4.1, 6.8 | The built-in metapredicates, such as `findall/3`, `clause/2`, `asserta/1`, `once/1`, `\+/1`, `bagof/3`, and `setof/3`, have no `metapredicate(MI)` property | Reopened and fixed (unreleased) |
+| GAP-58 | Low | 6.2.4.2 | Exporting an imported procedure is accepted without a diagnostic. The standard's own 7.2 example text does the same. Exporting a procedure that no body defines is also accepted silently. The recheck found both omissions for implicit exports through `metapredicate/1` | Reopened and fixed (unreleased) |
 | GAP-59 | Low | 6.7.1.1 f, 6.7.1.3 b, d | `call(m:3)` raises `type_error(callable, 3)` instead of `type_error(callable, m:3)`. `call(m:(write(x), 3))` writes `x` before raising `type_error(callable, 3)`: 6.7.1.1 f converts the whole goal first, so the error must be `type_error(callable, m:(write(x), 3))` with no output. `call(m:X:foo)` raises `instantiation_error`, which conforms to 6.7.1.3 b and matches the parallel examples in 7.2.2.4, 7.3.1.4, and 7.4.4.4; the 6.7.1.4 example, which gives a type error, is inconsistent with them. A later check found the same premature output for `call(m:(write(x), n:3))` | Reopened and fixed (unreleased) |
 | GAP-60 | Low | 6.6.4 | An undefined procedure called from `user` raises the unqualified Part 1 form, `existence_error(procedure, foo/0)`, while Part 2 gives `user:foo/0`. The two parts conflict, so record the choice | Fixed in 0.18.0 |
 | GAP-61 | Low | 6.5.2.1–6.5.2.3, 6.5.3 | Stored clause bodies are not simplified as 6.5.2.1–6.5.2.3 require: `n:(X -> throw(B))` is kept instead of `(call(n:X) -> throw(B))`, and a redundant qualification by the defining module is kept (`asserta((m:h :- m:q))` stores `m:q`, where ISO stores `q`). 6.5.2.4 permits additional conversions only, so documentation does not resolve this | Reopened and fixed (unreleased) |
@@ -272,7 +272,8 @@ separates their evidence from the historical gap descriptions above.
 | GAP-47, GAP-61 | `AssertedRuleBodyContextFollowsTheClauseQualifier` runs the same fixture in both modes on consulted bytecode, generated C# and direct IL. Trealla independently checks the retracted body in GAP-47. `IsoModuleConversionPreservesDelayedGoalsAndCuts` also covers variable qualifiers and shared control terms |
 | GAP-53 | `iso_module_visibility.pl` and `iso_module_updates.pl` cover built-ins and controls through consulted code, generated C# and direct IL. `IsoDatabaseUpdatesRespectPredefinedNamesInTheSelectedMode` checks mode differences and the module catalog after rejected assertions |
 | GAP-43, GAP-60 | `IsoModuleExecutionUsesVisibleProceduresAndModuleFlags` covers direct calls, runtime-built goals, imports and reexports on consulted bytecode, generated C# and direct IL. `ModuleTests` checks warning text and `user` flag changes |
-| GAP-43 to GAP-46, GAP-48 to GAP-51, GAP-56, GAP-57 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
+| GAP-46, GAP-57, GAP-58 | `iso_module_meta.pl` runs on consulted bytecode, generated C# and direct IL. `ModuleTests` checks direct queries in `user` and local definitions for implicit exports |
+| GAP-43 to GAP-45, GAP-48 to GAP-51, GAP-56 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
 | GAP-62 | `SourceDirectiveTests` and `ModuleTests` negative non-terminal arity cases |
 | GAP-63, GAP-74, GAP-75 | `GrammarTests` and `IsoRecheckTests` cover both phrase forms, module-local calls, terminal lists and delayed negation |
 | GAP-71 | `GrammarTests`: static and runtime colon expansion in StrictIso, with consistent Modern qualified non-terminals |
@@ -767,7 +768,7 @@ the choice and the probes confirm it.
 | 6.2.4.2 | `export/1` | Done | Exports name locally defined, non-predefined procedures; imported procedures require reexport (GAP-40 and GAP-58 fixed) |
 | 6.2.4.3 | `reexport/2` | Done | |
 | 6.2.4.4 | `reexport/1` | Done | |
-| 6.2.4.5 | `metapredicate/1` | Done | |
+| 6.2.4.5 | `metapredicate/1` | Done | List and sequence templates, local definition checks and reexports (GAP-58) |
 | 6.2.4.6 | Interface `op/3` | Done | |
 | 6.2.4.7 | Interface `char_conversion/2` | Done | |
 | 6.2.4.8 | Interface `set_prolog_flag/2` | Done | |
@@ -782,10 +783,10 @@ the choice and the probes confirm it.
 | 6.3 | The complete database | Done | Module procedure keys are injective and separate from user atom text (GAP-42 fixed) |
 | 6.3.1, 6.3.2 | Visible database | Partial | GAP-41 |
 | 6.4 | `:` sets the calling context | Partial | GAP-44, GAP-45 |
-| 6.4.1 | Built-in metapredicates | Partial | GAP-45, GAP-48, GAP-57 |
+| 6.4.1 | Built-in metapredicates | Partial | All eleven argument templates checked through `predicate_property/2` (GAP-45, GAP-48, GAP-57) |
 | 6.4.2 | Context-sensitive built-ins | Done | 17/17 |
-| 6.4.3 | Meta-arguments are qualified | Partial | GAP-46 |
-| 6.4.4.1 | Example: trace metapredicate | Partial | GAP-46 |
+| 6.4.3 | Meta-arguments are qualified | Partial | Direct, forwarded and runtime-built calls preserve explicit qualifiers and shared variables (GAP-46) |
+| 6.4.4.1 | Trace metapredicate example | Partial | An independent trace case observes the caller and each answer on redo (GAP-46) |
 | 6.4.4.2 | Example for the flag set to `false` | Optional | The flag is fixed to `true` |
 | 6.5.1 | Converting a term to a clause head | Done | |
 | 6.5.2 | Converting a term to a clause body | Partial | Variable modules, delayed goals and transparent cuts have focused regressions (GAP-47, GAP-50, GAP-61) |
