@@ -169,7 +169,11 @@ Forwarding the goal through another metapredicate preserves that qualifier.
 
 Use `predicate_property(findall(_, _, _), metapredicate(Template))` to
 inspect a built-in template. It yields `findall(*, :, *)`, so only the
-second argument receives the calling module.
+second argument receives the calling module. You can also ask for a
+single mode with `predicate_property(findall(_, _, _), metapredicate(findall(*, M, *)))`.
+This binds `M` to `:`. An invalid pattern such as `defined_in(42)` raises
+`domain_error(predicate_property, defined_in(42))`. A valid pattern that
+doesn't match simply fails.
 
 If `left` and `right` both reexport `p/1` from `origin`, a client can use
 `:- import([left, right]).` Calls to `p/1` produce the same solutions as a single

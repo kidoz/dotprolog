@@ -214,7 +214,9 @@ The initial `char_conversion` flag is `on` in `StrictIso` (Part 1 7.11.2.1) and 
 Character conversion applies to unquoted lexical input while quoted text, escapes, character-code
 literal payloads, and primitive character input remain unchanged.
 
-The Part 2 `colon_sets_calling_context` flag is fixed and has the value `true`.
+The Part 2 `colon_sets_calling_context` flag is fixed at `true`. Setting it to
+either `true` or `false` raises `permission_error(modify, flag, colon_sets_calling_context)`.
+A value outside that domain raises `domain_error(flag_value, colon_sets_calling_context+Value)`.
 
 `current_prolog_flag/2` preserves the values selected when enumeration begins, even when a
 later goal changes flags before redo. An unsupported flag atom raises
@@ -458,12 +460,22 @@ A metapredicate receives an unqualified `:` argument with the calling module
 attached when the call starts. If the argument is already a `:/2` term,
 the metapredicate receives that term unchanged, including any nested qualifiers.
 An unbound argument becomes `M:Variable` and retains its original variable.
-Arguments marked `*` pass through unchanged.
+Arguments marked `*` pass through unchanged. In a `metapredicate/1` directive
+each argument position needs one of these two modes. A bare predicate
+indicator such as `run/1` omits this information. An invalid entry produces
+`DPL1019` and leaves the entire selection unapplied. Earlier directives retain
+their effect.
 
 `predicate_property/2` reports `metapredicate(Template)` for declared
 metapredicates and the eleven built-ins in Part 2 section 6.4.1.
 The database predicates, `once/1` and `\+/1` mark their first argument.
 `findall/3`, `bagof/3` and `setof/3` mark their second argument.
+
+A qualified prototype such as `user:Goal` with `Goal` unbound raises
+`instantiation_error` in `predicate_property/2`. A property pattern may leave
+the module, the whole template or individual modes unbound. Bound module
+names must be atoms and bound modes must be `:` or `*`. A malformed pattern
+raises `domain_error(predicate_property, Property)` with the full property term.
 
 In an ISO module clause, `M:G` with a variable goal becomes `call(M:G)`.
 The module can itself be a variable. An ordinary call to a local predicate

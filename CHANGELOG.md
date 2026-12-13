@@ -150,6 +150,12 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- `predicate_property/2` now raises `instantiation_error` for a qualified
+  unbound prototype. Invalid module names and modes in a property pattern
+  raise `domain_error(predicate_property, Property)` with the complete pattern.
+- A rejected `metapredicate/1` directive no longer exports any of its entries
+  or changes how their arguments are qualified.
+
 - Plain host calls and `user:` calls now share operators, character conversions
   and flags. This also keeps term input and output consistent when a program
   declares a `user` interface. Modern unification observes that interface’s
