@@ -23,8 +23,8 @@ internal static class DatabaseBuiltins
         registry.RegisterNondeterministic(
             "current_predicate",
             1,
-            static machine => CurrentPredicate(machine, 0),
-            CurrentPredicate
+            static machine => ModuleBuiltins.CurrentPredicate(machine, "user", 0, 0),
+            static (machine, state) => ModuleBuiltins.CurrentPredicate(machine, "user", 0, state)
         );
         registry.Register("retractall", 1, static machine => RetractAll(machine, "user", machine.Argument(0)));
         registry.Register("$retractall", 2, static machine => RetractAll(machine, Context(machine, 0), machine.Argument(1)));
@@ -327,7 +327,7 @@ internal static class DatabaseBuiltins
         );
     }
 
-    private static Cell Unqualify(Machine machine, Cell value, ref string context)
+    internal static Cell Unqualify(Machine machine, Cell value, ref string context)
     {
         value = machine.Dereference(value);
         var colon = machine.Symbols.InternFunctor(":", 2);
@@ -530,46 +530,6 @@ internal static class DatabaseBuiltins
         }
 
         return true;
-    }
-
-    /// <summary>
-    /// <c>current_predicate(?Name/Arity)</c>: enumerates currently defined user procedures in stable
-    /// functor-identifier order. Native built-ins, bundled library predicates, and internal names
-    /// are deliberately absent for strict ISO behavior.
-    /// </summary>
-    private static bool CurrentPredicate(Machine machine, long state)
-    {
-        var indicator = machine.Argument(0);
-        if (state != 0)
-        {
-            return PredicateIndicatorSnapshot.Retry(machine, indicator, state);
-        }
-
-        var snapshot = new PredicateIndicatorSnapshot(machine, indicator);
-        var count = machine.Symbols.FunctorCount;
-        for (var functorId = 0; functorId < count; functorId++)
-        {
-            if (!machine.Program.IsUserPredicate(functorId))
-            {
-                continue;
-            }
-
-            var functor = machine.Symbols.GetFunctor(functorId);
-            var name = machine.Symbols.AtomName(functor.NameAtom);
-            if (name.StartsWith('$') || ModuleProcedureName.IsModuleQualified(name))
-            {
-                continue;
-            }
-
-            if (!ModuleProcedureName.TryDecode(name, out _, out var sourceName))
-            {
-                continue;
-            }
-
-            snapshot.Add(sourceName, functor.Arity);
-        }
-
-        return snapshot.First();
     }
 
     private static bool Abolish(Machine machine)

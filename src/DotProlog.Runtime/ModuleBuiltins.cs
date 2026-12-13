@@ -75,28 +75,10 @@ internal static class ModuleBuiltins
         return false;
     }
 
-    private static bool CurrentPredicate(Machine machine, string context, int argument, long state)
+    internal static bool CurrentPredicate(Machine machine, string context, int argument, long state)
     {
         var requested = machine.Argument(argument);
-        var pattern = requested;
-        var colon = machine.Symbols.InternFunctor(":", 2);
-        if (requested.Tag == CellTag.Structure && machine.HeapAt(requested.Index).Index == colon)
-        {
-            var moduleTerm = machine.Dereference(machine.HeapAt(requested.Index + 1));
-            if (moduleTerm.Tag == CellTag.Reference)
-            {
-                throw PrologErrors.Instantiation(machine);
-            }
-
-            if (moduleTerm.Tag != CellTag.Atom)
-            {
-                throw PrologErrors.Type(machine, "atom", moduleTerm);
-            }
-
-            context = machine.Symbols.AtomName(moduleTerm.Index);
-            pattern = machine.Dereference(machine.HeapAt(requested.Index + 2));
-        }
-
+        var pattern = DatabaseBuiltins.Unqualify(machine, requested, ref context);
         if (state != 0)
         {
             return PredicateIndicatorSnapshot.Retry(machine, pattern, state);
@@ -109,28 +91,69 @@ internal static class ModuleBuiltins
             throw PrologErrors.Existence(machine, "module", Atom(machine, context));
         }
 
-        HashSet<ModulePredicateIndicator> visible = [];
-        foreach (var predicate in module!.Predicates)
+        // Plain queries also see host definitions and Modern aliases in functor order.
+        // Explicit module calls use the declarations of the selected module.
+        var plain = argument == 0 && requested.Equals(pattern);
+        HashSet<ModulePredicateIndicator>? visible = module!.Imports.Count == 0 ? null : [];
+        if (plain)
         {
-            if (!predicate.Defined || !IsUserProcedure(machine, predicate.DefiningModule, predicate.Indicator))
+            AddUserPredicates(machine, snapshot, visible);
+        }
+        else
+        {
+            foreach (var predicate in module.Predicates)
             {
-                continue;
-            }
+                if (!predicate.Defined || !IsUserProcedure(machine, predicate.DefiningModule, predicate.Indicator))
+                {
+                    continue;
+                }
 
-            visible.Add(predicate.Indicator);
-            snapshot.Add(predicate.Indicator.Name, predicate.Indicator.Arity);
+                visible?.Add(predicate.Indicator);
+                snapshot.Add(predicate.Indicator.Name, predicate.Indicator.Arity);
+            }
         }
 
         foreach ((var indicator, var source) in module.Imports)
         {
             var defining = machine.Program.Modules.FollowImports(source, indicator, out var metadata);
-            if (metadata is { Defined: true } && IsUserProcedure(machine, defining, indicator) && visible.Add(indicator))
+            if (metadata is { Defined: true } && IsUserProcedure(machine, defining, indicator) && visible!.Add(indicator))
             {
                 snapshot.Add(indicator.Name, indicator.Arity);
             }
         }
 
         return snapshot.First();
+    }
+
+    private static void AddUserPredicates(
+        Machine machine,
+        PredicateIndicatorSnapshot snapshot,
+        HashSet<ModulePredicateIndicator>? visible
+    )
+    {
+        var count = machine.Symbols.FunctorCount;
+        for (var functorId = 0; functorId < count; functorId++)
+        {
+            if (!machine.Program.IsUserPredicate(functorId))
+            {
+                continue;
+            }
+
+            var functor = machine.Symbols.GetFunctor(functorId);
+            var name = machine.Symbols.AtomName(functor.NameAtom);
+            if (name.StartsWith('$') || ModuleProcedureName.IsModuleQualified(name))
+            {
+                continue;
+            }
+
+            if (!ModuleProcedureName.TryDecode(name, out _, out var sourceName))
+            {
+                continue;
+            }
+
+            snapshot.Add(sourceName, functor.Arity);
+            visible?.Add(new ModulePredicateIndicator(sourceName, functor.Arity));
+        }
     }
 
     private static bool IsUserProcedure(Machine machine, string module, ModulePredicateIndicator indicator)
@@ -182,30 +205,7 @@ internal static class ModuleBuiltins
         }
 
         var module = context;
-        var colon = machine.Symbols.InternFunctor(":", 2);
-        while (prototype.Tag == CellTag.Structure && machine.HeapAt(prototype.Index).Index == colon)
-        {
-            // A term built as m:V where V is the term itself never ends; the host's cancellation stays observed.
-            machine.CancellationToken.ThrowIfCancellationRequested();
-            var qualifier = machine.Dereference(machine.HeapAt(prototype.Index + 1));
-            if (qualifier.Tag == CellTag.Reference)
-            {
-                throw PrologErrors.Instantiation(machine);
-            }
-
-            if (qualifier.Tag != CellTag.Atom)
-            {
-                throw PrologErrors.Type(machine, "atom", qualifier);
-            }
-
-            module = machine.Symbols.AtomName(qualifier.Index);
-            if (!machine.Program.Modules.Contains(module))
-            {
-                throw PrologErrors.Existence(machine, "module", qualifier);
-            }
-
-            prototype = machine.Dereference(machine.HeapAt(prototype.Index + 2));
-        }
+        prototype = DatabaseBuiltins.Unqualify(machine, prototype, ref module);
 
         string name;
         int arity;

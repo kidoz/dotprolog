@@ -202,6 +202,59 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleVisibilityIsStableAcrossDatabaseChanges(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_visibility.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "visibility.pl");
+        Assert.True(engine.Query("visibility_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleVisibilityFromHostQueriesIncludesImportsOnce(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(store). :- export(p/1). :- end_module(store).
+            :- body(store). p(a). hidden. :- end_body(store).
+            :- body(user). :- import(store). local_only. :- end_body(user).
+            """ + "\n",
+            "store.pl"
+        );
+        Assert.True(engine.Query("findall(N, current_predicate(p/N), [1])").Prove());
+        Assert.False(engine.Query("current_predicate(hidden/0)").Prove());
+        Assert.False(engine.Query("clause(store:local_only, _)").Prove());
+        Assert.True(engine.Query("current_predicate(store:hidden/0)").Prove());
+        Assert.True(engine.Query("findall(I, current_predicate(user:store:I), [p/1,hidden/0])").Prove());
+        Assert.True(
+            engine.Query("catch(current_predicate(store:missing:_), error(existence_error(module,missing),_), true)").Prove()
+        );
+    }
+
+    [Fact]
+    public void IsoModuleVisibilityExcludesMultifileClausesConsultedDuringEnumeration()
+    {
+        var extra = Write("extra.pl", ":- body(store). :- multifile(p/1). p(c). :- end_body(store).");
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow(
+            $$"""
+            :- module(store). :- export(p/1). :- end_module(store).
+            :- body(store). :- multifile(p/1). p(a). p(b). :- end_body(store).
+            check :-
+                findall(X, (clause(store:p(X), true), (X == a -> consult('{{extra}}') ; true)), [a,b]),
+                findall(Y, clause(store:p(Y), true), [a,b,c]).
+            """ + "\n",
+            "initial.pl"
+        );
+        Assert.True(engine.Query("check").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void AssertedRuleBodyContextFollowsTheClauseQualifier(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_assertions.pl"));
