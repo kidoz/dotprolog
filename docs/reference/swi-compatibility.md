@@ -10,8 +10,11 @@ Unless a row says otherwise, a supported feature is available in `Modern` and re
 
 ## Version-dependent results
 
-The differential suite compares output directly for 256 goals and ordered answers for
+The differential suite compares output directly for 255 goals and ordered answers for
 24 [module queries](iso-parts2-3-conformance.md#module-comparisons-with-swi-prolog).
+One `msort/2` goal checks each engine's standard term order separately. DotProlog orders
+all integers before rationals. SWI-Prolog orders integers and rationals by numeric value.
+
 For another 17 goals, the tests check the exact output of each engine separately.
 DotProlog keeps the results observed with SWI 10.0.2 for these goals. **16 of the 17
 differ from SWI 11.0.2.** The remaining goal, `writeq([€, ∀])`, differs only in SWI 10.1.7.

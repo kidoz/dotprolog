@@ -18,6 +18,7 @@ namespace Integration.Tests;
 public sealed partial class SwiDifferentialTests
 {
     private const string OptInVariable = "DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS";
+    private const string RationalSort = "msort([1r2, 2, 1, 3r2, foo], L), write(L)";
     private const string AtomFormatTypeError = "catch(format(atom(_), '~a', [42]), error(E, _), true), writeq(E)";
     private const string UnicodeFormatCharacter =
         "findall(T, (member(T, [graph, print, punct, cntrl]), code_type(0x200B, T)), L), write(L)";
@@ -282,7 +283,6 @@ public sealed partial class SwiDifferentialTests
         "X is (10 ^ 30) rdiv (2 ^ 100), write(X)",
         "X is min(1r3, 0), Y is max(1r3, 0), write(X-Y)",
         "( rational(1r3), rational(5), \\+ rational(0.5), \\+ integer(1r3) -> write(yes) ; write(no) )",
-        "msort([1r2, 2, 1, 3r2, foo], L), write(L)",
         "X = 22r7, writeq(X), nl, write(X)",
         "catch(X is 0.5 rdiv 2, error(E, _), true), write(E)"
     );
@@ -370,6 +370,12 @@ public sealed partial class SwiDifferentialTests
     [Theory]
     [MemberData(nameof(Corpus))]
     public void CorpusGoalsRunOnDotProlog(string goal) => Assert.NotEqual(string.Empty, RunDotProlog(goal));
+
+    [Fact]
+    public void ModernSortsIntegersBeforeRationals() => Assert.Equal("[1,2,1r2,3r2,foo]", RunDotProlog(RationalSort).Trim());
+
+    [Fact]
+    public async Task SwiSortsIntegersAndRationalsByValue() => Assert.Equal("[1r2,1,3r2,2,foo]", await RunSwi(RationalSort));
 
     [Theory]
     [MemberData(nameof(VersionedGoals))]
