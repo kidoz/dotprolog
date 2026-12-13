@@ -479,7 +479,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         // A file met again on the way down is a cycle, however its path is spelled this time.
         SourceFileSet active = new();
         List<Diagnostic> moduleTextErrors = [];
-        var moduleReaderState = new IsoModuleReaderState(Program);
+        var moduleReaderState = new IsoModuleReaderState(Program, _modules.UserTextPrepared);
         var rootPath = ExistingFullPath(fileName);
         if (rootPath is not null)
         {
@@ -623,14 +623,19 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         private bool _implicitUserActive;
         private bool _moduleText;
         private bool _pendingImplicitUser;
-        private bool _inInterface;
+        private readonly HashSet<string> _interfaces = new(StringComparer.Ordinal);
+        private ModuleDefinition? _interface;
 
-        internal IsoModuleReaderState(BytecodeProgram program)
+        internal IsoModuleReaderState(BytecodeProgram program, bool userTextPrepared)
         {
             _program = program;
             _rootOperators = program.Operators.Copy();
             _rootConversions = program.CharacterConversions.Copy();
             _rootFlags = program.Flags.Copy();
+            if (userTextPrepared)
+            {
+                _interfaces.Add(ModuleTable.UserModule);
+            }
             if (program.Modules.User.InterfacePrepared)
             {
                 _startedBodies.Add(ModuleTable.UserModule);
@@ -664,7 +669,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 );
             }
 
-            if (marker.Name is "module" or "end_module" or "body" or "end_body" && marker.Arity == 1)
+            if (ProgramLoader.IsIsoModuleDirective(marker))
             {
                 if (!_moduleText)
                 {
@@ -702,6 +707,17 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 var startDefinition = _program.Modules.Declare(startName.Name);
                 if (marker.Name == "module")
                 {
+                    // The loader diagnoses duplicate or late interfaces. Parse their
+                    // directives in isolation so they cannot reset a valid reader.
+                    if (
+                        startDefinition.InterfacePrepared
+                        || !_interfaces.Add(startName.Name)
+                        || (startName.Name == ModuleTable.UserModule && _startedBodies.Contains(startName.Name))
+                    )
+                    {
+                        startDefinition = new ModuleDefinition(_program.Modules, startName.Name);
+                    }
+                    _interface = startDefinition;
                     startDefinition.SeedReaderState(_rootOperators, _rootConversions, _rootFlags);
                 }
                 else
@@ -715,7 +731,6 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 }
 
                 Install(startDefinition);
-                _inInterface = marker.Name == "module";
                 _activeModule = startName.Name;
                 return null;
             }
@@ -726,19 +741,19 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 && _program.Modules.TryGet(endName.Name, out var endDefinition)
             )
             {
-                if (!_inInterface)
+                if (_interface is null)
                 {
                     endDefinition!.SeedReaderState(_program.Operators, _program.CharacterConversions, _program.Flags);
                 }
 
                 // The first user body must inherit its explicit interface,
                 // just like a named module, even when the body is implicit.
-                if (_inInterface && endName.Name == ModuleTable.UserModule)
+                if (_interface == endDefinition && endName.Name == ModuleTable.UserModule)
                 {
                     _startedBodies.Add(ModuleTable.UserModule);
                 }
 
-                _inInterface = false;
+                _interface = null;
                 if (_enclosingModules.TryPop(out var enclosingModule))
                 {
                     var enclosing = _program.Modules.Declare(enclosingModule);
@@ -762,11 +777,11 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
             ObserveImplicitUserTerm();
 
-            if (_inInterface && _activeModule is not null)
+            if (_interface is not null)
             {
                 // The clause was parsed using the enclosing text state. Apply its declarations
                 // to the future body state, then restore the interface reader before advancing.
-                Install(_program.Modules.Declare(_activeModule));
+                Install(_interface);
             }
 
             ApplyFlagDirective(marker);
@@ -775,11 +790,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
         internal void AfterReaderDirective(SyntaxTerm clause)
         {
-            if (_inInterface && _activeModule is not null)
+            if (_interface is not null)
             {
-                _program
-                    .Modules.Declare(_activeModule)
-                    .SeedReaderState(_program.Operators, _program.CharacterConversions, _program.Flags);
+                _interface.SeedReaderState(_program.Operators, _program.CharacterConversions, _program.Flags);
                 Restore();
             }
         }

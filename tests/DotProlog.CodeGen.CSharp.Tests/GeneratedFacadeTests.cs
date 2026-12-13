@@ -243,6 +243,15 @@ public sealed class GeneratedFacadeTests
         Assert.True(engine.Query("findall(X, exec_pick(X), [first,second])").Prove());
         Assert.True(engine.Query("findall(X, (G = exec_pick(X), call(G)), [first,second])").Prove());
         Assert.True(engine.Query("exec_client:verify").Prove());
+        engine.ConsultOrThrow(
+            """
+            :- module(future). :- export(future_pick/1). :- end_module(future).
+            :- body(future). future_pick(a). future_pick(b). :- end_body(future).
+            :- body(exec_late). :- import(future, future_pick/1). :- end_body(exec_late).
+            """ + "\n",
+            "future.pl"
+        );
+        Assert.True(engine.Query("findall(X, exec_late:read_later(X), [a,b])").Prove());
     }
 
     [Theory]

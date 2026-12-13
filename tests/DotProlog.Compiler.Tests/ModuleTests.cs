@@ -365,6 +365,15 @@ public sealed class ModuleTests : IDisposable
         Assert.True(host.Prove(pick, PrologInput.Atom("second")));
         Assert.False(host.Prove(pick, PrologInput.Atom("wrong")));
         Assert.True(engine.Query("exec_client:verify").Prove());
+        engine.ConsultOrThrow(
+            """
+            :- module(future). :- export(future_pick/1). :- end_module(future).
+            :- body(future). future_pick(a). future_pick(b). :- end_body(future).
+            :- body(exec_late). :- import(future, future_pick/1). :- end_body(exec_late).
+            """ + "\n",
+            "future.pl"
+        );
+        Assert.True(engine.Query("findall(X, exec_late:read_later(X), [a,b])").Prove());
     }
 
     [Theory]
@@ -1296,6 +1305,155 @@ public sealed class ModuleTests : IDisposable
         );
 
         Assert.Contains(loaded.Diagnostics, diagnostic => diagnostic.Id == CompilerDiagnosticIds.InvalidIsoModuleText);
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoBodyImportsCanFollowSeparateInterfacesAndClauses(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(origin). :- export((p/0, q/0)). :- metapredicate(observe(:,*)). :- end_module(origin).
+            :- module(bridge). :- reexport(origin). :- end_module(bridge).
+            :- module(client). :- end_module(client).
+            :- body(client). check :- p, observe(q, A), A == client:q, call(A). q. :- end_body(client).
+            """ + "\n",
+            "interfaces.pl"
+        );
+        engine.ConsultOrThrow(":- body(client). :- import(bridge, [p/0,observe/2]). :- end_body(client).\n", "client.pl");
+        engine.ConsultOrThrow(":- body(origin). p. :- end_body(origin).\n", "first.pl");
+        engine.ConsultOrThrow(":- body(origin). q. observe(G,G). :- end_body(origin).\n", "second.pl");
+        Assert.True(engine.Query("client:check").Prove());
+        engine.ConsultOrThrow(":- import(bridge, p/0). plain :- p.\n", "plain.pl");
+        Assert.True(engine.Query("plain, predicate_property(p, imported_from(bridge))").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoDirectExportsCannotBeSuppliedByAnotherInterface(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(base). :- export([p/0,q/1]). :- end_module(base).
+            :- module(client). :- export(p/0). :- metapredicate(q(:)). :- end_module(client).
+            """ + "\n",
+            "exports.pl"
+        );
+        var imported = engine.ConsultText(":- body(client). :- import(base). :- end_body(client).\n", "imports.pl");
+        Assert.Equal(2, imported.Diagnostics.Count);
+        Assert.All(imported.Diagnostics, d => Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, d.Id));
+        Assert.True(engine.Program.Modules.TryGet("client", out var client));
+        Assert.Empty(client!.Imports);
+        var reexport = engine.ConsultText(":- module(conflict). :- reexport(base). :- export(p/0). :- end_module(conflict).\n");
+        Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, Assert.Single(reexport.Diagnostics).Id);
+        engine.ConsultOrThrow(":- body(client). p. q(_). :- end_body(client).\n", "client.pl");
+        Assert.True(engine.Query("client:p, client:q(true)").Prove());
+    }
+
+    [Theory]
+    [InlineData(":- body(user). first. :- end_body(user).")]
+    [InlineData("first.")]
+    public void IsoUserInterfaceMustPrecedeAllUserText(string body)
+    {
+        const string declaration = ":- module(user). :- end_module(user).\n";
+        foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
+        {
+            using var same = new PrologEngine(mode);
+            var result = same.ConsultText(body + "\n" + declaration);
+            Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, Assert.Single(result.Diagnostics).Id);
+            using var separate = new PrologEngine(mode);
+            separate.ConsultOrThrow(body + "\n", "user.pl");
+            var later = separate.ConsultText(declaration);
+            Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, Assert.Single(later.Diagnostics).Id);
+        }
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoDuplicateInterfaceLeavesTheOriginalReaderAndExportsIntact(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(":- module(words). :- op(500,xfx,joins). :- export(pair/1). :- end_module(words).\n", "words.pl");
+        var duplicate = engine.ConsultText(":- module(words). :- export(extra/0). :- end_module(words).\n");
+        Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, Assert.Single(duplicate.Diagnostics).Id);
+        Assert.False(new ModuleTable(engine.Program.Modules).Exports("words", new("extra", 0)));
+        engine.ConsultOrThrow(":- body(words). pair(a joins b). :- end_body(words).\n", "pairs.pl");
+        Assert.True(engine.Query("words:pair(joins(a,b))").Prove());
+    }
+
+    [Theory]
+    [InlineData("import(9, p/0)")]
+    [InlineData("import([base|base])")]
+    [InlineData("import(base, [p/0|q/0])")]
+    [InlineData("export(p/0)")]
+    [InlineData("metapredicate(run(:))")]
+    [InlineData("reexport(base)")]
+    public void IsoBodyRejectsMalformedOrMisplacedDirectivesBeforeExecution(string directive)
+    {
+        const string prefix = ":- module(base). :- export([p/0,q/0]). :- end_module(base).\n:- body(user). :- ";
+        ArgumentNullException.ThrowIfNull(directive);
+        foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
+        {
+            using var engine = new PrologEngine(mode);
+            var result = engine.ConsultText(prefix + directive + ". :- end_body(user).\n", "bad.pl");
+            var diagnostic = Assert.Single(result.Diagnostics);
+            Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, diagnostic.Id);
+            Assert.InRange(diagnostic.Span.Start, prefix.Length, prefix.Length + directive.Length - 1);
+            Assert.True(engine.Program.Modules.TryGet("user", out var user));
+            Assert.Empty(user!.Imports);
+        }
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoBodyImportsSurviveConflictingLaterDefinitions(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(provider). :- export(p/1). :- end_module(provider).
+            :- body(provider). p(original). :- end_body(provider).
+            :- import(provider).
+            """ + "\n",
+            "source.pl"
+        );
+        foreach (var text in new[] { "p(replacement).", ":- dynamic(p/1).", ":- body(user). p(replacement). :- end_body(user)." })
+        {
+            var rejected = engine.ConsultText(text + "\n", "collision.pl");
+            var error = Assert.Single(rejected.Diagnostics);
+            Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, error.Id);
+            Assert.Equal(text.IndexOf('p', StringComparison.Ordinal), error.Span.Start);
+            Assert.True(engine.Query("findall(X,p(X),[original]), predicate_property(p(_), imported_from(provider))").Prove());
+        }
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoBodyReaderStateAccumulatesAcrossConsultations(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(":- module(words). :- op(500,xfx,joins). :- end_module(words).\n", "interface.pl");
+        engine.ConsultOrThrow(
+            """
+            :- body(words).
+            first(a joins b).
+            :- set_prolog_flag(double_quotes,atom).
+            :- set_prolog_flag(char_conversion,on).
+            :- char_conversion(x,y).
+            :- end_body(words).
+            """ + "\n",
+            "first.pl"
+        );
+        engine.ConsultOrThrow("outside(x,\"ok\").\n", "plain.pl");
+        engine.ConsultOrThrow(":- body(words). later(x joins \"ok\"). :- end_body(words).\n", "next.pl");
+        Assert.True(engine.Query("words:first(joins(a,b)), words:later(joins(y,ok)), outside(x,[o,k])").Prove());
     }
 
     [Fact]

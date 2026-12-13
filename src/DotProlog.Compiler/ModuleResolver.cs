@@ -152,6 +152,18 @@ internal sealed class ModuleResolver
                     return new CompoundTerm(":", [new AtomTerm(_module, goal.Span), goal], goal.Span);
                 }
             }
+            // An unresolved call may acquire a local definition or an import
+            // from a later body, including one consulted after compilation.
+            else if (
+                _isoContext
+                && !_local.Contains(new(name, arity))
+                && !_modules.Defines(_module, new(name, arity))
+                && (name, arity) is not ("!" or "true" or "fail" or "false", 0) and not (":", 2)
+                && !IsGlobalProcedure(name, arity)
+            )
+            {
+                return Qualify(goal);
+            }
         }
 
         return goal switch

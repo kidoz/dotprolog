@@ -9,15 +9,32 @@
 :- module(exec_bridge).
 :- reexport(exec_source).
 :- end_module(exec_bridge).
+:- module(exec_late).
+:- end_module(exec_late).
 :- module(exec_client).
 :- export(verify/0).
 :- end_module(exec_client).
 
 % Compile the client before the provider declares its dynamic procedure.
 :- body(exec_client).
-:- import(exec_bridge).
+:- import(exec_bridge, exec_item/1).
 direct(X) :- exec_item(X).
+early(X) :- exec_pick(X).
 :- end_body(exec_client).
+
+:- body(exec_late).
+read_later(X) :- future_pick(X).
+:- op(500, xfx, joins).
+:- set_prolog_flag(double_quotes, atom).
+:- set_prolog_flag(char_conversion, on).
+:- char_conversion(z, w).
+:- end_body(exec_late).
+
+:- body(exec_late).
+sample(z joins "ok").
+reader :- sample(joins(w,ok)), current_op(500,xfx,joins),
+    current_prolog_flag(double_quotes,atom), current_char_conversion('z',w).
+:- end_body(exec_late).
 
 :- body(exec_other).
 exec_pick(wrong).
@@ -36,10 +53,13 @@ local_choice(second).
 :- end_body(exec_source).
 
 :- body(exec_client).
+:- import(exec_bridge).
 :- dynamic(client_missing/1).
 local_choice(client).
 verify :-
+    exec_late:reader,
     abolish(exec_source:missing_step/1), abolish(client_missing/1),
+    findall(X, early(X), [first,second]),
     findall(X, exec_pick(X), [first,second]),
     findall(Y, (G = exec_pick(Y), call(G)), [first,second]),
     findall(Z, exec_run(Z), [last]),

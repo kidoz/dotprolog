@@ -136,7 +136,14 @@ public sealed class ProgramLoader
         // Reading happens in two passes. The first settles which module the unit belongs to and what
         // it defines; only then can a call in a body be told from one to somewhere else.
         var unit = new LoadUnit { Module = forcedModule ?? ModuleTable.UserModule };
-        Collect(clauses, unit, diagnostics, fileName);
+        if (!Collect(clauses, unit, diagnostics, fileName))
+        {
+            return new LoadResult(diagnostics, [], []);
+        }
+        if (_userPredicates && unit.Module == ModuleTable.UserModule && (forcedModule is not null || clauses.Count != 0))
+        {
+            _modules.UserTextPrepared = true;
+        }
         DeclareMultifilePredicates(unit, diagnostics, fileName);
 
         var resolver = new ModuleResolver(
@@ -248,6 +255,19 @@ public sealed class ProgramLoader
             if (TimedInitialization(goal, resolver) is { } timed)
             {
                 (goal, isMain) = timed;
+            }
+
+            // Check the source name before module resolution introduces private reader helpers.
+            if (_userPredicates && _program.LanguageMode == PrologLanguageMode.StrictIso && !IsStrictIsoDirective(goal))
+            {
+                Report(
+                    diagnostics,
+                    CompilerDiagnosticIds.StrictIsoViolation,
+                    "This directive is an implementation-specific feature and is not available in strict ISO mode.",
+                    goal.Span,
+                    fileName
+                );
+                continue;
             }
 
             // An initialization goal is resolved like any other goal of the unit. In a module that
@@ -373,10 +393,15 @@ public sealed class ProgramLoader
 
     private static bool ContainsIsoModuleMarker(IReadOnlyList<SyntaxTerm> clauses) =>
         clauses.Any(clause =>
-            clause is CompoundTerm { Name: ":-", Arity: 1, Arguments: [CompoundTerm marker] }
-            && marker.Name is "module" or "end_module" or "body" or "end_body"
-            && marker.Arity == 1
+            clause is CompoundTerm { Name: ":-", Arity: 1, Arguments: [CompoundTerm marker] } && IsIsoModuleDirective(marker)
         );
+
+    internal static bool IsIsoModuleDirective(CompoundTerm marker) =>
+        (marker.Name, marker.Arity)
+            is
+                ("module" or "end_module" or "body" or "end_body" or "export" or "metapredicate", 1)
+                or
+                ("import" or "reexport", 1 or 2);
 
     private void RetainIsoStaticClause(string module, SyntaxTerm head, SyntaxTerm? body)
     {
@@ -407,7 +432,11 @@ public sealed class ProgramLoader
         metadata.AddStaticClause(term.Cells, root);
     }
 
-    /// <summary>Prepares an ISO/IEC 13211-2 module text containing interfaces followed by bodies.</summary>
+    // Only exports declared together with a body can be checked for missing definitions
+    // at the end of this load. Earlier interfaces can still receive more bodies.
+    private readonly Dictionary<(string Module, PredicateIndicator Indicator), SyntaxTerm> _directExports = [];
+
+    /// <summary>Prepares an ISO/IEC 13211-2 module text containing interfaces and bodies.</summary>
     private LoadResult LoadIsoModuleText(
         IReadOnlyList<SyntaxTerm> clauses,
         string? fileName,
@@ -421,7 +450,8 @@ public sealed class ProgramLoader
         IsoBody? currentBody = null;
         Stack<IsoBody> enclosingBodies = [];
         var currentBodyIsImplicitUser = false;
-        var userTextSeen = false;
+        var userTextSeen = _modules.UserTextPrepared;
+        _directExports.Clear();
 
         foreach (var clause in clauses)
         {
@@ -446,6 +476,7 @@ public sealed class ProgramLoader
 
                     currentBody = null;
                     currentBodyIsImplicitUser = false;
+                    currentInterface = new IsoInterface(name.Name, marker.Span);
                     if (
                         (name.Name == ModuleTable.UserModule && userTextSeen)
                         || (_modules.Catalog.TryGet(name.Name, out var existing) && existing!.InterfacePrepared)
@@ -457,11 +488,8 @@ public sealed class ProgramLoader
                             marker,
                             fileName
                         );
+                        currentInterface.Rejected = true;
                     }
-
-                    currentInterface = new IsoInterface(name.Name, marker.Span);
-                    interfaces.Add(currentInterface);
-                    _modules.Catalog.Declare(name.Name);
                     continue;
                 }
 
@@ -482,7 +510,11 @@ public sealed class ProgramLoader
                         continue;
                     }
 
-                    _modules.Catalog.Declare(currentInterface.Module).InterfacePrepared = true;
+                    if (!currentInterface.Rejected)
+                    {
+                        interfaces.Add(currentInterface);
+                        _modules.Catalog.Declare(currentInterface.Module).InterfacePrepared = true;
+                    }
                     currentInterface = null;
                     continue;
                 }
@@ -528,6 +560,7 @@ public sealed class ProgramLoader
                         enclosingBodies.Push(currentBody);
                     }
 
+                    userTextSeen |= name.Name == ModuleTable.UserModule;
                     currentBody = new IsoBody(name.Name, marker.Span);
                     bodies.Add(currentBody);
                     currentBodyIsImplicitUser = false;
@@ -635,35 +668,22 @@ public sealed class ProgramLoader
 
             var executable = PrepareIsoBody(body, diagnostics, fileName);
             var result = LoadScoped(executable, fileName, directiveExecutor, body.Module);
-            definition.SeedReaderState(_program.Operators, _program.CharacterConversions, _program.Flags);
+            // The reader already saved the final state on the module. Contextual
+            // directives update it directly. The program holds only the body-start copy.
             diagnostics.AddRange(result.Diagnostics);
             directives.AddRange(result.DirectiveAddresses);
             initialization.AddRange(result.InitializationAddresses);
             Module = body.Module;
         }
 
-        foreach (var moduleInterface in interfaces)
+        var supplied = bodies.Select(body => body.Module).ToHashSet(StringComparer.Ordinal);
+        foreach (var ((module, export), location) in _directExports)
         {
-            var definition = _modules.Catalog.Declare(moduleInterface.Module);
-            if (!bodies.Any(body => body.Module == moduleInterface.Module))
+            if (supplied.Contains(module) && !_modules.Defines(module, export))
             {
-                continue;
-            }
-
-            foreach (var (export, location) in moduleInterface.DirectExports)
-            {
-                var indicator = new ModulePredicateIndicator(export.Name, export.Arity);
-                if (definition.TryPredicate(indicator, out var predicate) && predicate!.Defined)
-                {
-                    continue;
-                }
-
-                var imported = definition.Imports.ContainsKey(indicator);
                 ReportInvalidIsoModuleText(
                     diagnostics,
-                    imported
-                        ? $"An imported procedure cannot be exported as {export}; use reexport instead."
-                        : $"No body of {moduleInterface.Module} defines the exported procedure {export}.",
+                    $"No body of {module} defines the exported procedure {export}.",
                     location,
                     fileName
                 );
@@ -689,6 +709,11 @@ public sealed class ProgramLoader
             }
 
             var goal = directive.Arguments[0];
+            if (goal is CompoundTerm declaration && !ValidModuleSelection(declaration, diagnostics, fileName))
+            {
+                continue;
+            }
+
             switch (goal)
             {
                 case CompoundTerm { Name: "export", Arity: 1 } export:
@@ -776,22 +801,10 @@ public sealed class ProgramLoader
                 switch (candidate)
                 {
                     case AtomTerm atom:
-                        DefineIsoBodyPredicate(
-                            body.Module,
-                            new PredicateIndicator(atom.Name, 2),
-                            candidate,
-                            diagnostics,
-                            fileName
-                        );
+                        Predeclare(new PredicateIndicator(atom.Name, 2));
                         break;
                     case CompoundTerm compound:
-                        DefineIsoBodyPredicate(
-                            body.Module,
-                            new PredicateIndicator(compound.Name, compound.Arity + 2),
-                            candidate,
-                            diagnostics,
-                            fileName
-                        );
+                        Predeclare(new PredicateIndicator(compound.Name, compound.Arity + 2));
                         break;
                 }
 
@@ -807,7 +820,7 @@ public sealed class ProgramLoader
                 {
                     if (TryIndicator(item, out var indicator))
                     {
-                        DefineIsoBodyPredicate(body.Module, indicator, item, diagnostics, fileName);
+                        Predeclare(indicator);
                     }
                 }
 
@@ -828,7 +841,7 @@ public sealed class ProgramLoader
                         break;
                     }
 
-                    DefineIsoBodyPredicate(body.Module, new PredicateIndicator(atom.Name, 0), atom, diagnostics, fileName);
+                    Predeclare(new PredicateIndicator(atom.Name, 0));
                     break;
                 case CompoundTerm { Name: ":", Arity: 2 } qualified:
                     ReportInvalidIsoModuleText(diagnostics, "A module clause head must be unqualified.", qualified, fileName);
@@ -845,40 +858,43 @@ public sealed class ProgramLoader
                         break;
                     }
 
-                    DefineIsoBodyPredicate(
-                        body.Module,
-                        new PredicateIndicator(compound.Name, compound.Arity),
-                        compound,
-                        diagnostics,
-                        fileName
-                    );
+                    Predeclare(new PredicateIndicator(compound.Name, compound.Arity));
                     break;
+            }
+        }
+
+        void Predeclare(PredicateIndicator indicator)
+        {
+            // Leave an existing binding intact for Collect to diagnose.
+            if (_modules.ImportedFrom(body.Module, indicator) is null)
+            {
+                _modules.Define(body.Module, indicator);
             }
         }
     }
 
-    private void DefineIsoBodyPredicate(
-        string module,
-        PredicateIndicator indicator,
-        SyntaxTerm location,
-        List<Diagnostic> diagnostics,
-        string? fileName
-    )
+    // A module directive takes one item, a comma sequence, or a proper list.
+    // Check the tail before binding anything, even when it looks like another item.
+    private static bool ValidModuleSelection(CompoundTerm directive, List<Diagnostic> diagnostics, string? fileName)
     {
-        if (
-            _modules.Catalog.TryGet(module, out var definition)
-            && definition!.Imports.ContainsKey(new ModulePredicateIndicator(indicator.Name, indicator.Arity))
-        )
+        if (!IsIsoModuleDirective(directive) || directive.Arguments[^1] is not CompoundTerm { Name: ".", Arity: 2 })
         {
-            ReportInvalidIsoModuleText(
-                diagnostics,
-                $"{indicator} is imported or re-exported and cannot also be defined in {module}.",
-                location,
-                fileName
-            );
+            return true;
         }
 
-        _modules.Define(module, indicator);
+        var term = directive.Arguments[^1];
+        while (term is CompoundTerm { Name: ".", Arity: 2 } cons)
+        {
+            term = cons.Arguments[1];
+        }
+
+        if (term is AtomTerm { Name: "[]" })
+        {
+            return true;
+        }
+
+        ReportInvalidIsoModuleText(diagnostics, $"{directive.Name}/{directive.Arity} expects a proper list.", term, fileName);
+        return false;
     }
 
     private List<SyntaxTerm> PrepareIsoBody(IsoBody body, List<Diagnostic> diagnostics, string? fileName)
@@ -888,9 +904,32 @@ public sealed class ProgramLoader
         {
             if (clause is CompoundTerm { Name: ":-", Arity: 1, Arguments: [CompoundTerm import] })
             {
-                if (import is { Name: "import", Arity: 2 } && import.Arguments[0] is AtomTerm source)
+                if (import.Name is "export" or "reexport" or "metapredicate" && IsIsoModuleDirective(import))
                 {
-                    ImportIso(body.Module, source.Name, import, diagnostics, fileName);
+                    ReportInvalidIsoModuleText(
+                        diagnostics,
+                        $"{import.Name}/{import.Arity} belongs in a module interface.",
+                        import,
+                        fileName
+                    );
+                    continue;
+                }
+
+                if (import.Name == "import" && !ValidModuleSelection(import, diagnostics, fileName))
+                {
+                    continue;
+                }
+
+                if (import is { Name: "import", Arity: 2 })
+                {
+                    if (import.Arguments[0] is AtomTerm source)
+                    {
+                        ImportIso(body.Module, source.Name, import, diagnostics, fileName);
+                    }
+                    else
+                    {
+                        ReportInvalidIsoModuleText(diagnostics, "import/2 expects a module atom.", import.Arguments[0], fileName);
+                    }
                     continue;
                 }
 
@@ -942,7 +981,7 @@ public sealed class ProgramLoader
                 }
 
                 exports.Add(indicator);
-                owner.DirectExports.TryAdd(indicator, item);
+                _directExports.TryAdd((owner.Module, indicator), item);
             }
             else
             {
@@ -996,6 +1035,20 @@ public sealed class ProgramLoader
 
         void Bind(PredicateIndicator indicator, SyntaxTerm location)
         {
+            // An exported name without an import route is reserved for a local
+            // definition, even when its interface was loaded in an earlier text.
+            if (_modules.Exports(importer, indicator) && _modules.ImportedFrom(importer, indicator) is null)
+            {
+                _directExports.Remove((importer, indicator));
+                ReportInvalidIsoModuleText(
+                    diagnostics,
+                    $"An imported procedure cannot be exported as {indicator}; use reexport instead.",
+                    location,
+                    fileName
+                );
+                return;
+            }
+
             if (!_modules.TryImport(importer, indicator, source, isoImport: true, out var conflict))
             {
                 ReportInvalidIsoModuleText(
@@ -1062,7 +1115,7 @@ public sealed class ProgramLoader
 
                 _modules.DeclareMeta(owner.Module, specification.Name, specification.Arity, meta, new string(template));
                 _modules.Declare(owner.Module, [indicator]);
-                owner.DirectExports.TryAdd(indicator, item);
+                _directExports.TryAdd((owner.Module, indicator), item);
             }
         }
     }
@@ -1205,10 +1258,11 @@ public sealed class ProgramLoader
     }
 
     /// <summary>Runs the first pass: declarations, and the set of predicates the unit defines.</summary>
-    private void Collect(IReadOnlyList<SyntaxTerm> clauses, LoadUnit unit, List<Diagnostic> diagnostics, string? fileName)
+    private bool Collect(IReadOnlyList<SyntaxTerm> clauses, LoadUnit unit, List<Diagnostic> diagnostics, string? fileName)
     {
         var doubleQuotes = _program.Flags.DoubleQuotes;
         var firstTerm = true;
+        var conflict = false;
 
         foreach (var rawClause in clauses)
         {
@@ -1287,7 +1341,7 @@ public sealed class ProgramLoader
 
                     case CompoundTerm { Name: "multifile", Arity: 1 } multifile:
                         unit.Multifile.Add(multifile.Arguments[0]);
-                        AddDeclaredPredicates(multifile.Arguments[0], unit.Defines);
+                        AddDeclaredPredicates(multifile.Arguments[0]);
                         continue;
 
                     case CompoundTerm { Name: "discontiguous", Arity: 1 } discontiguous:
@@ -1299,7 +1353,7 @@ public sealed class ProgramLoader
                             fileName
                         );
                         unit.Discontiguous.Add(discontiguous.Arguments[0]);
-                        AddDeclaredPredicates(discontiguous.Arguments[0], unit.Defines);
+                        AddDeclaredPredicates(discontiguous.Arguments[0]);
                         continue;
 
                     // A dynamic declaration changes how later clauses are stored, so it is collected
@@ -1309,14 +1363,7 @@ public sealed class ProgramLoader
 
                         // A dynamic predicate belongs to the module whether or not the file holds a
                         // clause of it, so a call to it resolves the same way as one with clauses.
-                        foreach (var indicator in Indicators(dynamic.Arguments[0]))
-                        {
-                            if (TryIndicator(indicator, out var declared))
-                            {
-                                unit.Defines.Add(declared);
-                            }
-                        }
-
+                        AddDeclaredPredicates(dynamic.Arguments[0]);
                         continue;
 
                     default:
@@ -1396,11 +1443,11 @@ public sealed class ProgramLoader
             switch (head)
             {
                 case AtomTerm atom:
-                    unit.Defines.Add(new PredicateIndicator(atom.Name, 0));
+                    AddDefinition(new(atom.Name, 0), atom);
                     break;
 
                 case CompoundTerm compound:
-                    unit.Defines.Add(new PredicateIndicator(compound.Name, compound.Arity));
+                    AddDefinition(new(compound.Name, compound.Arity), compound);
                     break;
 
                 default:
@@ -1418,9 +1465,46 @@ public sealed class ProgramLoader
             unit.Items.Add(new ClauseItem(head, body));
         }
 
+        if (conflict)
+        {
+            return false;
+        }
+
         foreach (var predicate in unit.Defines)
         {
             _modules.Define(unit.Module, predicate);
+        }
+        return true;
+
+        void AddDeclaredPredicates(SyntaxTerm declarations)
+        {
+            foreach (var item in Indicators(declarations))
+            {
+                if (TryIndicator(item, out var predicate))
+                {
+                    AddDefinition(predicate, item);
+                }
+            }
+        }
+
+        // A later plain source also belongs to user. Check its definitions before
+        // emitting any clauses or replacing the existing import in the catalog.
+        void AddDefinition(PredicateIndicator predicate, SyntaxTerm location)
+        {
+            if (
+                unit.Defines.Add(predicate)
+                && _modules.Catalog.TryGet(unit.Module, out var definition)
+                && definition!.IsIsoImport(new(predicate.Name, predicate.Arity))
+            )
+            {
+                ReportInvalidIsoModuleText(
+                    diagnostics,
+                    $"{predicate} is imported or re-exported and cannot also be defined in {unit.Module}.",
+                    location,
+                    fileName
+                );
+                conflict = true;
+            }
         }
     }
 
@@ -1523,17 +1607,6 @@ public sealed class ProgramLoader
         catch (PrologException exception)
         {
             Report(diagnostics, CompilerDiagnosticIds.EnsureLoadedNotFound, exception.Message, file.Span, fileName);
-        }
-    }
-
-    private static void AddDeclaredPredicates(SyntaxTerm declarations, HashSet<PredicateIndicator> defines)
-    {
-        foreach (var item in Indicators(declarations))
-        {
-            if (TryIndicator(item, out var indicator))
-            {
-                defines.Add(indicator);
-            }
         }
     }
 
@@ -1943,9 +2016,9 @@ public sealed class ProgramLoader
 
         internal SourceSpan Span { get; } = span;
 
-        internal List<SyntaxTerm> Directives { get; } = [];
+        internal bool Rejected { get; set; }
 
-        internal Dictionary<PredicateIndicator, SyntaxTerm> DirectExports { get; } = [];
+        internal List<SyntaxTerm> Directives { get; } = [];
     }
 
     private sealed class IsoBody(string module, SourceSpan span)
@@ -2237,19 +2310,6 @@ public sealed class ProgramLoader
         IReadOnlySet<int> unitDefinitions
     )
     {
-        if (_userPredicates && _program.LanguageMode == PrologLanguageMode.StrictIso && !IsStrictIsoDirective(goal))
-        {
-            Report(
-                diagnostics,
-                CompilerDiagnosticIds.StrictIsoViolation,
-                "This directive is an implementation-specific feature and is not available in strict ISO mode.",
-                goal.Span,
-                fileName
-            );
-            deferred = false;
-            return -1;
-        }
-
         deferred = goal is CompoundTerm { Name: "initialization", Arity: 1 };
         var actual = deferred ? ((CompoundTerm)goal).Arguments[0] : goal;
 

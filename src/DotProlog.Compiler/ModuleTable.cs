@@ -100,6 +100,8 @@ public sealed class ModuleTable
     /// <summary>The runtime-visible catalog populated alongside compiler resolution tables.</summary>
     public ModuleCatalog Catalog { get; }
 
+    internal bool UserTextPrepared { get; set; }
+
     /// <summary>Records that <paramref name="module"/> exports <paramref name="exports"/>.</summary>
     public void Declare(string module, IEnumerable<PredicateIndicator> exports)
     {
