@@ -434,6 +434,14 @@ and reports the defining module once with `defined_in/1`. The `exported` propert
 the queried module's interface. It holds for a direct export or re-export and fails for
 an import used only inside that module.
 
+`current_module/1` enumerates `user` and prepared interfaces in declaration
+order, including interfaces without bodies. It fixes the matching names at
+entry. `predicate_property/2` likewise fixes the matching properties at
+entry, including the immediate suppliers in import order. Each nested call
+uses the database visible when it starts. Loading a new interface, importing
+another supplier or abolishing the procedure leaves any earlier enumeration's
+remaining answers intact.
+
 Selected imports and re-exports must name exported procedures. Source preparation rejects
 malformed selections, duplicate interfaces, local definitions of imported predicates and
 distinct definitions competing for the same visible name and arity. List selections

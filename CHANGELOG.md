@@ -150,6 +150,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- `current_module/1` and `predicate_property/2` now keep their original
+  answers on backtracking. New interfaces, additional imports and predicate
+  abolition affect subsequent calls.
+
 - `predicate_property/2` now raises `instantiation_error` for a qualified
   unbound prototype. Invalid module names and modes in a property pattern
   raise `domain_error(predicate_property, Property)` with the complete pattern.

@@ -183,6 +183,13 @@ yields `origin` once. The `exported` property holds in `origin`, `left` and `rig
 and fails in the client. If `left` and `right` each define their own `p/1`, the
 second import conflicts with the first.
 
+`current_module(M)` includes a module as soon as its interface is loaded,
+even before it has a body. Both `current_module/1` and `predicate_property/2`
+keep the answers that matched when the call began. For example, if you add an
+import while collecting `imported_from(M)` answers, a fresh call sees the
+new supplier. Backtracking through the original call still yields only the
+original suppliers.
+
 An explicit ISO import in `user` takes precedence over a Modern export alias.
 Once a call reaches `origin:p/1`, its body looks up local helpers in `origin`.
 For example, `origin:set_prolog_flag(unknown, fail)` makes an undefined helper
