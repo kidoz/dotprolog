@@ -252,16 +252,7 @@ internal static class ModuleBuiltins
         var compiledName = ModuleProcedureName.For(defining, name);
         var functorId = machine.Symbols.InternFunctor(compiledName, arity);
         var builtinFunctor = machine.Symbols.InternFunctor(name, arity);
-        var control =
-            (name, arity)
-            is
-                ("!" or "true" or "fail", 0)
-                or
-                ("call" or "throw", 1)
-                or
-                ("," or ";" or "->" or ":", 2)
-                or
-                ("catch", 3);
+        var control = IsoLanguageProfile.IsControlConstruct(name, arity);
         var builtin =
             !control
             && !machine.Program.IsUserPredicate(functorId)

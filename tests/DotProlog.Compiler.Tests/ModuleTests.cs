@@ -243,6 +243,98 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleClausesFollowBodyOrder(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_clauses.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "clauses.pl");
+        Assert.True(engine.Query("series_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleClausesExtendInstalledMultifileProcedures(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_clauses.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "clauses.pl");
+        engine.ConsultOrThrow(
+            """
+            :- body(series).
+            :- multifile([step_value/1, first_only/1]).
+            step_value(later).
+            first_only(later).
+            :- end_body(series).
+            """ + "\n",
+            "later.pl"
+        );
+        Assert.True(engine.Query("findall(V, series_client:step_value(V), [old,rule,middle,later])").Prove());
+        Assert.True(engine.Query("findall(V, series:first_only(V), [head])").Prove());
+        Assert.True(engine.Query("findall(V, clause(series:step_value(V),true), [old,middle,later])").Prove());
+        engine.ConsultOrThrow(":- body(series). :- multifile(step_value/1). step_value(end). :- end_body(series).\n", "end.pl");
+        Assert.True(engine.Query("findall(V, series:step_value(V), [old,rule,middle,later,end])").Prove());
+        if (mode == PrologLanguageMode.Modern)
+        {
+            Assert.True(engine.Query("findall(V, step_value(V), [old,rule,middle,later,end])").Prove());
+        }
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleClausesRejectPredefinedDeclarationsWithoutShadowingThem(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(":- module(guarded). :- end_module(guarded).\n", "interface.pl");
+        foreach (
+            var (source, culprit) in new[]
+            {
+                ("invalid:fact.", "invalid:fact"),
+                ("true.", "true"),
+                ("call(_).", "call(_)"),
+                (":- multifile(write/1).", "write/1"),
+                (":- discontiguous('!'/0).", "'!'/0"),
+                (":- dynamic(call/1).", "call/1"),
+                (":- dynamic(catch/3).", "catch/3"),
+            }
+        )
+        {
+            var text = $":- body(guarded). {source} :- end_body(guarded).\n";
+            var result = engine.ConsultText(text, "bad.pl");
+            var error = Assert.Single(result.Diagnostics);
+            Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, error.Id);
+            Assert.Equal(text.IndexOf(culprit, StringComparison.Ordinal), error.Span.Start);
+            Assert.True(engine.Program.Modules.TryGet("guarded", out var module));
+            Assert.Empty(module!.Predicates);
+        }
+        Assert.True(engine.Query("guarded:call(true), guarded:predicate_property(write(_), built_in)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleClausesKeepDiscontiguousProceduresLocal(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(one). :- end_module(one).
+            :- module(two). :- end_module(two).
+            :- body(one). :- discontiguous(token//1). token(first) --> [a]. :- end_body(one).
+            :- body(two). token(other) --> [a]. :- end_body(two).
+            :- body(one). token(second) --> [a]. :- end_body(one).
+            """ + "\n",
+            "grammar.pl"
+        );
+        Assert.True(engine.Query("findall(T, one:token(T, [a], []), [first,second])").Prove());
+        Assert.True(engine.Query("findall(T, two:token(T, [a], []), [other])").Prove());
+        Assert.True(engine.Query("findall(T, clause(one:token(T,_,_), _), [first,second])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleVisibilityIsStableAcrossDatabaseChanges(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_visibility.pl"));
@@ -554,6 +646,48 @@ public sealed class ModuleTests : IDisposable
         Assert.True(
             engine.Query("catch(current_predicate(store:missing:_), error(existence_error(module,missing),_), true)").Prove()
         );
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleClausesReplaceTheSameFileAndKeepOtherContributions(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(":- module(store). :- end_module(store).\n", "interface.pl");
+        const string first = """
+            :- body(store).
+            :- multifile(item/1).
+            :- discontiguous(local/1).
+            item(a). local(a).
+            :- end_body(store).
+            :- body(store).
+            item(b). local(b).
+            :- end_body(store).
+            """;
+        const string other = ":- body(store). :- multifile(item/1). item(other). :- end_body(store).\n";
+        var path = Write("first.pl", first);
+        Assert.True(engine.ConsultFile(path).Success);
+        engine.ConsultOrThrow(other, "other.pl");
+        Assert.True(engine.Query("findall(X, store:item(X), [a,b,other])").Prove());
+        Write("first.pl", ":- body(store). :- multifile(item/1). item(c). local(c). :- end_body(store).");
+        Assert.True(engine.ConsultFile(path).Success);
+        Assert.True(engine.Query("findall(X, store:local(X), [c]), findall(X, clause(store:local(X), true), [c])").Prove());
+        Assert.True(
+            engine.Query("findall(X, store:item(X), [other,c]), findall(X, clause(store:item(X), true), [other,c])").Prove()
+        );
+    }
+
+    [Fact]
+    public void IsoModuleClausesKeepActiveEnumerationAcrossReplacement()
+    {
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow(":- module(store). :- end_module(store).\n", "interface.pl");
+        var path = Write("body.pl", ":- body(store). p(a). p(b). :- end_body(store).");
+        Assert.True(engine.ConsultFile(path).Success);
+        Write("body.pl", ":- body(store). p(c). :- end_body(store).");
+        Assert.True(engine.Query($"findall(X,(clause(store:p(X),true),(X==a -> consult('{path}') ; true)),[a,b])").Prove());
+        Assert.True(engine.Query("findall(X,store:p(X),[c]), findall(X,clause(store:p(X),true),[c])").Prove());
     }
 
     [Fact]

@@ -3,6 +3,9 @@ namespace DotProlog.Runtime;
 /// <summary>The explicitly inventoried predefined predicates in ISO/IEC 13211 Parts 1–3.</summary>
 internal static class IsoLanguageProfile
 {
+    internal static bool IsControlConstruct(string name, int arity) =>
+        (name, arity) is ("!" or "true" or "fail", 0) or ("call" or "throw", 1) or ("," or ";" or "->" or ":", 2) or ("catch", 3);
+
     internal static bool IsStandardPredicate(string name, int arity) =>
         (name, arity) switch
         {

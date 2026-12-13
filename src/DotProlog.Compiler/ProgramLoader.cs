@@ -816,81 +816,82 @@ public sealed class ProgramLoader
 
     private void PredeclareIsoBody(IsoBody body, List<Diagnostic> diagnostics, string? fileName)
     {
-        foreach (var clause in body.Clauses)
+        // A diagnosed head must not reach Collect and publish a local procedure.
+        body.Clauses.RemoveAll(InvalidClause);
+
+        bool InvalidClause(SyntaxTerm clause)
         {
-            var candidate = clause;
-            if (clause is CompoundTerm { Name: ":-", Arity: 2 } rule)
+            if (clause is CompoundTerm { Name: ":-", Arity: 1 } directive)
             {
-                candidate = rule.Arguments[0];
-            }
-            else if (clause is CompoundTerm { Name: "-->", Arity: 2 } grammar)
-            {
-                candidate = grammar.Arguments[0] is CompoundTerm { Name: ",", Arity: 2 } semicontext
-                    ? semicontext.Arguments[0]
-                    : grammar.Arguments[0];
-                switch (candidate)
+                if (
+                    directive.Arguments[0]
+                    is not CompoundTerm { Name: "dynamic" or "multifile" or "discontiguous", Arity: 1 } declaration
+                )
                 {
-                    case AtomTerm atom:
-                        Predeclare(new PredicateIndicator(atom.Name, 2));
-                        break;
-                    case CompoundTerm compound:
-                        Predeclare(new PredicateIndicator(compound.Name, compound.Arity + 2));
-                        break;
+                    return false;
                 }
 
-                continue;
-            }
-            else if (
-                clause is CompoundTerm { Name: ":-", Arity: 1, Arguments: [CompoundTerm declaration] }
-                && declaration.Name is "dynamic" or "multifile" or "discontiguous"
-                && declaration.Arity == 1
-            )
-            {
+                List<PredicateIndicator> declared = [];
                 foreach (var item in Indicators(declaration.Arguments[0]))
                 {
                     if (TryIndicator(item, out var indicator))
                     {
-                        Predeclare(indicator);
+                        if (IsPredefinedProcedure(indicator))
+                        {
+                            ReportInvalidIsoModuleText(
+                                diagnostics,
+                                $"A module cannot declare the predefined procedure {indicator}.",
+                                item,
+                                fileName
+                            );
+                            return true;
+                        }
+                        declared.Add(indicator);
                     }
                 }
-
-                continue;
+                foreach (var indicator in declared)
+                {
+                    Predeclare(indicator);
+                }
+                return false;
             }
 
-            switch (candidate)
+            var head = clause;
+            var extra = 0;
+            if (clause is CompoundTerm { Name: ":-", Arity: 2 } rule)
             {
-                case AtomTerm atom:
-                    if (IsPredefinedProcedure(new PredicateIndicator(atom.Name, 0)))
-                    {
-                        ReportInvalidIsoModuleText(
-                            diagnostics,
-                            "A module clause cannot define a predefined procedure.",
-                            atom,
-                            fileName
-                        );
-                        break;
-                    }
-
-                    Predeclare(new PredicateIndicator(atom.Name, 0));
-                    break;
-                case CompoundTerm { Name: ":", Arity: 2 } qualified:
-                    ReportInvalidIsoModuleText(diagnostics, "A module clause head must be unqualified.", qualified, fileName);
-                    break;
-                case CompoundTerm compound when compound.Name != ":-":
-                    if (IsPredefinedProcedure(new PredicateIndicator(compound.Name, compound.Arity)))
-                    {
-                        ReportInvalidIsoModuleText(
-                            diagnostics,
-                            "A module clause cannot define a predefined procedure.",
-                            compound,
-                            fileName
-                        );
-                        break;
-                    }
-
-                    Predeclare(new PredicateIndicator(compound.Name, compound.Arity));
-                    break;
+                head = rule.Arguments[0];
             }
+            else if (clause is CompoundTerm { Name: "-->", Arity: 2 } grammar)
+            {
+                head = grammar.Arguments[0] is CompoundTerm { Name: ",", Arity: 2 } semicontext
+                    ? semicontext.Arguments[0]
+                    : grammar.Arguments[0];
+                extra = 2;
+            }
+
+            if (head is CompoundTerm { Name: ":", Arity: 2 })
+            {
+                ReportInvalidIsoModuleText(diagnostics, "A module clause head must be unqualified.", head, fileName);
+                return true;
+            }
+
+            if (head is not (AtomTerm or CompoundTerm))
+            {
+                return false; // Collect diagnoses malformed heads.
+            }
+
+            var predicate = head is CompoundTerm compound
+                ? new PredicateIndicator(compound.Name, compound.Arity + extra)
+                : new PredicateIndicator(((AtomTerm)head).Name, extra);
+            // Grammar translation performs its own predefined-head check.
+            if (extra == 0 && IsPredefinedProcedure(predicate))
+            {
+                ReportInvalidIsoModuleText(diagnostics, "A module clause cannot define a predefined procedure.", head, fileName);
+                return true;
+            }
+            Predeclare(predicate);
+            return false;
         }
 
         void Predeclare(PredicateIndicator indicator)
@@ -1207,9 +1208,9 @@ public sealed class ProgramLoader
     private bool IsPredefinedProcedure(PredicateIndicator indicator)
     {
         if (
-            (indicator.Name is "," or ";" or "->" or "*->" or ":" && indicator.Arity == 2)
+            IsoLanguageProfile.IsControlConstruct(indicator.Name, indicator.Arity)
             || (indicator.Name == "\\+" && indicator.Arity == 1)
-            || (indicator.Name == "!" && indicator.Arity == 0)
+            || (indicator.Name == "*->" && indicator.Arity == 2 && _program.LanguageMode == PrologLanguageMode.Modern)
         )
         {
             return true;
