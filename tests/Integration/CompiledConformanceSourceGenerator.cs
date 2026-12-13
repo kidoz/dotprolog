@@ -65,6 +65,9 @@ internal static class CompiledConformanceSourceGenerator
         var updatesSource = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_updates.pl")
         );
+        var contextSource = File.ReadAllText(
+            Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_context.pl")
+        );
         var visibilitySource = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_visibility.pl")
         );
@@ -97,6 +100,7 @@ internal static class CompiledConformanceSourceGenerator
 
         var compiled = CompiledProgramEmitter.Generate(
             [
+                ("iso_module_context.pl", contextSource),
                 (
                     "strict-native.pl",
                     """
@@ -232,6 +236,20 @@ internal static class CompiledConformanceSourceGenerator
                     {
                         return 14;
                     }
+
+                    var contextOutput = new global::System.IO.StringWriter(global::System.Globalization.CultureInfo.InvariantCulture);
+                    var previousInput = engine.Input;
+                    engine.Input = new global::System.IO.StringReader("x joins \"ok\". x. 1r2.\n");
+                    engine.Output = contextOutput;
+                    if (!engine.Query("context_client:verify").Prove()
+                        || contextOutput.ToString().ReplaceLineEndings("\n") != "y joins ok\ny joins ok\ny joins ok\ny joins ok\njoins(y,ok)\ny joins ok\njoins(y,ok)\n"
+                        || !engine.Query("catch((context_source:read_term(_, []), fail), error(syntax_error(_), _), true)").Prove()
+                        || !engine.Query("user:op(500,xfx,joins), current_op(500,xfx,joins), op(0,xfx,joins)").Prove())
+                    {
+                        return 22;
+                    }
+                    engine.Input = previousInput;
+                    engine.Output = output;
 
                     if (!engine.ConsultText({{Literal(visibilitySource)}}, "iso_module_visibility.pl").Success
                         || !engine.Query("visibility_client:verify").Prove())

@@ -240,7 +240,29 @@ public sealed class Machine : IDisposable
     public SymbolTable Symbols => _symbols;
 
     /// <summary>The operators in force, which the term writer reads and <c>op/3</c> changes.</summary>
-    public OperatorTable Operators => _program.Operators;
+    public OperatorTable Operators => _program.UserReaderState.Operators;
+
+    internal ModuleReaderState ReaderContext(int argument)
+    {
+        var module = Argument(argument);
+        if (module.Tag == CellTag.Reference)
+        {
+            throw PrologErrors.Instantiation(this);
+        }
+
+        if (module.Tag != CellTag.Atom)
+        {
+            throw PrologErrors.Type(this, "atom", module);
+        }
+
+        var name = Symbols.AtomName(module.Index);
+        if (!Program.Modules.TryGet(name, out var definition))
+        {
+            throw PrologErrors.Existence(this, "module", module);
+        }
+
+        return definition == Program.Modules.User ? Program.UserReaderState : definition!.ReaderState;
+    }
 
     /// <summary>Proves the goal <c>name/arity</c>, which must be a defined predicate taking no arguments.</summary>
     /// <exception cref="PrologException">The predicate is not defined.</exception>
@@ -2122,7 +2144,7 @@ public sealed class Machine : IDisposable
     /// </summary>
     public bool Unify(Cell left, Cell right)
     {
-        var mode = _program.Flags.OccursCheck;
+        var mode = _program.UserReaderState.Flags.OccursCheck;
         return mode == OccursCheckMode.False ? UnifyCore(left, right, occursCheck: false) : UnifyGuarded(left, right, mode);
     }
 

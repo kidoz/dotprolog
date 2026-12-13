@@ -10,18 +10,19 @@ internal static class CharacterConversionBuiltins
         registry.Register(
             "$char_conversion",
             3,
-            static machine => CharConversion(machine, Context(machine, 0).CharacterConversions, 1)
+            static machine => CharConversion(machine, machine.ReaderContext(0).CharacterConversions, 1)
         );
         registry.RegisterNondeterministic(
             "$current_char_conversion",
             3,
-            static machine => CurrentCharConversionFirst(machine, Context(machine, 0).CharacterConversions, 1),
+            static machine => CurrentCharConversionFirst(machine, machine.ReaderContext(0).CharacterConversions, 1),
             static (machine, state) =>
-                CurrentCharConversion(machine, Context(machine, 0).CharacterConversions, 1, (int)(state >> 32), (int)state)
+                CurrentCharConversion(machine, machine.ReaderContext(0).CharacterConversions, 1, (int)(state >> 32), (int)state)
         );
     }
 
-    private static bool CharConversion(Machine machine) => CharConversion(machine, machine.Program.CharacterConversions, 0);
+    private static bool CharConversion(Machine machine) =>
+        CharConversion(machine, machine.Program.UserReaderState.CharacterConversions, 0);
 
     private static bool CharConversion(Machine machine, CharacterConversionTable conversions, int offset)
     {
@@ -33,7 +34,7 @@ internal static class CharacterConversionBuiltins
 
     private static bool CurrentCharConversionFirst(Machine machine)
     {
-        return CurrentCharConversionFirst(machine, machine.Program.CharacterConversions, 0);
+        return CurrentCharConversionFirst(machine, machine.Program.UserReaderState.CharacterConversions, 0);
     }
 
     private static bool CurrentCharConversionFirst(Machine machine, CharacterConversionTable conversions, int offset)
@@ -44,7 +45,7 @@ internal static class CharacterConversionBuiltins
     }
 
     private static bool CurrentCharConversionRetry(Machine machine, long state) =>
-        CurrentCharConversion(machine, machine.Program.CharacterConversions, 0, (int)(state >> 32), (int)state);
+        CurrentCharConversion(machine, machine.Program.UserReaderState.CharacterConversions, 0, (int)(state >> 32), (int)state);
 
     private static bool CurrentCharConversion(
         Machine machine,
@@ -132,23 +133,4 @@ internal static class CharacterConversionBuiltins
 
     private static Cell Character(Machine machine, int code) =>
         Cell.Atom(machine.Symbols.InternAtom(PrologText.CharacterOf(code)));
-
-    private static ModuleDefinition Context(Machine machine, int argument)
-    {
-        var module = machine.Argument(argument);
-        if (module.Tag == CellTag.Reference)
-        {
-            throw PrologErrors.Instantiation(machine);
-        }
-
-        if (module.Tag != CellTag.Atom)
-        {
-            throw PrologErrors.Type(machine, "atom", module);
-        }
-
-        var name = machine.Symbols.AtomName(module.Index);
-        return machine.Program.Modules.TryGet(name, out var definition)
-            ? definition!
-            : throw PrologErrors.Existence(machine, "module", module);
-    }
 }

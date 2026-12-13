@@ -202,6 +202,37 @@ public sealed class GeneratedFacadeTests
     [Theory]
     [InlineData(Runtime.PrologLanguageMode.Modern)]
     [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void IsoModuleContextFollowsTheCallingModule(Runtime.PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_context.pl"));
+        var source = EntryPointGenerator.GenerateTestHost("Generated.Context", [("context.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.Context.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        var output = new StringWriter();
+        engine.Output = output;
+        engine.Input = new StringReader("x joins \"ok\". x. 1_2. 1r2.\n");
+        Assert.True(engine.Query("context_client:verify").Prove());
+        Assert.Equal(
+            "y joins ok\ny joins ok\ny joins ok\ny joins ok\njoins(y,ok)\ny joins ok\njoins(y,ok)\n",
+            output.ToString().ReplaceLineEndings("\n")
+        );
+        Assert.True(
+            engine
+                .Query(
+                    mode == Runtime.PrologLanguageMode.StrictIso
+                        ? "catch((context_source:read_term(_, []), fail), error(syntax_error(_), _), true), "
+                            + "catch((context_source:read_term(_, []), fail), error(syntax_error(_), _), true)"
+                        : "context_source:read_term(12, []), context_source:read_term(1r2, [])"
+                )
+                .Prove()
+        );
+    }
+
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
     public void IsoModuleVisibilityIsStableAcrossDatabaseChanges(Runtime.PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_visibility.pl"));

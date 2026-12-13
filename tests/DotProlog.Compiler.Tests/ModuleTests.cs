@@ -335,6 +335,112 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleContextFollowsTheCallingModule(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_context.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "context.pl");
+        var output = new StringWriter();
+        engine.Output = output;
+        engine.Input = new StringReader("x joins \"ok\". x. 1_2. 1r2.\n");
+        Assert.True(engine.Query("context_client:verify").Prove());
+        Assert.Equal(
+            "y joins ok\ny joins ok\ny joins ok\ny joins ok\njoins(y,ok)\ny joins ok\njoins(y,ok)\n",
+            output.ToString().ReplaceLineEndings("\n")
+        );
+        Assert.True(
+            engine
+                .Query(
+                    mode == PrologLanguageMode.StrictIso
+                        ? "catch((context_source:read_term(_, []), fail), error(syntax_error(_), _), true), "
+                            + "catch((context_source:read_term(_, []), fail), error(syntax_error(_), _), true)"
+                        : "context_source:read_term(12, []), context_source:read_term(1r2, [])"
+                )
+                .Prove()
+        );
+    }
+
+    [Fact]
+    public void IsoModuleContextUsesTheUserOccursCheckDuringUnification()
+    {
+        using var engine = new PrologEngine(PrologLanguageMode.Modern);
+        engine.ConsultOrThrow(":- module(user). :- end_module(user).\n", "user.pl");
+        Assert.True(
+            engine.Query("set_prolog_flag(occurs_check,true), user:current_prolog_flag(occurs_check,true), \\+ X = f(X)").Prove()
+        );
+        Assert.True(engine.Query("user:set_prolog_flag(occurs_check,false), X = f(X)").Prove());
+    }
+
+    [Fact]
+    public void IsoModuleContextKeepsUserStateDuringNamedPreparation()
+    {
+        using var engine = new PrologEngine(PrologLanguageMode.Modern);
+        var output = new StringWriter();
+        engine.Output = output;
+        engine.ConsultOrThrow(
+            """
+            :- module(named).
+            :- op(500,xfx,joins).
+            :- set_prolog_flag(double_quotes,atom).
+            :- end_module(named).
+            :- body(named).
+            :- user:writeq(joins(a,b)).
+            :- (user:current_prolog_flag(double_quotes,Q), write(Q)).
+            :- user:op(600,xfx,pairs).
+            :- end_body(named).
+
+            """,
+            "directives.pl"
+        );
+        Assert.Equal("joins(a,b)chars", output.ToString());
+        Assert.True(engine.Query("current_op(600,xfx,pairs), \\+ named:current_op(_,_,pairs)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern, false)]
+    [InlineData(PrologLanguageMode.StrictIso, false)]
+    [InlineData(PrologLanguageMode.Modern, true)]
+    [InlineData(PrologLanguageMode.StrictIso, true)]
+    public void IsoModuleContextSharesUserStateAcrossQualification(PrologLanguageMode mode, bool explicitInterface)
+    {
+        using var engine = new PrologEngine(mode);
+        if (explicitInterface)
+        {
+            engine.ConsultOrThrow(
+                ":- module(user). :- op(500,xfx,joins). :- set_prolog_flag(double_quotes,atom). :- end_module(user).\n",
+                "user.pl"
+            );
+        }
+        else
+        {
+            Assert.True(engine.Query("user:op(500,xfx,joins), user:set_prolog_flag(double_quotes,atom)").Prove());
+        }
+
+        Assert.True(engine.Query("current_op(500,xfx,joins), current_prolog_flag(double_quotes,atom)").Prove());
+        Assert.True(engine.Query("a joins \"ok\" == joins(a,ok)").Prove());
+        Assert.True(
+            engine.Query("char_conversion(x,y), set_prolog_flag(char_conversion,on), user:current_char_conversion(x,y)").Prove()
+        );
+        var output = new StringWriter();
+        engine.Output = output;
+        engine.Input = new StringReader("x joins \"ok\". x joins \"ok\".\n");
+        Assert.True(
+            engine.Query("read_term(T,[]), T == joins(y,ok), user:read_term(T,[]), writeq(T), nl, user:writeq(T)").Prove()
+        );
+        Assert.Equal("y joins ok\ny joins ok", output.ToString().ReplaceLineEndings("\n"));
+        Assert.True(
+            engine
+                .Query(
+                    "op(0,'xfx',joins), \\+ user:current_op(_,_,joins), user:char_conversion('x','x'), \\+ current_char_conversion('x',y)"
+                )
+                .Prove()
+        );
+        Assert.True(engine.Query("set_prolog_flag(double_quotes,codes), user:current_prolog_flag(double_quotes,codes)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleVisibilityIsStableAcrossDatabaseChanges(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_visibility.pl"));

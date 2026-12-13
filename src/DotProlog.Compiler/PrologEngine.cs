@@ -93,13 +93,27 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         return parsed.Clauses;
     }
 
-    private ParseResult ReadTerm(string text) =>
-        TermReader.ReadTerm(
+    private ParseResult ReadTerm(string text)
+    {
+        var user = Program.UserReaderState;
+        var parsed = TermReader.ReadTerm(
             text,
-            operators: Program.Operators,
-            characterConversions: Program.CharacterConversions,
-            flags: Program.Flags
+            operators: user.Operators,
+            characterConversions: user.CharacterConversions,
+            flags: user.Flags
         );
+        // ClauseCompiler normally normalizes double quotes using the source unit's flags.
+        // Resolve a different user convention before handing the host goal to it.
+        if (parsed.Success && parsed.Clauses.Count == 1 && user.Flags.DoubleQuotes != Program.Flags.DoubleQuotes)
+        {
+            return parsed with
+            {
+                Clauses = [TermNormalizer.Normalize(parsed.Clauses[0], user.Flags.DoubleQuotes, user.Flags.CodePointCharacters)],
+            };
+        }
+
+        return parsed;
+    }
 
     /// <summary>Closes program-owned streams, leaving host-owned standard streams open.</summary>
     /// <remarks>Call after the engine has stopped executing; the engine is not thread-safe.</remarks>
@@ -1738,9 +1752,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             machine,
             input,
             ref buffer,
-            Program.Operators,
-            Program.CharacterConversions,
-            Program.Flags,
+            Program.UserReaderState.Operators,
+            Program.UserReaderState.CharacterConversions,
+            Program.UserReaderState.Flags,
             out term,
             out variableNames,
             out variables,

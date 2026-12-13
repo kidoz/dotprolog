@@ -31,6 +31,11 @@
             CopyToOutputDirectory="PreserveNewest"
         />
         <None
+            Include="..\conformance\iso_module_context.pl"
+            Link="iso_module_context.pl"
+            CopyToOutputDirectory="PreserveNewest"
+        />
+        <None
             Include="..\conformance\iso_module_clauses.pl"
             Link="iso_module_clauses.pl"
             CopyToOutputDirectory="PreserveNewest"

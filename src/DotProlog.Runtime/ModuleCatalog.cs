@@ -86,7 +86,6 @@ public sealed class ModuleDefinition
     {
         _catalog = catalog;
         Name = name;
-        Operators = new OperatorTable();
     }
 
     /// <summary>The module atom.</summary>
@@ -95,14 +94,16 @@ public sealed class ModuleDefinition
     /// <summary>Whether an ISO interface for the module has been closed.</summary>
     public bool InterfacePrepared { get; set; }
 
+    internal ModuleReaderState ReaderState { get; private set; } = new(new OperatorTable(), new(), new());
+
     /// <summary>The operator table accumulated by the interface and bodies.</summary>
-    public OperatorTable Operators { get; internal set; }
+    public OperatorTable Operators => ReaderState.Operators;
 
     /// <summary>The character conversions accumulated by the interface and bodies.</summary>
-    public CharacterConversionTable CharacterConversions { get; internal set; } = new();
+    public CharacterConversionTable CharacterConversions => ReaderState.CharacterConversions;
 
     /// <summary>The flag values accumulated by the interface and bodies.</summary>
-    public PrologFlags Flags { get; internal set; } = new();
+    public PrologFlags Flags => ReaderState.Flags;
 
     /// <summary>Seeds module reader state from the surrounding Prolog text.</summary>
     public void SeedReaderState(OperatorTable operators, CharacterConversionTable conversions, PrologFlags flags)
@@ -110,14 +111,11 @@ public sealed class ModuleDefinition
         ArgumentNullException.ThrowIfNull(operators);
         ArgumentNullException.ThrowIfNull(conversions);
         ArgumentNullException.ThrowIfNull(flags);
-        Operators = operators.Copy();
-        CharacterConversions = conversions.Copy();
-        Flags = flags.Copy();
+        ReaderState = new ModuleReaderState(operators.Copy(), conversions.Copy(), flags.Copy());
     }
 
     /// <summary>Records the reader state in force at the start of a body.</summary>
-    public void RecordPreparedBody() =>
-        _preparedBodies.Enqueue(new ModuleReaderState(Operators.Copy(), CharacterConversions.Copy(), Flags.Copy()));
+    public void RecordPreparedBody() => _preparedBodies.Enqueue(ReaderState.Copy());
 
     /// <summary>Returns the next body-start reader state recorded while parsing.</summary>
     public bool TryTakePreparedBody(out ModuleReaderState? state) => _preparedBodies.TryDequeue(out state);
@@ -224,8 +222,11 @@ public sealed class ModuleDefinition
     }
 }
 
-/// <summary>An independent snapshot of a module body's initial reader and flag state.</summary>
-public sealed record ModuleReaderState(OperatorTable Operators, CharacterConversionTable CharacterConversions, PrologFlags Flags);
+/// <summary>The operators, conversions and flags used to read and write terms in a module.</summary>
+public sealed record ModuleReaderState(OperatorTable Operators, CharacterConversionTable CharacterConversions, PrologFlags Flags)
+{
+    internal ModuleReaderState Copy() => new(Operators.Copy(), CharacterConversions.Copy(), Flags.Copy());
+}
 
 /// <summary>ISO properties known for one procedure defined by a module.</summary>
 public sealed class ModulePredicateDefinition

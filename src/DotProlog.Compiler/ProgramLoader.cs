@@ -88,9 +88,14 @@ public sealed class ProgramLoader
         // convention cannot silently change how whatever is consulted next is read.
         var isoModuleText = ContainsIsoModuleMarker(clauses);
         var entering = _program.Flags.DoubleQuotes;
-        var enteringOperators = isoModuleText ? _program.Operators.Copy() : null;
-        var enteringConversions = isoModuleText ? _program.CharacterConversions.Copy() : null;
-        var enteringFlags = isoModuleText ? _program.Flags.Copy() : null;
+        var enclosing = _program.SourceReaderState;
+        if (isoModuleText)
+        {
+            // A preparation directive may call user:Goal while a named body's
+            // syntax is installed. Keep the executable user context independent.
+            _program.SourceReaderState = enclosing.Copy();
+        }
+
         try
         {
             return isoModuleText
@@ -101,9 +106,7 @@ public sealed class ProgramLoader
         {
             if (isoModuleText)
             {
-                _program.Operators.ReplaceWith(enteringOperators!);
-                _program.CharacterConversions.ReplaceWith(enteringConversions!);
-                _program.Flags.ReplaceWith(enteringFlags!);
+                _program.SourceReaderState = enclosing;
             }
             else
             {

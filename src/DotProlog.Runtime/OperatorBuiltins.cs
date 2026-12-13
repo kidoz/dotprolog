@@ -16,12 +16,12 @@ internal static class OperatorBuiltins
     {
         registry.Register("op", 3, Define);
         registry.RegisterNondeterministic("current_op", 3, CurrentFirst, CurrentRetry);
-        registry.Register("$op", 4, static machine => Define(machine, Context(machine, 0).Operators, 1));
+        registry.Register("$op", 4, static machine => Define(machine, machine.ReaderContext(0).Operators, 1));
         registry.RegisterNondeterministic(
             "$current_op",
             4,
-            static machine => CurrentFirst(machine, Context(machine, 0).Operators, 1),
-            static (machine, state) => Current(machine, Context(machine, 0).Operators, 1, (int)(state >> 32), (int)state)
+            static machine => CurrentFirst(machine, machine.ReaderContext(0).Operators, 1),
+            static (machine, state) => Current(machine, machine.ReaderContext(0).Operators, 1, (int)(state >> 32), (int)state)
         );
     }
 
@@ -216,23 +216,4 @@ internal static class OperatorBuiltins
     }
 
     private static bool IsSpecifier(string name) => name is "xfx" or "xfy" or "yfx" or "fy" or "fx" or "xf" or "yf";
-
-    private static ModuleDefinition Context(Machine machine, int argument)
-    {
-        var module = machine.Argument(argument);
-        if (module.Tag == CellTag.Reference)
-        {
-            throw PrologErrors.Instantiation(machine);
-        }
-
-        if (module.Tag != CellTag.Atom)
-        {
-            throw PrologErrors.Type(machine, "atom", module);
-        }
-
-        var name = machine.Symbols.AtomName(module.Index);
-        return machine.Program.Modules.TryGet(name, out var definition)
-            ? definition!
-            : throw PrologErrors.Existence(machine, "module", module);
-    }
 }

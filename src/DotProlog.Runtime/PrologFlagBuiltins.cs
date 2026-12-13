@@ -25,14 +25,14 @@ internal static class PrologFlagBuiltins
         registry.RegisterNondeterministic(
             "$current_prolog_flag",
             3,
-            static machine => CurrentPrologFlag(machine, Context(machine, 0).Flags, 1, 0),
-            static (machine, state) => CurrentPrologFlag(machine, Context(machine, 0).Flags, 1, state)
+            static machine => CurrentPrologFlag(machine, machine.ReaderContext(0).Flags, 1, 0),
+            static (machine, state) => CurrentPrologFlag(machine, machine.ReaderContext(0).Flags, 1, state)
         );
-        registry.Register("$set_prolog_flag", 3, static machine => SetPrologFlag(machine, Context(machine, 0).Flags, 1));
+        registry.Register("$set_prolog_flag", 3, static machine => SetPrologFlag(machine, machine.ReaderContext(0).Flags, 1));
     }
 
     private static bool CurrentPrologFlag(Machine machine, long state) =>
-        CurrentPrologFlag(machine, machine.Program.Flags, 0, state);
+        CurrentPrologFlag(machine, machine.Program.UserReaderState.Flags, 0, state);
 
     private static bool CurrentPrologFlag(Machine machine, PrologFlags flags, int offset, long state)
     {
@@ -45,7 +45,7 @@ internal static class PrologFlagBuiltins
         var pattern = machine.CreateStructure(machine.Symbols.InternFunctor("-", 2), [flag, machine.Argument(offset + 1)]);
 
         var count = FlagCount(machine);
-        var snapshot = state == 0 ? CaptureFlags(flags, UnknownFlags(machine, flags).Unknown) : (uint)(state >> 32);
+        var snapshot = state == 0 ? CaptureFlags(flags) : (uint)(state >> 32);
         if (state == 0 && flag.Tag == CellTag.Atom && machine.Program.LanguageMode == PrologLanguageMode.StrictIso)
         {
             var flagName = machine.Symbols.AtomName(flag.Index);
@@ -89,7 +89,7 @@ internal static class PrologFlagBuiltins
         return false;
     }
 
-    private static bool SetPrologFlag(Machine machine) => SetPrologFlag(machine, machine.Program.Flags, 0);
+    private static bool SetPrologFlag(Machine machine) => SetPrologFlag(machine, machine.Program.UserReaderState.Flags, 0);
 
     private static bool SetPrologFlag(Machine machine, PrologFlags flags, int offset)
     {
@@ -118,7 +118,7 @@ internal static class PrologFlagBuiltins
             ),
             "debug" => SetOnOff(machine, flags, name, value, static (target, enabled) => target.Debug = enabled),
             "double_quotes" => SetDoubleQuotes(machine, flags, name, value),
-            "unknown" => SetUnknown(machine, UnknownFlags(machine, flags), name, value),
+            "unknown" => SetUnknown(machine, flags, name, value),
             "occurs_check" when machine.Program.LanguageMode != PrologLanguageMode.StrictIso => SetOccursCheck(
                 machine,
                 flags,
@@ -176,9 +176,6 @@ internal static class PrologFlagBuiltins
         };
         return true;
     }
-
-    private static PrologFlags UnknownFlags(Machine machine, PrologFlags flags) =>
-        flags == machine.Program.Flags || flags == machine.Program.Modules.User.Flags ? machine.Program.UserUnknownFlags : flags;
 
     private static bool SetUnknown(Machine machine, PrologFlags flags, string flag, Cell value)
     {
@@ -245,11 +242,11 @@ internal static class PrologFlagBuiltins
 
     // The retry state keeps the initial mutable values in its upper word and the next index
     // in its lower word. Each enumeration owns its snapshot, including nested module calls.
-    private static uint CaptureFlags(PrologFlags flags, UnknownProcedureAction unknown) =>
+    private static uint CaptureFlags(PrologFlags flags) =>
         (flags.CharConversion ? 1u : 0u)
         | (flags.Debug ? 2u : 0u)
         | ((uint)flags.DoubleQuotes << 8)
-        | ((uint)unknown << 16)
+        | ((uint)flags.Unknown << 16)
         | ((uint)flags.OccursCheck << 24);
 
     private static (string Name, Cell Value) ValueAt(Machine machine, uint snapshot, int index) =>
@@ -292,23 +289,4 @@ internal static class PrologFlagBuiltins
             UnknownProcedureAction.Warning => "warning",
             _ => "fail",
         };
-
-    private static ModuleDefinition Context(Machine machine, int argument)
-    {
-        var module = machine.Argument(argument);
-        if (module.Tag == CellTag.Reference)
-        {
-            throw PrologErrors.Instantiation(machine);
-        }
-
-        if (module.Tag != CellTag.Atom)
-        {
-            throw PrologErrors.Type(machine, "atom", module);
-        }
-
-        var name = machine.Symbols.AtomName(module.Index);
-        return machine.Program.Modules.TryGet(name, out var definition)
-            ? definition!
-            : throw PrologErrors.Existence(machine, "module", module);
-    }
 }

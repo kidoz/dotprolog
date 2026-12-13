@@ -381,6 +381,7 @@ internal static class CompiledProgramEmitter
                 );
             }
 
+            text.AppendLine(CultureInfo.InvariantCulture, $"        {variable}.Flags.ReplaceWith(runtime.Flags);");
             text.AppendLine(CultureInfo.InvariantCulture, $"        {variable}.CharacterConversions.Clear();");
             foreach ((var input, var output) in module.CharacterConversions)
             {

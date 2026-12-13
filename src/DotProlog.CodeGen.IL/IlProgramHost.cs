@@ -245,6 +245,7 @@ public static class IlProgramHost
             {
                 module.CharacterConversions.Set(reader.ReadInt32(), reader.ReadInt32());
             }
+            module.Flags.ReplaceWith(runtime.Flags);
             module.Flags.SetCharConversion(reader.ReadBoolean());
             module.Flags.SetDebug(reader.ReadBoolean());
             module.Flags.SetDoubleQuotes((DoubleQuotesMode)reader.ReadInt32());

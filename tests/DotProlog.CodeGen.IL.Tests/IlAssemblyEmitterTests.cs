@@ -102,6 +102,35 @@ public sealed class IlAssemblyEmitterTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleContextFollowsTheCallingModule(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_context.pl"));
+        using var compiled = new LoadedProgram(program, mode);
+        using var engine = new PrologEngine(mode);
+        compiled.Install(engine);
+        var output = new StringWriter();
+        engine.Output = output;
+        engine.Input = new StringReader("x joins \"ok\". x. 1_2. 1r2.\n");
+        Assert.True(engine.Query("context_client:verify").Prove());
+        Assert.Equal(
+            "y joins ok\ny joins ok\ny joins ok\ny joins ok\njoins(y,ok)\ny joins ok\njoins(y,ok)\n",
+            output.ToString().ReplaceLineEndings("\n")
+        );
+        Assert.True(
+            engine
+                .Query(
+                    mode == PrologLanguageMode.StrictIso
+                        ? "catch((context_source:read_term(_, []), fail), error(syntax_error(_), _), true), "
+                            + "catch((context_source:read_term(_, []), fail), error(syntax_error(_), _), true)"
+                        : "context_source:read_term(12, []), context_source:read_term(1r2, [])"
+                )
+                .Prove()
+        );
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleVisibilityIsStableAcrossDatabaseChanges(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_visibility.pl"));

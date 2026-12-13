@@ -141,6 +141,12 @@ public sealed class BytecodeProgram
         }
 
         LanguageMode = languageMode;
+        _rootReaderState = new ModuleReaderState(
+            new OperatorTable(includeExtensions: languageMode != PrologLanguageMode.StrictIso),
+            new(),
+            new()
+        );
+        SourceReaderState = _rootReaderState;
         InitialDoubleQuotes = flagOverrides?.DoubleQuotes ?? DoubleQuotesMode.Chars;
         Flags.DoubleQuotes = InitialDoubleQuotes;
         Flags.CharConversion = languageMode == PrologLanguageMode.StrictIso;
@@ -149,7 +155,6 @@ public sealed class BytecodeProgram
         Flags.IsoReading = languageMode == PrologLanguageMode.StrictIso;
         Flags.DigitSeparators = languageMode != PrologLanguageMode.StrictIso;
         Symbols = new SymbolTable(Flags.CodePointCharacters);
-        Operators = new OperatorTable(includeExtensions: languageMode != PrologLanguageMode.StrictIso);
         Builtins = new BuiltinRegistry(Symbols);
         Array.Fill(_entryPoints, Undefined);
         _code[TopLevelReturnAddress] = (int)OpCode.Stop;
@@ -184,17 +189,19 @@ public sealed class BytecodeProgram
     public BuiltinRegistry Builtins { get; }
 
     /// <summary>The ISO execution flags in force for this program.</summary>
-    public PrologFlags Flags { get; } = new();
+    public PrologFlags Flags => SourceReaderState.Flags;
 
     /// <summary>The ISO input-character mappings owned by this program.</summary>
-    public CharacterConversionTable CharacterConversions { get; } = new();
+    public CharacterConversionTable CharacterConversions => SourceReaderState.CharacterConversions;
 
     /// <summary>The ISO module interfaces, visibility rules, and predicate properties.</summary>
     public ModuleCatalog Modules { get; } = new();
 
-    // Plain calls and explicit user: calls have the same lookup module. Only
-    // an explicit user interface supplies a separate set of initial flags.
-    internal PrologFlags UserUnknownFlags => Modules.User.InterfacePrepared ? Modules.User.Flags : Flags;
+    // The loader temporarily installs body state in the program while preparing source.
+    // Only an explicit user interface owns a separate reader state at execution time.
+    private readonly ModuleReaderState _rootReaderState;
+    internal ModuleReaderState SourceReaderState { get; set; }
+    internal ModuleReaderState UserReaderState => Modules.User.InterfacePrepared ? Modules.User.ReaderState : _rootReaderState;
 
     internal UnknownProcedureAction UnknownAction(int functorId)
     {
@@ -204,14 +211,14 @@ public sealed class BytecodeProgram
             && module != "user"
             && Modules.TryGet(module, out var definition)
             ? definition!.Flags.Unknown
-            : UserUnknownFlags.Unknown;
+            : UserReaderState.Flags.Unknown;
     }
 
     /// <summary>
     /// The operators in force. Reading and writing share one table, so an <c>op/3</c> run at any
     /// point changes how later text is both parsed and printed.
     /// </summary>
-    public OperatorTable Operators { get; }
+    public OperatorTable Operators => SourceReaderState.Operators;
 
     /// <summary>
     /// Length of the bytecode address space and address of the next append. Private dynamic-clause

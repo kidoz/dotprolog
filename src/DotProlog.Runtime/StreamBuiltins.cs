@@ -39,10 +39,22 @@ internal static class StreamBuiltins
         registry.Register("read", 2, static machine => Read(machine, stream: 0, term: 1, options: -1));
         registry.Register("read_term", 2, static machine => Read(machine, stream: -1, term: 0, options: 1));
         registry.Register("read_term", 3, static machine => Read(machine, stream: 0, term: 1, options: 2));
-        registry.Register("$read", 2, static machine => Read(machine, stream: -1, term: 1, options: -1, Context(machine, 0)));
-        registry.Register("$read", 3, static machine => Read(machine, stream: 1, term: 2, options: -1, Context(machine, 0)));
-        registry.Register("$read_term", 3, static machine => Read(machine, stream: -1, term: 1, options: 2, Context(machine, 0)));
-        registry.Register("$read_term", 4, static machine => Read(machine, stream: 1, term: 2, options: 3, Context(machine, 0)));
+        registry.Register(
+            "$read",
+            2,
+            static machine => Read(machine, stream: -1, term: 1, options: -1, machine.ReaderContext(0))
+        );
+        registry.Register("$read", 3, static machine => Read(machine, stream: 1, term: 2, options: -1, machine.ReaderContext(0)));
+        registry.Register(
+            "$read_term",
+            3,
+            static machine => Read(machine, stream: -1, term: 1, options: 2, machine.ReaderContext(0))
+        );
+        registry.Register(
+            "$read_term",
+            4,
+            static machine => Read(machine, stream: 1, term: 2, options: 3, machine.ReaderContext(0))
+        );
 
         registry.Register("get_char", 1, static machine => GetChar(machine, stream: -1, target: 0, consume: true));
         registry.Register("get_char", 2, static machine => GetChar(machine, stream: 0, target: 1, consume: true));
@@ -83,32 +95,32 @@ internal static class StreamBuiltins
         registry.Register(
             "$write",
             2,
-            static machine => WriteTerm(machine, stream: -1, term: 1, false, false, true, Context(machine, 0).Operators)
+            static machine => WriteTerm(machine, stream: -1, term: 1, false, false, true, machine.ReaderContext(0).Operators)
         );
         registry.Register(
             "$write",
             3,
-            static machine => WriteTerm(machine, stream: 1, term: 2, false, false, true, Context(machine, 0).Operators)
+            static machine => WriteTerm(machine, stream: 1, term: 2, false, false, true, machine.ReaderContext(0).Operators)
         );
         registry.Register(
             "$writeq",
             2,
-            static machine => WriteTerm(machine, stream: -1, term: 1, true, false, true, Context(machine, 0).Operators)
+            static machine => WriteTerm(machine, stream: -1, term: 1, true, false, true, machine.ReaderContext(0).Operators)
         );
         registry.Register(
             "$writeq",
             3,
-            static machine => WriteTerm(machine, stream: 1, term: 2, true, false, true, Context(machine, 0).Operators)
+            static machine => WriteTerm(machine, stream: 1, term: 2, true, false, true, machine.ReaderContext(0).Operators)
         );
         registry.Register(
             "$write_term",
             3,
-            static machine => WriteTermOptions(machine, stream: -1, term: 1, options: 2, Context(machine, 0).Operators)
+            static machine => WriteTermOptions(machine, stream: -1, term: 1, options: 2, machine.ReaderContext(0).Operators)
         );
         registry.Register(
             "$write_term",
             4,
-            static machine => WriteTermOptions(machine, stream: 1, term: 2, options: 3, Context(machine, 0).Operators)
+            static machine => WriteTermOptions(machine, stream: 1, term: 2, options: 3, machine.ReaderContext(0).Operators)
         );
         registry.Register("flush_output", 0, static machine => Flush(machine, stream: -1));
         registry.Register("flush_output", 1, static machine => Flush(machine, stream: 0));
@@ -929,7 +941,7 @@ internal static class StreamBuiltins
             _ => "eof_code",
         };
 
-    private static bool Read(Machine machine, int stream, int term, int options, ModuleDefinition? context = null)
+    private static bool Read(Machine machine, int stream, int term, int options, ModuleReaderState? context = null)
     {
         ValidateExplicitStreamInstantiation(machine, stream);
         InspectedOptionList? inspectedOptions = options < 0 ? null : InspectOptionList(machine, options);
@@ -1445,25 +1457,6 @@ internal static class StreamBuiltins
                 )
         );
         return true;
-    }
-
-    private static ModuleDefinition Context(Machine machine, int argument)
-    {
-        var module = machine.Argument(argument);
-        if (module.Tag == CellTag.Reference)
-        {
-            throw PrologErrors.Instantiation(machine);
-        }
-
-        if (module.Tag != CellTag.Atom)
-        {
-            throw PrologErrors.Type(machine, "atom", module);
-        }
-
-        var name = machine.Symbols.AtomName(module.Index);
-        return machine.Program.Modules.TryGet(name, out var definition)
-            ? definition!
-            : throw PrologErrors.Existence(machine, "module", module);
     }
 
     private static WriteOptions ReadWriteOptions(Machine machine, List<Cell> options)
