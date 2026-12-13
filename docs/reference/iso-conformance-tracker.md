@@ -51,10 +51,9 @@ The [recheck evidence](#recheck-evidence) supplies stable case IDs, required out
 results, and a repository probe for the corrected Cor.3 and arithmetic findings. It does not
 reconstruct the entire original review corpus.
 
-The Modern mode deliberately keeps readings that the standard does not allow (see
-[language modes and text](../explanation/language-modes.md)), so it is outside this tracker. It is
-mentioned only where it differs in a way that matters. The
-[Modern mode tracker](modern-mode-tracker.md) classifies each Modern difference from ISO.
+This tracker focuses on StrictIso. Both modes share the ISO conformance goal.
+The [Modern mode tracker](modern-mode-tracker.md) records the default mode's extensions,
+corrections and outstanding gaps.
 
 The terms *implementation defined*, *implementation dependent*, *implementation specific*, and
 *undefined* have their Part 1 clause 3 meanings. *Extension* is used only in the sense of Part 1

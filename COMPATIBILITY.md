@@ -110,7 +110,7 @@ Writing them was worth it immediately: they found these real defects.
   `set_stream_position/2` restores logical text positions across parser lookahead and newline
   normalization as well as raw binary offsets; `reposition(false)` is enforced explicitly.
 - `char_conversion/2` and `current_char_conversion/2` now maintain program-owned mappings with
-  snapshot-stable enumeration. The `char_conversion` flag gates conversion before unquoted lexical
+  snapshot-stable enumeration. The `char_conversion` flag starts at `on` in both modes and gates conversion before unquoted lexical
   classification, while quoted delimiters and text, escapes, character-code literal payloads, and
   primitive character input remain unchanged.
 - `close/2` now validates `force(true|false)` and makes forced cleanup best-effort. Input streams
@@ -359,7 +359,7 @@ messages. The comparison suite checks both engines' expected results separately 
 | Character model | Both modes use Unicode scalar values: a character outside the Basic Multilingual Plane is one character with one code, and `atom_length/2` counts it as one. UTF-16 remains storage and source-coordinate representation | SWI counts code points |
 | Character-code numeric lists | `number_chars/2` and `number_codes/2` reject `0''`; use ISO `0'''` or `0'\'`. ISO `0'\0\` denotes zero | SWI 10.0.2 accepts `0''` and rejects the terminated octal-zero form in numeric lists |
 | `clause(user:42, _)` | Both modes report `type_error(callable, user:42)` with the full head (ISO Part 2 §7.3.1.3) | SWI-Prolog 11.0.2 reports `type_error(callable, 42)` |
-| Two modules exporting the same name | In Modern, the first loaded gets the unqualified name. StrictIso has no unqualified export alias; use qualification or import | SWI reports a conflict |
+| Two modules exporting the same name | ISO exports require qualification or import in both modes. With Modern `module/2` the first available alias wins | SWI reports a conflict |
 | Clause selection | First-argument indexed in the bytecode VM and direct IL; linear in build-time generated C# | Indexed |
 | Arithmetic extensions | Evaluable `integer/1`, `e/0`, `inf/0`, `nan/0`, and several utility functions remain available in Modern mode and are rejected in strict mode | Not part of the ISO core |
 | Initial `double_quotes` | ISO leaves it implementation defined. Both modes start at `chars`; either may be seeded with another ISO value through the `DotPrologFlags` project property or `dotnet prolog --flag`, and `double_quotes=codes` keeps a program written for code lists unchanged | Scryer, Trealla, ichiban, Flowlog, and Trilog default to `chars`; GNU Prolog and SICStus to `codes`; SWI to its own string type |

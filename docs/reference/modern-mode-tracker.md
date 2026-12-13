@@ -2,10 +2,9 @@
 
 This page records how DotProlog's default language mode, `Modern`, relates to ISO/IEC 13211,
 requirement by requirement. It is the companion of the
-[ISO conformance tracker](iso-conformance-tracker.md), which covers the ISO-oriented mode and its known gaps,
-`StrictIso`. Modern is not meant to be strictly conforming: it adds features and keeps some
-SWI-Prolog readings. This page classifies the reviewed differences from ISO, and keeps the extensions
-that the standard permits apart from the changes it does not permit.
+[ISO conformance tracker](iso-conformance-tracker.md), which covers `StrictIso` and its known gaps.
+Both modes aim to preserve the same ISO behavior. Modern adds extensions.
+This page tracks known differences and corrections. Conformance remains partial.
 
 The original results come from DotProlog at commit `797eac5`. The focused recheck on 2026-09-29
 used `41fd728`, whose runtime behavior is unchanged; the intervening commits changed documentation,
@@ -57,7 +56,7 @@ from ISO is one of these classes:
 |---|---|
 | Conforms | Modern gives the result ISO requires |
 | Extension | A permitted addition: a construct ISO leaves undefined, extra syntax that leaves the reading of conforming text unchanged (5.5.1), extra predefined operators (5.5.2), an extra type that meets 5.5.4, extra directives, side effects, control constructs, flags, built-in predicates and their error terms, evaluable functors, reserved atoms, or options (5.5.5–5.5.12). 5.4 requires each one to be documented |
-| Modification | Modern changes the result ISO defines for conforming text or a conforming goal, and no 5.5 clause permits it. A claim of conformance for such behavior has to rest on `StrictIso` |
+| Modification | Modern changes the result ISO defines for conforming text or a conforming goal, and no 5.5 clause permits it. Such a difference must be corrected in the default processor |
 | Gap | An unintended deviation |
 
 Requirement rows use these status values:
@@ -76,48 +75,42 @@ follow the ISO tracker.
 
 ## Summary
 
+The counts below update the historical comparison for CHG-02 through CHG-07 only.
+The [ISO tracker](iso-conformance-tracker.md#implementation-recheck) records later shared fixes.
+These counts do not represent a new run of the original review.
+
+
 | Area | Requirements | Done | Extension | Modified | Partial | Unverified | Optional | N/A |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Part 1 clause 5, compliance | 21 | 2 | 3 | 4 | 10 | 1 | 0 | 1 |
-| Part 1 clause 6, syntax | 46 | 31 | 5 | 1 | 9 | 0 | 0 | 0 |
-| Part 1 clause 7, concepts and semantics | 109 | 82 | 0 | 3 | 23 | 1 | 0 | 0 |
-| Part 1 clause 8, built-in predicates | 87 | 59 | 1 | 3 | 24 | 0 | 0 | 0 |
+| Part 1 clause 5, compliance | 21 | 2 | 3 | 0 | 14 | 1 | 0 | 1 |
+| Part 1 clause 6, syntax | 46 | 31 | 6 | 0 | 9 | 0 | 0 | 0 |
+| Part 1 clause 7, concepts and semantics | 109 | 85 | 0 | 0 | 23 | 1 | 0 | 0 |
+| Part 1 clause 8, built-in predicates | 87 | 60 | 2 | 0 | 25 | 0 | 0 | 0 |
 | Part 1 clause 9, evaluable functors | 54 | 32 | 0 | 0 | 22 | 0 | 0 | 0 |
 | Corrigenda 1, 2, and 3 | 70 | 64 | 0 | 0 | 6 | 0 | 0 | 0 |
 | Implementation defined documentation | 32 | 18 | 0 | 0 | 14 | 0 | 0 | 0 |
-| Part 2, modules | 63 | 22 | 0 | 4 | 32 | 0 | 4 | 1 |
+| Part 2, modules | 63 | 25 | 0 | 0 | 33 | 0 | 4 | 1 |
 | Part 3, grammar rules | 29 | 19 | 0 | 0 | 8 | 0 | 2 | 0 |
-| **Total** | **511** | **329** | **9** | **16** | **147** | **2** | **6** | **2** |
+| **Total** | **511** | **336** | **11** | **0** | **154** | **2** | **6** | **2** |
 
-- **Modifications:** 6 (CHG-02 to CHG-07). Four are deliberate and documented, CHG-02 is a
-  deliberate feature whose conflict with ISO text is undocumented, and CHG-04 is contested.
-  CHG-01 is resolved: both modes now read negative numbers as ISO requires.
-- **ISO tracker gaps:** see the [current recheck](iso-conformance-tracker.md#implementation-recheck) for fixes verified in both modes. The historical Modern
-  comparison below distinguishes the remaining permitted extensions, the CHG modifications, and
-  findings that take a different Modern form; it is not a list of open StrictIso gaps.
-- **Modern gaps:** 6 (MGAP-01 to MGAP-06): 4 Medium and 2 Low.
-- **Extensions:** 21 groups (EXT-01 to EXT-21), including 163 extension predicates, 15 extra
-  predefined operators, 12 evaluable functors, one extra type, and one extra flag.
+- All six remaining [modifications](#modifications) from the review have been corrected in the default configuration.
+- The six Modern-specific findings below are separate from those corrections.
+- The extension inventory includes the string and rational types. An explicit host override
+  that enables `double_quotes=string` is outside the ISO conformance target.
 
 ## Modifications
 
-A modification is resolved by making Modern conform, or it stays and is documented as a
-modification with the `StrictIso` behavior named. It is not an extension (issue #11).
+The original review identified seven changes to ISO behavior. CHG-01 was fixed earlier.
+The following corrections are in the unreleased version. The tests cover these cases only.
 
-| ID | Ref | Modification | ISO result | Modern result | Status |
-|---|---|---|---|---|---|
-| CHG-02 | 6.4, 5.5.1 | `NrM` is lexed as one rational token | After `:- op(200, xf, r3).`, `X = 1r3` reads as `r3(1)` | `X` is the rational `1r3`. With `op(200, xf, r0)`, `X = 1r0` is a load error. The related conversion `number_codes(N, [49,114,51])` gives `1r3` where StrictIso gives `syntax_error(illegal_number)`. With Modern's default `double_quotes=chars`, `number_codes(N, "1r3")` instead raises `type_error(integer,'1')` | Rational literals are documented; the conflict with ISO tokenization is not. The postfix-operator example establishes the modification; accepting otherwise invalid numeric text alone does not |
-| CHG-03 | 5.5.4 b | Rationals are an extra type ordered by value among the integers | The order between an extra type and a standard type depends only on the two types | `msort([2, 1r2, 0, 2.0, 1, 3r2], L)` gives `[2.0, 0, 1r2, 1, 3r2, 2]` | Documented in the SWI ledger |
-| CHG-04 | 7.11.2.5, 8.17.1.3 | `double_quotes` accepts the extra value `string` | `set_prolog_flag(double_quotes, string)` raises `domain_error(flag_value, double_quotes+string)` | Succeeds, and `"abc"` then reads as a string | Contested; documented as a modification |
-| CHG-05 | 7.11.2.1 | `char_conversion` starts `off` | The flag starts `on`, so `:- char_conversion(x, y). p(x).` defines `p(y)` | The flag starts `off`, and the text defines `p(x)`. The 8.14.5 example and Part 2 interface conversions have no effect until the flag is set. 5.5.3 permits a different initial mapping, not a different flag value | Documented |
-| CHG-06 | 8.17.2.3 | `current_prolog_flag/2` fails for an atom that is not a flag | `current_prolog_flag(foo, V)` raises `domain_error(prolog_flag, foo)` | Fails. `set_prolog_flag(foo, x)` raises the ISO error | Documented |
-| CHG-07 | Part 2 6.3.1, 6.6.3, 6.6.4 | A procedure exported by a module is callable from `user` under its plain name without an import | `existence_error(procedure, e/1)` | Succeeds in Modern. An explicit ISO import overrides the alias. StrictIso has no plain-name alias and follows the ISO result | Documented as a Modern modification |
-
-CHG-04 is contested. The introduction of 7.11 says the range of values of some flags can be
-extended with implementation specific values, but it does not name the flags. 7.11.2.5 lists three
-values for `double_quotes`, and issue #11 reads the flag as not extensible. The value also creates
-terms of the extra string type (EXT-08). Until the question is settled, this page treats the value
-as a modification.
+| ID | Ref | Behavior after correction | Regression coverage |
+|---|---|---|---|
+| CHG-02 | 6.4, 5.5.1 | Declared postfix and infix operators take precedence over rational literals. After `:- op(200, xf, r3).`, `1r3` denotes `r3(1)` in both modes. Removing the operator restores the Modern literal. | `ModernModeTests` |
+| CHG-03 | 5.5.4 b | Rationals have a distinct standard-order rank after integers. Arithmetic comparison still uses numeric value. | `RationalTests` |
+| CHG-04 | 7.11.2.5, 8.17.1.3 | In both default engines, `set_prolog_flag(double_quotes, string)` raises `domain_error(flag_value, double_quotes+string)`. Only an explicit Modern startup override enables this non-ISO setting. | `StringTypeTests` |
+| CHG-05 | 7.11.2.1 | Both modes enable character conversion at startup. The directive `:- char_conversion(x, y).` makes the next fact `p(x).` define `p(y)`. | `StrictIsoReviewTests`, `GeneratedFacadeTests` |
+| CHG-06 | 8.17.2.3 | Looking up an unknown flag atom raises `domain_error(prolog_flag, Flag)` in both modes. The known integer limits remain valueless. | `PrologFlagTests` |
+| CHG-07 | Part 2 6.3.1, 6.6.3, 6.6.4 | In both modes ISO exports require an import or qualification. Plain aliases remain available with Modern's `module/2` extension. | `ModuleTests`, `GeneratedFacadeTests`, `IlAssemblyEmitterTests` |
 
 ## Modern gaps
 
@@ -128,12 +121,12 @@ as a modification.
 | MGAP-03 | Medium | 5.4, 7.4.3 | A user definition of one of the 41 natively implemented extension predicates (marked † in [the predicate list](#extension-predicates)) or of `'*->'/2` is silently ignored: compiled calls and meta-calls run the built-in, with no diagnostic, and so they do when the definition is in another text unit. A definition of one of the 122 extension predicates written in Prolog replaces the library version. ISO leaves the effect of clauses for a built-in undefined (7.4.3, 7.4.1), but the documentation says user-defined names are unrestricted and does not describe the split. This is the Modern form of GAP-09 | Open |
 | MGAP-04 | Low | Part 2 6.2.6, Part 3 7.4.4 | Module text and grammar rules cannot define library names that user text may redefine. The Part 2 6.2.6.1 `utilities` example, which defines `length/2` and `reverse/2`, is rejected with DPL1019, and `member --> [a].` is rejected with DPL1007. This is the Modern form of GAP-40 and GAP-69 | Open |
 | MGAP-05 | Medium | 5.4 | These Modern extensions are undocumented: the operators `xor`, `*->`, `module`, `use_module`, and `meta_predicate`, the priorities and types of all extra operators, and the readings they change; `"-"1` under `double_quotes` = `atom` (GAP-05); an end char at the end of input (GAP-06); non-ASCII layout (GAP-07); the write option `spacing/1` (GAP-13); `(^)/2` as a callable predicate; `sumlist/2`; the evaluable functor `infinite/0`; clause conversion and evaluation of strings (5.5.4 c, e); writing and clause conversion of rationals | Open |
-| MGAP-06 | Low | 5.4 | Documentation that the probes contradict in Modern: strings exist under the default `double_quotes` = `chars` (`atom_string/2`, `split_string/4`); `print/1` writes unquoted, so its output does not read back as documented; writing depends on the mode, because Modern writes non-ASCII atoms and its extra operators without quotes, and `StrictIso` rejects that output; `occurs_check` is enumerated as a flag, although the ledgers say extension flags are hidden; back-quoted text is said to follow SWI-Prolog, which reads it as codes by default; the SWI ledger omits that SWI accepts the `\s` escape, which Modern rejects; a file loaded by `ensure_loaded/1` starts with the loading file's `double_quotes` value, not the mode or host value | Open |
+| MGAP-06 | Low | 5.4 | Documentation that the probes contradict in Modern: `print/1` writes unquoted, so its output does not read back as documented; writing depends on the mode, because Modern writes non-ASCII atoms and its extra operators without quotes, and `StrictIso` rejects that output; `occurs_check` is enumerated as a flag, although the ledgers say extension flags are hidden; back-quoted text is said to follow SWI-Prolog, which reads it as codes by default; the SWI ledger omits that SWI accepts the `\s` escape, which Modern rejects; a file loaded by `ensure_loaded/1` starts with the loading file's `double_quotes` value, not the mode or host value | Open |
 
 ## ISO tracker gaps in Modern
 
 The original comparison recorded 55 shared findings. Corrections now apply in both modes where
-Modern has no recorded extension or modification. The remaining special Modern classifications are:
+Modern has no recorded extension. The remaining special Modern classifications are:
 
 | Gap | Modern | Notes |
 |---|---|---|
@@ -150,10 +143,15 @@ Modern has no recorded extension or modification. The remaining special Modern c
 | GAP-15 | Conforms | Every existential example passes, including Cor.3 `setof/3` example 20. A `^` below the top of the goal runs the `(^)/2` extension predicate |
 | GAP-35 | Closed | As in the ISO tracker |
 | GAP-40 | Gap, other form | MGAP-04. User text may redefine the same names |
-| GAP-41 | Modification | CHG-07 |
+| GAP-41 | Closed | Both modes require qualification or import for ISO exports (CHG-07) |
 | GAP-69 | Gap, other form | MGAP-04 |
 
 ## Extensions
+
+Modern also supports exact rational terms. The literal `1r3` is available when it does not
+conflict with an infix or postfix operator. Standard term order puts rationals after integers
+and before strings. Arithmetic operations still compare their numeric values.
+
 
 | ID | Clause | Extension | Documented |
 |---|---|---|---|
@@ -237,18 +235,18 @@ and mode-specific observations in the StrictIso notes are not inherited. Where a
 
 | Ref | Requirement | StrictIso | Modern | Notes |
 |---|---|---|---|---|
-| 5.1 a | Prepare all conforming text for execution | Partial | Partial | CHG-02 changes how conforming text reads. Also GAP-02, GAP-04, MGAP-01. GAP-09 and GAP-11 do not apply |
+| 5.1 a | Prepare all conforming text for execution | Partial | Partial | GAP-02, GAP-04, MGAP-01. GAP-09 and GAP-11 do not apply |
 | 5.1 b | Execute conforming goals correctly | Partial | Partial | GAP-16 to GAP-21, GAP-66, MGAP-02. GAP-10, GAP-11, and GAP-15 do not occur |
 | 5.1 c | Reject text and read-terms whose syntax does not conform | Partial | Partial | The historical Modern reader report has 303 automatic ISO-baseline matches, 51 differences, and 11 manual cases. Differences require the classifications in this page; they are not all gaps. StrictIso's 344/365 total does not apply |
 | 5.1 e | Offer a strictly conforming mode that rejects implementation specific features in text and during execution | Partial | N/A | A requirement on the strictly conforming mode |
-| 5.2 | Conforming and strictly conforming Prolog text | Partial | Modified | CHG-02 |
-| 5.3 | Conforming and strictly conforming goals | Partial | Modified | CHG-04, CHG-06 and CHG-07 change the results of conforming goals. Extension goals run (5.5.9) |
-| 5.5.1 | Extra syntax must not change the meaning of conforming text | Partial | Modified | CHG-02 changes the abstract syntax of conforming text. The syntax extensions EXT-01 to EXT-05 and EXT-21 do not. Also GAP-02, MGAP-01 |
+| 5.2 | Conforming and strictly conforming Prolog text | Partial | Partial | Shared reader gaps remain under review |
+| 5.3 | Conforming and strictly conforming goals | Partial | Partial | Shared gaps remain. Modern also runs extension goals (5.5.9) |
+| 5.5.1 | Extra syntax must not change the meaning of conforming text | Partial | Partial | CHG-02 corrected. See the separate reader findings GAP-02 and MGAP-01 |
 | 5.5.2 | Extra predefined operators | Partial | Partial | EXT-06, EXT-07. The operators `xor`, `*->`, `module`, `use_module`, and `meta_predicate`, and the readings the extra operators change, are undocumented (MGAP-05) |
-| 5.5.4 | Extra types | Done | Modified | CHG-03: rationals break 5.5.4 b. The string type (EXT-08) meets a, b, d, and f; c and e are undocumented (MGAP-05) |
+| 5.5.4 | Extra types | Done | Partial | CHG-03 corrected. Documentation of additional types remains incomplete (MGAP-05) |
 | 5.5.5 | Extra directives | Partial | Extension | EXT-09 to EXT-11 |
 | 5.5.7 | Extra control constructs | Partial | Extension | EXT-13 |
-| 5.5.8 | Extra flags | Done | Extension | EXT-15. The extra `double_quotes` value is CHG-04 |
+| 5.5.8 | Extra flags | Done | Extension | EXT-15 |
 | 5.5.9 | Extra built-in predicates | Partial | Partial | EXT-16, EXT-17. MGAP-03, GAP-66 |
 | 5.5.10 | Extra evaluable functors | Done | Partial | EXT-18. MGAP-02 |
 | Cor.3 5.5.12 | Extra options; an invalid option gives only an instantiation error or a domain error | Partial | Partial | EXT-20; `spacing/1` is undocumented (MGAP-05) |
@@ -264,7 +262,7 @@ and mode-specific observations in the StrictIso notes are not inherited. Where a
 | 6.3.4.4, table 7 | Initial operator table | Partial | Partial | EXT-06, EXT-07; the table is not fully documented (MGAP-05) |
 | 6.4.2 | Name tokens | Done | Extension | `a.b` reads through the `.` operator (EXT-06), text that ISO rejects |
 | 6.4.2.1 | Quoted characters and escapes; octal and hex escapes need a closing `\` | Done | Extension | EXT-01, EXT-02 |
-| 6.4.4 | Integer tokens, including `0'` character codes | Done | Modified | CHG-02. `0'\e` is EXT-01 |
+| 6.4.4 | Integer tokens, including `0'` character codes | Done | Extension | Declared operators take precedence over rational syntax. `0'\e` is EXT-01 |
 | 6.4.5 | Float tokens | Done | Extension | `1.e2` reads as `'.'(1, e2)` through the `.` operator, text that ISO rejects |
 | 6.4.7 | Back-quoted strings have no standard token or term | Done | Extension | EXT-03 |
 | 6.4.8 | Other tokens; the end char | Partial | Partial | GAP-06 is an undocumented extension in Modern (MGAP-05) |
@@ -279,15 +277,15 @@ and mode-specific observations in the StrictIso notes are not inherited. Where a
 | 7.1.6.3 | Iterated-goal term; Cor.3 applies it only to a term of the form `^(_, G)` | Partial | Done | GAP-15 does not occur |
 | 7.4.2 | Directives | Partial | Partial | GAP-18. Goal directives are EXT-11 |
 | 7.4.2.1 | `dynamic/1` | Partial | Done | `dynamic(length/2)` gets the error for a built-in, as `length/2` is one in Modern |
-| 7.4.2.5 | `char_conversion/2` directive | Done | Modified | CHG-05: the directive has no effect while the flag is `off` |
+| 7.4.2.5 | `char_conversion/2` directive | Done | Done | Conversion applies from the directive onward |
 | 7.4.2.8 | `ensure_loaded/1` | Partial | Partial | MGAP-03 for native extension names defined in the loaded unit |
 | 7.7.7 | Clause selection; the `unknown` flag | Partial | Done | GAP-11 does not occur |
 | 7.8.3 | `call/1` | Done | Done | Callable errors name the whole source goal without internal helper names or partial side effects (GAP-70 fixed) |
 | 7.8.9 | `catch/3` | Partial | Done | GAP-10 does not occur |
 | 7.10.4 | Write options, including the Cor.3 `variable_names/1` | Partial | Partial | EXT-20 is undocumented (MGAP-05) |
 | 7.10.5 a–e | Writing variables, numbers, atoms, and `'$VAR'(N)`; Cor.3 a1 writes a named variable unquoted | Partial | Partial | GAP-67, MGAP-02 (`Infinity.0` does not read back) |
-| 7.11.2.1 | `char_conversion` | Done | Modified | CHG-05 |
-| 7.11.2.5 | `double_quotes` | Done | Modified | CHG-04 (contested). The initial value `chars` is implementation defined and documented |
+| 7.11.2.1 | `char_conversion` | Done | Done | Both modes start at `on` |
+| 7.11.2.5 | `double_quotes` | Done | Done | Both modes start at `chars` and accept the three ISO values by default |
 | 7.12.2 e | `permission_error` | Partial | Done | `implementation_specific_feature` never occurs |
 
 **Part 1 clause 8: built-in predicates**
@@ -299,9 +297,9 @@ and mode-specific observations in the StrictIso notes are not inherited. Where a
 | 8.10.3 | `setof/3` | Partial | Partial | GAP-66 remains; GAP-10 and GAP-15 do not. The local report records all examples except example 11 matching ISO and 6/6 error cases matching. Example 11 uses the nested callable `(^)/2` extension. The repository recheck covers existential goals, the six error cases, the nested extension, and the remaining grouping gap |
 | 8.10.2, 8.10.3 | `^` makes variables existential | Missing | Done | GAP-15 does not occur |
 | Cor.1 8.14.4 | `current_op/3` | Partial | Extension | Enumerates the extra operators (EXT-06, EXT-07) |
-| 8.14.5 | `char_conversion/2` | Done | Modified | CHG-05: the read example fails while the flag is `off` |
-| 8.17.1 | `set_prolog_flag/2` | Partial | Modified | CHG-04. GAP-31 |
-| 8.17.2 | `current_prolog_flag/2` | Done | Modified | CHG-06. Also enumerates `occurs_check` (EXT-15) |
+| 8.14.5 | `char_conversion/2` | Done | Done | Conversion starts enabled |
+| 8.17.1 | `set_prolog_flag/2` | Partial | Partial | The default engine rejects `double_quotes=string`. See the separate GAP-31 review |
+| 8.17.2 | `current_prolog_flag/2` | Done | Extension | Unknown flag names raise a domain error. Modern also enumerates `occurs_check` (EXT-15) |
 
 **Corrigenda 1, 2, and 3**
 
@@ -320,13 +318,13 @@ and mode-specific observations in the StrictIso notes are not inherited. Where a
 
 | Ref | Requirement | StrictIso | Modern | Notes |
 |---|---|---|---|---|
-| 4.1 a–c, 4.2, 4.3 | Prepare and execute conforming module text and goals | Done | Modified | CHG-07. Recorded StrictIso module gaps are fixed |
+| 4.1 a–c, 4.2, 4.3 | Prepare and execute conforming module text and goals | Done | Done | Both modes require imports or qualification for ISO exports |
 | 4.1 e | The strictly conforming mode rejects implementation specific features | Done | N/A | A requirement on the strictly conforming mode |
-| 4.4.2 | The module `user` | Done | Modified | CHG-07. Compiled module keys remain separate from user atom text |
-| 6.2.4.7 | Interface `char_conversion/2` | Done | Modified | CHG-05 |
+| 4.4.2 | The module `user` | Done | Done | No plain aliases from ISO exports |
+| 6.2.4.7 | Interface `char_conversion/2` | Done | Done | Conversion starts enabled |
 | 6.2.6 | Clauses in bodies | Partial | Partial | MGAP-04 |
 | 6.2.6.1 | Examples | Partial | Partial | MGAP-04 |
-| 6.3.1, 6.3.2 | Visible database | Partial | Modified | CHG-07 |
+| 6.3.1, 6.3.2 | Visible database | Partial | Partial | CHG-07 corrected. See the shared visible database review |
 
 **Part 3: grammar rules**
 
@@ -376,16 +374,14 @@ predicates. In StrictIso the same loss also affects strictly conforming user def
 GAP-66 in the ISO tracker. The nested-caret cases exercise an extension and are not counted as ISO
 matches merely because they succeed.
 
-## Found while testing
+## Command-line validation
 
-- `dotnet prolog run --mode strict-iso --flag double_quotes=string` stops with an unhandled
-  `System.ArgumentException` and exit status 134, instead of reporting an invalid flag override.
-  This is a command-line defect, not a Modern behavior.
+The CLI rejects `--mode strict-iso --flag double_quotes=string` with an invalid-override
+diagnostic. `ToolCommandTests` covers the earlier unhandled exception.
 
 ## Keeping this page current
 
-1. When a modification is resolved, record how: Modern now conforms, or the behavior stays and is
-   documented as a modification together with the `StrictIso` alternative.
+1. Record each change to ISO behavior as a defect and document its correction with a regression test.
 2. When a gap is fixed, set its status to `Fixed in <version>` here and in the ISO tracker if it
    is shared, and add a regression case that runs in both modes.
 3. When the ISO tracker gains or closes a gap, run its probes in both modes and update

@@ -320,13 +320,16 @@ A program runs in one of two modes, fixed when its engine is created:
 
 | Mode | Surface | `"abc"` reads as | A character is |
 |---|---|---|---|
-| `modern` (default) | ISO Parts 1–3 plus the documented extensions and a few documented modifications, SWI-Prolog-aligned | `[a,b,c]` | a Unicode code point |
-| `strict-iso` | Only the ISO/IEC 13211 Parts 1–3 surface, with the same implementation-defined defaults | `[a,b,c]` | a Unicode code point |
+| `modern` (default) | ISO core with [documented extensions](docs/reference/modern-mode-tracker.md#extensions) | `[a,b,c]` | a Unicode code point |
+| `strict-iso` | Same ISO core and defaults, with implementation-specific features rejected | `[a,b,c]` | a Unicode code point |
 
 ```prolog
 ?- "abc" = [L|Ls].
    L = a, Ls = [b,c].
 ```
+
+Both modes start with `char_conversion=on`. [ISO conformance is partial](docs/reference/iso-conformance-tracker.md).
+The [Modern mode tracker](docs/reference/modern-mode-tracker.md) records the remaining gaps.
 
 ISO makes the initial `double_quotes` value implementation defined. `chars` is what Scryer, Trealla,
 ichiban, Flowlog, and Trilog use, and it lets a grammar over text look like the text it parses. A
@@ -443,9 +446,9 @@ order places them between numbers and atoms as SWI-Prolog 10 does. A string is i
 atom text it shares, so unification is integer identity and a string survives every detached copy.
 Double-quoted text reads as a list of characters by default (see [Language modes](#language-modes)),
 and the string library reads such lists as text wherever SWI-Prolog's does, so
-`split_string("a,b", ",", "", Parts)` works on it directly. Reading `"..."` as strings instead is
-`set_prolog_flag(double_quotes, string)` — or the `DotPrologFlags` project property — away, outside
-strict ISO mode.
+`split_string("a,b", ",", "", Parts)` works on it directly. To read `"..."` as strings, start Modern with
+`--flag double_quotes=string` or set `DotPrologFlags` to `double_quotes=string`. Without that
+explicit opt-in, `set_prolog_flag(double_quotes, string)` raises a domain error in both modes.
 
 `bagof/3` and `setof/3` group their solutions by whichever of the goal's variables are free —
 those the caller can still see — and offer one group per binding of them. A variable is made
@@ -548,9 +551,9 @@ draw(N) :- describe(N).
 ?- shapes:helper(9).             % area(9), explicit qualification
 ```
 
-An exported predicate is also given its plain name when nothing else has claimed it, which is what
-lets a generated facade, `dotnet prolog run`, and an embedding host call it without knowing modules
-exist. A goal that is only known at run time carries its module and is resolved when called, so a
+In either mode, call an ISO export by importing it or qualifying the goal. The Modern
+`module/2` extension still gives its first export of a free name a plain alias.
+A goal that is only known at run time carries its module and is resolved when called, so a
 closure handed to a metapredicate finds the predicate it meant. `:- metapredicate(run(:))` both
 declares and exports a Part 2 metapredicate. `current_module/1`, `current_predicate/1`, and
 `predicate_property/2` inspect the calling module's visible database. Modern mode

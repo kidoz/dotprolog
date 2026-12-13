@@ -53,7 +53,7 @@ adventure, available in English and [Russian](book/ru/index.md).
 - [ISO conformance tracker](reference/iso-conformance-tracker.md) — each requirement's status and
   the open gaps.
 - [Modern mode tracker](reference/modern-mode-tracker.md) — how the default mode differs from ISO:
-  extensions, modifications, and gaps.
+  extensions, resolved differences, and open gaps.
 - [SWI compatibility ledger](reference/swi-compatibility.md).
 
 ## Explanation — understand the design

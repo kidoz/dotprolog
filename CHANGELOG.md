@@ -42,6 +42,15 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Modern now starts with `char_conversion=on` and raises `domain_error(prolog_flag, Flag)`
+  for unknown flag names, just like StrictIso. Programs that use `double_quotes=string`
+  must opt in at startup with the Modern host, project or CLI override.
+- ISO module exports require an import or a qualified call in both modes. The Modern
+  `module/2` extension keeps its plain aliases. A .NET host can still bind a unique export.
+- A declared infix or postfix operator such as `r3` takes precedence over Modern rational
+  syntax in `1r3`. Standard term order places rationals after all integers. Arithmetic
+  comparisons still compare numeric values.
+
 - `StrictIso` now preserves the processor's implementation-defined characteristics instead of
   selecting a second dialect. Both modes start with `double_quotes=chars` and Unicode scalar
   characters. Code-list source should select `double_quotes=codes` explicitly.

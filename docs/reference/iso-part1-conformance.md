@@ -115,9 +115,9 @@ Five defects were fixed:
 
 | Reference | Fix |
 |---|---|
-| Part 1 7.11.2.1 | StrictIso starts with `char_conversion=on`; Modern keeps `off` |
+| Part 1 7.11.2.1 | Both modes start with `char_conversion=on` |
 | Part 1 8.17.2.1, Annex A.5.17.2 | Flag enumeration keeps its starting values when later goals change flags |
-| Part 1 8.17.2.3 | An unsupported flag raises `domain_error(prolog_flag, Flag)` in StrictIso; Modern keeps ordinary failure |
+| Part 1 8.17.2.3 | An unsupported flag raises `domain_error(prolog_flag, Flag)` in both modes |
 | Part 2 6.2.4.6–8 | Interface reader directives affect module bodies without changing how later interface directives are parsed |
 | Part 3 7.13.5, 8.18.1 | Grammar variables are called when execution reaches them; recognizing a conditional leaves variable alternatives unbound |
 

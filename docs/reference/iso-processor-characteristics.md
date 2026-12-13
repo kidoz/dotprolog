@@ -14,9 +14,9 @@ These are different categories:
 - **Extensions** add features that the standard leaves undefined or explicitly permits (Part 1
   5.5), such as Modern's string type, soft cut, and extra built-in predicates. They are identified
   separately from ISO requirements.
-- **Modifications** change a result that the standard defines for conforming text or goals. They
-  occur only in `Modern`: for example, ordering rational numbers among the integers and the
-  `double_quotes=string` setting. The [Modern mode tracker](modern-mode-tracker.md) lists them.
+- **Modifications** change a result that the standard defines for conforming text or goals. The
+  [Modern mode tracker](modern-mode-tracker.md#modifications) records the corrections to the
+  default processor. An explicit string-literal override remains outside the ISO target.
 
 See [language modes and text](../explanation/language-modes.md) for configuration guidance.
 Requirement and execution-path evidence is recorded separately in the
@@ -39,7 +39,7 @@ use private helpers to implement standardized predicates. Names beginning with `
 those implementation-specific helpers and are not a supported user surface. StrictIso rejects
 user definitions, declarations, calls, meta-calls, and database operations on these predicates;
 resolver-generated calls remain trusted implementation code. The
-default mode is `Modern`, which keeps the documented extensions and modifications.
+default mode is `Modern`, which adds the documented extensions.
 
 ## Source depth
 
@@ -199,18 +199,18 @@ otherwise would. The value is scoped to the load unit: a `set_prolog_flag(double
 directive governs the rest of the file that issued it, and the entering value is restored when
 that file finishes loading.
 
-`double_quotes` accepts the additional value `string` in `Modern` only. Part 1 7.11.2.5 lists
-three values, so the [Modern mode tracker](modern-mode-tracker.md) records `string` as a
-modification (CHG-04). A directive, flag call, or project override selecting it inside `StrictIso`
-stays a domain error, so the strict mode keeps the three ISO values.
+In both modes the default engine rejects `set_prolog_flag(double_quotes, string)` with
+`domain_error(flag_value, double_quotes+string)`. A Modern host can explicitly opt into this
+non-ISO setting by starting with `double_quotes=string`. In that configuration a program
+can change the flag and restore `string`. StrictIso rejects the override.
 
 The standard order of terms places strings between numbers and atoms:
-`Var < Float < Integer < String < Atom < Compound`. The string slot is SWI-Prolog 10's probed
+`Var < Float < Integer < Rational < String < Atom < Compound`. The string slot is SWI-Prolog 10's probed
 behavior; ISO leaves no slot for an additional type, and it depends only on the type, as Part 1
 5.5.4 requires. Every float precedes every integer, as Part 1 7.2 requires; SWI-Prolog instead
 orders numbers by value.
 
-The initial `char_conversion` flag is `on` in `StrictIso` (Part 1 7.11.2.1) and `off` in `Modern`.
+The initial `char_conversion` flag is `on` in both modes (Part 1 7.11.2.1).
 Character conversion applies to unquoted lexical input while quoted text, escapes, character-code
 literal payloads, and primitive character input remain unchanged.
 
@@ -220,7 +220,7 @@ A value outside that domain raises `domain_error(flag_value, colon_sets_calling_
 
 `current_prolog_flag/2` preserves the values selected when enumeration begins, even when a
 later goal changes flags before redo. An unsupported flag atom raises
-`domain_error(prolog_flag, Flag)` in `StrictIso`; in `Modern` it fails.
+`domain_error(prolog_flag, Flag)` in both modes.
 
 `write_term/2,3` implements the Corrigendum 3 `variable_names/1` option. Its value is a list of
 `Atom=Term` entries; the leftmost entry whose term is the variable being written supplies the
@@ -540,14 +540,10 @@ Removing the last clause by retraction leaves a dynamic procedure in place.
 Abolishing it removes the local definition so a later body can import that name and
 arity. An existing interface can still supply an export when the owner defines it again.
 
-In Modern, an exported predicate is also published under its plain name when that name is still
-free. The first loaded export therefore owns a plain-name alias; later modules remain reachable
-through qualification or an unambiguous import. An explicit ISO import in `user`
-takes precedence over the alias, including for `PrologHost.Bind`. The alias changes the result of conforming goals and is
-CHG-07 in the [Modern mode tracker](modern-mode-tracker.md). StrictIso has no such alias: an
-exported procedure requires qualification or import. A .NET host may still bind a contract to a
-uniquely exported strict-module predicate through `PrologHost.Bind`; that host lookup does not make
-an unqualified Prolog call valid. Loading source and its relationship to files are DotProlog
+In both modes, an ISO export requires qualification or an import. Modern's `module/2`
+extension publishes a plain alias for a free name. An explicit ISO import in `user` takes
+precedence. A .NET host can bind a unique export with `PrologHost.Bind` in either mode
+without making an unqualified Prolog call valid. Loading source and its relationship to files are DotProlog
 extensions rather than claims about the Part 2 filesystem model.
 
 Modern mode additionally accepts the Quintus-family `module/2`, `use_module/1,2`, and

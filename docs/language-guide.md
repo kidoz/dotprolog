@@ -16,14 +16,16 @@ DotProlog has two language modes.
 
 | Mode | Predefined surface | Initial `double_quotes` | Character |
 |---|---|---|---|
-| `Modern` (default) | ISO Parts 1–3 plus documented DotProlog extensions and a few documented modifications | `chars` | Unicode code point |
+| `Modern` (default) | ISO core with [documented extensions](reference/modern-mode-tracker.md#extensions) | `chars` | Unicode code point |
 | `StrictIso` | ISO Parts 1–3 inventory, with the same implementation-defined processor characteristics | `chars` | Unicode code point |
 
 With `chars`, `"abc"` reads as `[a,b,c]`; with an explicit `codes` override, it reads as
 `[97,98,99]`. In both modes, `"😀"` contains one character, `atom_length('😀', 1)` holds, and
 `0'😀` is 128512.
-`double_quotes` also accepts `atom`, and outside strict mode, `string`. No mode defaults to
-`string`; it produces a distinct string term with its own `string_*` predicates.
+Both modes accept `chars`, `codes` and `atom` for `double_quotes`. To enable the additional
+`string` value, start Modern with `--flag double_quotes=string` or the equivalent project or
+host override. Without that opt-in, setting it in Prolog raises a flag-value domain error.
+Both modes enable character conversion by default.
 
 The opt-in `StrictIso` mode restricts predefined language features to the explicit ISO Parts 1–3
 inventory without changing implementation-defined defaults. An unreplaced extension predicate name
@@ -62,9 +64,9 @@ ancestor(X, Y) :-
     ancestor(Z, Y).
 ```
 
-The maximum compound arity is 255. Double-quoted text is a list of characters by default; the
-distinct string term exists only where `double_quotes` is set to `string`, and the string
-predicates are never aliased to atoms.
+The maximum compound arity is 255. Double-quoted text is a list of characters by default.
+Modern also provides distinct string terms through predicates such as `atom_string/2`,
+regardless of the current reading of double quotes.
 
 Both modes read `- 1`, `'-'1`, and `- /* comment */ 1` as the integer −1, in source and in
 `number_chars/2` and `number_codes/2`. Strict mode reads two other spellings as ISO does where
@@ -196,7 +198,8 @@ A quoted atom such as `'origin:p'` names a single predicate in its own right.
 Use `origin:p(X)` to call `p/1` in the module. If the head is invalid,
 `clause(origin:42, _)` reports `type_error(callable, origin:42)`.
 
-An explicit ISO import in `user` takes precedence over a Modern export alias.
+ISO exports require an import or qualification in either mode. An explicit ISO import
+in `user` takes precedence over a plain alias from Modern's `module/2` extension.
 Once a call reaches `origin:p/1`, its body looks up local helpers in `origin`.
 For example, `origin:set_prolog_flag(unknown, fail)` makes an undefined helper
 fail there. The client keeps its own setting. If `origin` abolishes `p/1`, a

@@ -44,8 +44,8 @@ required ISO behavior. Known deviations are recorded in the [conformance tracker
 Part 2 permits optional inaccessible-procedure and dynamic-module extensions. DotProlog implements
 neither: every ISO-module procedure is reachable by explicit qualification, and modules are created
 by preparing interfaces rather than by a runtime module-creation predicate. Filesystem loading is an
-extension. Modern's plain-name alias assigned to the first free export remains a documented
-modification (CHG-07); StrictIso has no alias and therefore preserves the Part 2 visibility rules.
+extension. Both modes require an import or qualification to call an ISO export from another
+module. Plain aliases are limited to the Modern `module/2` extension.
 
 ## Part 3 definite clause grammars
 
