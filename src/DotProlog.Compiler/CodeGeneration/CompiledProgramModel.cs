@@ -229,10 +229,12 @@ internal sealed class CompiledProgramModel
                         predicate.Multifile,
                         predicate.MetapredicateTemplate,
                         [
-                            .. predicate.StaticClauses.Select(clause => new CompiledModuleClause(
-                                clause.Root,
-                                DescribeTerm(program, model, functors, termConstants, clause.Term.Cells)
-                            )),
+                            .. predicate
+                                .StaticClauses.Skip(predicate.StaticClauseStart)
+                                .Select(clause => new CompiledModuleClause(
+                                    clause.Root,
+                                    DescribeTerm(program, model, functors, termConstants, clause.Term.Cells)
+                                )),
                         ]
                     )
                 );

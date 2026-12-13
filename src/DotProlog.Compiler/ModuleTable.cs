@@ -30,8 +30,10 @@ public sealed class ModuleTable
     private readonly Dictionary<PredicateIndicator, int[]> _metaArguments = [];
     private readonly Dictionary<(string Module, PredicateIndicator Predicate), int[]> _moduleMetaArguments = [];
     private readonly Dictionary<string, string> _loaded = new(StringComparer.Ordinal);
-    private readonly HashSet<MultifileKey> _multifile = [];
-    private readonly Dictionary<MultifileKey, List<(SyntaxTerm Head, SyntaxTerm? Body)>> _multifileClauses = [];
+
+    // A compiled prefix can precede the clauses supplied by runtime consultation.
+    private readonly Dictionary<MultifileKey, int?> _multifile = [];
+    private readonly Dictionary<MultifileKey, List<Contribution>> _multifileClauses = [];
 
     /// <summary>Creates a table holding the meta-predicates every program starts with.</summary>
     public ModuleTable(ModuleCatalog? catalog = null)
@@ -436,15 +438,21 @@ public sealed class ModuleTable
     }
 
     /// <summary>Declares a predicate to accept static clauses from more than one source unit.</summary>
-    public void DeclareMultifile(string module, PredicateIndicator predicate)
+    public void DeclareMultifile(string module, PredicateIndicator predicate) => DeclareMultifile(module, predicate, null);
+
+    internal void DeclareMultifile(string module, PredicateIndicator predicate, int? previous)
     {
-        _multifile.Add(new MultifileKey(module, predicate));
-        Catalog.Declare(module).Predicate(ToRuntime(predicate)).Multifile = true;
+        var metadata = Catalog.Declare(module).Predicate(ToRuntime(predicate));
+        // A matching plain name may be an unrelated alias. Preserve an installed
+        // entry only for a procedure already declared multifile by that module.
+        var installed = metadata.Multifile && previous is int entry && BytecodeProgram.IsCompiledTarget(entry);
+        _multifile.TryAdd(new MultifileKey(module, predicate), installed ? previous : null);
+        metadata.Multifile = true;
     }
 
     /// <summary>Whether a predicate is a persistent static multifile predicate.</summary>
     public bool IsMultifile(string module, PredicateIndicator predicate) =>
-        _multifile.Contains(new MultifileKey(module, predicate));
+        _multifile.ContainsKey(new MultifileKey(module, predicate));
 
     /// <summary>
     /// Appends clauses contributed by one source unit and returns every clause accumulated for the
@@ -454,6 +462,13 @@ public sealed class ModuleTable
         string module,
         PredicateIndicator predicate,
         IEnumerable<(SyntaxTerm Head, SyntaxTerm? Body)> clauses
+    ) => AppendMultifileClauses(module, predicate, clauses, null);
+
+    internal IReadOnlyList<(SyntaxTerm Head, SyntaxTerm? Body)> AppendMultifileClauses(
+        string module,
+        PredicateIndicator predicate,
+        IEnumerable<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
+        DynamicClauseSource? source
     )
     {
         var key = new MultifileKey(module, predicate);
@@ -463,14 +478,23 @@ public sealed class ModuleTable
             _multifileClauses[key] = accumulated;
         }
 
-        accumulated.AddRange(clauses);
-        return accumulated;
+        if (source is not null)
+        {
+            accumulated.RemoveAll(part => part.Source == source && !ReferenceEquals(part.Source, source));
+        }
+        accumulated.Add(new Contribution(source, [.. clauses]));
+        return [.. accumulated.SelectMany(part => part.Clauses)];
     }
+
+    internal int? CompiledMultifileEntry(string module, PredicateIndicator predicate) =>
+        _multifile.GetValueOrDefault(new MultifileKey(module, predicate));
 
     /// <summary>The compiled key of <paramref name="predicate"/> inside <paramref name="module"/>.</summary>
     public static string QualifiedName(string module, string predicate) => ModuleProcedureName.For(module, predicate);
 
     private static ModulePredicateIndicator ToRuntime(PredicateIndicator predicate) => new(predicate.Name, predicate.Arity);
+
+    private sealed record Contribution(DynamicClauseSource? Source, (SyntaxTerm Head, SyntaxTerm? Body)[] Clauses);
 
     private readonly record struct MultifileKey(string Module, PredicateIndicator Predicate);
 }

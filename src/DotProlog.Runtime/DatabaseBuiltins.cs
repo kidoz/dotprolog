@@ -147,7 +147,7 @@ internal static class DatabaseBuiltins
     private static bool StaticModuleClause(Machine machine, ModulePredicateDefinition predicate, int index)
     {
         var pattern = machine.Argument(0);
-        // Multifile bodies can append clauses during consult/1. The saved limit belongs to this call.
+        // The saved range belongs to this call, even if a consult adds or replaces clauses.
         var limit = checked((int)machine.Argument(1).Integer);
         var clauses = predicate.StaticClauses;
         for (; index < limit; index++)
@@ -413,7 +413,7 @@ internal static class DatabaseBuiltins
         if (predicate is not null)
         {
             machine.SetArgument(1, Cell.Integer60(predicate.StaticClauses.Count));
-            return StaticModuleClause(machine, predicate, 0);
+            return StaticModuleClause(machine, predicate, predicate.StaticClauseStart);
         }
 
         return MatchClause(

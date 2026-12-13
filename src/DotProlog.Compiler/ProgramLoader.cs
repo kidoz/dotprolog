@@ -81,7 +81,7 @@ public sealed class ProgramLoader
         ArgumentNullException.ThrowIfNull(clauses);
         MainInitializationAddress = -1;
         // The file is spelled as the file system spells it, so a second load under another spelling replaces.
-        _dynamicSource = fileName is null ? null : new DynamicClauseSource(SourcePath.Canonical(fileName));
+        _clauseSource = fileName is null ? null : new DynamicClauseSource(SourcePath.Canonical(fileName));
 
         // double_quotes belongs to the load unit. A directive still changes how the rest of this file
         // reads, but the entering value is restored afterwards, so a library that declares its own
@@ -116,15 +116,16 @@ public sealed class ProgramLoader
     // unit governs the rest of that file only, so a file it loads is read under this value.
     private DoubleQuotesMode _unitDoubleQuotes;
 
-    // Identifies this load of its file on every dynamic clause it adds, so that loading the file
+    // Identifies this load of its file on each clause it adds, so that loading the file
     // again replaces what an earlier load added and nothing this load added before a directive.
-    private DynamicClauseSource? _dynamicSource;
+    private DynamicClauseSource? _clauseSource;
 
     private LoadResult LoadScoped(
         IReadOnlyList<SyntaxTerm> clauses,
         string? fileName,
         Func<int, RunResult>? directiveExecutor,
-        string? forcedModule = null
+        string? forcedModule = null,
+        Dictionary<int, List<(SyntaxTerm Head, SyntaxTerm? Body)>>? textClauses = null
     )
     {
         _unitDoubleQuotes = _program.Flags.DoubleQuotes;
@@ -170,7 +171,7 @@ public sealed class ProgramLoader
             ),
         ];
         var dynamicPredicates = DeclareDynamicPredicates(unit, resolver, diagnostics, fileName);
-        Dictionary<int, List<(SyntaxTerm Head, SyntaxTerm? Body)>> accumulated = [];
+        var accumulated = textClauses ?? [];
         Dictionary<int, List<(SyntaxTerm Head, SyntaxTerm? Body)>> pending = [];
         // ISO module bodies keep source goals for clause/2 and retract/1. Other load units
         // store the resolved goals already held by pending, so they need no second copy.
@@ -201,15 +202,15 @@ public sealed class ProgramLoader
                     continue;
                 }
 
-                if (forcedModule is not null && !dynamicPredicates.Contains(functorId) && !_program.IsDynamic(functorId))
-                {
-                    RetainIsoStaticClause(forcedModule, resolvedHead, clause.Body);
-                }
-
                 if (!accumulated.TryGetValue(functorId, out List<(SyntaxTerm, SyntaxTerm?)>? allClauses))
                 {
                     allClauses = [];
                     accumulated[functorId] = allClauses;
+                }
+
+                if (forcedModule is not null && !dynamicPredicates.Contains(functorId) && !_program.IsDynamic(functorId))
+                {
+                    RetainIsoStaticClause(forcedModule, resolvedHead, clause.Body, allClauses.Count == 0);
                 }
 
                 allClauses.Add((resolvedHead, resolvedBody));
@@ -349,8 +350,30 @@ public sealed class ProgramLoader
                 var sourceIndicator = SourceIndicatorOf(unit.Module, functorId);
                 if (_modules.IsMultifile(unit.Module, sourceIndicator))
                 {
-                    var multifileClauses = _modules.AppendMultifileClauses(unit.Module, sourceIndicator, pending[functorId]);
-                    EmitPredicate(functorId, multifileClauses, diagnostics, fileName, unitDefinitions);
+                    var multifileClauses = _modules.AppendMultifileClauses(
+                        unit.Module,
+                        sourceIndicator,
+                        pending[functorId],
+                        _clauseSource
+                    );
+                    var previous = _program.EntryPointOf(functorId);
+                    var installed = _modules.CompiledMultifileEntry(unit.Module, sourceIndicator);
+                    EmitPredicate(functorId, multifileClauses, diagnostics, fileName, unitDefinitions, installed);
+
+                    // Generated programs install the Modern alias at the same entry as
+                    // the original. Never redirect a plain name claimed by another module.
+                    if (
+                        installed is not null
+                        && unit.Module != ModuleTable.UserModule
+                        && _program.LanguageMode == PrologLanguageMode.Modern
+                    )
+                    {
+                        var alias = _program.Symbols.InternFunctor(sourceIndicator.Name, sourceIndicator.Arity);
+                        if (_program.EntryPointOf(alias) == previous)
+                        {
+                            _program.DefinePredicate(alias, _program.EntryPointOf(functorId));
+                        }
+                    }
                     continue;
                 }
 
@@ -403,7 +426,7 @@ public sealed class ProgramLoader
                 or
                 ("import" or "reexport", 1 or 2);
 
-    private void RetainIsoStaticClause(string module, SyntaxTerm head, SyntaxTerm? body)
+    private void RetainIsoStaticClause(string module, SyntaxTerm head, SyntaxTerm? body, bool firstInText)
     {
         var machine = _machine!;
         Dictionary<string, Cell> variables = [];
@@ -429,7 +452,11 @@ public sealed class ProgramLoader
 
         _ = ModuleProcedureName.TryDecode(compiledName, out _, out var name);
         var metadata = _modules.Catalog.Declare(module).Predicate(new ModulePredicateIndicator(name, arity));
-        metadata.AddStaticClause(term.Cells, root);
+        if (firstInText && metadata.StaticClauses.Count != 0)
+        {
+            metadata.BeginStaticDefinition(_program, _clauseSource?.File);
+        }
+        metadata.AddStaticClause(term.Cells, root, _clauseSource?.File);
     }
 
     // Only exports declared together with a body can be checked for missing definitions
@@ -650,6 +677,9 @@ public sealed class ProgramLoader
 
         List<int> directives = [];
         List<int> initialization = [];
+        // The module-qualified functor identifies a procedure across every body in
+        // this text. Each flush sees its earlier clauses, but never a later body.
+        Dictionary<int, List<(SyntaxTerm Head, SyntaxTerm? Body)>> textClauses = [];
         foreach (var body in bodies)
         {
             var definition = _modules.Catalog.Declare(body.Module);
@@ -667,7 +697,7 @@ public sealed class ProgramLoader
             }
 
             var executable = PrepareIsoBody(body, diagnostics, fileName);
-            var result = LoadScoped(executable, fileName, directiveExecutor, body.Module);
+            var result = LoadScoped(executable, fileName, directiveExecutor, body.Module, textClauses);
             // The reader already saved the final state on the module. Contextual
             // directives update it directly. The program holds only the body-start copy.
             diagnostics.AddRange(result.Diagnostics);
@@ -1926,7 +1956,11 @@ public sealed class ProgramLoader
                     continue;
                 }
 
-                _modules.DeclareMultifile(unit.Module, indicator);
+                var functor = _program.Symbols.InternFunctor(
+                    ModuleTable.QualifiedName(unit.Module, indicator.Name),
+                    indicator.Arity
+                );
+                _modules.DeclareMultifile(unit.Module, indicator, _program.EntryPointOf(functor));
             }
         }
     }
@@ -2165,7 +2199,7 @@ public sealed class ProgramLoader
         // Loading a file again replaces the dynamic clauses an earlier load of it added, as it
         // replaces its static clauses; without this every reconsult appended them a second time. A
         // call already running keeps seeing the old clauses, as it does after retract/1.
-        if (_dynamicSource is { } source && predicate.Retire(_program.NextGeneration(), source) is var retired and > 0)
+        if (_clauseSource is { } source && predicate.Retire(_program.NextGeneration(), source) is var retired and > 0)
         {
             _program.NoteRetraction(retired);
         }
@@ -2214,7 +2248,7 @@ public sealed class ProgramLoader
                         Term = term,
                         TermRoot = root,
                         Birth = _program.Generation,
-                        Source = _dynamicSource,
+                        Source = _clauseSource,
                         IndexKey = FirstArgumentSyntaxKey(head),
                     }
                 );
@@ -2331,16 +2365,29 @@ public sealed class ProgramLoader
         IReadOnlyList<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
         List<Diagnostic> diagnostics,
         string? fileName,
-        IReadOnlySet<int> unitDefinitions
+        IReadOnlySet<int> unitDefinitions,
+        int? installed = null
     )
     {
+        var entry = _program.CodeLength;
+        if (installed is int target)
+        {
+            // Installed clauses have compiled code but no source syntax to re-emit.
+            // Jump into their entry with this predicate's cut barrier, then try
+            // the newly consulted clauses on backtracking.
+            var alternative = _program.Emit(OpCode.TryMeElse, 0) + 1;
+            _program.Emit(OpCode.Jump, target);
+            _program.Patch(alternative, _program.CodeLength);
+            _program.Emit(OpCode.TrustMe);
+        }
+
         if (clauses.Count > 1 && _program.EmitFirstArgumentIndexing && _program.Symbols.GetFunctor(functorId).Arity >= 1)
         {
-            EmitIndexedPredicate(functorId, clauses, diagnostics, fileName, unitDefinitions);
+            EmitIndexedPredicate(clauses, diagnostics, fileName, unitDefinitions);
+            _program.DefinePredicate(functorId, entry, _userPredicates);
             return;
         }
 
-        var entry = _program.CodeLength;
         if (clauses.Count == 0)
         {
             _program.Emit(OpCode.Fail);
@@ -2390,7 +2437,6 @@ public sealed class ProgramLoader
     /// headers, dispatched through the registered clause table.
     /// </summary>
     private void EmitIndexedPredicate(
-        int functorId,
         IReadOnlyList<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
         List<Diagnostic> diagnostics,
         string? fileName,
@@ -2424,7 +2470,6 @@ public sealed class ProgramLoader
         }
 
         _program.Patch(stub + 1, _program.AddStaticIndex([.. addresses], [.. keys]));
-        _program.DefinePredicate(functorId, stub, _userPredicates);
     }
 
     /// <summary>

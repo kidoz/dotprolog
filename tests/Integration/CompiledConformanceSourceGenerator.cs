@@ -68,6 +68,9 @@ internal static class CompiledConformanceSourceGenerator
         var visibilitySource = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_visibility.pl")
         );
+        var clausesSource = File.ReadAllText(
+            Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_clauses.pl")
+        );
         var errorsSource = File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_errors.pl"));
         var conversionSource = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_conversion.pl")
@@ -234,6 +237,12 @@ internal static class CompiledConformanceSourceGenerator
                         || !engine.Query("visibility_client:verify").Prove())
                     {
                         return 15;
+                    }
+
+                    if (!engine.ConsultText({{Literal(clausesSource)}}, "iso_module_clauses.pl").Success
+                        || !engine.Query("series_client:verify").Prove())
+                    {
+                        return 21;
                     }
 
                     if (!engine.ConsultText({{Literal(errorsSource)}}, "iso_module_errors.pl").Success

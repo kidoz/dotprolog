@@ -156,6 +156,52 @@ public sealed class GeneratedFacadeTests
     [Theory]
     [InlineData(Runtime.PrologLanguageMode.Modern)]
     [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void IsoModuleClausesFollowBodyOrder(Runtime.PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_clauses.pl"));
+        var source = EntryPointGenerator.GenerateTestHost("Generated.ClauseOrder", [("clauses.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.ClauseOrder.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        Assert.True(engine.Query("series_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void IsoModuleClausesExtendInstalledMultifileProcedures(Runtime.PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_clauses.pl"));
+        var source = EntryPointGenerator.GenerateTestHost("Generated.ClauseOrder", [("clauses.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.ClauseOrder.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        engine.ConsultOrThrow(
+            """
+            :- body(series).
+            :- multifile([step_value/1, first_only/1]).
+            step_value(later).
+            first_only(later).
+            :- end_body(series).
+            """ + "\n",
+            "later.pl"
+        );
+        Assert.True(engine.Query("findall(V, series_client:step_value(V), [old,rule,middle,later])").Prove());
+        Assert.True(engine.Query("findall(V, series:first_only(V), [head])").Prove());
+        Assert.True(engine.Query("findall(V, clause(series:step_value(V),true), [old,middle,later])").Prove());
+        engine.ConsultOrThrow(":- body(series). :- multifile(step_value/1). step_value(end). :- end_body(series).\n", "end.pl");
+        Assert.True(engine.Query("findall(V, series:step_value(V), [old,rule,middle,later,end])").Prove());
+        if (mode == Runtime.PrologLanguageMode.Modern)
+        {
+            Assert.True(engine.Query("findall(V, step_value(V), [old,rule,middle,later,end])").Prove());
+        }
+    }
+
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
     public void IsoModuleVisibilityIsStableAcrossDatabaseChanges(Runtime.PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_visibility.pl"));

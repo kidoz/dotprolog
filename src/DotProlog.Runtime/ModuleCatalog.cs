@@ -263,12 +263,55 @@ public sealed class ModulePredicateDefinition
     /// Adds a detached static clause term used by the module-aware <c>clause/2</c> predicate.
     /// </summary>
     /// <remarks>This metadata does not make the executable procedure dynamic.</remarks>
-    public void AddStaticClause(ReadOnlySpan<Cell> cells, int root) =>
-        _clauses.Add(new ModuleClauseDefinition(TermBuffer.FromCells(cells), root));
+    public void AddStaticClause(ReadOnlySpan<Cell> cells, int root) => AddStaticClause(cells, root, null);
+
+    internal void AddStaticClause(ReadOnlySpan<Cell> cells, int root, string? file) =>
+        _clauses.Add(new ModuleClauseDefinition(TermBuffer.FromCells(cells), root, file));
+
+    internal int StaticClauseStart { get; private set; }
+
+    internal void BeginStaticDefinition(BytecodeProgram program, string? file)
+    {
+        var end = _clauses.Count;
+        if (Multifile && (file is null || !_clauses.Exists(clause => clause.File == file)))
+        {
+            return;
+        }
+
+        // A suspended clause/2 keeps its original indexes. Preserve that range
+        // until a replacement with no active readers can discard it.
+        if (program.HasActiveQueries)
+        {
+            if (Multifile)
+            {
+                for (var i = StaticClauseStart; i < end; i++)
+                {
+                    if (_clauses[i].File != file)
+                    {
+                        _clauses.Add(_clauses[i]);
+                    }
+                }
+            }
+            StaticClauseStart = end;
+        }
+        else
+        {
+            _clauses.RemoveRange(0, StaticClauseStart);
+            StaticClauseStart = 0;
+            if (Multifile)
+            {
+                _clauses.RemoveAll(clause => clause.File == file);
+            }
+            else
+            {
+                _clauses.Clear();
+            }
+        }
+    }
 
     /// <summary>The retained static clauses, in preparation order.</summary>
     internal IReadOnlyList<ModuleClauseDefinition> StaticClauses => _clauses;
 }
 
 /// <summary>A detached term for a static module clause.</summary>
-internal sealed record ModuleClauseDefinition(TermBuffer Term, int Root);
+internal sealed record ModuleClauseDefinition(TermBuffer Term, int Root, string? File);

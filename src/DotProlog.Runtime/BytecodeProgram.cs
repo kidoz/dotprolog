@@ -69,6 +69,9 @@ public sealed class BytecodeProgram
             ReclaimDynamicClauses();
     }
 
+    internal bool HasActiveQueries =>
+        _machines.Any(reference => reference.TryGetTarget(out var machine) && machine.RetainedGeneration.HasValue);
+
     internal bool HasRetiredClauses => _retiredClauses != 0;
 
     internal void ReclaimDynamicClauses()

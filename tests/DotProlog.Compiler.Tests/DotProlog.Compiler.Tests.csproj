@@ -30,6 +30,11 @@
             Link="iso_module_visibility.pl"
             CopyToOutputDirectory="PreserveNewest"
         />
+        <None
+            Include="..\conformance\iso_module_clauses.pl"
+            Link="iso_module_clauses.pl"
+            CopyToOutputDirectory="PreserveNewest"
+        />
         <None Include="..\conformance\iso_module_errors.pl" Link="iso_module_errors.pl" CopyToOutputDirectory="PreserveNewest" />
         <None
             Include="..\conformance\iso_module_conversion.pl"
