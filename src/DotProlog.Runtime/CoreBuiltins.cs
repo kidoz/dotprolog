@@ -307,7 +307,7 @@ public static class CoreBuiltins
     /// </summary>
     /// <remarks>
     /// A module's predicates use encoded compiled keys distinct from source atom text.
-    /// Resolution follows local definitions, imports, and reexports. Predefined procedures keep their plain names, is
+    /// Resolution follows local definitions, imports, and reexports. Predefined procedures keep their plain names,
     /// and compatibility modules can fall back to a plain user procedure when no module procedure is visible.
     /// </remarks>
     private static bool Qualify(Machine machine)
@@ -436,30 +436,26 @@ public static class CoreBuiltins
             );
         }
 
-        var contextual = (goalName, functor.Arity) switch
+        var indicator = new ModulePredicateIndicator(goalName, functor.Arity);
+        var definingModule = DefiningModule(machine, prefix, indicator);
+        var target = machine.Symbols.InternFunctor(QualifiedName(definingModule, goalName), functor.Arity);
+        var plainTarget = machine.Symbols.InternFunctor(goalName, functor.Arity);
+        var strictModuleContext = machine.Program.Modules.TryGet(prefix, out var targetModule) && targetModule!.InterfacePrepared;
+        if (
+            definingModule == prefix
+            && !machine.Program.IsDefined(target)
+            && !machine.Program.IsDynamic(target)
+            && !machine.Program.Builtins.TryGetId(target, out _)
+            && (!strictModuleContext || IsPredefined(machine, plainTarget))
+        )
         {
-            ("predicate_property", 2) => "$predicate_property",
-            ("current_predicate", 1) => "$current_predicate",
-            ("phrase", 2 or 3) => "$phrase",
-            ("op", 3) => "$op",
-            ("current_op", 3) => "$current_op",
-            ("char_conversion", 2) => "$char_conversion",
-            ("current_char_conversion", 2) => "$current_char_conversion",
-            ("set_prolog_flag", 2) => "$set_prolog_flag",
-            ("current_prolog_flag", 2) => "$current_prolog_flag",
-            ("asserta", 1) => "$asserta",
-            ("assertz", 1) => "$assertz",
-            ("retract", 1) => "$retract",
-            ("clause", 2) => "$clause",
-            ("abolish", 1) => "$abolish",
-            ("write", 1 or 2) => "$write",
-            ("writeq", 1 or 2) => "$writeq",
-            ("write_term", 2 or 3) => "$write_term",
-            ("read", 1 or 2) => "$read",
-            ("read_term", 2 or 3) => "$read_term",
-            _ => null,
-        };
-        if (contextual is not null)
+            target = plainTarget;
+        }
+
+        // A contextual helper is an implementation of the predefined procedure only.
+        // A local or imported replacement must receive its own arguments unchanged.
+        var contextual = ModuleProcedureName.ContextualBuiltin(goalName, functor.Arity);
+        if (contextual is not null && target == plainTarget && IsPredefined(machine, target))
         {
             var contextualArguments = new Cell[functor.Arity + 1];
             contextualArguments[0] = module;
@@ -479,22 +475,6 @@ public static class CoreBuiltins
         for (var i = 0; i < functor.Arity; i++)
         {
             arguments[i] = machine.HeapAt(goal.Index + 1 + i);
-        }
-
-        var indicator = new ModulePredicateIndicator(goalName, functor.Arity);
-        var definingModule = DefiningModule(machine, prefix, indicator);
-        var target = machine.Symbols.InternFunctor(QualifiedName(definingModule, goalName), functor.Arity);
-        var plainTarget = machine.Symbols.InternFunctor(goalName, functor.Arity);
-        var strictModuleContext = machine.Program.Modules.TryGet(prefix, out var targetModule) && targetModule!.InterfacePrepared;
-        if (
-            definingModule == prefix
-            && !machine.Program.IsDefined(target)
-            && !machine.Program.IsDynamic(target)
-            && !machine.Program.Builtins.TryGetId(target, out _)
-            && (!strictModuleContext || IsPredefined(machine, plainTarget))
-        )
-        {
-            target = plainTarget;
         }
 
         var positions = MetaArgumentPositions(goalName, functor.Arity);
@@ -575,8 +555,8 @@ public static class CoreBuiltins
     private static string DefiningModule(Machine machine, string context, ModulePredicateIndicator indicator)
     {
         var current = context;
-        HashSet<string> visited = [];
-        while (visited.Add(current))
+        HashSet<string>? visited = null;
+        while (true)
         {
             var functor = machine.Symbols.InternFunctor(QualifiedName(current, indicator.Name), indicator.Arity);
             if (machine.Program.IsDefined(functor) || machine.Program.IsDynamic(functor))
@@ -587,6 +567,7 @@ public static class CoreBuiltins
             if (
                 !machine.Program.Modules.TryGet(current, out var definition)
                 || !definition!.Imports.TryGetValue(indicator, out var importedFrom)
+                || !(visited ??= []).Add(current)
             )
             {
                 break;
@@ -601,9 +582,13 @@ public static class CoreBuiltins
     private static string QualifiedName(string module, string name) => ModuleProcedureName.For(module, name);
 
     private static bool IsPredefined(Machine machine, int functor) =>
-        ((machine.Program.IsDefined(functor) || machine.Program.IsDynamic(functor)) && !machine.Program.IsUserPredicate(functor))
-        || machine.Program.Builtins.TryGetId(functor, out _)
-        || IsImplicitControlProcedure(machine, functor);
+        !machine.Program.IsUserPredicate(functor)
+        && (
+            machine.Program.IsDefined(functor)
+            || machine.Program.IsDynamic(functor)
+            || machine.Program.Builtins.TryGetId(functor, out _)
+            || IsImplicitControlProcedure(machine, functor)
+        );
 
     private static bool IsImplicitControlProcedure(Machine machine, int functor)
     {

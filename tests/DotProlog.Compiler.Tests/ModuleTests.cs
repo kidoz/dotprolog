@@ -41,6 +41,56 @@ public sealed class ModuleTests : IDisposable
     }
 
     [Fact]
+    public void EarlierUserMetaReplacementsRemainVisibleInACompatibilityModule()
+    {
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow("phrase(payload, two). clause(payload, data).\n", "user.pl");
+        engine.ConsultOrThrow(
+            """
+            :- module(client, [go/0]).
+            payload :- fail.
+            go :- phrase(payload, two), client:phrase(payload, two),
+                  clause(payload, data), G = clause(payload, data), call(G).
+            """ + "\n",
+            "client.pl"
+        );
+
+        Assert.True(engine.Query("client:go").Prove());
+    }
+
+    [Fact]
+    public void ImportedMetaReplacementsUseTheDefiningModuleAndDeclaredGoalPosition()
+    {
+        Write(
+            "other.pl",
+            """
+            :- module(other, [phrase/2, phrase/3, clause/2]).
+            :- meta_predicate(phrase(*, 0)).
+            phrase(payload, Goal) :- call(Goal).
+            phrase(payload, X, X).
+            clause(payload, data).
+            """ + "\n"
+        );
+        var path = Write(
+            "client.pl",
+            """
+            :- module(client, [go/0]).
+            :- use_module('other.pl', [phrase/2, phrase/3, clause/2]).
+            local.
+            payload :- fail.
+            rule --> phrase(payload).
+            go :- phrase(payload, local), client:phrase(payload, local),
+                  G = phrase(payload, local), call(G),
+                  rule([a], [a]), client:phrase(payload, [b], [b]),
+                  H = clause(payload, data), call(H), write(ok).
+            :- initialization(go).
+            """ + "\n"
+        );
+
+        Assert.Equal("ok", RunFile(path));
+    }
+
+    [Fact]
     public void ImportedCaretUsesItsOwnMetaDeclarationOnlyInTheImportingModule()
     {
         Write(
@@ -105,6 +155,16 @@ public sealed class ModuleTests : IDisposable
         );
 
         Assert.Equal("ok", RunFile(path));
+    }
+
+    [Fact]
+    public void ModernMetaReplacementsReceiveDataThroughQualifiedAndRuntimeCalls()
+    {
+        const PrologLanguageMode mode = PrologLanguageMode.Modern;
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "modern_meta_replacements.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "modern_meta_replacements.pl");
+        Assert.True(engine.Query("modern_meta_replacements:verify").Prove());
     }
 
     [Fact]

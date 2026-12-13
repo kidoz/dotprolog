@@ -96,6 +96,23 @@ public sealed class GeneratedFacadeTests
     }
 
     [Fact]
+    public void ModernMetaReplacementsReceiveDataThroughQualifiedAndRuntimeCalls()
+    {
+        const Runtime.PrologLanguageMode mode = Runtime.PrologLanguageMode.Modern;
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "modern_meta_replacements.pl"));
+        var source = EntryPointGenerator.GenerateTestHost(
+            "Generated.MetaReplacements",
+            [("modern_meta_replacements.pl", program)],
+            mode
+        );
+        var type = CompileGenerated(source).GetType("Generated.MetaReplacements.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        Assert.True(engine.Query("modern_meta_replacements:verify").Prove());
+    }
+
+    [Fact]
     public void StrictIsoResolvesImportedCaretAndPreservesExistentialGoals()
     {
         const Runtime.PrologLanguageMode mode = Runtime.PrologLanguageMode.StrictIso;

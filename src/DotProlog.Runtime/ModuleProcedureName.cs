@@ -65,6 +65,32 @@ public static class ModuleProcedureName
             : predicate;
     }
 
+    // These built-ins receive the calling module as an extra first argument.
+    internal static string? ContextualBuiltin(string name, int arity) =>
+        (name, arity) switch
+        {
+            ("predicate_property", 2) => "$predicate_property",
+            ("current_predicate", 1) => "$current_predicate",
+            ("phrase", 2 or 3) => "$phrase",
+            ("op", 3) => "$op",
+            ("current_op", 3) => "$current_op",
+            ("char_conversion", 2) => "$char_conversion",
+            ("current_char_conversion", 2) => "$current_char_conversion",
+            ("set_prolog_flag", 2) => "$set_prolog_flag",
+            ("current_prolog_flag", 2) => "$current_prolog_flag",
+            ("asserta", 1) => "$asserta",
+            ("assertz", 1) => "$assertz",
+            ("retract", 1) => "$retract",
+            ("clause", 2) => "$clause",
+            ("abolish", 1) => "$abolish",
+            ("write", 1 or 2) => "$write",
+            ("writeq", 1 or 2) => "$writeq",
+            ("write_term", 2 or 3) => "$write_term",
+            ("read", 1 or 2) => "$read",
+            ("read_term", 2 or 3) => "$read_term",
+            _ => null,
+        };
+
     private static string EscapeComponent(string value)
     {
         var escaped = new StringBuilder(value.Length + 8);

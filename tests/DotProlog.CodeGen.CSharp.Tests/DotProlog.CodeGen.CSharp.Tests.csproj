@@ -24,5 +24,10 @@
             CopyToOutputDirectory="PreserveNewest"
         />
         <None Include="..\conformance\iso_module_caret.pl" Link="iso_module_caret.pl" CopyToOutputDirectory="PreserveNewest" />
+        <None
+            Include="..\conformance\modern_meta_replacements.pl"
+            Link="modern_meta_replacements.pl"
+            CopyToOutputDirectory="PreserveNewest"
+        />
     </ItemGroup>
 </Project>

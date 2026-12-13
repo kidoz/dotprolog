@@ -12,6 +12,17 @@ namespace DotProlog.CodeGen.IL.Tests;
 public sealed class IlAssemblyEmitterTests
 {
     [Fact]
+    public void ModernMetaReplacementsReceiveDataThroughQualifiedAndRuntimeCalls()
+    {
+        const PrologLanguageMode mode = PrologLanguageMode.Modern;
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "modern_meta_replacements.pl"));
+        using var compiled = new LoadedProgram(program, mode);
+        using var engine = new PrologEngine(mode);
+        compiled.Install(engine);
+        Assert.True(engine.Query("modern_meta_replacements:verify").Prove());
+    }
+
+    [Fact]
     public void StrictIsoResolvesImportedCaretAndPreservesExistentialGoals()
     {
         const PrologLanguageMode mode = PrologLanguageMode.StrictIso;

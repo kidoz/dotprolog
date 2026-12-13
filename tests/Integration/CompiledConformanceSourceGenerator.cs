@@ -258,10 +258,13 @@ internal static class CompiledConformanceSourceGenerator
 
     internal static string GenerateModernModeSmoke()
     {
+        var replacements = File.ReadAllText(
+            Path.Combine(RepositoryLayout.Root, "tests", "conformance", "modern_meta_replacements.pl")
+        );
         // The clause carries a double-quoted literal, so the bytecode it compiles to is the proof
         // that the build-time reader ran in chars mode.
         var compiled = CompiledProgramEmitter.Generate(
-            [("modern-native.pl", "head(L, Ls) :- \"abc\" = [L|Ls].")],
+            [("modern-native.pl", "head(L, Ls) :- \"abc\" = [L|Ls]."), ("modern_meta_replacements.pl", replacements)],
             "__ModernCompiled",
             [],
             DotProlog.Runtime.PrologLanguageMode.Modern,
@@ -284,6 +287,10 @@ internal static class CompiledConformanceSourceGenerator
                     using var engine = new global::DotProlog.Compiler.PrologEngine(
                         global::DotProlog.Runtime.PrologLanguageMode.Modern);
                     __ModernCompiled.Install(engine);
+                    if (!engine.Query("modern_meta_replacements:verify").Prove())
+                    {
+                        return 9;
+                    }
 
                     // The clause compiled at build time decomposes its literal as characters.
                     if (engine.RunGoal("head(a, [b,c])", out _)

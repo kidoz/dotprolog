@@ -108,61 +108,6 @@ internal sealed class ModuleResolver
 
     private CompoundTerm ResolveCompound(CompoundTerm compound)
     {
-        if (_isoContext && compound is { Name: "predicate_property", Arity: 2 })
-        {
-            return new CompoundTerm(
-                "$predicate_property",
-                [new AtomTerm(_module, compound.Span), compound.Arguments[0], compound.Arguments[1]],
-                compound.Span
-            );
-        }
-
-        if (_isoContext && compound is { Name: "current_predicate", Arity: 1 })
-        {
-            return new CompoundTerm(
-                "$current_predicate",
-                [new AtomTerm(_module, compound.Span), compound.Arguments[0]],
-                compound.Span
-            );
-        }
-
-        if (compound is { Name: "phrase", Arity: 2 or 3 } && Rename(compound.Name, compound.Arity) is null or "phrase")
-        {
-            if (!_isoContext && _module == ModuleTable.UserModule)
-            {
-                return compound;
-            }
-
-            return new CompoundTerm("$phrase", [new AtomTerm(_module, compound.Span), .. compound.Arguments], compound.Span);
-        }
-
-        var contextual = _isoContext
-            ? (compound.Name, compound.Arity) switch
-            {
-                ("op", 3) => "$op",
-                ("current_op", 3) => "$current_op",
-                ("char_conversion", 2) => "$char_conversion",
-                ("current_char_conversion", 2) => "$current_char_conversion",
-                ("set_prolog_flag", 2) => "$set_prolog_flag",
-                ("current_prolog_flag", 2) => "$current_prolog_flag",
-                ("asserta", 1) => "$asserta",
-                ("assertz", 1) => "$assertz",
-                ("retract", 1) => "$retract",
-                ("clause", 2) => "$clause",
-                ("abolish", 1) => "$abolish",
-                ("write", 1 or 2) => "$write",
-                ("writeq", 1 or 2) => "$writeq",
-                ("write_term", 2 or 3) => "$write_term",
-                ("read", 1 or 2) => "$read",
-                ("read_term", 2 or 3) => "$read_term",
-                _ => null,
-            }
-            : null;
-        if (contextual is not null)
-        {
-            return new CompoundTerm(contextual, [new AtomTerm(_module, compound.Span), .. compound.Arguments], compound.Span);
-        }
-
         switch (compound)
         {
             // Control constructs are transparent: what matters is the goals inside them.
@@ -186,18 +131,33 @@ internal sealed class ModuleResolver
         var name = Rename(compound.Name, compound.Arity) ?? compound.Name;
         var meta = _modules.DeclaredMetaArgumentsOf(_module, indicator);
         var grouped = false;
-        // A replacement has its own argument modes. Only a predefined collector binds
-        // variables in the leading carets of its goal.
-        if (
-            meta is null
-            && name == compound.Name
-            && _modules.MetaArgumentsOf(indicator) is { } predefined
-            && !_local.Contains(indicator)
-            && (_program is null || IsGlobalProcedure(indicator.Name, indicator.Arity))
-        )
+        // A replacement has its own argument modes. Only the predefined procedure
+        // gets a contextual helper or the library's meta-predicate template.
+        if (name == compound.Name && meta is null)
         {
-            meta = predefined;
-            grouped = ModuleTable.IsGroupedCollector(indicator);
+            var contextual =
+                _isoContext || (_module != ModuleTable.UserModule && indicator is { Name: "phrase", Arity: 2 or 3 })
+                    ? ModuleProcedureName.ContextualBuiltin(indicator.Name, indicator.Arity)
+                    : null;
+            var predefined = _modules.MetaArgumentsOf(indicator);
+            if (
+                (contextual is not null || predefined is not null)
+                && !_local.Contains(indicator)
+                && (_program is null || IsGlobalProcedure(indicator.Name, indicator.Arity))
+            )
+            {
+                if (contextual is not null)
+                {
+                    return new CompoundTerm(
+                        contextual,
+                        [new AtomTerm(_module, compound.Span), .. compound.Arguments],
+                        compound.Span
+                    );
+                }
+
+                meta = predefined;
+                grouped = ModuleTable.IsGroupedCollector(indicator);
+            }
         }
 
         var arguments = meta is null ? compound.Arguments : ResolveMetaArguments(compound, meta, grouped);
@@ -339,13 +299,13 @@ internal sealed class ModuleResolver
             return false;
         }
 
-        if (name == "call" && arity is >= 1 and <= 8)
-        {
-            return true;
-        }
-
         var functor = _program.Symbols.InternFunctor(name, arity);
-        return _program.Builtins.TryGetId(functor, out _) || (_program.IsDefined(functor) && !_program.IsUserPredicate(functor));
+        return !_program.IsUserPredicate(functor)
+            && (
+                (name == "call" && arity is >= 1 and <= 8)
+                || _program.Builtins.TryGetId(functor, out _)
+                || _program.IsDefined(functor)
+            );
     }
 
     /// <summary>Wraps a term as <c>Module:Term</c>, for something resolved when it is called.</summary>
