@@ -149,6 +149,12 @@ written in an earlier body. For example, if an earlier body defines
 Load that body before calling `read_value/1`. Operators, character conversions
 and flags set in a body carry forward to later bodies of the same module.
 
+Use `:- discontiguous(value/1).` before the first clause when the clauses
+of `value/1` are separated in one source text, including across module bodies.
+If several files contribute clauses, put `:- multifile(value/1).` in each file.
+Calls try the clauses in preparation order. A cut in an earlier clause can
+discard alternatives from a later body or file.
+
 A declaration such as `:- metapredicate(inspect(:, *)).` exports `inspect/2`.
 The `:` marks a module-sensitive argument and the `*` marks ordinary data.
 Suppose the body defines `inspect(Goal, Goal).` and `client` imports it.

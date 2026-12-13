@@ -396,6 +396,21 @@ source order. A later local definition cannot replace an ISO import. Body direct
 for operators, character conversion and flags accumulate in the module across
 consultations without changing the reader for surrounding text.
 
+Within one module text, clauses of a discontiguous procedure accumulate in body
+order. The defining module, name and arity identify the procedure. Two imports of
+the same definition do not duplicate its answers. A declaration of `dynamic/1`,
+`multifile/1` or `discontiguous/1` cannot give a built-in or control construct
+a new local definition.
+
+Use `multifile/1` in each text that contributes clauses to one procedure.
+Additional source clauses follow any installed generated C# or direct IL clauses.
+The whole procedure shares one cut scope. When a consulted file supplies a new
+definition of a static procedure, fresh calls and `clause/2` see the replacement.
+For a multifile procedure, reconsulting a file replaces its runtime contribution.
+Other files' clauses keep their relative order and the reloaded clauses follow
+them. The installed clauses stay in place until the program is rebuilt. An
+enumeration already in progress keeps its original answers.
+
 Within one source text, DotProlog collects direct exports and `metapredicate/1` declarations
 before resolving re-exports. An interface can therefore re-export a procedure from an
 interface that appears later in the same text. A cycle of selective re-exports passes along

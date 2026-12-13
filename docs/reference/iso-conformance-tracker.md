@@ -103,8 +103,9 @@ The 0.18.0 review marked 71 findings resolved. The [implementation recheck](#imp
 reopened GAP-20, GAP-55 and GAP-63 and added GAP-72 through GAP-75. All seven have
 [unreleased fixes](#verification-after-fixes). Later module checks reopened GAP-43, GAP-46,
 GAP-47, GAP-51, GAP-53, GAP-57, GAP-58, GAP-59 and GAP-61 and supplied regressions for all nine.
-All 75 tracked findings now have recorded resolutions. This count covers the register only. The historical table above and the
-checklist counts below have not been independently rerun in full.
+The module clause review added GAP-76 through GAP-78. All 78 tracked findings now have
+recorded resolutions. This count covers the register only. The historical table above and
+the checklist counts below have not been independently rerun in full.
 
 ## Gap register
 
@@ -228,6 +229,9 @@ in the current regression index and matching checklist rows.
 | GAP-73 | High | Part 1 8.8.2.1, Part 2 7.3.2.1 | A `current_predicate/1` enumeration must exhaust the initial matching set once. Adding an arity after the first answer can introduce the new arity and duplicate answers on retry | Fixed (unreleased) |
 | GAP-74 | High | Part 2 4.4, Part 3 7.13.5, 7.14.2, 8.18.1 | Preparing an unrelated empty module interface breaks calls in `user`. In StrictIso, both `phrase([a],[a])` and `phrase(token,[a],[])` with `token --> [a].` raise `existence_error(procedure,(:)/4)` instead of succeeding | Fixed (unreleased) |
 | GAP-75 | Medium | Part 3 7.13.5, 7.14.11 | Runtime grammar negation validates a partial terminal tail before the preceding goal can bind it or fail. The nested `phrase/3` belongs inside negation | Fixed (unreleased) |
+| GAP-76 | High | Part 2 6.2.6, 6.3, 7.3.1 | Calls to a discontiguous procedure kept only the last body, while `clause/2` returned every clause. After a static replacement, inspection still included the old clauses | Fixed (unreleased) |
+| GAP-77 | High | Part 1 7.4.2.2, Part 2 6.2.6, 6.3.1 | Extending an installed multifile procedure lost the generated clauses and their cuts. Reloading a contributing source file duplicated its static clauses | Fixed (unreleased) |
+| GAP-78 | Medium | Part 1 7.4.2.1–7.4.2.3, Part 2 6.2.6, 6.3 | A module could declare a built-in or control construct as a local procedure. A diagnosed clause head could still enter the visible database | Fixed (unreleased) |
 
 ### Documentation
 
@@ -265,6 +269,9 @@ separates their evidence from the historical gap descriptions above.
 | GAP-30, GAP-60, GAP-64 | Runtime configuration and implementation characteristics reference |
 | GAP-31 | `PrologFlagTests` |
 | GAP-32 to GAP-39, GAP-67, GAP-68 | `ArithmeticTests` in both modes |
+| GAP-76 | `iso_module_clauses.pl` checks clause order and visibility on consulted bytecode, generated C# and direct IL. `IsoModuleClausesKeepActiveEnumerationAcrossReplacement` checks old and new inspections |
+| GAP-77 | `IsoModuleClausesExtendInstalledMultifileProcedures` exercises both compiled backends and consultation. `IsoModuleClausesReplaceTheSameFileAndKeepOtherContributions` checks source identity |
+| GAP-78 | `IsoModuleClausesRejectPredefinedDeclarationsWithoutShadowingThem` checks diagnostics and the catalog in both modes |
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
@@ -391,8 +398,8 @@ separates their evidence from the historical gap descriptions above.
 | 7.4.1 | Undefined features of Prolog text | Done | Observed behavior recorded; the standard leaves it undefined |
 | 7.4.2 | Directives | Partial | All nine are supported, except `dynamic/1` for an extension name (GAP-11) and declarations without clauses (GAP-18). GAP-12 |
 | 7.4.2.1 | `dynamic/1` | Partial | 5/5. GAP-11 |
-| 7.4.2.2 | `multifile/1` | Partial | GAP-18 |
-| 7.4.2.3 | `discontiguous/1` | Partial | GAP-18 |
+| 7.4.2.2 | `multifile/1` | Partial | GAP-18, GAP-77, GAP-78 |
+| 7.4.2.3 | `discontiguous/1` | Partial | GAP-18, GAP-76, GAP-78 |
 | 7.4.2.4 | `op/3` directive | Done | |
 | 7.4.2.5 | `char_conversion/2` directive | Done | |
 | 7.4.2.6 | `initialization/1` | Done | Source order, after preparation |
@@ -779,10 +786,10 @@ the choice and the probes confirm it.
 | 6.2.5.2 | `import/2` | Partial | Selective imports across consultations and invalid sources or list tails (GAP-43) |
 | 6.2.5.3 | `import/1` | Partial | Earlier bodies see later imports and conflicting definitions leave imports intact (GAP-43) |
 | 6.2.5.4 | `end_body/1` and reader state across bodies | Done | Operator, conversion and flag changes persist across bodies and consultations (GAP-51) |
-| 6.2.6 | Clauses in bodies | Partial | GAP-40 |
+| 6.2.6 | Clauses in bodies | Partial | Clause order, grammar indicators, multifile contributions and rejected heads (GAP-40, GAP-76 to GAP-78) |
 | 6.2.6.1 | Examples | Partial | 4/4 once the non-ISO names are renamed. GAP-40 |
 | 6.3 | The complete database | Done | Module procedure keys are injective and separate from user atom text (GAP-42 fixed) |
-| 6.3.1, 6.3.2 | Visible database | Partial | GAP-41 |
+| 6.3.1, 6.3.2 | Visible database | Partial | Repeated imports expose a single ordered definition (GAP-41, GAP-76 to GAP-78) |
 | 6.4 | `:` sets the calling context | Partial | GAP-44, GAP-45 |
 | 6.4.1 | Built-in metapredicates | Partial | All eleven argument templates checked through `predicate_property/2` (GAP-45, GAP-48, GAP-57) |
 | 6.4.2 | Context-sensitive built-ins | Done | 17/17 |

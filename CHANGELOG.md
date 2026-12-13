@@ -150,6 +150,12 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- A discontiguous procedure now keeps its clause order across module bodies.
+  Calls and `clause/2` agree on which clauses belong to the procedure.
+- Adding clauses to a compiled multifile procedure keeps its original answers
+  and cuts. Reconsulting a file replaces its runtime contribution.
+- Module declarations cannot shadow built-ins or control constructs.
+  Rejected heads no longer appear in the module's predicate list.
 - Calls in an earlier module body now see imports added by a later body, even
   across separate consultations. A later source cannot replace an ISO import
   with a local definition or supply a direct export through an import.
