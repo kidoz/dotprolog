@@ -150,6 +150,9 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- Database updates in a module now reject attempts to change built-ins and
+  control constructs with `permission_error(modify, static_procedure, Name/Arity)`.
+  Rejected assertions leave the module's definitions unchanged.
 - Backtracking through `clause/2` and `retract/1` now returns the remaining original
   matches after `abolish/1`. A running `clause/2` call also excludes static multifile
   clauses loaded between answers.

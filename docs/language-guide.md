@@ -157,6 +157,10 @@ For example, after importing `p/1` through `left`, the client can append a fact 
 Qualifying the head with `left` still names a reexporter. The same rules apply to
 ISO imports in the default `user` module.
 
+Module qualification preserves the protection of built-ins and control constructs.
+For example, `assertz(values:write(x))` raises
+`permission_error(modify, static_procedure, write/1)` and leaves `values` unchanged.
+
 Modern mode retains `module/2`, `use_module/1,2`, and `meta_predicate/1` as
 compatibility extensions. StrictIso requires the standard Part 2 forms.
 

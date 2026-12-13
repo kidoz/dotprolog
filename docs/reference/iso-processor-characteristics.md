@@ -399,6 +399,13 @@ check to `retractall/1` and to Modern `assert/1`. The default `user` module reta
 rules for each ISO import even without an explicit interface. A Modern `use_module`
 alias alone keeps its compatibility behavior.
 
+Updates to predefined procedures and control constructs raise
+`permission_error(modify, static_procedure, Name/Arity)` even when the update or
+its target is module-qualified. The error identifies the source name and arity.
+The selected mode determines which predicates are predefined. For example,
+StrictIso allows a module to define `length/2` dynamically. Modern provides
+`length/2` as a static library procedure.
+
 `M:current_predicate(PI)` enumerates each visible user procedure once, including imports.
 DotProlog also accepts `current_predicate(M:PI)`. Each qualifier must name an existing
 module. The innermost qualifier selects the module to inspect. Backtracking preserves

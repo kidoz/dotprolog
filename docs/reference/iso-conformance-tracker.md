@@ -101,8 +101,8 @@ fixed after that review, and the per-gap status column below is the current reco
 
 The 0.18.0 review marked 71 findings resolved. The [implementation recheck](#implementation-recheck)
 reopened GAP-20, GAP-55 and GAP-63 and added GAP-72 through GAP-75. All seven have
-[unreleased fixes](#verification-after-fixes). The subsequent module comparisons reopened GAP-47
-and GAP-61 and supplied new regressions for both. All 75 tracked findings now have recorded
+[unreleased fixes](#verification-after-fixes). Later module checks reopened GAP-47,
+GAP-53 and GAP-61 and supplied new regressions for all three. All 75 tracked findings now have recorded
 resolutions. This count covers the register only. The historical table above and the
 checklist counts below have not been independently rerun in full.
 
@@ -200,7 +200,7 @@ in the current regression index and matching checklist rows.
 | GAP-50 | Medium | 6.1.1.3, 7.4.1.1 | `asserta(m:(dm:h :- B))` stores a `(:-)/2` fact in `m`, instead of adding the clause `h :- B` to `dm` | Fixed in 0.18.0 |
 | GAP-51 | Low | Part 1 7.4.2.4, 5.2.1, 6.2.5.4 | An `op/3` directive in a module body affects how the body is read, which conforms, but not the module's operator table at run time: `a:current_op(P, T, ~~>)` fails, and `writeq/1` ignores the operator. Part 1 7.4.2.4 makes the run-time effect implementation defined, and the characteristics page says directive operators affect later run-time reading. Interface and user-text `op/3` follow that choice; module bodies do not | Fixed in 0.18.0 |
 | GAP-52 | Low | 7.3.1.3 a, c, 7.4.1.3 a, 7.4.3.3 a | In a module context, a variable head raises `type_error(callable, _)` instead of `instantiation_error`. Examples: `clause(_, true)`, `asserta((_ :- true))` | Fixed in 0.18.0 |
-| GAP-53 | Medium | 7.3.1.3 f, 7.4.1.3 f, 7.4.3.3 f, 7.4.4.3 j | In a module context, built-ins and control constructs are treated as undefined user procedures. `clause(atom_length(_, _), B)` fails instead of raising `permission_error(access, private_procedure, atom_length/2)`, and `asserta(atom_length(a, 1))`, `retract/1`, and `abolish(atom_length/2)` succeed instead of raising `permission_error(modify, static_procedure, atom_length/2)`. The asserted clause creates a module-local `atom_length/2` that shadows the built-in in that module | Fixed in 0.18.0 |
+| GAP-53 | Medium | 7.3.1.3 f, 7.4.1.3 f, 7.4.2.3 f, 7.4.3.3 f, 7.4.4.3 j | In a module context, built-ins and control constructs are treated as undefined user procedures. `clause(atom_length(_, _), B)` fails instead of raising `permission_error(access, private_procedure, atom_length/2)`, and `asserta(atom_length(a, 1))`, `retract/1`, and `abolish(atom_length/2)` succeed instead of raising `permission_error(modify, static_procedure, atom_length/2)`. The asserted clause creates a module-local `atom_length/2` that shadows the built-in in that module | Reopened and fixed (unreleased) |
 | GAP-54 | Low | 7.4.1.3 f–7.4.4.3 j | Culprits in permission errors are internal names: `permission_error(modify, static_procedure, 'mammals:legs'/1)` instead of `legs/1` | Fixed in 0.18.0 |
 | GAP-55 | Low | Part 2 6.8 and 7.2.2, Part 1 7.5.2–3 | With an unrelated module interface, a dynamic procedure in `user` reports `private`. The built-in `var/1` and the control construct `true/0` report `public`. These properties are reversed | Fixed (unreleased) |
 | GAP-56 | Low | 6.8 | `exported` is reported for a procedure that the module only imports | Fixed in 0.18.0 |
@@ -269,7 +269,8 @@ separates their evidence from the historical gap descriptions above.
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
 | GAP-47, GAP-61 | `AssertedRuleBodyContextFollowsTheClauseQualifier` runs the same fixture in both modes on consulted bytecode, generated C# and direct IL. Trealla independently checks the retracted body in GAP-47 |
-| GAP-43 to GAP-46, GAP-48 to GAP-51, GAP-53, GAP-56, GAP-57 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
+| GAP-53 | `iso_module_visibility.pl` and `iso_module_updates.pl` cover built-ins and controls through consulted code, generated C# and direct IL. `IsoDatabaseUpdatesRespectPredefinedNamesInTheSelectedMode` checks mode differences and the module catalog after rejected assertions |
+| GAP-43 to GAP-46, GAP-48 to GAP-51, GAP-56, GAP-57 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
 | GAP-62 | `SourceDirectiveTests` and `ModuleTests` negative non-terminal arity cases |
 | GAP-63, GAP-74, GAP-75 | `GrammarTests` and `IsoRecheckTests` cover both phrase forms, module-local calls, terminal lists and delayed negation |
 | GAP-71 | `GrammarTests`: static and runtime colon expansion in StrictIso, with consistent Modern qualified non-terminals |
@@ -804,7 +805,7 @@ the choice and the probes confirm it.
 | 7.3.1 | `clause/2` | Done | Tests cover abolition during backtracking, multifile additions, visibility, permissions and variable-head errors (GAP-48, GAP-49, GAP-52, and GAP-53 fixed) |
 | 7.3.2 | `current_predicate/1` | Done | `iso_module_visibility.pl` and host queries cover shared imports, qualifiers and stable enumeration (GAP-20, GAP-73) |
 | 7.4.1 | `asserta/1` | Done | Calling context, imported/static permissions, variable heads, and source culprits are covered (GAP-47, GAP-49, and GAP-52 to GAP-54 fixed) |
-| 7.4.2 | `assertz/1` | Done | Imported/static permissions and source culprits are covered (GAP-49 and GAP-54 fixed) |
+| 7.4.2 | `assertz/1` | Done | Imported/static permissions and source culprits are covered (GAP-49, GAP-53 and GAP-54 fixed) |
 | 7.4.3 | `retract/1` | Done | Calling context, permissions, variable heads, and source culprits are covered (GAP-49 and GAP-52 to GAP-54 fixed) |
 | 7.4.4 | `abolish/1` | Done | Imported/static permissions and source culprits are covered (GAP-49, GAP-53, and GAP-54 fixed) |
 
