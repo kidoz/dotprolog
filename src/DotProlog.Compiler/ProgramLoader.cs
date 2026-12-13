@@ -650,9 +650,9 @@ public sealed class ProgramLoader
                 continue;
             }
 
-            foreach (var export in moduleInterface.DirectExports)
+            foreach (var (export, location) in moduleInterface.DirectExports)
             {
-                var indicator = new ModulePredicateIndicator(export.Indicator.Name, export.Indicator.Arity);
+                var indicator = new ModulePredicateIndicator(export.Name, export.Arity);
                 if (definition.TryPredicate(indicator, out var predicate) && predicate!.Defined)
                 {
                     continue;
@@ -662,9 +662,9 @@ public sealed class ProgramLoader
                 ReportInvalidIsoModuleText(
                     diagnostics,
                     imported
-                        ? $"An imported procedure cannot be exported as {export.Indicator}; use reexport instead."
-                        : $"No body of {moduleInterface.Module} defines the exported procedure {export.Indicator}.",
-                    export.Location,
+                        ? $"An imported procedure cannot be exported as {export}; use reexport instead."
+                        : $"No body of {moduleInterface.Module} defines the exported procedure {export}.",
+                    location,
                     fileName
                 );
             }
@@ -692,7 +692,7 @@ public sealed class ProgramLoader
             switch (goal)
             {
                 case CompoundTerm { Name: "export", Arity: 1 } export:
-                    DeclareIsoExports(moduleInterface.Module, export.Arguments[0], diagnostics, fileName, moduleInterface);
+                    DeclareIsoExports(moduleInterface, export.Arguments[0], diagnostics, fileName);
                     break;
 
                 case CompoundTerm { Name: "reexport", Arity: 2 } reexport:
@@ -734,7 +734,7 @@ public sealed class ProgramLoader
                     break;
 
                 case CompoundTerm { Name: "metapredicate", Arity: 1 } meta:
-                    DeclareIsoMeta(moduleInterface.Module, meta.Arguments[0], diagnostics, fileName);
+                    DeclareIsoMeta(moduleInterface, meta.Arguments[0], diagnostics, fileName);
                     break;
 
                 case CompoundTerm readerDirective
@@ -923,13 +923,7 @@ public sealed class ProgramLoader
         return executable;
     }
 
-    private void DeclareIsoExports(
-        string module,
-        SyntaxTerm declarations,
-        List<Diagnostic> diagnostics,
-        string? fileName,
-        IsoInterface? owner = null
-    )
+    private void DeclareIsoExports(IsoInterface owner, SyntaxTerm declarations, List<Diagnostic> diagnostics, string? fileName)
     {
         List<PredicateIndicator> exports = [];
         foreach (var item in Indicators(declarations))
@@ -948,7 +942,7 @@ public sealed class ProgramLoader
                 }
 
                 exports.Add(indicator);
-                owner?.DirectExports.Add((indicator, item));
+                owner.DirectExports.TryAdd(indicator, item);
             }
             else
             {
@@ -956,7 +950,7 @@ public sealed class ProgramLoader
             }
         }
 
-        _modules.Declare(module, exports);
+        _modules.Declare(owner.Module, exports);
     }
 
     private void ImportIso(
@@ -1018,7 +1012,7 @@ public sealed class ProgramLoader
         }
     }
 
-    private void DeclareIsoMeta(string module, SyntaxTerm declarations, List<Diagnostic> diagnostics, string? fileName)
+    private void DeclareIsoMeta(IsoInterface owner, SyntaxTerm declarations, List<Diagnostic> diagnostics, string? fileName)
     {
         foreach (var item in Indicators(declarations))
         {
@@ -1066,8 +1060,9 @@ public sealed class ProgramLoader
                     continue;
                 }
 
-                _modules.DeclareMeta(module, specification.Name, specification.Arity, meta, new string(template));
-                _modules.Declare(module, [indicator]);
+                _modules.DeclareMeta(owner.Module, specification.Name, specification.Arity, meta, new string(template));
+                _modules.Declare(owner.Module, [indicator]);
+                owner.DirectExports.TryAdd(indicator, item);
             }
         }
     }
@@ -1950,7 +1945,7 @@ public sealed class ProgramLoader
 
         internal List<SyntaxTerm> Directives { get; } = [];
 
-        internal List<(PredicateIndicator Indicator, SyntaxTerm Location)> DirectExports { get; } = [];
+        internal Dictionary<PredicateIndicator, SyntaxTerm> DirectExports { get; } = [];
     }
 
     private sealed class IsoBody(string module, SourceSpan span)

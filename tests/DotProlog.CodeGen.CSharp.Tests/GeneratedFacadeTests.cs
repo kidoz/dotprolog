@@ -212,6 +212,24 @@ public sealed class GeneratedFacadeTests
     [Theory]
     [InlineData(Runtime.PrologLanguageMode.Modern)]
     [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void IsoModuleMetaArgumentsKeepTheirCallingContext(Runtime.PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_meta.pl"));
+        var source = EntryPointGenerator.GenerateTestHost("Generated.Meta", [("meta.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.Meta.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        Assert.True(engine.Query("meta_client:verify").Prove());
+        engine.ConsultOrThrow(":- body(user). :- import(meta_bridge). :- end_body(user).\n", "import.pl");
+        engine.ConsultOrThrow("later(G, R) :- meta_seen(G, R). fixed(R) :- meta_seen(task, R).\n", "later.pl");
+        Assert.True(engine.Query("later(task, A), A == user:task, fixed(B), B == user:task").Prove());
+        Assert.True(engine.Query("later(meta_owner:task, A), A == meta_owner:task").Prove());
+    }
+
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
     public void IsoModuleExecutionUsesVisibleProceduresAndModuleFlags(Runtime.PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_execution.pl"));

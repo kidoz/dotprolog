@@ -287,6 +287,69 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleMetaArgumentsKeepTheirCallingContext(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_meta.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "meta.pl");
+        Assert.True(engine.Query("meta_client:verify").Prove());
+        engine.ConsultOrThrow(":- body(user). :- import(meta_bridge). :- end_body(user).\n", "import.pl");
+        engine.ConsultOrThrow("later(G, R) :- meta_seen(G, R). fixed(R) :- meta_seen(task, R).\n", "later.pl");
+        Assert.True(engine.Query("later(task, A), A == user:task, fixed(B), B == user:task").Prove());
+        Assert.True(engine.Query("later(meta_owner:task, A), A == meta_owner:task").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleMetaPredicatesInUserQualifyDirectAndRuntimeQueries(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(user).
+            :- metapredicate(inspect(:,*)).
+            :- end_module(user).
+            :- body(user).
+            inspect(G, G).
+            :- end_body(user).
+            """ + "\n",
+            "inspect.pl"
+        );
+        Assert.True(engine.Query("inspect(task, A), A == user:task").Prove());
+        Assert.True(engine.Query("G = inspect(task, B), call(G), B == user:task").Prove());
+        Assert.True(engine.Query("inspect(other:task, C), C == other:task").Prove());
+        Assert.True(engine.Query("inspect(V, D), var(V), D == user:V").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleMetaDeclarationsRequireLocalDefinitions(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        var loaded = engine.ConsultText(
+            """
+            :- module(provider). :- export(run/1). :- end_module(provider).
+            :- module(client). :- metapredicate([run(:), missing(:)]). :- end_module(client).
+            :- body(provider). run(G) :- call(G). :- end_body(provider).
+            :- body(client). :- import(provider). :- end_body(client).
+            """ + "\n",
+            "missing.pl"
+        );
+        Assert.Contains(
+            loaded.Diagnostics,
+            d => d.Id == CompilerDiagnosticIds.InvalidIsoModuleText && d.Message.Contains("run/1", StringComparison.Ordinal)
+        );
+        Assert.Contains(
+            loaded.Diagnostics,
+            d => d.Id == CompilerDiagnosticIds.InvalidIsoModuleText && d.Message.Contains("missing/1", StringComparison.Ordinal)
+        );
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleExecutionUsesVisibleProceduresAndModuleFlags(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_execution.pl"));

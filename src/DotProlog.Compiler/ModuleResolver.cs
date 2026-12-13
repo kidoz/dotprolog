@@ -141,6 +141,8 @@ internal sealed class ModuleResolver
                 var owner = _modules.Catalog.FollowImports(_module, indicator, out var predicate);
                 if (
                     predicate is not { Defined: true, Dynamic: false }
+                    // A later plain source can still call an ISO metapredicate imported in user.
+                    || (!_isoContext && predicate.MetapredicateTemplate is not null)
                     || (
                         _program is not null
                         && !_program.IsDefined(_program.Symbols.InternFunctor(ModuleTable.QualifiedName(owner, name), arity))
@@ -202,6 +204,20 @@ internal sealed class ModuleResolver
 
                 meta = predefined;
                 grouped = ModuleTable.IsGroupedCollector(indicator);
+            }
+        }
+
+        // ISO 13211-2 6.4.3 tests qualification at activation. A forwarded
+        // variable can already contain M:G. Let :/2 inspect the live arguments
+        // before adding the caller's module to any unqualified ones.
+        if (_isoContext && meta is not null)
+        {
+            for (var i = 0; i < meta.Length; i++)
+            {
+                if (meta[i] >= 0 && compound.Arguments[i] is VariableTerm)
+                {
+                    return new CompoundTerm(":", [new AtomTerm(_module, compound.Span), compound], compound.Span);
+                }
             }
         }
 

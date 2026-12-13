@@ -159,10 +159,12 @@ public sealed class ModuleDefinition
         }
     }
 
+    internal bool RequiresContextLookup(ModulePredicateIndicator indicator) =>
+        IsImplicitImport(indicator)
+        || (InterfacePrepared && _predicates.TryGetValue(indicator, out var local) && local.MetapredicateTemplate is not null);
+
     // The default user module can mix ISO imports and Modern use_module aliases
     // without an explicit interface. Remember which bindings came from import/1,2.
-    internal bool HasIsoImports => InterfacePrepared ? _imports.Count != 0 : _isoImports is not null;
-
     internal bool IsIsoImport(ModulePredicateIndicator indicator) =>
         InterfacePrepared ? _imports.ContainsKey(indicator) : _isoImports?.Contains(indicator) == true;
 

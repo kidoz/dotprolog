@@ -78,6 +78,7 @@ internal static class CompiledConformanceSourceGenerator
         var executionSource = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_execution.pl")
         );
+        var metaSource = File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_meta.pl"));
         var reviewSource = File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "strict_iso_review.pl"));
         var reviewCompiled = CompiledProgramEmitter.Generate(
             [("strict-iso-review.pl", reviewSource)],
@@ -258,6 +259,12 @@ internal static class CompiledConformanceSourceGenerator
                         || !engine.Query("exec_client:verify").Prove())
                     {
                         return 19;
+                    }
+
+                    if (!engine.ConsultText({{Literal(metaSource)}}, "iso_module_meta.pl").Success
+                        || !engine.Query("meta_client:verify").Prove())
+                    {
+                        return 20;
                     }
 
                     global::DotProlog.Compiler.LoadResult undefinedName =

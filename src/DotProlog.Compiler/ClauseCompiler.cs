@@ -339,9 +339,9 @@ internal sealed class ClauseCompiler
             return;
         }
 
-        // A host query or a dynamically compiled control may still contain
-        // a bare import. MetaCall resolves it in user and qualifies meta-arguments.
-        if (_program.Modules.User.IsImplicitImport(new(name, arity)))
+        // A host query or a dynamically compiled control can contain a bare
+        // import or a metapredicate declared by the user module itself.
+        if (_program.Modules.User.RequiresContextLookup(new(name, arity)))
         {
             EmitMetaCall(goal, isLast);
             return;

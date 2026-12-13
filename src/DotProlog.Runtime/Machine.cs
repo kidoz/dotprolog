@@ -2022,13 +2022,9 @@ public sealed class Machine : IDisposable
         }
 
         var procedureName = _symbols.AtomName(_symbols.GetFunctor(functorId).NameAtom);
-        // A runtime-built goal in user can reach an ISO import without a source
-        // resolver. Route it through :/2 so meta-arguments also get user context.
-        if (
-            !implementationResolved
-            && _program.Modules.User.HasIsoImports
-            && _program.Modules.User.IsImplicitImport(new(procedureName, arity))
-        )
+        // Use the ordinary qualification path for a bare import or local
+        // metapredicate in user. A resolved call has already applied its template.
+        if (!implementationResolved && _program.Modules.User.RequiresContextLookup(new(procedureName, arity)))
         {
             _x[0] = Cell.Atom(_symbols.InternAtom("user"));
             _x[1] = goal;

@@ -267,7 +267,8 @@ internal static class ModuleBuiltins
             && !machine.Program.IsUserPredicate(functorId)
             && !machine.Program.IsStrictIsoExtension(builtinFunctor)
             && (
-                machine.Program.Builtins.TryGetId(builtinFunctor, out _)
+                (name, arity) is ("\\+", 1)
+                || machine.Program.Builtins.TryGetId(builtinFunctor, out _)
                 || (machine.Program.IsDefined(builtinFunctor) && !machine.Program.IsUserPredicate(builtinFunctor))
             );
         var defined = machine.Program.IsDefined(functorId) || machine.Program.IsDynamic(functorId) || builtin || control;
@@ -291,6 +292,10 @@ internal static class ModuleBuiltins
             if (procedure.Builtin)
             {
                 properties.Add(Atom(machine, "built_in"));
+                if (BuiltinMetaTemplate(procedure.Indicator) is { } template)
+                {
+                    properties.Add(MetaProperty(machine, procedure.Indicator.Name, template));
+                }
             }
 
             return properties;
@@ -316,14 +321,9 @@ internal static class ModuleBuiltins
             properties.Add(Atom(machine, "exported"));
         }
 
-        if (procedure.Metadata?.MetapredicateTemplate is string template)
+        if (procedure.Metadata?.MetapredicateTemplate is string declared)
         {
-            Cell[] modes = [.. template.Select(mode => Atom(machine, mode.ToString()))];
-            var modeIndicator = machine.CreateStructure(
-                machine.Symbols.InternFunctor(procedure.Indicator.Name, modes.Length),
-                modes
-            );
-            properties.Add(machine.CreateStructure(machine.Symbols.InternFunctor("metapredicate", 1), [modeIndicator]));
+            properties.Add(MetaProperty(machine, procedure.Indicator.Name, declared));
         }
 
         if (procedure.Importer is { } importer)
@@ -339,6 +339,23 @@ internal static class ModuleBuiltins
             machine.CreateStructure(machine.Symbols.InternFunctor("defined_in", 1), [Atom(machine, procedure.DefiningModule)])
         );
         return properties;
+    }
+
+    // ISO 13211-2 6.4.1 includes database arguments and excludes control constructs.
+    private static string? BuiltinMetaTemplate(ModulePredicateIndicator indicator) =>
+        indicator switch
+        {
+            ("clause" or "predicate_property", 2) => ":*",
+            ("asserta" or "assertz" or "retract" or "abolish" or "once" or "\\+", 1) => ":",
+            ("findall" or "bagof" or "setof", 3) => "*:*",
+            _ => null,
+        };
+
+    private static Cell MetaProperty(Machine machine, string name, string template)
+    {
+        Cell[] modes = [.. template.Select(mode => Atom(machine, mode.ToString()))];
+        var indicator = machine.CreateStructure(machine.Symbols.InternFunctor(name, modes.Length), modes);
+        return machine.CreateStructure(machine.Symbols.InternFunctor("metapredicate", 1), [indicator]);
     }
 
     private static void ValidateProperty(Machine machine, Cell property)
