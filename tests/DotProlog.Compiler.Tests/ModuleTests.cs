@@ -1907,6 +1907,86 @@ public sealed class ModuleTests : IDisposable
         Assert.Contains(loaded.Diagnostics, diagnostic => diagnostic.Id == CompilerDiagnosticIds.InvalidIsoModuleText);
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleReflectionKeepsTheInterfacesPresentAtEntry(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(":- module(ready). :- end_module(ready).\n", "ready.pl");
+        var query = engine.Query("current_module(M)");
+        using (var answers = query.Solutions().GetEnumerator())
+        {
+            Assert.True(answers.MoveNext());
+            Assert.Equal("user", answers.Current["M"].ToString());
+            engine.ConsultOrThrow(":- module(later). :- end_module(later).\n", "later.pl");
+            Assert.True(answers.MoveNext());
+            Assert.Equal("ready", answers.Current["M"].ToString());
+            Assert.False(answers.MoveNext());
+        }
+
+        Assert.Equal(["user", "ready", "later"], query.Solutions().Select(answer => answer["M"].ToString()));
+        Assert.Single(engine.Query("current_module(ready)").Solutions());
+        Assert.False(engine.Query("current_module(absent)").Prove());
+        Assert.True(engine.Query("catch((current_module(a:b), fail), error(type_error(atom, a:b), _), true)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleReflectionExcludesLaterImportPathsUntilTheNextCall(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(origin). :- export(p/1). :- end_module(origin).
+            :- module(bridge). :- reexport(origin). :- end_module(bridge).
+            :- module(client). :- end_module(client).
+            :- body(origin). p(value). :- end_body(origin).
+            :- body(client). :- import(origin). :- end_body(client).
+
+            """,
+            "initial.pl"
+        );
+        var query = engine.Query("predicate_property(client:p(X), P), var(X)");
+        using (var answers = query.Solutions().GetEnumerator())
+        {
+            Assert.True(answers.MoveNext());
+            Assert.Equal("static", answers.Current["P"].ToString());
+            engine.ConsultOrThrow(":- body(client). :- import(bridge). :- end_body(client).\n", "more.pl");
+            List<string> remaining = [];
+            while (answers.MoveNext())
+            {
+                remaining.Add(answers.Current["P"].ToString());
+            }
+
+            Assert.Equal(["public", "imported_from(origin)", "defined_in(origin)"], remaining);
+        }
+
+        Assert.True(engine.Query("findall(M, predicate_property(client:p(_), imported_from(M)), [origin,bridge])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleReflectionKeepsPlainPropertiesAcrossAbolition(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        Assert.True(engine.Query("assertz(temporary(value))").Prove());
+        Assert.True(
+            engine
+                .Query(
+                    """
+                    findall(P, (predicate_property(temporary(X), P), var(X),
+                                (P == dynamic -> abolish(temporary/1) ; true)),
+                            [dynamic, public, defined_in(user)]),
+                    \+ predicate_property(temporary(_), _)
+                    """
+                )
+                .Prove()
+        );
+    }
+
     [Fact]
     public void IsoModuleReflectionUsesTheCallingModulesVisibleDatabase()
     {

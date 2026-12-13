@@ -19,6 +19,9 @@ hidden(X) :- item(X).
 :- body(visibility_client).
 :- import([visibility_source, visibility_bridge]).
 verify :-
+    findall(M, (current_module(M), M == visibility_bridge), [visibility_bridge]),
+    current_module(visibility_source),
+    \+ current_module(visibility_absent),
     findall(PI, current_predicate(PI), Visible),
     sort(Visible, [item/1,verify/0]), Visible = [_,_],
     findall(N, current_predicate(visibility_client:visibility_source:hidden/N), [1]),
@@ -36,6 +39,17 @@ verify :-
                 (R == first -> abolish(visibility_source:item/1) ; true)), [first,last]),
     assertz(visibility_source:item(new)),
     findall(I, visibility_bridge:current_predicate(I), [item/1]),
+    % A fresh call sees the abolition while the outer enumeration keeps both suppliers.
+    findall(From, (predicate_property(item(X), imported_from(From)), var(X),
+                   (From == visibility_source ->
+                       abolish(visibility_source:item/1), \+ predicate_property(item(_), _)
+                   ; true)), [visibility_source, visibility_bridge]),
+    assertz(visibility_source:item(restored)),
+    Goal = visibility_client:predicate_property(item(_), Property),
+    findall(Property, (call(Goal), (Property == dynamic -> abolish(visibility_source:item/1) ; true)),
+            [dynamic, public, imported_from(visibility_source), imported_from(visibility_bridge), defined_in(visibility_source)]),
+    \+ predicate_property(item(_), _),
+    assertz(visibility_source:item(current)),
     findall(P, (current_predicate(P),
                 (current_predicate(item/1) ->
                     abolish(visibility_source:item/1), assertz(later)

@@ -5,18 +5,23 @@ internal static class ModuleBuiltins
 {
     internal static void Register(BuiltinRegistry registry)
     {
-        registry.RegisterNondeterministic("current_module", 1, static machine => CurrentModule(machine, 0), CurrentModule);
+        registry.RegisterNondeterministic(
+            "current_module",
+            1,
+            CurrentModule,
+            static (machine, state) => ReflectionSnapshot.Retry(machine, machine.Argument(0), state)
+        );
         registry.RegisterNondeterministic(
             "predicate_property",
             2,
-            static machine => PredicateProperty(machine, "user", prototypeArgument: 0, propertyArgument: 1, state: 0),
-            static (machine, state) => PredicateProperty(machine, "user", 0, 1, state)
+            static machine => PredicateProperty(machine, "user", prototypeArgument: 0, propertyArgument: 1),
+            static (machine, state) => ReflectionSnapshot.Retry(machine, machine.Argument(1), state)
         );
         registry.RegisterNondeterministic(
             "$predicate_property",
             3,
-            static machine => PredicateProperty(machine, Context(machine, 0), 1, 2, 0),
-            static (machine, state) => PredicateProperty(machine, Context(machine, 0), 1, 2, state)
+            static machine => PredicateProperty(machine, Context(machine, 0), 1, 2),
+            static (machine, state) => ReflectionSnapshot.Retry(machine, machine.Argument(2), state)
         );
         registry.RegisterNondeterministic(
             "$current_predicate",
@@ -42,37 +47,32 @@ internal static class ModuleBuiltins
         return machine.Symbols.AtomName(module.Index);
     }
 
-    private static bool CurrentModule(Machine machine, long state)
+    private static bool CurrentModule(Machine machine)
     {
         var requested = machine.Argument(0);
-        if (requested.Tag is not (CellTag.Reference or CellTag.Atom))
+        var modules = machine.Program.Modules;
+        if (requested.Tag == CellTag.Atom)
+        {
+            return modules.TryGet(machine.Symbols.AtomName(requested.Index), out var module) && IsActive(module!);
+        }
+
+        if (requested.Tag != CellTag.Reference)
         {
             throw PrologErrors.Type(machine, "atom", requested);
         }
 
-        ModuleDefinition[] modules = [.. machine.Program.Modules.Definitions];
-        for (var index = (int)state; index < modules.Length; index++)
+        var snapshot = new ReflectionSnapshot(machine, requested);
+        foreach (var definition in modules.Definitions)
         {
-            if (modules[index].Name != "user" && !modules[index].InterfacePrepared)
+            if (IsActive(definition))
             {
-                continue;
+                snapshot.Add(Atom(machine, definition.Name));
             }
-
-            var candidate = Cell.Atom(machine.Symbols.InternAtom(modules[index].Name));
-            if (!machine.CanUnify(requested, candidate))
-            {
-                continue;
-            }
-
-            if (index + 1 < modules.Length)
-            {
-                machine.PushRetry(index + 1);
-            }
-
-            return machine.Unify(requested, candidate);
         }
 
-        return false;
+        return snapshot.First();
+
+        static bool IsActive(ModuleDefinition module) => module.Name == "user" || module.InterfacePrepared;
     }
 
     internal static bool CurrentPredicate(Machine machine, string context, int argument, long state)
@@ -81,7 +81,7 @@ internal static class ModuleBuiltins
         var pattern = DatabaseBuiltins.Unqualify(machine, requested, ref context);
         if (state != 0)
         {
-            return PredicateIndicatorSnapshot.Retry(machine, pattern, state);
+            return ReflectionSnapshot.Retry(machine, pattern, state);
         }
 
         var snapshot = new PredicateIndicatorSnapshot(machine, pattern);
@@ -163,37 +163,16 @@ internal static class ModuleBuiltins
         return machine.Program.IsUserPredicate(functor);
     }
 
-    private static bool PredicateProperty(
-        Machine machine,
-        string context,
-        int prototypeArgument,
-        int propertyArgument,
-        long state
-    )
+    private static bool PredicateProperty(Machine machine, string context, int prototypeArgument, int propertyArgument)
     {
         var prototype = machine.Argument(prototypeArgument);
         var requestedProperty = machine.Argument(propertyArgument);
         ValidateProperty(machine, requestedProperty);
 
         var procedure = ResolveProcedure(machine, context, prototype);
-        var properties = Properties(machine, procedure);
-
-        for (var index = (int)state; index < properties.Count; index++)
-        {
-            if (!machine.CanUnify(requestedProperty, properties[index]))
-            {
-                continue;
-            }
-
-            if (index + 1 < properties.Count)
-            {
-                machine.PushRetry(index + 1);
-            }
-
-            return machine.Unify(requestedProperty, properties[index]);
-        }
-
-        return false;
+        var properties = new ReflectionSnapshot(machine, requestedProperty);
+        AddProperties(machine, procedure, properties);
+        return properties.First();
     }
 
     private static ResolvedProcedure ResolveProcedure(Machine machine, string context, Cell prototype)
@@ -263,14 +242,13 @@ internal static class ModuleBuiltins
         return new ResolvedProcedure(indicator, defining, importer, metadata, functorId, builtin, control, defined, exported);
     }
 
-    private static List<Cell> Properties(Machine machine, ResolvedProcedure procedure)
+    private static void AddProperties(Machine machine, ResolvedProcedure procedure, ReflectionSnapshot properties)
     {
         if (!procedure.Defined)
         {
-            return [];
+            return;
         }
 
-        List<Cell> properties = [];
         var dynamic = machine.Program.IsDynamic(procedure.FunctorId);
         properties.Add(Atom(machine, dynamic ? "dynamic" : "static"));
         if (procedure.Builtin || procedure.Control)
@@ -285,7 +263,7 @@ internal static class ModuleBuiltins
                 }
             }
 
-            return properties;
+            return;
         }
 
         // Clause inspection is independent of export. ISO module bodies retain their static clauses.
@@ -325,7 +303,6 @@ internal static class ModuleBuiltins
         properties.Add(
             machine.CreateStructure(machine.Symbols.InternFunctor("defined_in", 1), [Atom(machine, procedure.DefiningModule)])
         );
-        return properties;
     }
 
     // ISO 13211-2 6.4.1 includes database arguments and excludes control constructs.
