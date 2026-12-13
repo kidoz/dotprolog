@@ -17,6 +17,13 @@ entry(second).
 :- body(update_client).
 :- import(update_bridge).
 check_client :-
+    catch((asserta(atom_length(a, 2)), fail), error(permission_error(modify, static_procedure, atom_length/2), _), true),
+    catch((assertz((call(_) :- true)), fail), error(permission_error(modify, static_procedure, call/1), _), true),
+    catch((retract(true), fail), error(permission_error(modify, static_procedure, true/0), _), true),
+    catch((retractall((_, _)), fail), error(permission_error(modify, static_procedure, (',')/2), _), true),
+    catch((abolish((;)/2), fail), error(permission_error(modify, static_procedure, (;)/2), _), true),
+    atom_length(a, 1),
+    \+ current_predicate(atom_length/2),
     catch((retractall(entry(_)), fail), error(permission_error(modify, implicit, entry/1), _), true),
     G = retractall(entry(_)),
     catch((call(G), fail), error(permission_error(modify, implicit, entry/1), _), true),
@@ -26,6 +33,12 @@ check_client :-
 
 :- import([update_bridge, update_source]).
 verify_updates :-
+    catch((asserta((update_source:write(_) :- true)), fail), error(permission_error(modify, static_procedure, write/1), _), true),
+    catch((assertz(update_source:(! :- true)), fail), error(permission_error(modify, static_procedure, !/0), _), true),
+    catch((retract(update_source:fail), fail), error(permission_error(modify, static_procedure, fail/0), _), true),
+    Goal = abolish(update_client:update_source:catch/3),
+    catch((call(Goal), fail), error(permission_error(modify, static_procedure, catch/3), _), true),
+    \+ current_predicate(update_source:write/1),
     catch((asserta(entry(first)), fail), error(permission_error(modify, implicit, entry/1), _), true),
     catch((assertz(entry(last)), fail), error(permission_error(modify, implicit, entry/1), _), true),
     catch((retract(entry(original)), fail), error(permission_error(modify, implicit, entry/1), _), true),

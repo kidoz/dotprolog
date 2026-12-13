@@ -202,6 +202,47 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoDatabaseUpdatesRespectPredefinedNamesInTheSelectedMode(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(store). :- end_module(store).
+            :- body(store). :- end_body(store).
+            local_only(original).
+            """ + "\n",
+            "store.pl"
+        );
+        var modules = new ModuleTable(engine.Program.Modules);
+        void Reject(string operation, string name, int arity)
+        {
+            var goal = $"catch(({operation}, fail), error(permission_error(modify, static_procedure, {name}/{arity}), _), true)";
+            Assert.True(engine.Query(goal).Prove(), operation);
+            Assert.False(modules.Defines("store", new PredicateIndicator(name, arity)), operation);
+        }
+
+        Reject("assertz(store:atom_length(a, 2))", "atom_length", 2);
+        Reject("store:asserta(var(_))", "var", 1);
+        Reject("retractall(store:call(_, _))", "call", 2);
+        Reject("G = retract(store:throw(_)), call(G)", "throw", 1);
+        Reject("abolish(store:once/1)", "once", 1);
+
+        if (mode == PrologLanguageMode.Modern)
+        {
+            Reject("assert(store:integer(_))", "integer", 1);
+            Reject("assertz(store:length(a, b))", "length", 2);
+        }
+        else
+        {
+            Assert.True(engine.Query("assertz(store:length(a, b)), store:length(a, b), abolish(store:length/2)").Prove());
+        }
+
+        Assert.True(engine.Query("assertz(store:local_only(copy)), store:local_only(copy), local_only(original)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleVisibilityIsStableAcrossDatabaseChanges(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_visibility.pl"));

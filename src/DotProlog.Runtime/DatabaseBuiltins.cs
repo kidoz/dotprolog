@@ -77,6 +77,11 @@ internal static class DatabaseBuiltins
         clause = QualifyClause(machine, context, clause, out var bodyContext);
         ValidateAssertionBody(machine, clause);
 
+        // Compiling a qualified head records its definition in the module catalog.
+        // Reject protected names before a failed assertion can leave one behind.
+        var target = FunctorOf(machine, clause);
+        RequireModifiable(machine, target);
+
         var normalized = NormalizeClause(machine, clause, bodyContext);
         // Keep the callable and inspectable forms in the same context. Facts and
         // grammar rules still need their original shape for the runtime compiler.
@@ -98,7 +103,12 @@ internal static class DatabaseBuiltins
                 machine.Program.ReuseDynamicCode && compiler is IReclaimableClauseCompiler ownedCompiler
                     ? ownedCompiler.CompileDynamicClause(machine, clause, out functorId, out storage)
                     : compiler.CompileClause(machine, clause, out functorId);
-            RequireModifiable(machine, functorId);
+            // A grammar rule expands to a different predicate.
+            if (functorId != target)
+            {
+                RequireModifiable(machine, functorId);
+            }
+
             var predicate = machine.Program.DeclareDynamic(functorId);
 
             var entry = new DynamicClause
@@ -830,8 +840,7 @@ internal static class DatabaseBuiltins
         };
     }
 
-    /// <summary>Rejects clause inspection of static and built-in procedures, which are private.</summary>
-    private static void RequireClauseAccessible(Machine machine, int functorId)
+    private static bool IsStaticProcedure(Machine machine, int functorId)
     {
         // Qualified calls can reach predefined procedures by their plain names. A procedure
         // defined only in user, however, is absent from an unrelated module.
@@ -849,14 +858,18 @@ internal static class DatabaseBuiltins
             }
         }
 
-        if (
-            IsControlProcedure(machine, functorId)
+        return IsControlProcedure(machine, functorId)
             || (
                 !machine.Program.IsDynamic(functorId)
                 && !machine.Program.IsStrictIsoExtension(functorId)
                 && (machine.Program.IsDefined(functorId) || machine.Program.Builtins.TryGetId(functorId, out _))
-            )
-        )
+            );
+    }
+
+    /// <summary>Rejects inspection of private procedures after checking for retained module clauses.</summary>
+    private static void RequireClauseAccessible(Machine machine, int functorId)
+    {
+        if (IsStaticProcedure(machine, functorId))
         {
             throw PrologErrors.Permission(machine, "access", "private_procedure", functorId);
         }
@@ -865,14 +878,7 @@ internal static class DatabaseBuiltins
     /// <summary>Rejects an attempt to change a static or control procedure.</summary>
     private static void RequireModifiable(Machine machine, int functorId)
     {
-        if (
-            IsControlProcedure(machine, functorId)
-            || (
-                !machine.Program.IsDynamic(functorId)
-                && !machine.Program.IsStrictIsoExtension(functorId)
-                && (machine.Program.IsDefined(functorId) || machine.Program.Builtins.TryGetId(functorId, out _))
-            )
-        )
+        if (IsStaticProcedure(machine, functorId))
         {
             throw PrologErrors.Permission(machine, "modify", "static_procedure", functorId);
         }
