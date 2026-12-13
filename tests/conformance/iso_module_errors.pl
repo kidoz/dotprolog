@@ -1,4 +1,4 @@
-% Part 2 section 7.4. Rejected updates must preserve the original database.
+% Part 2 sections 6.10, 7.2 and 7.4. Rejected operations must preserve the database.
 :- module(error_store).
 :- export(saved/1).
 :- end_module(error_store).
@@ -15,11 +15,35 @@ saved(original).
 :- body(error_client).
 :- import(error_store).
 verify :-
+    check_properties,
     check_indicators,
     check_qualifiers,
     check_bodies,
     findall(X, saved(X), [original]),
     \+ current_predicate(error_store:rejected/0).
+
+check_properties :-
+    catch((predicate_property(error_store:X, public), fail), error(instantiation_error, _), true), var(X),
+    Goal = predicate_property(user:error_store:Y, _),
+    catch((call(Goal), fail), error(instantiation_error, _), true), var(Y),
+    catch((predicate_property(M:saved(_), public), fail), error(instantiation_error, _), true), var(M),
+    catch((predicate_property(error_store:42, public), fail), error(type_error(callable, 42), _), true),
+    catch((predicate_property(no_store:saved(_), public), fail), error(existence_error(module, no_store), _), true),
+    catch((clause(saved(_), _), fail), error(permission_error(access, implicit, saved/1), _), true),
+    invalid_property(unknown),
+    invalid_property(defined_in(42)),
+    invalid_property(imported_from(bad(module))),
+    invalid_property(metapredicate(atom)),
+    invalid_property(metapredicate(run(:, wrong))),
+    invalid_property(metapredicate(run(1))),
+    findall(From, predicate_property(saved(_), imported_from(From)), [error_store]),
+    \+ predicate_property(saved(_), defined_in(error_client)),
+    findall(modes(A,B), predicate_property(clause(_,_), metapredicate(clause(A,B))), [modes(':','*')]),
+    \+ predicate_property(clause(_,_), metapredicate(clause(*,*))).
+
+invalid_property(P) :-
+    catch((predicate_property(saved(_), P), fail), error(domain_error(predicate_property, Culprit), _), true),
+    Culprit == P.
 
 check_indicators :-
     catch((abolish(error_store:bad(foo)), fail), error(type_error(predicate_indicator, bad(foo)), _), true),

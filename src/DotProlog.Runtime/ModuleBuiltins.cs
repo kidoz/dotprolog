@@ -198,12 +198,6 @@ internal static class ModuleBuiltins
 
     private static ResolvedProcedure ResolveProcedure(Machine machine, string context, Cell prototype)
     {
-        prototype = machine.Dereference(prototype);
-        if (prototype.Tag == CellTag.Reference)
-        {
-            throw PrologErrors.Instantiation(machine);
-        }
-
         var module = context;
         prototype = DatabaseBuiltins.Unqualify(machine, prototype, ref module);
 
@@ -211,6 +205,8 @@ internal static class ModuleBuiltins
         int arity;
         switch (prototype.Tag)
         {
+            case CellTag.Reference:
+                throw PrologErrors.Instantiation(machine);
             case CellTag.Atom:
                 name = machine.Symbols.AtomName(prototype.Index);
                 arity = 0;
@@ -372,13 +368,47 @@ internal static class ModuleBuiltins
         {
             var functor = machine.Symbols.GetFunctor(machine.HeapAt(property.Index).Index);
             var name = machine.Symbols.AtomName(functor.NameAtom);
-            if (functor.Arity == 1 && name is "metapredicate" or "imported_from" or "defined_in")
+            if (functor.Arity == 1)
             {
-                return;
+                var argument = machine.Dereference(machine.HeapAt(property.Index + 1));
+                var valid = name switch
+                {
+                    "imported_from" or "defined_in" => argument.Tag is CellTag.Reference or CellTag.Atom,
+                    "metapredicate" => IsModePattern(machine, argument),
+                    _ => false,
+                };
+                if (valid)
+                {
+                    return;
+                }
             }
         }
 
         throw PrologErrors.Domain(machine, "predicate_property", property);
+    }
+
+    // A query may leave the entire template or individual modes open for unification.
+    private static bool IsModePattern(Machine machine, Cell template)
+    {
+        if (template.Tag != CellTag.Structure)
+        {
+            return template.Tag == CellTag.Reference;
+        }
+
+        var functor = machine.Symbols.GetFunctor(machine.HeapAt(template.Index).Index);
+        for (var index = 1; index <= functor.Arity; index++)
+        {
+            var mode = machine.Dereference(machine.HeapAt(template.Index + index));
+            if (
+                mode.Tag != CellTag.Reference
+                && (mode.Tag != CellTag.Atom || machine.Symbols.AtomName(mode.Index) is not (":" or "*"))
+            )
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static Cell Atom(Machine machine, string name) => Cell.Atom(machine.Symbols.InternAtom(name));
