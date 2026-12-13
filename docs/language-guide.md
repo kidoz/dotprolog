@@ -190,6 +190,12 @@ import while collecting `imported_from(M)` answers, a fresh call sees the
 new supplier. Backtracking through the original call still yields only the
 original suppliers.
 
+Use `current_predicate(origin:Name/Arity)` to list the procedures visible in
+`origin`. Each indicator appears once, even when two import paths lead to it.
+A quoted atom such as `'origin:p'` names a single predicate in its own right.
+Use `origin:p(X)` to call `p/1` in the module. If the head is invalid,
+`clause(origin:42, _)` reports `type_error(callable, origin:42)`.
+
 An explicit ISO import in `user` takes precedence over a Modern export alias.
 Once a call reaches `origin:p/1`, its body looks up local helpers in `origin`.
 For example, `origin:set_prolog_flag(unknown, fail)` makes an undefined helper

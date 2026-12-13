@@ -358,6 +358,7 @@ messages. The comparison suite checks both engines' expected results separately 
 | `writeq(-(1))` | `- (1)`, and `- (1^2)` for `-(1^2)`, as Corrigendum 3 writes them | SWI writes `- 1` and `- 1^2`, which ISO reads as −1 and `(-1)^2` |
 | Character model | Both modes use Unicode scalar values: a character outside the Basic Multilingual Plane is one character with one code, and `atom_length/2` counts it as one. UTF-16 remains storage and source-coordinate representation | SWI counts code points |
 | Character-code numeric lists | `number_chars/2` and `number_codes/2` reject `0''`; use ISO `0'''` or `0'\'`. ISO `0'\0\` denotes zero | SWI 10.0.2 accepts `0''` and rejects the terminated octal-zero form in numeric lists |
+| `clause(user:42, _)` | Both modes report `type_error(callable, user:42)` with the full head (ISO Part 2 §7.3.1.3) | SWI-Prolog 11.0.2 reports `type_error(callable, 42)` |
 | Two modules exporting the same name | In Modern, the first loaded gets the unqualified name. StrictIso has no unqualified export alias; use qualification or import | SWI reports a conflict |
 | Clause selection | First-argument indexed in the bytecode VM and direct IL; linear in build-time generated C# | Indexed |
 | Arithmetic extensions | Evaluable `integer/1`, `e/0`, `inf/0`, `nan/0`, and several utility functions remain available in Modern mode and are rejected in strict mode | Not part of the ISO core |

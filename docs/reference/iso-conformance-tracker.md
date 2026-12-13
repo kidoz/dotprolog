@@ -105,9 +105,10 @@ reopened GAP-20, GAP-55 and GAP-63 and added GAP-72 through GAP-75. All seven ha
 GAP-47, GAP-51, GAP-53, GAP-57, GAP-58, GAP-59 and GAP-61 and supplied regressions for all nine.
 The module clause review added GAP-76 through GAP-78. The context-sensitive built-in
 review added GAP-79 and GAP-80. The module flag and error review added GAP-81 through
-GAP-83. The module reflection review added GAP-84 and GAP-85. All 85 tracked
-findings now have recorded resolutions. This count covers the register only. The historical table above and
-the checklist counts below have not been independently rerun in full.
+GAP-83. The module reflection review added GAP-84 and GAP-85. The retrieval review added GAP-86
+and GAP-87. All 87 tracked findings now have recorded resolutions. This count covers
+the register only. The historical table above and the checklist counts below have
+not been independently rerun in full.
 
 ## Gap register
 
@@ -241,6 +242,8 @@ in the current regression index and matching checklist rows.
 | GAP-83 | Medium | Part 2 6.1.1.4, 6.2.4.5, 6.9.1 | A rejected `metapredicate/1` selection could publish the argument modes and exports of its valid entries | Fixed (unreleased) |
 | GAP-84 | Medium | Part 2 7.2.1 | `current_module/1` could return a module whose interface was loaded after enumeration began | Fixed (unreleased) |
 | GAP-85 | Medium | Part 2 7.2.2 | `predicate_property/2` recomputed properties on backtracking. Abolition could remove remaining answers and a later import could add a supplier | Fixed (unreleased) |
+| GAP-86 | High | Part 2 6.3, 7.3.1, 7.3.2 | A user atom matching a compiled module key could merge two procedures. Calls and `clause/2` could reach the other procedure and `current_predicate/1` could omit the user indicator | Fixed (unreleased) |
+| GAP-87 | Medium | Part 2 7.3.1.3 d, e | `clause(M:42, _)` reported only `42` as the culprit, dropping the qualification from the invalid head | Fixed (unreleased) |
 
 ### Documentation
 
@@ -287,6 +290,8 @@ separates their evidence from the historical gap descriptions above.
 | GAP-83 | `IsoModuleMetaRejectsTheWholeInvalidDeclaration` checks both list and sequence forms, diagnostic locations and preservation of earlier declarations |
 | GAP-84 | `IsoModuleReflectionKeepsTheInterfacesPresentAtEntry` loads another interface between answers and repeats the query in both modes |
 | GAP-85 | `iso_module_visibility.pl` checks filtered and complete property lists across abolition. `IsoModuleReflectionKeepsPlainPropertiesAcrossAbolition` and `IsoModuleReflectionExcludesLaterImportPathsUntilTheNextCall` check plain and qualified host queries |
+| GAP-86 | `iso_module_retrieval.pl` checks distinct zero- and one-argument names, updates, enumeration and clause access. `IsoModuleRetrievalAgreesWithCallsAndHostBindings` checks plain queries, constructed goals and host calls |
+| GAP-87 | `iso_module_retrieval.pl` checks direct and constructed goals, nested qualification, unbound heads, invalid bodies and implicit access errors |
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
@@ -828,8 +833,8 @@ the choice and the probes confirm it.
 | 6.10.1 | Additional error types, domains, and permissions | Done | `iso_module_errors.pl` checks property domains, missing modules and implicit access and modification. The loader diagnoses invalid mode declarations (GAP-82, GAP-83) |
 | 7.2.1 | `current_module/1` | Done | 2/2 examples. Prepared interfaces without bodies and stable enumeration across consultation (GAP-84) |
 | 7.2.2 | `predicate_property/2` | Done | Clause access and export are independent. Qualified prototypes and patterns are validated. Active enumerations keep their properties across abolition and additional imports (GAP-55, GAP-81, GAP-82, GAP-85) |
-| 7.3.1 | `clause/2` | Done | Tests cover abolition during backtracking, multifile additions, visibility, permissions and variable-head errors (GAP-48, GAP-49, GAP-52, and GAP-53 fixed) |
-| 7.3.2 | `current_predicate/1` | Done | `iso_module_visibility.pl` and host queries cover shared imports, qualifiers and stable enumeration (GAP-20, GAP-73) |
+| 7.3.1 | `clause/2` | Done | Tests cover abolition during backtracking, multifile additions, visibility, permissions, variable heads, distinct source names and complete qualified culprits (GAP-48, GAP-49, GAP-52, GAP-53, GAP-86, GAP-87) |
+| 7.3.2 | `current_predicate/1` | Done | `iso_module_visibility.pl`, `iso_module_retrieval.pl` and host queries cover shared imports, qualifiers, distinct source names and stable enumeration (GAP-20, GAP-73, GAP-86) |
 | 7.4.1 | `asserta/1` | Done | Calling context, imported/static permissions, variable heads, and source culprits are covered (GAP-47, GAP-49, and GAP-52 to GAP-54 fixed) |
 | 7.4.2 | `assertz/1` | Done | Imported/static permissions and source culprits are covered (GAP-49, GAP-53 and GAP-54 fixed) |
 | 7.4.3 | `retract/1` | Done | Tests cover qualified rule bodies, permissions, variable heads and source culprits (GAP-49 and GAP-52 to GAP-54 fixed) |

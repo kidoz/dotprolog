@@ -504,6 +504,17 @@ argument before any output. In `M:catch(G, C, R)`, the protected goal and
 recovery each have their own cut scope and default to module `M`.
 The catcher is data. Recovery runs only after a match.
 
+Predicate names are source atoms even when they contain the characters used
+in a compiled module key. Calls, `PrologHost.Bind`, `clause/2`, and
+`current_predicate/1` distinguish such a name in `user` from the corresponding
+module procedure. A Modern compatibility rule returned by `clause/2` uses
+`Module:Goal` for a local call, so the returned body can be passed to `call/1`.
+
+For a non-callable head, `clause/2` includes the full head in its type error,
+including nested module qualifiers. DotProlog rejects a cycle in the chain
+of database qualifiers with `representation_error(cyclic_term)`. This check
+follows only the right argument of each `:/2` in the chain.
+
 An ISO import or re-export permits calls. Using that binding for `clause/2` raises
 `permission_error(access, implicit, Name/Arity)`. For `asserta/1`, `assertz/1`, `retract/1`
 and `abolish/1` the operation in the error is `modify`. DotProlog applies the same update

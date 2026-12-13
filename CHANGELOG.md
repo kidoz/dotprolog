@@ -150,6 +150,13 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- A quoted predicate name that matches an internal module key now stays distinct
+  from the module procedure in calls, database updates and reflection. In Modern
+  compatibility modules, a retrieved rule body uses ordinary module qualification
+  for local calls.
+- `clause/2` now reports the complete qualified head in a callable type error.
+  Cyclic module qualifiers in database queries raise `representation_error(cyclic_term)`.
+
 - `current_module/1` and `predicate_property/2` now keep their original
   answers on backtracking. New interfaces, additional imports and predicate
   abolition affect subsequent calls.
