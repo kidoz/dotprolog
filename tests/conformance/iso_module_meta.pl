@@ -28,9 +28,28 @@ via(G, Seen) :- meta_forward(G, Seen).
 built(G, Seen) :- Q = meta_forward(G, Seen), call(Q).
 
 verify :-
+    check_context_flag,
     check_forwarding,
     check_trace,
     check_properties.
+
+% The same fixed flag governs direct, qualified and runtime-built calls.
+check_context_flag :-
+    findall(V, (current_prolog_flag(F,V), F == colon_sets_calling_context), [true]),
+    \+ meta_owner:current_prolog_flag(colon_sets_calling_context, false),
+    catch((set_prolog_flag(colon_sets_calling_context, true), fail),
+          error(permission_error(modify, flag, colon_sets_calling_context), _), true),
+    Change = meta_owner:set_prolog_flag(colon_sets_calling_context, false),
+    catch((call(Change), fail),
+          error(permission_error(modify, flag, colon_sets_calling_context), _), true),
+    catch((meta_bridge:set_prolog_flag(colon_sets_calling_context, on), fail),
+          error(domain_error(flag_value, colon_sets_calling_context+on), _), true),
+    catch((set_prolog_flag(colon_sets_calling_context, X), fail), error(instantiation_error, _), true),
+    var(X),
+    meta_owner:current_prolog_flag(colon_sets_calling_context, true),
+    user:current_prolog_flag(colon_sets_calling_context, true),
+    meta_seen(local, A), A == meta_client:local,
+    Goal = meta_bridge:meta_seen(local, B), call(Goal), B == meta_bridge:local.
 
 check_forwarding :-
     via(pick(X), A), A == meta_client:pick(X), var(X),

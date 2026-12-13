@@ -1101,11 +1101,18 @@ public sealed class ProgramLoader
 
     private void DeclareIsoMeta(IsoInterface owner, SyntaxTerm declarations, List<Diagnostic> diagnostics, string? fileName)
     {
+        var before = diagnostics.Count;
+        List<(CompoundTerm Term, List<(int Position, int Extra)> Modes, string Template)> pending = [];
         foreach (var item in Indicators(declarations))
         {
-            if (item is not CompoundTerm specification)
+            if (item is not CompoundTerm specification || TryIndicator(item, out _))
             {
-                ReportInvalidIsoModuleText(diagnostics, "metapredicate/1 expects a compound template.", item, fileName);
+                ReportInvalidIsoModuleText(
+                    diagnostics,
+                    "With colon_sets_calling_context true, metapredicate/1 expects a compound template with ':' or '*' modes.",
+                    item,
+                    fileName
+                );
                 continue;
             }
 
@@ -1147,10 +1154,22 @@ public sealed class ProgramLoader
                     continue;
                 }
 
-                _modules.DeclareMeta(owner.Module, specification.Name, specification.Arity, meta, new string(template));
-                _modules.Declare(owner.Module, [indicator]);
-                _directExports.TryAdd((owner.Module, indicator), item);
+                pending.Add((specification, meta, new string(template)));
             }
+        }
+
+        // A rejected selection must not leave exports or argument modes behind.
+        if (diagnostics.Count != before)
+        {
+            return;
+        }
+
+        foreach (var (term, modes, template) in pending)
+        {
+            var indicator = new PredicateIndicator(term.Name, term.Arity);
+            _modules.DeclareMeta(owner.Module, term.Name, term.Arity, modes, template);
+            _modules.Declare(owner.Module, [indicator]);
+            _directExports.TryAdd((owner.Module, indicator), term);
         }
     }
 

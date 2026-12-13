@@ -521,6 +521,33 @@ public sealed class ModuleTests : IDisposable
     }
 
     [Theory]
+    [InlineData("[first(:), bad(42), last(*)]", "42")]
+    [InlineData("(first(:), bad(M), last(*))", "M")]
+    [InlineData("[first(:), bad/1, last(*)]", "bad")]
+    [InlineData("[first(:), bad, last(*)]", "bad")]
+    [InlineData("[first(:), once(:), last(*)]", "once(:)")]
+    public void IsoModuleMetaRejectsTheWholeInvalidDeclaration(string selection, string culprit)
+    {
+        const string prefix = ":- module(checks). :- metapredicate(kept(:)). :- metapredicate(";
+        var source = prefix + selection + "). :- end_module(checks).\n";
+        foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
+        {
+            using var engine = new PrologEngine(mode);
+            var result = engine.ConsultText(source, "bad-modes.pl");
+            var diagnostic = Assert.Single(result.Diagnostics);
+            Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, diagnostic.Id);
+            Assert.Equal(source.IndexOf(culprit, prefix.Length, StringComparison.Ordinal), diagnostic.Span.Start);
+            var modules = new ModuleTable(engine.Program.Modules);
+            Assert.True(modules.Exports("checks", new("kept", 1)));
+            foreach (var name in new[] { "first", "bad", "last" })
+            {
+                Assert.False(modules.Exports("checks", new(name, 1)));
+                Assert.Null(modules.DeclaredMetaArgumentsOf("checks", new(name, 1)));
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleMetaDeclarationsRequireLocalDefinitions(PrologLanguageMode mode)
