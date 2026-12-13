@@ -69,7 +69,7 @@ internal static class LintGoalWalker
 
             var predicate = new PredicateIndicator(goal.Name, goal.Arity);
             var resolution = model.Resolve(item.Module, predicate);
-            if (!resolution.IsDefined)
+            if (!resolution.IsDefined && !resolution.IsUnknown)
             {
                 yield return goal;
             }

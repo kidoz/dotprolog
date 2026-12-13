@@ -12,6 +12,77 @@ public sealed class PrologMissingExportLinterTests : IDisposable
 
     public PrologMissingExportLinterTests() => Directory.CreateDirectory(_directory);
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReexportedIsoMetaTemplatesReachClients(PrologLanguageMode mode)
+    {
+        var diagnostics = Lint(
+            mode,
+            (
+                "client.pl",
+                ":- module(client). :- end_module(client). :- body(client). :- import(bridge, invoke/1). go :- invoke(missing). :- end_body(client)."
+            ),
+            ("bridge.pl", ":- module(bridge). :- reexport(provider, invoke/1). :- end_module(bridge)."),
+            (
+                "provider.pl",
+                ":- module(provider). :- metapredicate(invoke(:)). :- end_module(provider). :- body(provider). invoke(G) :- call(G). :- end_body(provider)."
+            )
+        );
+        Assert.Empty(Warnings(diagnostics));
+        var warning = Assert.Single(diagnostics, Id(LintDiagnosticIds.UndefinedPredicate));
+        Assert.Contains("client:missing/0", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("[a, b]", "(bridge, c)")]
+    [InlineData("(a, b)", "[bridge, c]")]
+    public void ReexportSequencesResolveEveryModuleAndKeepConflictsAtTheAtom(string sources, string imports)
+    {
+        var client = $":- module(client, []). :- import({imports}). go :- p, q, missing.";
+        var diagnostics = Lint(
+            ("client.pl", client),
+            ("bridge.pl", $":- module(bridge, []). :- reexport({sources})."),
+            ("a.pl", ":- module(a, [p/0]). p."),
+            ("b.pl", ":- module(b, [q/0]). q."),
+            ("c.pl", ":- module(c, [p/0]). p.")
+        );
+        var warning = Assert.Single(diagnostics, Id(LintDiagnosticIds.UndefinedPredicate));
+        Assert.Contains("client:missing/0", warning.Message, StringComparison.Ordinal);
+        var conflict = Assert.Single(diagnostics, Id(LintDiagnosticIds.ConflictingImport));
+        Assert.Equal(client.LastIndexOf('c'), conflict.Span.Start);
+        Assert.Equal(1, conflict.Span.Length);
+    }
+
+    [Fact]
+    public void ReexportCycleResolvesBeforeItsWholeModuleClient()
+    {
+        var diagnostics = Lint(
+            ("client.pl", ":- module(client, []). :- import(a). go :- b, c."),
+            ("a.pl", ":- module(a, [a/0]). :- reexport(b,[b/0,c/0]). a."),
+            ("b.pl", ":- module(b, [b/0]). :- reexport(c,[c/0]). b."),
+            ("c.pl", ":- module(c, [c/0]). :- reexport(a,[a/0]). c.")
+        );
+        Assert.Empty(Warnings(diagnostics));
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.UndefinedPredicate));
+    }
+
+    [Fact]
+    public void MissingReexportSourceLeavesOnlySelectedCallsUncertain()
+    {
+        var diagnostics = Lint(
+            (
+                "client.pl",
+                ":- module(client, []). :- import(relay). go :- hidden, once(data), phrase({payload}, []), write_term(x, data), call(missing)."
+            ),
+            ("relay.pl", ":- module(relay, []). :- reexport(bridge)."),
+            ("bridge.pl", ":- module(bridge, []). :- reexport(absent, [hidden/0, once/1, phrase/2, write_term/2]).")
+        );
+        var warning = Assert.Single(diagnostics, Id(LintDiagnosticIds.UndefinedPredicate));
+        Assert.Contains("client:missing/0", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.InvalidPredicateOption));
+    }
+
     [Fact]
     public void ReportsMissingSelectiveImportAtIndicatorByDefault()
     {

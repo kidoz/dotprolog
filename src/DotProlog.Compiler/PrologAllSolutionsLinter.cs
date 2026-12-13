@@ -37,7 +37,7 @@ internal static class PrologAllSolutionsLinter
                     }
                 }
 
-                if (!model.Resolve(module, new PredicateIndicator("findall", 3)).IsDefined)
+                if (model.Resolve(module, new PredicateIndicator("findall", 3)).IsBuiltin)
                 {
                     CheckFindallBacktracking(body, fileName, diagnostics);
                 }

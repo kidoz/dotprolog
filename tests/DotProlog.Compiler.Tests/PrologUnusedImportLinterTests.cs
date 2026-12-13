@@ -78,6 +78,22 @@ public sealed class PrologUnusedImportLinterTests : IDisposable
         Assert.DoesNotContain(diagnostics, Id(LintDiagnosticIds.PossiblyUnusedImport));
     }
 
+    [Theory]
+    [InlineData("[first, second]")]
+    [InlineData("(first, second)")]
+    public void UnusedWholeImportPointsToTheUnusedModuleOnly(string modules)
+    {
+        var client = $":- module(client, [go/0]). :- import({modules}). go :- p.";
+        var diagnostics = Lint(
+            ("client.pl", client),
+            ("first.pl", ":- module(first, [p/0]). p."),
+            ("second.pl", ":- module(second, [q/0]). q.")
+        );
+        var warning = Assert.Single(diagnostics, Id(LintDiagnosticIds.PossiblyUnusedImport));
+        Assert.Equal(client.IndexOf("second", StringComparison.Ordinal), warning.Span.Start);
+        Assert.Equal("second".Length, warning.Span.Length);
+    }
+
     [Fact]
     public void WholeImportIsReportedOnceWhenNoBindingIsUsed()
     {

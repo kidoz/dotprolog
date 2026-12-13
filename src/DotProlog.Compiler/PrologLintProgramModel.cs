@@ -11,7 +11,7 @@ internal sealed class PrologLintProgramModel
         ReferenceEqualityComparer.Instance
     );
     private readonly HashSet<string> _unresolvedImportModules = new(StringComparer.Ordinal);
-    private Dictionary<PredicateIndicator, HashSet<string>>? _uncertainPredefinedCalls;
+    private readonly HashSet<string> _unboundedImports = new(StringComparer.Ordinal);
     private readonly HashSet<(string Module, PredicateIndicator Predicate)> _unresolvedImportPredicates = [];
     private readonly HashSet<(string Module, PredicateIndicator Predicate)> _ordinary = [];
     private readonly HashSet<(string Module, PredicateIndicator Predicate)> _nonterminals = [];
@@ -93,6 +93,7 @@ internal sealed class PrologLintProgramModel
         }
 
         model.ResolveImports(imports);
+        model.PropagateUnresolvedImports();
         model.PropagateIncompleteExports(imports);
         model.MissingExports.RemoveAll(missing =>
             model.Modules.ExportsOf(missing.SourceModule).Contains(missing.Indicator)
@@ -144,7 +145,9 @@ internal sealed class PrologLintProgramModel
 
         if (LintBuiltinCatalog.IsPredefinedCall(predicate))
         {
-            return LintResolution.Defined(null);
+            return _unboundedImports.Contains(module) || _unresolvedImportPredicates.Contains((module, predicate))
+                ? LintResolution.Unknown
+                : LintResolution.Defined(null);
         }
 
         if (HasUnresolvedImport(module, predicate))
@@ -158,58 +161,59 @@ internal sealed class PrologLintProgramModel
     internal bool HasUnresolvedImport(string module, PredicateIndicator predicate) =>
         _unresolvedImportModules.Contains(module) || _unresolvedImportPredicates.Contains((module, predicate));
 
-    // A missing source still leaves the program incomplete. For a known predefined call,
-    // a complete selection can rule out a replacement even when the source is unavailable.
-    internal bool CouldOverridePredefinedCall(string module, PredicateIndicator predicate)
+    // A missing source leaves its direct importer incomplete. Only the names allowed
+    // by each selection can replace predefined calls or pass through to clients.
+    private void PropagateUnresolvedImports()
     {
-        if (_unresolvedImportPredicates.Contains((module, predicate)))
-        {
-            return true;
-        }
-
         if (_unresolvedImportModules.Count == 0)
         {
-            return false;
+            return;
         }
 
-        // Only build the index for signatures actually inspected by opt-in lint.
-        _uncertainPredefinedCalls ??= [];
-        if (!_uncertainPredefinedCalls.TryGetValue(predicate, out var importers))
+        var imports = Imports.ToLookup(site =>
+            site.SourceModule is { } source && Modules.Catalog.Contains(source) ? source : null
+        );
+        HashSet<(string Module, PredicateIndicator? Predicate)> forwarded = [];
+        Queue<(string? Module, PredicateIndicator? Predicate)> pending = new();
+        pending.Enqueue((null, null));
+        while (pending.TryDequeue(out var item))
         {
-            importers = UnresolvedImportersOf(predicate);
-            _uncertainPredefinedCalls.Add(predicate, importers);
-        }
-
-        return importers.Contains(module);
-    }
-
-    private HashSet<string> UnresolvedImportersOf(PredicateIndicator predicate)
-    {
-        var imports = Imports
-            .Where(site =>
-                !site.Selective || !site.BindingsComplete || site.Bindings.Any(binding => binding.Indicator == predicate)
-            )
-            .ToLookup(site => site.SourceModule is { } source && Modules.Catalog.Contains(source) ? source : null);
-
-        // Start at unavailable sources. Every importer may see the binding, but only
-        // a reexport can pass it on. Visit each reexporting module once, even in a cycle.
-        HashSet<string> importers = new(StringComparer.Ordinal);
-        HashSet<string> reexports = new(StringComparer.Ordinal);
-        Queue<string?> pending = new();
-        pending.Enqueue(null);
-        while (pending.TryDequeue(out var source))
-        {
-            foreach (var site in imports[source])
+            foreach (var site in imports[item.Module])
             {
-                importers.Add(site.Importer);
-                if (site.Reexport && reexports.Add(site.Importer))
+                if (site.Selective && site.BindingsComplete)
                 {
-                    pending.Enqueue(site.Importer);
+                    foreach (var binding in site.Bindings)
+                    {
+                        if (item.Predicate is null || item.Predicate == binding.Indicator)
+                        {
+                            Forward(site, binding.Indicator);
+                        }
+                    }
+                }
+                else
+                {
+                    Forward(site, item.Predicate);
                 }
             }
         }
 
-        return importers;
+        void Forward(ImportSite site, PredicateIndicator? predicate)
+        {
+            if (predicate is { } selected)
+            {
+                _unresolvedImportPredicates.Add((site.Importer, selected));
+            }
+            else
+            {
+                _unboundedImports.Add(site.Importer);
+                _unresolvedImportModules.Add(site.Importer);
+            }
+
+            if (site.Reexport && forwarded.Add((site.Importer, predicate)))
+            {
+                pending.Enqueue((site.Importer, predicate));
+            }
+        }
     }
 
     internal bool IsOrdinary(string module, PredicateIndicator predicate) =>
@@ -240,6 +244,11 @@ internal sealed class PrologLintProgramModel
         LintResolution resolution
     )
     {
+        if (resolution.IsUnknown)
+        {
+            return null;
+        }
+
         if (resolution.Module is { } target)
         {
             return Modules.DeclaredMetaArgumentsOf(target, predicate);
@@ -408,11 +417,14 @@ internal sealed class PrologLintProgramModel
             case ("use_module", 1 or 2):
                 imports.Add(ImportRequest.ForFile(source, module, directive));
                 return module;
-            case ("import", 1 or 2):
-                imports.Add(ImportRequest.ForModule(source, module, directive));
+            case ("import" or "reexport", 1):
+                foreach (var item in LintSyntax.SequenceItems(directive.Arguments[0]))
+                {
+                    imports.Add(ImportRequest.ForModule(source, module, directive, item));
+                }
                 return module;
-            case ("reexport", 1 or 2):
-                imports.Add(ImportRequest.ForModule(source, module, directive, reexport: true));
+            case ("import" or "reexport", 2):
+                imports.Add(ImportRequest.ForModule(source, module, directive, directive.Arguments[0]));
                 return module;
             case ("dynamic", 1):
                 DeclarePredicates(module, directive.Arguments[0], dynamic: true, multifile: false, declarationKind: null, source);
@@ -566,6 +578,11 @@ internal sealed class PrologLintProgramModel
             {
                 Declarations.Add(new DeclarationSite(module, indicator, false, directiveName, item.Span, source.FileName));
             }
+            else
+            {
+                // ISO metapredicate/1 is also an interface export.
+                Modules.Declare(module, [indicator]);
+            }
         }
     }
 
@@ -588,9 +605,26 @@ internal sealed class PrologLintProgramModel
                 )
                 .Select(group => group.Key)
                 .ToArray();
-            // Cyclic imports retain conservative, source-ordered resolution and cannot stall analysis.
             if (ready.Length == 0)
-                ready = [pending.Keys.First()];
+            {
+                // A client waiting on a cycle may precede the cycle in the input.
+                // Project the whole remaining graph before binding any of its clients.
+                var remaining = pending.Values.SelectMany(group => group).ToArray();
+                var available = Modules.ProjectReexports(
+                    remaining
+                        .Where(import => import.Reexport && import.SourceModule is not null)
+                        .Select(import => new ModuleTable.Reexport(
+                            import.Importer,
+                            import.SourceModule!,
+                            import.Selective ? [.. import.Bindings.Select(binding => binding.Indicator)] : null
+                        ))
+                );
+                foreach (var import in remaining)
+                {
+                    ResolveImport(import, available);
+                }
+                break;
+            }
             foreach (var module in ready)
             {
                 foreach (var import in pending[module])
@@ -600,7 +634,7 @@ internal sealed class PrologLintProgramModel
         }
     }
 
-    private void ResolveImport(ImportRequest request)
+    private void ResolveImport(ImportRequest request, Dictionary<string, HashSet<PredicateIndicator>>? available = null)
     {
         var sourceModule = request.SourceModule;
         if (request.FileDirective)
@@ -627,11 +661,10 @@ internal sealed class PrologLintProgramModel
             _incompleteExportModules.Add(request.Importer);
         }
 
-        var selected = request.Selective
-            ? request.Bindings.Select(binding => binding.Indicator)
-            : Modules.ExportsOf(sourceModule);
-        HashSet<PredicateIndicator> selectedSet = [.. selected];
-        HashSet<PredicateIndicator> exports = [.. Modules.ExportsOf(sourceModule)];
+        HashSet<PredicateIndicator> exports = available?.GetValueOrDefault(sourceModule) ?? [.. Modules.ExportsOf(sourceModule)];
+        HashSet<PredicateIndicator> selectedSet = request.Selective
+            ? [.. request.Bindings.Select(binding => binding.Indicator)]
+            : exports;
         foreach (var predicate in selectedSet)
         {
             if (!exports.Contains(predicate))
@@ -760,7 +793,7 @@ internal sealed class PrologLintProgramModel
         string laterModule
     )
     {
-        var span = request.Directive.Arguments[0].Span;
+        var span = request.SourceTerm.Span;
         bool nonterminal;
         if (request.Selective)
         {
@@ -907,7 +940,7 @@ internal sealed class PrologLintProgramModel
         bool FileDirective,
         bool Selective,
         bool Reexport,
-        CompoundTerm Directive,
+        SyntaxTerm SourceTerm,
         bool BindingsComplete,
         IReadOnlyList<ImportBinding> Bindings
     )
@@ -926,7 +959,7 @@ internal sealed class PrologLintProgramModel
                 true,
                 directive.Arity == 2,
                 false,
-                directive,
+                directive.Arguments[0],
                 bindingsComplete,
                 bindings
             );
@@ -936,10 +969,10 @@ internal sealed class PrologLintProgramModel
             PrologLintSource source,
             string importer,
             CompoundTerm directive,
-            bool reexport = false
+            SyntaxTerm sourceTerm
         )
         {
-            var module = directive.Arguments[0] is AtomTerm atom ? atom.Name : null;
+            var module = sourceTerm is AtomTerm atom ? atom.Name : null;
             var bindingsComplete = true;
             IReadOnlyList<ImportBinding> bindings =
                 directive.Arity == 2 ? Indicators(directive.Arguments[1], out bindingsComplete) : [];
@@ -950,15 +983,15 @@ internal sealed class PrologLintProgramModel
                 null,
                 false,
                 directive.Arity == 2,
-                reexport,
-                directive,
+                directive.Name == "reexport",
+                sourceTerm,
                 bindingsComplete,
                 bindings
             );
         }
 
         internal ImportSite ToSite(string? sourceModule) =>
-            new(Importer, sourceModule, Selective, Reexport, BindingsComplete, Bindings, Directive.Arguments[0], Source);
+            new(Importer, sourceModule, Selective, Reexport, BindingsComplete, Bindings, SourceTerm, Source);
 
         private static List<ImportBinding> Indicators(SyntaxTerm term, out bool complete)
         {

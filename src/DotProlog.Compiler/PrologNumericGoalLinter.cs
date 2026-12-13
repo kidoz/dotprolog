@@ -165,7 +165,7 @@ internal static class PrologNumericGoalLinter
             return null;
         }
 
-        if (!model.Resolve(module, predicate).IsBuiltin || model.CouldOverridePredefinedCall(module, predicate))
+        if (!model.Resolve(module, predicate).IsBuiltin)
         {
             return null;
         }
