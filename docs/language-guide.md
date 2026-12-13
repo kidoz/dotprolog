@@ -118,8 +118,10 @@ item(first).
 item(second).
 ```
 
-Dynamic predicates use the logical update view: a running goal sees the clauses that existed when
-that goal began, even if it changes the predicate while enumerating.
+Dynamic predicates use the logical update view. Each call sees the clauses that existed when
+it began. For example, if you abolish a predicate after the first answer from `clause/2` or
+`retract/1`, backtracking still returns the remaining original matches. A fresh call sees the
+updated database.
 
 ## Modules, grammars, and operators
 

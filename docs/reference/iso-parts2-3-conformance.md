@@ -37,7 +37,7 @@ required ISO behavior. Known deviations are recorded in the [conformance tracker
 | 6.9.1 flag | `colon_sets_calling_context` is fixed to `true` | M/P |
 | 6.10 module errors | Module existence, implicit access/modification, property domain, and qualification type errors are catchable `error/2` terms with source-level culprits | M |
 | 7.2 module predicates | `current_module/1` and `predicate_property/2` enumerate the prepared module database | M/C/S |
-| 7.3 retrieval | Module-aware `clause/2` and `current_predicate/1` use the visible database. Enumeration validates the indicator and preserves the initial matches over updates (GAP-20, GAP-73) | M/C/I/S |
+| 7.3 retrieval | `clause/2` preserves the initial matches across abolition and multifile additions. `current_predicate/1` validates indicators and enumerates each visible procedure once across updates and shared import paths (GAP-20, GAP-73) | M/C/A/I/S |
 | 7.4 modification | `asserta/1`, `assertz/1`, `retract/1` and `abolish/1` reject implicit updates through imports and re-exports, including in the default `user` module. Explicit updates at the defining module are visible through each import path | M/C/A/I/S |
 
 Part 2 permits optional inaccessible-procedure and dynamic-module extensions. DotProlog implements

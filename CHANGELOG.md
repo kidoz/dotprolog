@@ -150,6 +150,13 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- Backtracking through `clause/2` and `retract/1` now returns the remaining original
+  matches after `abolish/1`. A running `clause/2` call also excludes static multifile
+  clauses loaded between answers.
+- Host queries using `current_predicate/1` now see ISO imports in `user` and accept
+  qualified indicators. Nested qualifiers select the innermost module.
+- Inspecting a private built-in through a module with `clause/2` now raises the
+  same permission error as inspecting it directly.
 - The default `user` module now rejects implicit database updates through ISO
   imports, including in later source files. `retractall/1` and Modern `assert/1`
   honor the caller's module. After `abolish/1`, a later body can import the

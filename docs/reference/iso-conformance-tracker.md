@@ -801,8 +801,8 @@ the choice and the probes confirm it.
 | 6.10.1 | Additional error types, domains, and permissions | Done | |
 | 7.2.1 | `current_module/1` | Done | 2/2 examples |
 | 7.2.2 | `predicate_property/2` | Done | Clause access and export are independent (GAP-55) |
-| 7.3.1 | `clause/2` | Done | Module visibility, permissions, and variable-head errors have focused regressions (GAP-48, GAP-49, GAP-52, and GAP-53 fixed) |
-| 7.3.2 | `current_predicate/1` | Done | Indicator errors and stable enumeration match the plain path (GAP-20, GAP-73) |
+| 7.3.1 | `clause/2` | Done | Tests cover abolition during backtracking, multifile additions, visibility, permissions and variable-head errors (GAP-48, GAP-49, GAP-52, and GAP-53 fixed) |
+| 7.3.2 | `current_predicate/1` | Done | `iso_module_visibility.pl` and host queries cover shared imports, qualifiers and stable enumeration (GAP-20, GAP-73) |
 | 7.4.1 | `asserta/1` | Done | Calling context, imported/static permissions, variable heads, and source culprits are covered (GAP-47, GAP-49, and GAP-52 to GAP-54 fixed) |
 | 7.4.2 | `assertz/1` | Done | Imported/static permissions and source culprits are covered (GAP-49 and GAP-54 fixed) |
 | 7.4.3 | `retract/1` | Done | Calling context, permissions, variable heads, and source culprits are covered (GAP-49 and GAP-52 to GAP-54 fixed) |

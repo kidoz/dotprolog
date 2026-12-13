@@ -399,6 +399,13 @@ check to `retractall/1` and to Modern `assert/1`. The default `user` module reta
 rules for each ISO import even without an explicit interface. A Modern `use_module`
 alias alone keeps its compatibility behavior.
 
+`M:current_predicate(PI)` enumerates each visible user procedure once, including imports.
+DotProlog also accepts `current_predicate(M:PI)`. Each qualifier must name an existing
+module. The innermost qualifier selects the module to inspect. Backtracking preserves
+the original indicators. Similarly, `clause/2` and `retract/1` keep their original matches
+after `abolish/1`. A running `clause/2` call excludes static multifile clauses added by
+a later `consult/1` in Modern.
+
 Removing the last clause by retraction leaves a dynamic procedure in place.
 Abolishing it removes the local definition so a later body can import that name and
 arity. An existing interface can still supply an export when the owner defines it again.
