@@ -2022,6 +2022,20 @@ public sealed class Machine : IDisposable
         }
 
         var procedureName = _symbols.AtomName(_symbols.GetFunctor(functorId).NameAtom);
+        // A runtime-built goal in user can reach an ISO import without a source
+        // resolver. Route it through :/2 so meta-arguments also get user context.
+        if (
+            !implementationResolved
+            && _program.Modules.User.HasIsoImports
+            && _program.Modules.User.IsImplicitImport(new(procedureName, arity))
+        )
+        {
+            _x[0] = Cell.Atom(_symbols.InternAtom("user"));
+            _x[1] = goal;
+            functorId = _symbols.InternFunctor(":", 2);
+            arity = 2;
+        }
+
         if (
             !implementationResolved
             && !AllowImplementationGoals
@@ -2283,13 +2297,22 @@ public sealed class Machine : IDisposable
             return true;
         }
 
-        switch (_program.Flags.Unknown)
+        return UndefinedProcedure(functorId);
+    }
+
+    internal bool UndefinedProcedure(int functorId)
+    {
+        switch (_program.UnknownAction(functorId))
         {
             case UnknownProcedureAction.Fail:
                 return false;
 
             case UnknownProcedureAction.Warning:
-                Streams.UserError.Writer!.WriteLine($"Warning: undefined procedure {_symbols.DescribeFunctor(functorId)}");
+                var functor = _symbols.GetFunctor(functorId);
+                var name = _symbols.AtomName(functor.NameAtom);
+                Streams.UserError.Writer!.WriteLine(
+                    $"Warning: undefined procedure {ModuleProcedureName.Display(name)}/{functor.Arity}"
+                );
                 return false;
 
             default:

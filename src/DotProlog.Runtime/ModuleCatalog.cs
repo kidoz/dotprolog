@@ -17,7 +17,9 @@ public sealed class ModuleCatalog
     private readonly Dictionary<string, ModuleDefinition> _modules = new(StringComparer.Ordinal);
 
     /// <summary>Creates a catalog containing the required <c>user</c> module.</summary>
-    public ModuleCatalog() => Declare("user");
+    public ModuleCatalog() => User = Declare("user");
+
+    internal ModuleDefinition User { get; }
 
     /// <summary>All modules in declaration order.</summary>
     public IReadOnlyCollection<ModuleDefinition> Definitions => _modules.Values;
@@ -159,6 +161,8 @@ public sealed class ModuleDefinition
 
     // The default user module can mix ISO imports and Modern use_module aliases
     // without an explicit interface. Remember which bindings came from import/1,2.
+    internal bool HasIsoImports => InterfacePrepared ? _imports.Count != 0 : _isoImports is not null;
+
     internal bool IsIsoImport(ModulePredicateIndicator indicator) =>
         InterfacePrepared ? _imports.ContainsKey(indicator) : _isoImports?.Contains(indicator) == true;
 

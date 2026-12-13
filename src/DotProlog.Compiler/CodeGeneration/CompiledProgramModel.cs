@@ -251,7 +251,7 @@ internal sealed class CompiledProgramModel
                         ))
                 ),
             ];
-            if (module.Name == "user" && predicates.Count == 0 && imports.Count == 0)
+            if (module.Name == "user" && !module.InterfacePrepared && predicates.Count == 0 && imports.Count == 0)
             {
                 continue;
             }

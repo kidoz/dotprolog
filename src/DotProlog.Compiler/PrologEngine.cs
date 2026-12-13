@@ -631,6 +631,10 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             _rootOperators = program.Operators.Copy();
             _rootConversions = program.CharacterConversions.Copy();
             _rootFlags = program.Flags.Copy();
+            if (program.Modules.User.InterfacePrepared)
+            {
+                _startedBodies.Add(ModuleTable.UserModule);
+            }
         }
 
         /// <summary>Observes one term; returns a diagnostic when a module name is not usable.</summary>
@@ -725,6 +729,13 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 if (!_inInterface)
                 {
                     endDefinition!.SeedReaderState(_program.Operators, _program.CharacterConversions, _program.Flags);
+                }
+
+                // The first user body must inherit its explicit interface,
+                // just like a named module, even when the body is implicit.
+                if (_inInterface && endName.Name == ModuleTable.UserModule)
+                {
+                    _startedBodies.Add(ModuleTable.UserModule);
                 }
 
                 _inInterface = false;

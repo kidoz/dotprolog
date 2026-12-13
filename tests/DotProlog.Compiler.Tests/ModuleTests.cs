@@ -287,6 +287,102 @@ public sealed class ModuleTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleExecutionUsesVisibleProceduresAndModuleFlags(PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_execution.pl"));
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(program, "execution.pl");
+        Assert.True(engine.Query("findall(X, exec_user(X), [first,second])").Prove());
+        Assert.True(engine.Query("findall(X, user:exec_pick(X), [first,second])").Prove());
+        Assert.True(engine.Query("findall(X, exec_pick(X), [first,second])").Prove());
+        Assert.True(engine.Query("findall(X, (G = exec_pick(X), call(G)), [first,second])").Prove());
+        Assert.True(engine.Query("exec_pick(first)").Prove());
+        var host = new PrologHost(engine.Machine);
+        var pick = host.Bind("exec_pick", 1);
+        Assert.True(host.Prove(pick, PrologInput.Atom("second")));
+        Assert.False(host.Prove(pick, PrologInput.Atom("wrong")));
+        Assert.True(engine.Query("exec_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleExecutionReportsWarningsInTheLookupModule(PrologLanguageMode mode)
+    {
+        var warnings = new StringWriter();
+        using var engine = new PrologEngine(mode) { Error = warnings };
+        engine.ConsultOrThrow(
+            """
+            :- module(warn).
+            :- set_prolog_flag(unknown, warning).
+            :- end_module(warn).
+            :- body(warn).
+            test :- missing(1).
+            :- end_body(warn).
+            """ + "\n",
+            "warning.pl"
+        );
+        Assert.False(engine.Query("warn:test").Prove());
+        Assert.False(engine.Query("call(warn:absent)").Prove());
+        Assert.True(engine.Query("warn:set_prolog_flag(unknown, fail), \\+ warn:test").Prove());
+        Assert.True(engine.Query("catch((missing(_), fail), error(existence_error(procedure, missing/1), _), true)").Prove());
+        Assert.Equal(
+            "Warning: undefined procedure warn:missing/1\nWarning: undefined procedure warn:absent/0\n",
+            warnings.ToString().ReplaceLineEndings("\n")
+        );
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleExecutionRetainsExplicitUserUnknownAcrossBodies(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(user).
+            :- set_prolog_flag(unknown, fail).
+            :- end_module(user).
+            initial :- current_prolog_flag(unknown, fail).
+            """ + "\n",
+            "explicit-user.pl"
+        );
+        engine.ConsultOrThrow(":- body(user). later :- missing. :- end_body(user).\n", "later.pl");
+        Assert.True(engine.Query("initial, user:current_prolog_flag(unknown, fail)").Prove());
+        Assert.False(engine.Query("later").Prove());
+        var host = new PrologHost(engine.Machine);
+        Assert.False(host.Prove(host.Bind("missing", 0)));
+        Assert.True(engine.Query("set_prolog_flag(unknown,error)").Prove());
+        Assert.Throws<PrologException>(() => host.Bind("missing", 0));
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void IsoModuleExecutionSharesUnknownAcrossUserCalls(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(isolated). :- end_module(isolated).
+            :- initialization((set_prolog_flag(unknown,fail), \+ missing)).
+            """ + "\n",
+            "user.pl"
+        );
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.True(engine.Query("current_prolog_flag(unknown,fail), \\+ user:missing").Prove());
+        Assert.True(
+            engine
+                .Query("catch((isolated:missing, fail), error(existence_error(procedure, isolated:missing/0), _), true)")
+                .Prove()
+        );
+        Assert.True(engine.Query("set_prolog_flag(unknown,error), user:current_prolog_flag(unknown,error)").Prove());
+        Assert.True(engine.Query("user:set_prolog_flag(unknown,fail), \\+ missing").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void IsoModuleControlsKeepNestedCutsInTheEnclosingMetaCall(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);

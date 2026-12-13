@@ -212,6 +212,24 @@ public sealed class GeneratedFacadeTests
     [Theory]
     [InlineData(Runtime.PrologLanguageMode.Modern)]
     [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void IsoModuleExecutionUsesVisibleProceduresAndModuleFlags(Runtime.PrologLanguageMode mode)
+    {
+        var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_execution.pl"));
+        var source = EntryPointGenerator.GenerateTestHost("Generated.Execution", [("execution.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.Execution.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        Assert.True(engine.Query("findall(X, exec_user(X), [first,second])").Prove());
+        Assert.True(engine.Query("findall(X, user:exec_pick(X), [first,second])").Prove());
+        Assert.True(engine.Query("findall(X, exec_pick(X), [first,second])").Prove());
+        Assert.True(engine.Query("findall(X, (G = exec_pick(X), call(G)), [first,second])").Prove());
+        Assert.True(engine.Query("exec_client:verify").Prove());
+    }
+
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
     public void AssertedRuleBodyContextFollowsTheClauseQualifier(Runtime.PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_module_assertions.pl"));

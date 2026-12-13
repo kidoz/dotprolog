@@ -45,7 +45,7 @@ internal static class PrologFlagBuiltins
         var pattern = machine.CreateStructure(machine.Symbols.InternFunctor("-", 2), [flag, machine.Argument(offset + 1)]);
 
         var count = FlagCount(machine);
-        var snapshot = state == 0 ? CaptureFlags(flags) : (uint)(state >> 32);
+        var snapshot = state == 0 ? CaptureFlags(flags, UnknownFlags(machine, flags).Unknown) : (uint)(state >> 32);
         if (state == 0 && flag.Tag == CellTag.Atom && machine.Program.LanguageMode == PrologLanguageMode.StrictIso)
         {
             var flagName = machine.Symbols.AtomName(flag.Index);
@@ -118,7 +118,7 @@ internal static class PrologFlagBuiltins
             ),
             "debug" => SetOnOff(machine, flags, name, value, static (target, enabled) => target.Debug = enabled),
             "double_quotes" => SetDoubleQuotes(machine, flags, name, value),
-            "unknown" => SetUnknown(machine, flags, name, value),
+            "unknown" => SetUnknown(machine, UnknownFlags(machine, flags), name, value),
             "occurs_check" when machine.Program.LanguageMode != PrologLanguageMode.StrictIso => SetOccursCheck(
                 machine,
                 flags,
@@ -176,6 +176,9 @@ internal static class PrologFlagBuiltins
         };
         return true;
     }
+
+    private static PrologFlags UnknownFlags(Machine machine, PrologFlags flags) =>
+        flags == machine.Program.Flags || flags == machine.Program.Modules.User.Flags ? machine.Program.UserUnknownFlags : flags;
 
     private static bool SetUnknown(Machine machine, PrologFlags flags, string flag, Cell value)
     {
@@ -242,11 +245,11 @@ internal static class PrologFlagBuiltins
 
     // The retry state keeps the initial mutable values in its upper word and the next index
     // in its lower word. Each enumeration owns its snapshot, including nested module calls.
-    private static uint CaptureFlags(PrologFlags flags) =>
+    private static uint CaptureFlags(PrologFlags flags, UnknownProcedureAction unknown) =>
         (flags.CharConversion ? 1u : 0u)
         | (flags.Debug ? 2u : 0u)
         | ((uint)flags.DoubleQuotes << 8)
-        | ((uint)flags.Unknown << 16)
+        | ((uint)unknown << 16)
         | ((uint)flags.OccursCheck << 24);
 
     private static (string Name, Cell Value) ValueAt(Machine machine, uint snapshot, int index) =>

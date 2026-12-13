@@ -372,6 +372,11 @@ public static class CoreBuiltins
 
             var atomIndicator = new ModulePredicateIndicator(atomGoalName, 0);
             var atomDefiningModule = DefiningModule(machine, prefix, atomIndicator);
+            if (atomDefiningModule is null)
+            {
+                return machine.UndefinedProcedure(machine.Symbols.InternFunctor(QualifiedName(prefix, atomGoalName), 0));
+            }
+
             var qualified = machine.Symbols.InternFunctor(QualifiedName(atomDefiningModule, atomGoalName), 0);
             var plain = machine.Symbols.InternFunctor(atomGoalName, 0);
             var isoContext = machine.Program.Modules.TryGet(prefix, out var atomDefinition) && atomDefinition!.InterfacePrepared;
@@ -408,6 +413,11 @@ public static class CoreBuiltins
 
         var indicator = new ModulePredicateIndicator(goalName, functor.Arity);
         var definingModule = DefiningModule(machine, prefix, indicator);
+        if (definingModule is null)
+        {
+            return machine.UndefinedProcedure(machine.Symbols.InternFunctor(QualifiedName(prefix, goalName), functor.Arity));
+        }
+
         var target = machine.Symbols.InternFunctor(QualifiedName(definingModule, goalName), functor.Arity);
         var plainTarget = machine.Symbols.InternFunctor(goalName, functor.Arity);
         var strictModuleContext = machine.Program.Modules.TryGet(prefix, out var targetModule) && targetModule!.InterfacePrepared;
@@ -518,8 +528,17 @@ public static class CoreBuiltins
         }
     }
 
-    private static string DefiningModule(Machine machine, string context, ModulePredicateIndicator indicator)
+    private static string? DefiningModule(Machine machine, string context, ModulePredicateIndicator indicator)
     {
+        // An explicit ISO import outranks a Modern plain-name alias. After
+        // abolish/1 an unresolved import is missing in the lookup module.
+        var catalog = machine.Program.Modules;
+        if (catalog.TryGet(context, out var lookup) && lookup!.IsImplicitImport(indicator))
+        {
+            var owner = catalog.FollowImports(context, indicator, out var predicate);
+            return predicate is { Defined: true } ? owner : null;
+        }
+
         var current = context;
         HashSet<string>? visited = null;
         while (true)

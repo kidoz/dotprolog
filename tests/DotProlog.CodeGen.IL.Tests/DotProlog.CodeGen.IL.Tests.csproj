@@ -35,6 +35,11 @@
             CopyToOutputDirectory="PreserveNewest"
         />
         <None
+            Include="../conformance/iso_module_execution.pl"
+            Link="iso_module_execution.pl"
+            CopyToOutputDirectory="PreserveNewest"
+        />
+        <None
             Include="../conformance/modern_meta_replacements.pl"
             Link="modern_meta_replacements.pl"
             CopyToOutputDirectory="PreserveNewest"

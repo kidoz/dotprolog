@@ -189,6 +189,21 @@ public sealed class BytecodeProgram
     /// <summary>The ISO module interfaces, visibility rules, and predicate properties.</summary>
     public ModuleCatalog Modules { get; } = new();
 
+    // Plain calls and explicit user: calls have the same lookup module. Only
+    // an explicit user interface supplies a separate set of initial flags.
+    internal PrologFlags UserUnknownFlags => Modules.User.InterfacePrepared ? Modules.User.Flags : Flags;
+
+    internal UnknownProcedureAction UnknownAction(int functorId)
+    {
+        var name = Symbols.AtomName(Symbols.GetFunctor(functorId).NameAtom);
+        return
+            ModuleProcedureName.TryDecode(name, out var module, out _)
+            && module != "user"
+            && Modules.TryGet(module, out var definition)
+            ? definition!.Flags.Unknown
+            : UserUnknownFlags.Unknown;
+    }
+
     /// <summary>
     /// The operators in force. Reading and writing share one table, so an <c>op/3</c> run at any
     /// point changes how later text is both parsed and printed.

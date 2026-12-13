@@ -339,6 +339,14 @@ internal sealed class ClauseCompiler
             return;
         }
 
+        // A host query or a dynamically compiled control may still contain
+        // a bare import. MetaCall resolves it in user and qualifies meta-arguments.
+        if (_program.Modules.User.IsImplicitImport(new(name, arity)))
+        {
+            EmitMetaCall(goal, isLast);
+            return;
+        }
+
         if (goal is CompoundTerm callable)
         {
             EmitArguments(callable);

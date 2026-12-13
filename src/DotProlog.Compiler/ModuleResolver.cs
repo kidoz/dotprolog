@@ -130,6 +130,26 @@ internal sealed class ModuleResolver
             {
                 _reservedName?.Invoke(goal);
             }
+
+            // An imported dynamic procedure can disappear and be redefined.
+            // Retain the lookup module for subsequent calls and their errors.
+            var arity = goal is CompoundTerm call ? call.Arity : 0;
+            var indicator = new ModulePredicateIndicator(name, arity);
+            if (_modules.Catalog.TryGet(_module, out var lookup) && lookup!.IsImplicitImport(indicator))
+            {
+                // A later body may only have predeclared the name so far.
+                var owner = _modules.Catalog.FollowImports(_module, indicator, out var predicate);
+                if (
+                    predicate is not { Defined: true, Dynamic: false }
+                    || (
+                        _program is not null
+                        && !_program.IsDefined(_program.Symbols.InternFunctor(ModuleTable.QualifiedName(owner, name), arity))
+                    )
+                )
+                {
+                    return new CompoundTerm(":", [new AtomTerm(_module, goal.Span), goal], goal.Span);
+                }
+            }
         }
 
         return goal switch

@@ -42,7 +42,7 @@ public sealed class PrologHost
         functorId = ResolveExportedHostPredicate(functorId, name, arity);
         if (
             (!_machine.Program.IsDefined(functorId) || _machine.Program.IsStrictIsoExtension(functorId))
-            && _machine.Program.Flags.Unknown == UnknownProcedureAction.Error
+            && _machine.Program.UnknownAction(functorId) == UnknownProcedureAction.Error
         )
         {
             throw PrologErrors.UndefinedProcedure(_machine, functorId);
@@ -54,13 +54,20 @@ public sealed class PrologHost
 
     private int ResolveExportedHostPredicate(int functorId, string name, int arity)
     {
+        var indicator = new ModulePredicateIndicator(name, arity);
+        var modules = _machine.Program.Modules;
+        if (modules.User.IsImplicitImport(indicator))
+        {
+            var owner = modules.FollowImports("user", indicator, out _);
+            return _machine.Symbols.InternFunctor(ModuleProcedureName.For(owner, name), arity);
+        }
+
         if (_machine.Program.LanguageMode != PrologLanguageMode.StrictIso || _machine.Program.IsUserPredicate(functorId))
         {
             return functorId;
         }
 
         var resolved = -1;
-        var indicator = new ModulePredicateIndicator(name, arity);
         foreach (var module in _machine.Program.Modules.Definitions)
         {
             if (
