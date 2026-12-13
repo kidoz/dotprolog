@@ -54,12 +54,13 @@ public sealed class GrammarTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
-    public void GrammarPreparationPreservesMixedClauseOrder(PrologLanguageMode mode)
+    public void GrammarPreparationAndExpansionPreserveOrderAndContext(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_grammar_preparation.pl"));
         using var engine = new PrologEngine(mode);
         engine.ConsultOrThrow(program, "grammar.pl");
-        Assert.True(engine.Query("grammar_client:verify").Prove());
+        var dialect = mode == PrologLanguageMode.Modern ? "modern" : "strict";
+        Assert.True(engine.Query($"grammar_client:verify({dialect})").Prove());
     }
 
     [Theory]
@@ -292,22 +293,41 @@ public sealed class GrammarTests
         );
     }
 
-    [Fact]
-    public void ANonListSemicontextIsReported()
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void GrammarPreparationRejectsInvalidSemicontexts(PrologLanguageMode mode)
     {
-        (var result, _, var diagnostics) = PrologTestHost.Execute("invalid, not_a_list --> [].\n");
-
-        Assert.NotEqual(RunResult.Success, result);
-        Assert.Contains(diagnostics, diagnostic => diagnostic.Id == CompilerDiagnosticIds.InvalidGrammarRule);
+        using var engine = new PrologEngine(mode);
+        foreach (var tail in new[] { "not_a_list", "_", "[a|_]", "[a|tail]", "!" })
+        {
+            var rule = $"invalid, {tail} --> []";
+            var error = Assert.Single(engine.ConsultText($"{rule}.\n", "pushback.pl").Diagnostics);
+            Assert.Equal(CompilerDiagnosticIds.InvalidGrammarRule, error.Id);
+            Assert.Equal("invalid, ".Length, error.Span.Start);
+            Assert.True(
+                engine.Query($"G = ({rule}), catch((assertz(G), fail), error(type_error(callable, G), _), true)").Prove()
+            );
+            Assert.False(engine.Query("current_predicate(invalid/2)").Prove());
+        }
     }
 
-    [Fact]
-    public void AnImproperSemicontextIsReported()
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void GrammarPreparationUsesTheExpandedIndicatorForMissingCalls(PrologLanguageMode mode)
     {
-        (var result, _, var diagnostics) = PrologTestHost.Execute("invalid, [a|tail] --> [].\n");
-
-        Assert.NotEqual(RunResult.Success, result);
-        Assert.Contains(diagnostics, diagnostic => diagnostic.Id == CompilerDiagnosticIds.InvalidGrammarRule);
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow("source_rule --> missing(a,b).\n", "missing.pl");
+        Assert.True(engine.Query("assertz((late_rule --> missing(a,b)))").Prove());
+        foreach (var body in new[] { "source_rule", "late_rule", "missing(a,b)" })
+        {
+            Assert.True(
+                engine.Query($"catch((phrase({body}, []), fail), error(existence_error(procedure, missing/4), _), true)").Prove()
+            );
+        }
+        Assert.True(engine.Query("set_prolog_flag(unknown, fail)").Prove());
+        Assert.True(engine.Query(@"\+ phrase(source_rule, []), \+ phrase(late_rule, []), \+ phrase(missing(a,b), [])").Prove());
     }
 
     [Fact]

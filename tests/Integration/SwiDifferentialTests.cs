@@ -26,6 +26,7 @@ public sealed partial class SwiDifferentialTests
     public static readonly TheoryData<string> Corpus = new(
         "assertz(probe(a)), assertz(probe(b)), findall(X, (clause(probe(X), true), (X == a -> abolish(probe/1) ; true)), Xs), write(Xs)",
         "assertz(probe(a)), assertz(probe(b)), findall(X, (retract(probe(X)), (X == a -> abolish(probe/1) ; true)), Xs), write(Xs)",
+        "findall(X, phrase(user:([pre], ([X] ; [X]), !), [pre,x]), L), write(L)",
         "ord_union([a, c], [b, c, d], U), write(U)",
         "ord_subtract([a, b, c], [b], D), write(D)",
         "ord_intersection([a, b, c], [b, d], I), write(I)",

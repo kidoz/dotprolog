@@ -48,13 +48,14 @@ public sealed class IlAssemblyEmitterTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
-    public void GrammarPreparationPreservesMixedClauseOrder(PrologLanguageMode mode)
+    public void GrammarPreparationAndExpansionPreserveOrderAndContext(PrologLanguageMode mode)
     {
         var program = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "iso_grammar_preparation.pl"));
         using var compiled = new LoadedProgram(program, mode);
         using var engine = new PrologEngine(mode);
         compiled.Install(engine);
-        Assert.True(engine.Query("grammar_client:verify").Prove());
+        var dialect = mode == PrologLanguageMode.Modern ? "modern" : "strict";
+        Assert.True(engine.Query($"grammar_client:verify({dialect})").Prove());
     }
 
     [Theory]

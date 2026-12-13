@@ -238,7 +238,7 @@ internal static class CompiledConformanceSourceGenerator
                     }
 
                     if (!engine.ConsultText({{Literal(grammarPreparationSource)}}, "iso_grammar_preparation.pl").Success
-                        || !engine.Query("grammar_client:verify").Prove())
+                        || !engine.Query("grammar_client:verify(strict)").Prove())
                     {
                         return 24;
                     }
@@ -372,13 +372,20 @@ internal static class CompiledConformanceSourceGenerator
 
     internal static string GenerateModernModeSmoke()
     {
+        var grammarSource = File.ReadAllText(
+            Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_grammar_preparation.pl")
+        );
         var replacements = File.ReadAllText(
             Path.Combine(RepositoryLayout.Root, "tests", "conformance", "modern_meta_replacements.pl")
         );
         // The clause carries a double-quoted literal, so the bytecode it compiles to is the proof
         // that the build-time reader ran in chars mode.
         var compiled = CompiledProgramEmitter.Generate(
-            [("modern-native.pl", "head(L, Ls) :- \"abc\" = [L|Ls]."), ("modern_meta_replacements.pl", replacements)],
+            [
+                ("modern-native.pl", "head(L, Ls) :- \"abc\" = [L|Ls]."),
+                ("modern_meta_replacements.pl", replacements),
+                ("iso_grammar_preparation.pl", grammarSource),
+            ],
             "__ModernCompiled",
             [],
             DotProlog.Runtime.PrologLanguageMode.Modern,
@@ -404,6 +411,11 @@ internal static class CompiledConformanceSourceGenerator
                     if (!engine.Query("modern_meta_replacements:verify").Prove())
                     {
                         return 9;
+                    }
+
+                    if (!engine.Query("grammar_client:verify(modern)").Prove())
+                    {
+                        return 10;
                     }
 
                     // The clause compiled at build time decomposes its literal as characters.

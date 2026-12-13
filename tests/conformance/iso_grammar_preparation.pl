@@ -1,15 +1,16 @@
-% Part 3 sections 7.4 and 7.5. Both spellings contribute to one procedure.
+% Part 3 sections 7.4, 7.5 and 7.13. Both spellings contribute to one procedure.
 :- module(grammar_store).
-:- export([token//1, item//1, part//1]).
+:- export([token//1, item//1, part//1, scoped//0]).
 :- end_module(grammar_store).
 :- module(grammar_client).
-:- export(verify/0).
+:- export(verify/1).
 :- end_module(grammar_client).
 
 :- body(grammar_store).
 :- discontiguous([token//1, spare//0]).
 :- dynamic(item//1).
 :- multifile(part//1).
+scoped --> [store].
 token(first) --> [x].
 item(ordinary, [x|Tail], Tail).
 part(rule) --> [x].
@@ -23,7 +24,9 @@ part(clause, [x|Tail], Tail).
 
 :- body(grammar_client).
 :- import(grammar_store, [token//1, item//1, part//1]).
-verify :-
+verify(Mode) :-
+    expansion,
+    qualification(Mode),
     current_op(1105, xfy, '|'),
     findall(A, current_predicate(token/A), [3]),
     findall(X, phrase(token(X), [x]), [first,middle,last]),
@@ -37,4 +40,37 @@ verify :-
     findall(K, clause(grammar_store:item(K,_,_), _), [start,ordinary,grammar,added]),
     findall(L, retract((grammar_store:item(L,_,_) :- _)), [start,ordinary,grammar,added]),
     \+ phrase(item(_), [x]).
+
+% Generate and parse with the same two-token look-ahead. The body and
+% semicontext share both arguments and leave the rest of the list untouched.
+peek(A,B), [A,B] --> [A,B].
+stage(X), [tag(X)] --> [].
+missing --> absent(x).
+expansion :-
+    phrase(peek(A,B), [a,b,c], Tail), A-B-Tail == a-b-[a,b,c],
+    phrase(peek(x,y), Input, [x,y,z]), Input == [x,y,z],
+    \+ phrase(peek(_,_), [a,b]),
+    phrase((stage(X), [tag(k)]), [end], [end]), X == k,
+    assertz((prefix(Y), [Y,mark] --> [Y])),
+    findall(Z-R, phrase(prefix(Z), [a,b], R), [a-[a,mark,b]]),
+    catch((phrase(missing, []), fail), error(existence_error(procedure, grammar_client:absent/3), _), true),
+    catch((phrase(absent(x), []), fail), error(existence_error(procedure, grammar_client:absent/3), _), true).
+
+% StrictIso expands the colon literally. In Modern the explicit module
+% applies to the whole grammar body, including a delayed non-terminal.
+scoped --> [client].
+qualified(X) --> grammar_store:([pre], token(X)).
+qualification(strict) :-
+    catch((phrase(qualified(_), []), fail), error(existence_error(procedure, grammar_client:(':')/4), _), true),
+    catch((phrase(grammar_store:([pre], token(_)), []), fail),
+        error(existence_error(procedure, grammar_client:(':')/4), _), true).
+qualification(modern) :-
+    findall(X, phrase(qualified(X), [pre,x]), [first,middle,last]),
+    findall(X, phrase(grammar_store:([pre], token(X)), [pre,x]), [first,middle,last]),
+    findall(X, phrase(grammar_store:(token(X), !), [x]), [first]),
+    phrase(grammar_store:[a], [a,b], [b]),
+    phrase((grammar_store:([], scoped), scoped), [store,client]),
+    phrase(({G=scoped}, grammar_store:G), [store]),
+    assertz((late --> grammar_store:([pre], token(last)))),
+    phrase(late, [pre,x]).
 :- end_body(grammar_client).

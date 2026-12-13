@@ -1150,6 +1150,10 @@ internal static class StandardLibrary
         '$phrase_goal'(Ctx, ':'(Module, Body), S0, S, Goal) :-
             '$grammar_literal_colon', !,
             '$phrase_call'(Ctx, ':'(Module, Body, S0, S), Goal).
+        % Modern qualifies the expanded goal as a unit, just as a source rule
+        % does. Appending arguments directly would turn M:[a] into M:'.'/4.
+        '$phrase_goal'(_, ':'(Module, Body), S0, S, Module:Goal) :- !,
+            '$phrase_goal'(plain, Body, S0, S, Goal).
         '$phrase_goal'(Ctx, Body, S0, S, Goal) :-
             '$add_args'(Body, [S0, S], Expanded),
             '$phrase_call'(Ctx, Expanded, Goal).
