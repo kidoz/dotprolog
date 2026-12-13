@@ -240,7 +240,11 @@ internal sealed class CompiledProgramModel
 
             List<CompiledModuleImport> imports =
             [
-                .. module.Imports.Select(import => new CompiledModuleImport(import.Key.Name, import.Key.Arity, import.Value)),
+                .. module.Imports.Keys.SelectMany(indicator =>
+                    module
+                        .ImportSources(indicator)
+                        .Select(source => new CompiledModuleImport(indicator.Name, indicator.Arity, source))
+                ),
             ];
             if (module.Name == "user" && predicates.Count == 0 && imports.Count == 0)
             {

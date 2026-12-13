@@ -147,9 +147,11 @@ public sealed class ModuleTable
 
     // Determine which names can flow through the interfaces before binding imports in
     // declaration order. Each (module, predicate) enters the queue once, even in a cycle.
-    internal Dictionary<string, HashSet<PredicateIndicator>> ProjectReexports(IEnumerable<Reexport> requests)
+    internal Dictionary<string, HashSet<PredicateIndicator>> PrepareReexports(IEnumerable<Reexport> requests)
     {
-        var clients = requests.ToLookup(request => request.Source, StringComparer.Ordinal);
+        var ordered = requests.ToArray();
+        var clients = ordered.ToLookup(request => request.Source, StringComparer.Ordinal);
+        Dictionary<(string Module, PredicateIndicator Predicate), string> routes = [];
         Dictionary<string, HashSet<PredicateIndicator>> available = new(StringComparer.Ordinal);
         Queue<(string Module, PredicateIndicator Predicate)> pending = new();
         foreach (var group in clients)
@@ -181,17 +183,66 @@ public sealed class ModuleTable
 
                 if (exports.Add(item.Predicate))
                 {
+                    routes.Add((request.Importer, item.Predicate), item.Module);
                     pending.Enqueue((request.Importer, item.Predicate));
                 }
             }
         }
 
+        BindReexportRoutes(ordered, available, routes);
         return available;
+    }
+
+    private void BindReexportRoutes(
+        Reexport[] ordered,
+        Dictionary<string, HashSet<PredicateIndicator>> available,
+        Dictionary<(string Module, PredicateIndicator Predicate), string> routes
+    )
+    {
+        // The first discovery gives each name a finite route to an export. Prefer
+        // declaration order where it doesn't turn that route into a cycle.
+        HashSet<(string Module, PredicateIndicator Predicate)> chosen = [];
+        foreach (var request in ordered)
+        {
+            foreach (var predicate in request.Selection ?? available[request.Source])
+            {
+                var key = (request.Importer, predicate);
+                if (
+                    !routes.TryGetValue(key, out var route)
+                    || chosen.Contains(key)
+                    || !available[request.Source].Contains(predicate)
+                )
+                {
+                    continue;
+                }
+
+                if (route != request.Source)
+                {
+                    var current = request.Source;
+                    while (current != request.Importer && routes.TryGetValue((current, predicate), out var next))
+                    {
+                        current = next;
+                    }
+                    if (current == request.Importer)
+                    {
+                        continue;
+                    }
+                    routes[key] = request.Source;
+                }
+                chosen.Add(key);
+            }
+        }
+
+        // All primary paths must exist before a second source can be compared with the first.
+        foreach (var (key, source) in routes)
+        {
+            _ = TryImport(key.Module, key.Predicate, source, out _);
+        }
     }
 
     /// <summary>
     /// Records that <paramref name="importer"/> takes <paramref name="predicate"/> from
-    /// <paramref name="from"/>, unless another module already supplies the same visible name.
+    /// <paramref name="from"/>, unless the name already refers to another procedure.
     /// </summary>
     public bool TryImport(string importer, PredicateIndicator predicate, string from, out string? conflictingModule)
     {
@@ -208,38 +259,16 @@ public sealed class ModuleTable
         return Catalog.Declare(importer).TryImport(ToRuntime(predicate), from, out conflictingModule);
     }
 
-    /// <summary>The module <paramref name="importer"/> imported <paramref name="predicate"/> from, if any.</summary>
+    /// <summary>The immediate source used to call <paramref name="predicate"/> in <paramref name="importer"/>, if any.</summary>
     public string? ImportedFrom(string importer, PredicateIndicator predicate) =>
         Catalog.TryGet(importer, out var definition) ? definition!.Imports.GetValueOrDefault(ToRuntime(predicate)) : null;
 
+    internal IEnumerable<string> ImportSources(string importer, PredicateIndicator predicate) =>
+        Catalog.TryGet(importer, out var definition) ? definition!.ImportSources(ToRuntime(predicate)) : [];
+
     /// <summary>Follows reexports to the module that contains the procedure's clauses.</summary>
-    public string? DefiningModuleOf(string importer, PredicateIndicator predicate)
-    {
-        var current = ImportedFrom(importer, predicate);
-        if (current is null)
-        {
-            return null;
-        }
-
-        HashSet<string> visited = [];
-        while (visited.Add(current))
-        {
-            if (Defines(current, predicate))
-            {
-                return current;
-            }
-
-            var next = ImportedFrom(current, predicate);
-            if (next is null)
-            {
-                return current;
-            }
-
-            current = next;
-        }
-
-        return current;
-    }
+    public string? DefiningModuleOf(string importer, PredicateIndicator predicate) =>
+        ImportedFrom(importer, predicate) is { } source ? Catalog.FollowImports(source, ToRuntime(predicate), out _) : null;
 
     /// <summary>Declares which arguments of a predicate are goals.</summary>
     /// <param name="name">Predicate name.</param>

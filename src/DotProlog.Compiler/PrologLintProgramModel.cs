@@ -610,7 +610,7 @@ internal sealed class PrologLintProgramModel
                 // A client waiting on a cycle may precede the cycle in the input.
                 // Project the whole remaining graph before binding any of its clients.
                 var remaining = pending.Values.SelectMany(group => group).ToArray();
-                var available = Modules.ProjectReexports(
+                var available = Modules.PrepareReexports(
                     remaining
                         .Where(import => import.Reexport && import.SourceModule is not null)
                         .Select(import => new ModuleTable.Reexport(

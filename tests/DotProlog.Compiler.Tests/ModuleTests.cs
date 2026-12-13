@@ -1144,7 +1144,7 @@ public sealed class ModuleTests : IDisposable
         Assert.Empty(loaded.Diagnostics);
         Assert.Equal(RunResult.Success, engine.RunPendingGoals());
         Assert.Equal(
-            "[dynamic,public,exported,imported_from(values),defined_in(values)]\n[run/0,item/1]\n[user,values,client]",
+            "[dynamic,public,imported_from(values),defined_in(values)]\n[run/0,item/1]\n[user,values,client]",
             output.ToString()
         );
     }
@@ -1536,6 +1536,64 @@ public sealed class ModuleTests : IDisposable
         var error = Assert.Single(loaded.Diagnostics);
         Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, error.Id);
         Assert.False(new ModuleTable(engine.Program.Modules).Exports("bridge", new PredicateIndicator("missing", 0)));
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void SharedReexportsResolveBeforeBodiesAndKeepDistinctDefinitionsInConflict(PrologLanguageMode mode)
+    {
+        const string interfaces = """
+            :- module(left). :- reexport(origin). :- end_module(left).
+            :- module(right). :- reexport(origin, p/1). :- end_module(right).
+            :- module(origin). :- export(p/1). :- end_module(origin).
+            :- module(other). :- export(p/1). :- end_module(other).
+            :- module(client). :- end_module(client).
+            """;
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(interfaces + "\n", "interfaces.pl");
+        engine.ConsultOrThrow(":- body(client). :- import([right, left]). :- end_body(client).\n", "client.pl");
+        engine.ConsultOrThrow(":- body(origin). p(a). p(b). :- end_body(origin).\n", "origin.pl");
+        Assert.True(engine.Query("findall(X, client:p(X), [a,b])").Prove());
+        Assert.True(engine.Query("findall(M, predicate_property(client:p(_), imported_from(M)), [right,left])").Prove());
+        var result = engine.ConsultText(":- body(client). :- import(other, p/1). :- end_body(client).\n", "other.pl");
+        var error = Assert.Single(result.Diagnostics);
+        Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, error.Id);
+        Assert.Contains("from right", error.Message, StringComparison.Ordinal);
+        Assert.True(engine.Query("predicate_property(client:p(_), defined_in(origin))").Prove());
+    }
+
+    [Fact]
+    public void ConflictingForwardReexportsKeepTheEarlierLongerRoute()
+    {
+        const string text = """
+            :- module(joined). :- reexport(bridge). :- reexport(other, p/0). :- end_module(joined).
+            :- module(bridge). :- reexport(origin). :- end_module(bridge).
+            :- module(other). :- export(p/0). :- end_module(other).
+            :- module(origin). :- export(p/0). :- end_module(origin).
+            """;
+        using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
+        var result = engine.ConsultText(text + "\n", "conflict.pl");
+        var error = Assert.Single(result.Diagnostics);
+        Assert.Equal(CompilerDiagnosticIds.InvalidIsoModuleText, error.Id);
+        Assert.Contains("from bridge", error.Message, StringComparison.Ordinal);
+        Assert.Equal(text.IndexOf("p/0", StringComparison.Ordinal), error.Span.Start);
+        var modules = new ModuleTable(engine.Program.Modules);
+        Assert.Equal("origin", modules.DefiningModuleOf("joined", new PredicateIndicator("p", 0)));
+    }
+
+    [Fact]
+    public void ReexportCycleWithAnExitKeepsAPathToTheDefinition()
+    {
+        const string text = """
+            :- module(a). :- reexport([b, origin]). :- end_module(a).
+            :- module(b). :- reexport(a). :- end_module(b).
+            :- module(origin). :- export(p/0). :- end_module(origin).
+            :- body(origin). p. :- end_body(origin).
+            """;
+        using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
+        engine.ConsultOrThrow(text + "\n", "cycle.pl");
+        Assert.True(engine.Query("a:p, b:p, predicate_property(b:p, defined_in(origin))").Prove());
     }
 
     [Fact]

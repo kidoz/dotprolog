@@ -359,6 +359,7 @@ internal static class CompiledProgramEmitter
 
     private static void AppendModules(StringBuilder text, CompiledProgramModel model)
     {
+        List<string> additionalImports = [];
         for (var index = 0; index < model.Modules.Count; index++)
         {
             var module = model.Modules[index];
@@ -445,15 +446,30 @@ internal static class CompiledProgramEmitter
                 }
             }
 
+            HashSet<(string Name, int Arity)> installed = [];
             foreach (var import in module.Imports)
             {
-                text.AppendLine(
+                var registration = string.Create(
                     CultureInfo.InvariantCulture,
                     $"        _ = {variable}.TryImport(new global::DotProlog.Runtime.ModulePredicateIndicator({SyntaxFacts.Literal(import.Name)}, {import.Arity}), {SyntaxFacts.Literal(import.From)}, out _);"
                 );
+                if (installed.Add((import.Name, import.Arity)))
+                {
+                    text.AppendLine(registration);
+                }
+                else
+                {
+                    additionalImports.Add(registration);
+                }
             }
 
             text.AppendLine();
+        }
+
+        // Equivalence checks need the primary import paths of all modules.
+        foreach (var registration in additionalImports)
+        {
+            text.AppendLine(registration);
         }
     }
 

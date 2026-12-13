@@ -227,6 +227,7 @@ public static class IlProgramHost
 
     private static void ReadModules(BinaryReader reader, BytecodeProgram runtime, CompiledProgram compiled)
     {
+        List<(ModuleDefinition Module, ModulePredicateIndicator Indicator, string Source)> additionalImports = [];
         var count = ReadCount(reader);
         for (var i = 0; i < count; i++)
         {
@@ -270,12 +271,23 @@ public static class IlProgramHost
             var importCount = ReadCount(reader);
             for (var j = 0; j < importCount; j++)
             {
-                _ = module.TryImport(
-                    new ModulePredicateIndicator(reader.ReadString(), reader.ReadInt32()),
-                    reader.ReadString(),
-                    out _
-                );
+                var indicator = new ModulePredicateIndicator(reader.ReadString(), reader.ReadInt32());
+                var source = reader.ReadString();
+                if (module.Imports.ContainsKey(indicator))
+                {
+                    additionalImports.Add((module, indicator, source));
+                }
+                else
+                {
+                    _ = module.TryImport(indicator, source, out _);
+                }
             }
+        }
+
+        // The supplier may follow its client in the installation image.
+        foreach (var (module, indicator, source) in additionalImports)
+        {
+            _ = module.TryImport(indicator, source, out _);
         }
     }
 }

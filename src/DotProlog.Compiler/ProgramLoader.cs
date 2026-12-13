@@ -600,7 +600,7 @@ public sealed class ProgramLoader
 
         if (reexports.Count > 0)
         {
-            var available = _modules.ProjectReexports(reexports.Select(item => item.Request));
+            var available = _modules.PrepareReexports(reexports.Select(item => item.Request));
             foreach (var (request, directive) in reexports)
             {
                 ImportIso(request.Importer, request.Source, directive, diagnostics, fileName, available[request.Source]);

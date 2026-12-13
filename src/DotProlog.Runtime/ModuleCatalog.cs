@@ -31,11 +31,39 @@ public sealed class ModuleCatalog
         ArgumentException.ThrowIfNullOrEmpty(module);
         if (!_modules.TryGetValue(module, out var definition))
         {
-            definition = new ModuleDefinition(module);
+            definition = new ModuleDefinition(this, module);
             _modules.Add(module, definition);
         }
 
         return definition;
+    }
+
+    // Keep compiler resolution, conflict checks and predicate properties on the same path.
+    // Dangling and cyclic chains have no terminal metadata to establish equivalence.
+    internal string FollowImports(string module, ModulePredicateIndicator indicator, out ModulePredicateDefinition? predicate)
+    {
+        HashSet<string>? visited = null;
+        while (_modules.TryGetValue(module, out var definition))
+        {
+            if (definition.TryPredicate(indicator, out predicate) && predicate!.Defined)
+            {
+                return module;
+            }
+
+            if (!definition.Imports.TryGetValue(indicator, out var next))
+            {
+                return module;
+            }
+
+            if (!(visited ??= []).Add(module))
+            {
+                break;
+            }
+            module = next;
+        }
+
+        predicate = null;
+        return module;
     }
 
     /// <summary>Returns a module definition when it exists.</summary>
@@ -46,11 +74,14 @@ public sealed class ModuleCatalog
 public sealed class ModuleDefinition
 {
     private readonly Dictionary<ModulePredicateIndicator, ModulePredicateDefinition> _predicates = [];
+    private readonly ModuleCatalog _catalog;
     private readonly Dictionary<ModulePredicateIndicator, string> _imports = [];
+    private Dictionary<ModulePredicateIndicator, List<string>>? _additionalSources;
     private readonly Queue<ModuleReaderState> _preparedBodies = [];
 
-    internal ModuleDefinition(string name)
+    internal ModuleDefinition(ModuleCatalog catalog, string name)
     {
+        _catalog = catalog;
         Name = name;
         Operators = new OperatorTable();
     }
@@ -91,7 +122,7 @@ public sealed class ModuleDefinition
     /// <summary>Predicates defined or declared by this module.</summary>
     public IReadOnlyCollection<ModulePredicateDefinition> Predicates => _predicates.Values;
 
-    /// <summary>Visible imports keyed by their unqualified predicate indicator.</summary>
+    /// <summary>The immediate source used for dispatch for each imported predicate.</summary>
     public IReadOnlyDictionary<ModulePredicateIndicator, string> Imports => _imports;
 
     /// <summary>Returns predicate metadata, creating it when a declaration first names the predicate.</summary>
@@ -110,13 +141,51 @@ public sealed class ModuleDefinition
     public bool TryPredicate(ModulePredicateIndicator indicator, out ModulePredicateDefinition? predicate) =>
         _predicates.TryGetValue(indicator, out predicate);
 
-    /// <summary>Adds an unqualified import unless another module already supplies that name.</summary>
+    internal IEnumerable<string> ImportSources(ModulePredicateIndicator indicator)
+    {
+        if (_imports.TryGetValue(indicator, out var primary))
+        {
+            yield return primary;
+            if (_additionalSources?.TryGetValue(indicator, out var others) == true)
+            {
+                foreach (var other in others)
+                {
+                    yield return other;
+                }
+            }
+        }
+    }
+
+    /// <summary>Adds an unqualified import unless it conflicts with a different procedure.</summary>
     public bool TryImport(ModulePredicateIndicator indicator, string from, out string? conflictingModule)
     {
         if (_imports.TryGetValue(indicator, out var existing))
         {
             conflictingModule = existing;
-            return existing == from;
+            if (existing == from)
+            {
+                return true;
+            }
+
+            // The same exported interface can be reached before any of its bodies are prepared.
+            _catalog.FollowImports(existing, indicator, out var first);
+            _catalog.FollowImports(from, indicator, out var later);
+            if (first is not ({ Defined: true } or { Exported: true }) || !ReferenceEquals(first, later))
+            {
+                return false;
+            }
+
+            // Calls use one route. Reflection retains every distinct immediate supplier.
+            _additionalSources ??= [];
+            if (!_additionalSources.TryGetValue(indicator, out var others))
+            {
+                _additionalSources[indicator] = others = [];
+            }
+            if (!others.Contains(from))
+            {
+                others.Add(from);
+            }
+            return true;
         }
 
         _imports.Add(indicator, from);

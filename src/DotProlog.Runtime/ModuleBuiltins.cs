@@ -123,8 +123,7 @@ internal static class ModuleBuiltins
 
         foreach ((var indicator, var source) in module.Imports)
         {
-            var defining = source;
-            FollowDefinition(machine, indicator, ref defining, out var metadata);
+            var defining = machine.Program.Modules.FollowImports(source, indicator, out var metadata);
             if (metadata is { Defined: true } && IsUserProcedure(machine, defining, indicator) && visible.Add(indicator))
             {
                 snapshot.Add(indicator.Name, indicator.Arity);
@@ -233,16 +232,16 @@ internal static class ModuleBuiltins
 
         var indicator = new ModulePredicateIndicator(name, arity);
         var defining = module;
-        var imported = false;
-        string? importedFrom = null;
-        if (!visibleModule!.TryPredicate(indicator, out var metadata) || !metadata!.Defined)
+        ModuleDefinition? importer = null;
+        // Export status belongs to the queried interface, even when the clauses live elsewhere.
+        visibleModule!.TryPredicate(indicator, out var metadata);
+        var exported = metadata is { Exported: true };
+        if (metadata is not { Defined: true })
         {
             if (visibleModule.Imports.TryGetValue(indicator, out var source))
             {
-                defining = source;
-                imported = true;
-                importedFrom = source;
-                FollowDefinition(machine, indicator, ref defining, out metadata);
+                importer = visibleModule;
+                defining = machine.Program.Modules.FollowImports(source, indicator, out metadata);
             }
             else
             {
@@ -273,32 +272,7 @@ internal static class ModuleBuiltins
             );
         var defined = machine.Program.IsDefined(functorId) || machine.Program.IsDynamic(functorId) || builtin || control;
 
-        return new ResolvedProcedure(indicator, defining, imported, importedFrom, metadata, functorId, builtin, control, defined);
-    }
-
-    private static void FollowDefinition(
-        Machine machine,
-        ModulePredicateIndicator indicator,
-        ref string module,
-        out ModulePredicateDefinition? metadata
-    )
-    {
-        HashSet<string> visited = [];
-        metadata = null;
-        while (visited.Add(module) && machine.Program.Modules.TryGet(module, out var definition))
-        {
-            if (definition!.TryPredicate(indicator, out metadata) && metadata!.Defined)
-            {
-                return;
-            }
-
-            if (!definition.Imports.TryGetValue(indicator, out var source))
-            {
-                return;
-            }
-
-            module = source;
-        }
+        return new ResolvedProcedure(indicator, defining, importer, metadata, functorId, builtin, control, defined, exported);
     }
 
     private static List<Cell> Properties(Machine machine, ResolvedProcedure procedure)
@@ -337,7 +311,7 @@ internal static class ModuleBuiltins
             properties.Add(Atom(machine, "multifile"));
         }
 
-        if (procedure.Metadata is { Exported: true })
+        if (procedure.Exported)
         {
             properties.Add(Atom(machine, "exported"));
         }
@@ -352,14 +326,13 @@ internal static class ModuleBuiltins
             properties.Add(machine.CreateStructure(machine.Symbols.InternFunctor("metapredicate", 1), [modeIndicator]));
         }
 
-        if (procedure.Imported)
+        if (procedure.Importer is { } importer)
         {
-            properties.Add(
-                machine.CreateStructure(
-                    machine.Symbols.InternFunctor("imported_from", 1),
-                    [Atom(machine, procedure.ImportedFrom!)]
-                )
-            );
+            var property = machine.Symbols.InternFunctor("imported_from", 1);
+            foreach (var source in importer.ImportSources(procedure.Indicator))
+            {
+                properties.Add(machine.CreateStructure(property, [Atom(machine, source)]));
+            }
         }
 
         properties.Add(
@@ -405,12 +378,12 @@ internal static class ModuleBuiltins
     private sealed record ResolvedProcedure(
         ModulePredicateIndicator Indicator,
         string DefiningModule,
-        bool Imported,
-        string? ImportedFrom,
+        ModuleDefinition? Importer,
         ModulePredicateDefinition? Metadata,
         int FunctorId,
         bool Builtin,
         bool Control,
-        bool Defined
+        bool Defined,
+        bool Exported
     );
 }
