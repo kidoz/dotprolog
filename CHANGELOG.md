@@ -150,6 +150,13 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- An undefined procedure now follows the lookup module's `unknown` flag. Warnings
+  show the module and predicate name. Plain calls and `user:` calls share the
+  same setting.
+- Explicit ISO imports in `user` now take precedence over Modern export aliases
+  in queries, meta-calls and .NET host bindings. After `abolish/1`, new calls
+  through an import report the missing procedure in the importing module.
+  Calls already in progress retain their remaining answers.
 - A cut in a module-qualified goal passed to `call/1` or either goal of
   `catch/3` now discards the remaining alternatives inside that goal.
   Nested module qualifiers no longer hide invalid goals until after side effects.

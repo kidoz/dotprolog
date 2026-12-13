@@ -101,8 +101,8 @@ fixed after that review, and the per-gap status column below is the current reco
 
 The 0.18.0 review marked 71 findings resolved. The [implementation recheck](#implementation-recheck)
 reopened GAP-20, GAP-55 and GAP-63 and added GAP-72 through GAP-75. All seven have
-[unreleased fixes](#verification-after-fixes). Later module checks reopened GAP-47,
-GAP-53, GAP-59 and GAP-61 and supplied new regressions for all four. All 75 tracked findings now have recorded
+[unreleased fixes](#verification-after-fixes). Later module checks reopened GAP-43, GAP-47,
+GAP-53, GAP-59 and GAP-61 and supplied new regressions for all five. All 75 tracked findings now have recorded
 resolutions. This count covers the register only. The historical table above and the
 checklist counts below have not been independently rerun in full.
 
@@ -190,7 +190,7 @@ in the current regression index and matching checklist rows.
 | GAP-40 | High | 6.2.4.2, 6.2.6 | Module text cannot define or export names that DotProlog provides as non-ISO predicates, whether written in Prolog (`length/2`, `reverse/2`) or native (`between/3`, `msort/2`, `writeln/1`). The standard's own 6.2.6.1 `utilities` example is rejected with DPL1019 and DPL1018. User text can redefine the names written in Prolog; for the native ones see GAP-09. The same classification rejects grammar rules (GAP-69) | Fixed in 0.18.0 |
 | GAP-41 | High | 4.4.2, 6.2.2, 6.3.1, 6.6.3.1 d, 6.6.4 b, 7.3.2.1 | Exported procedures are visible from `user` without an import. If module `m` exports `e/1`, then `e(X)` in user text succeeds, `current_predicate(e/1)` succeeds, and `predicate_property(e(_), defined_in(D))` gives `D = user`. It changes the meaning of conforming text and stays active in `StrictIso`; the characteristics page now documents it as this gap rather than as an extension | Fixed in 0.18.0 |
 | GAP-42 | High | 4.4.2, 6.3, 7.3.2, Part 1 7.7.7 b | Module procedures share a name space with user atoms of the form `'M:Name'`. A user clause for `'m:h'/1` and module `m`'s `h/1` replace each other, and `current_predicate/1` in `user` lists internal names such as `'m:e'/1`. User atoms that contain `:` are split into a module and a name even in text without modules: `predicate_property('a:b'(_), P)` raises `existence_error(module, a)`, an asserted `'foo:bar'/1` reports `defined_in(foo)`, and an undefined `'foo:bar'(1)` raises `existence_error(procedure, foo:bar/1)` | Fixed in 0.18.0 |
-| GAP-43 | High | 6.6.3, 6.6.4 | At run time, a qualified goal `M:G` does not search `M`'s visible database. If `c` imports `q/1` from `m2`, `c:q(X)` returns the `q/1` of a different module, `m1`. `k:a1` succeeds although `k` imports nothing. Calls written literally in body text are resolved correctly, but goals known only at run time are not, including `call(G)` inside the importing module's own body. When `user` defines the same name, `c:q(X)` runs `user`'s `q/1` | Fixed in 0.18.0 |
+| GAP-43 | High | 6.6.3, 6.6.4 | At run time, a qualified goal `M:G` does not search `M`'s visible database. If `c` imports `q/1` from `m2`, `c:q(X)` returns the `q/1` of a different module, `m1`. `k:a1` succeeds although `k` imports nothing. Calls written literally in body text are resolved correctly, but goals known only at run time are not, including `call(G)` inside the importing module's own body. When `user` defines the same name, `c:q(X)` runs `user`'s `q/1`. A later recheck found that host queries could miss explicit imports in `user` or select a competing Modern alias | Reopened and fixed (unreleased) |
 | GAP-44 | High | 6.2, 6.5.2.2 b 3, 6.7.1 | `M:call(G)` raises `existence_error(procedure, M:call/1)` | Fixed in 0.18.0 |
 | GAP-45 | High | 6.4, 6.4.3, 6.6.7 | Qualified built-in metapredicates run their goal in `user`, whatever the calling context: `c:once(G)`, `c:findall(T, G, L)`, `c:bagof/3`, `c:setof/3`, and `c:catch/3` (goal and recovery) look `G` up in `user` instead of `c`, including when they are called from another module's body. Qualified control constructs and context-sensitive built-ins are correct | Fixed in 0.18.0 |
 | GAP-46 | High | 6.4.3, 6.4.4.1 | The meta-arguments of user metapredicates are not passed as `M:X`. They arrive as internal atoms such as `'s:sp'(X)`, or unqualified. The standard's 6.4.4.1 trace example fails silently | Fixed in 0.18.0 |
@@ -271,6 +271,7 @@ separates their evidence from the historical gap descriptions above.
 | GAP-44, GAP-45, GAP-59 | `iso_module_controls.pl` exercises qualified control and exception paths on consulted bytecode, generated C# and direct IL. `IsoModuleControlsValidateNestedGoalsBeforeAnyEffects` checks the culprit and output |
 | GAP-47, GAP-61 | `AssertedRuleBodyContextFollowsTheClauseQualifier` runs the same fixture in both modes on consulted bytecode, generated C# and direct IL. Trealla independently checks the retracted body in GAP-47. `IsoModuleConversionPreservesDelayedGoalsAndCuts` also covers variable qualifiers and shared control terms |
 | GAP-53 | `iso_module_visibility.pl` and `iso_module_updates.pl` cover built-ins and controls through consulted code, generated C# and direct IL. `IsoDatabaseUpdatesRespectPredefinedNamesInTheSelectedMode` checks mode differences and the module catalog after rejected assertions |
+| GAP-43, GAP-60 | `IsoModuleExecutionUsesVisibleProceduresAndModuleFlags` covers direct calls, runtime-built goals, imports and reexports on consulted bytecode, generated C# and direct IL. `ModuleTests` checks warning text and `user` flag changes |
 | GAP-43 to GAP-46, GAP-48 to GAP-51, GAP-56, GAP-57 | `ModuleTests`, including runtime-built goals and qualified metapredicates |
 | GAP-62 | `SourceDirectiveTests` and `ModuleTests` negative non-terminal arity cases |
 | GAP-63, GAP-74, GAP-75 | `GrammarTests` and `IsoRecheckTests` cover both phrase forms, module-local calls, terminal lists and delayed negation |
@@ -790,10 +791,10 @@ the choice and the probes confirm it.
 | 6.5.2 | Converting a term to a clause body | Partial | Variable modules, delayed goals and transparent cuts have focused regressions (GAP-47, GAP-50, GAP-61) |
 | 6.5.2.4 | Further conversions | Optional | Permits additional conversions only; none is observable through `clause/2` |
 | 6.5.3 | Converting a clause body back to a term | Partial | `iso_module_conversion.pl` checks inspection and retraction with shared variables (GAP-61) |
-| 6.6.1–6.6.3 | Execution with a context module; import search | Partial | GAP-43 |
+| 6.6.1–6.6.3 | Execution with a context module and import search | Partial | Explicit imports through reexports take priority over conflicting aliases in host queries and meta-calls (GAP-43) |
 | 6.6.2 | Goal delivery and the initial context | Done | |
-| 6.6.4 | Clause selection and unknown procedures | Partial | GAP-60 |
-| 6.6.5, 6.6.6 | Backtracking; procedures run in their defining module | Partial | GAP-43 |
+| 6.6.4 | Clause selection and unknown procedures | Partial | Module-local error, warning and silent failure, including changes at runtime. The default `user` culprit retains the Part 1 form (GAP-60) |
+| 6.6.5, 6.6.6 | Backtracking and defining-module execution | Partial | `iso_module_execution.pl` checks local helper selection, answer order and active calls across abolition and redefinition (GAP-43) |
 | 6.6.7 | Built-ins reach the calling context | Partial | GAP-45, GAP-48 |
 | 6.7.1 | `call/1` | Done | Qualified controls preserve the meta-call cut scope and report the full goal for invalid nested branches before side effects (GAP-44, GAP-59) |
 | 6.7.2 | `catch/3` | Partial | Protected and recovery goals keep separate cut scopes. Tests cover explicit context overrides, delayed recovery and throws on redo (GAP-45) |

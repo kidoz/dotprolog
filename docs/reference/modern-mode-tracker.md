@@ -111,7 +111,7 @@ modification with the `StrictIso` behavior named. It is not an extension (issue 
 | CHG-04 | 7.11.2.5, 8.17.1.3 | `double_quotes` accepts the extra value `string` | `set_prolog_flag(double_quotes, string)` raises `domain_error(flag_value, double_quotes+string)` | Succeeds, and `"abc"` then reads as a string | Contested; documented as a modification |
 | CHG-05 | 7.11.2.1 | `char_conversion` starts `off` | The flag starts `on`, so `:- char_conversion(x, y). p(x).` defines `p(y)` | The flag starts `off`, and the text defines `p(x)`. The 8.14.5 example and Part 2 interface conversions have no effect until the flag is set. 5.5.3 permits a different initial mapping, not a different flag value | Documented |
 | CHG-06 | 8.17.2.3 | `current_prolog_flag/2` fails for an atom that is not a flag | `current_prolog_flag(foo, V)` raises `domain_error(prolog_flag, foo)` | Fails. `set_prolog_flag(foo, x)` raises the ISO error | Documented |
-| CHG-07 | Part 2 6.3.1, 6.6.3, 6.6.4 | A procedure exported by a module is callable from `user` under its plain name without an import | `existence_error(procedure, e/1)` | Succeeds in Modern. StrictIso has no plain-name alias and follows the ISO result | Documented as a Modern modification |
+| CHG-07 | Part 2 6.3.1, 6.6.3, 6.6.4 | A procedure exported by a module is callable from `user` under its plain name without an import | `existence_error(procedure, e/1)` | Succeeds in Modern. An explicit ISO import overrides the alias. StrictIso has no plain-name alias and follows the ISO result | Documented as a Modern modification |
 
 CHG-04 is contested. The introduction of 7.11 says the range of values of some flags can be
 extended with implementation specific values, but it does not name the flags. 7.11.2.5 lists three

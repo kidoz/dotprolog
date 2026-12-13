@@ -150,6 +150,12 @@ yields `origin` once. The `exported` property holds in `origin`, `left` and `rig
 and fails in the client. If `left` and `right` each define their own `p/1`, the
 second import conflicts with the first.
 
+An explicit ISO import in `user` takes precedence over a Modern export alias.
+Once a call reaches `origin:p/1`, its body looks up local helpers in `origin`.
+For example, `origin:set_prolog_flag(unknown, fail)` makes an undefined helper
+fail there. The client keeps its own setting. If `origin` abolishes `p/1`, a
+new call from `client` follows the client's `unknown` flag.
+
 For dynamic predicates, use the defining module for clause access and updates.
 For example, after importing `p/1` through `left`, the client can append a fact with
 `predicate_property(p(_), defined_in(M)), assertz(M:p(new))`. The unqualified

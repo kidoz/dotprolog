@@ -312,6 +312,17 @@ unqualified Part 1 culprit; a procedure called from an ISO module body uses the 
 form. This records the processor's choice where the two publications' examples conflict. Dynamic
 predicates use the logical update view.
 
+The lookup module supplies the `unknown` action. With `warning`, a missing call
+such as `m:absent(X)` writes `Warning: undefined procedure m:absent/1` to
+`user_error` and fails. With `fail`, it fails silently. Plain calls and calls
+qualified by `user` share a setting. An explicit `user` interface can supply
+its initial value.
+
+After a successful import lookup, the procedure body runs in its defining
+module. If that module abolishes the procedure, an active call retains its
+original alternatives. A new call through the import uses the importing
+module's setting until a definition becomes visible again.
+
 The `debug` flag starts as `off`. Setting it to `on` records the requested state but does not alter
 goal execution; DotProlog currently has no processor debugger. The error context in
 `error(Formal, Context)` is a fresh variable. If multiple error conditions apply, the explicitly
@@ -451,7 +462,8 @@ arity. An existing interface can still supply an export when the owner defines i
 
 In Modern, an exported predicate is also published under its plain name when that name is still
 free. The first loaded export therefore owns a plain-name alias; later modules remain reachable
-through qualification or an unambiguous import. This changes the result of conforming goals and is
+through qualification or an unambiguous import. An explicit ISO import in `user`
+takes precedence over the alias, including for `PrologHost.Bind`. The alias changes the result of conforming goals and is
 CHG-07 in the [Modern mode tracker](modern-mode-tracker.md). StrictIso has no such alias: an
 exported procedure requires qualification or import. A .NET host may still bind a contract to a
 uniquely exported strict-module predicate through `PrologHost.Bind`; that host lookup does not make
