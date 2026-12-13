@@ -18,19 +18,8 @@ internal static class DatabaseBuiltins
         // Nondeterministic: on redo, both resume the clause list where they left off. The generation
         // is snapshotted on the first call and carried through every redo, so the whole enumeration
         // sees exactly the clauses that existed when it started — the logical update view.
-        registry.RegisterNondeterministic(
-            "retract",
-            1,
-            static machine => Retract(machine, machine.Program.Generation, resumed: false),
-            static (machine, generation) => Retract(machine, (int)generation, resumed: true)
-        );
-        registry.RegisterNondeterministic(
-            "clause",
-            2,
-            static machine => Clause(machine, machine.Program.Generation, resumed: false),
-            static (machine, state) =>
-                state < 0 ? StaticModuleClause(machine, checked((int)(-state - 1))) : Clause(machine, (int)state, resumed: true)
-        );
+        registry.RegisterNondeterministic("retract", 1, static machine => Retract(machine, "user", 0), RetryRetract);
+        registry.RegisterNondeterministic("clause", 2, static machine => Clause(machine, "user", 0), RetryClause);
         registry.RegisterNondeterministic(
             "current_predicate",
             1,
@@ -46,16 +35,10 @@ internal static class DatabaseBuiltins
         registry.RegisterNondeterministic(
             "$retract",
             2,
-            static machine => ContextualRetract(machine, machine.Program.Generation),
-            static (machine, generation) => Retract(machine, (int)generation, resumed: true)
+            static machine => Retract(machine, Context(machine, 0), 1),
+            RetryRetract
         );
-        registry.RegisterNondeterministic(
-            "$clause",
-            3,
-            static machine => ContextualClause(machine, machine.Program.Generation),
-            static (machine, state) =>
-                state < 0 ? StaticModuleClause(machine, checked((int)(-state - 1))) : Clause(machine, (int)state, resumed: true)
-        );
+        registry.RegisterNondeterministic("$clause", 3, static machine => Clause(machine, Context(machine, 0), 1), RetryClause);
         registry.Register("$abolish", 2, ContextualAbolish);
 
         registry.Register(
@@ -152,42 +135,13 @@ internal static class DatabaseBuiltins
         }
     }
 
-    private static bool ContextualRetract(Machine machine, int generation)
-    {
-        var module = Context(machine, 0);
-        machine.SetArgument(0, QualifyClause(machine, module, machine.Argument(1), out _));
-        return Retract(machine, generation, resumed: false);
-    }
-
-    private static bool ContextualClause(Machine machine, int generation)
-    {
-        var module = Context(machine, 0);
-        var head = QualifyHead(machine, module, machine.Argument(1), "access");
-        machine.SetArgument(0, head);
-        machine.SetArgument(1, machine.Argument(2));
-        if (TryStaticModulePredicate(machine, head, out var predicate))
-        {
-            return StaticModuleClause(machine, predicate!, 0);
-        }
-
-        return Clause(machine, generation, resumed: false);
-    }
-
-    private static bool StaticModuleClause(Machine machine, int index) =>
-        TryStaticModulePredicate(machine, machine.Argument(0), out var predicate)
-        && StaticModuleClause(machine, predicate!, index);
-
     private static bool StaticModuleClause(Machine machine, ModulePredicateDefinition predicate, int index)
     {
-        var body = machine.Argument(1);
-        if (body.Tag is not CellTag.Reference and not CellTag.Atom and not CellTag.Structure)
-        {
-            throw PrologErrors.Type(machine, "callable", body);
-        }
-
-        var pattern = machine.CreateStructure(RuleFunctor(machine), [machine.Argument(0), body]);
+        var pattern = machine.Argument(0);
+        // Multifile bodies can append clauses during consult/1. The saved limit belongs to this call.
+        var limit = checked((int)machine.Argument(1).Integer);
         var clauses = predicate.StaticClauses;
-        for (; index < clauses.Count; index++)
+        for (; index < limit; index++)
         {
             var clause = clauses[index];
             var candidate = machine.HeapAt(clause.Term.Materialize(machine) + clause.Root);
@@ -196,7 +150,7 @@ internal static class DatabaseBuiltins
                 continue;
             }
 
-            if (index + 1 < clauses.Count)
+            if (index + 1 < limit)
             {
                 machine.PushRetry(-(index + 2L));
             }
@@ -207,27 +161,23 @@ internal static class DatabaseBuiltins
         return false;
     }
 
-    private static bool TryStaticModulePredicate(Machine machine, Cell head, out ModulePredicateDefinition? predicate)
+    private static ModulePredicateDefinition? StaticModulePredicate(Machine machine, int functorId)
     {
-        predicate = null;
-        var functorId = FunctorOf(machine, head);
         if (machine.Program.IsDynamic(functorId))
         {
-            predicate = null;
-            return false;
+            return null;
         }
 
         var functor = machine.Symbols.GetFunctor(functorId);
         var compiledName = machine.Symbols.AtomName(functor.NameAtom);
-        if (!ModuleProcedureName.TryDecode(compiledName, out var module, out var name))
-        {
-            return false;
-        }
-
-        return machine.Program.Modules.TryGet(module, out var definition)
+        return
+            ModuleProcedureName.TryDecode(compiledName, out var module, out var name)
+            && machine.Program.Modules.TryGet(module, out var definition)
             && definition!.InterfacePrepared
-            && definition.TryPredicate(new ModulePredicateIndicator(name, functor.Arity), out predicate)
-            && predicate!.Defined;
+            && definition.TryPredicate(new ModulePredicateIndicator(name, functor.Arity), out var predicate)
+            && predicate!.Defined
+            ? predicate
+            : null;
     }
 
     private static bool ContextualAbolish(Machine machine)
@@ -429,77 +379,66 @@ internal static class DatabaseBuiltins
     }
 
     /// <summary>
-    /// Retracts a clause unifying with the argument, and on redo retracts a further one, as ISO
-    /// requires. <paramref name="generation"/> fixes which clauses the whole call can see.
+    /// Retract and clause save the original pattern in argument zero. On redo the saved cursor
+    /// and generation still identify the old clauses even if abolish/1 removed the definition.
     /// </summary>
-    private static bool Retract(Machine machine, int generation, bool resumed)
+    private static bool Retract(Machine machine, string context, int argument)
     {
-        var pattern = machine.Argument(0);
-        if (pattern.Tag == CellTag.Reference)
-        {
-            throw PrologErrors.Instantiation(machine);
-        }
-
-        if (!resumed)
-        {
-            pattern = QualifyClause(machine, "user", pattern, out _);
-            machine.SetArgument(0, pattern);
-        }
-
-        var normalized = NormalizeClausePattern(machine, pattern);
-        var functorId = FunctorOf(machine, normalized);
+        var clause = QualifyClause(machine, context, machine.Argument(argument), out _);
+        var pattern = NormalizeClausePattern(machine, clause);
+        var functorId = FunctorOf(machine, pattern);
         RequireModifiable(machine, functorId);
-        var predicate = FindPredicate(machine, normalized, declareIfMissing: false);
-        if (predicate is null)
-        {
-            return false;
-        }
-
-        var from = resumed ? machine.BuiltinCursor : predicate.First;
-        return MatchClause(machine, normalized, from, generation, erase: true);
+        machine.SetArgument(0, pattern);
+        return MatchClause(
+            machine,
+            pattern,
+            machine.Program.FindDynamic(functorId)?.First,
+            machine.Program.Generation,
+            erase: true
+        );
     }
 
-    /// <summary>
-    /// <c>clause(Head, Body)</c>: enumerates visible clauses without removing them.
-    /// </summary>
-    private static bool Clause(Machine machine, int generation, bool resumed)
+    private static bool RetryRetract(Machine machine, long generation) =>
+        MatchClause(machine, machine.Argument(0), machine.BuiltinCursor, (int)generation, erase: true);
+
+    private static bool Clause(Machine machine, string context, int argument)
     {
-        var head = machine.Argument(0);
-        if (head.Tag == CellTag.Reference)
-        {
-            throw PrologErrors.Instantiation(machine);
-        }
-
-        if (!resumed)
-        {
-            head = QualifyHead(machine, "user", head, "access");
-            machine.SetArgument(0, head);
-            if (TryStaticModulePredicate(machine, head, out var staticPredicate))
-            {
-                return StaticModuleClause(machine, staticPredicate!, 0);
-            }
-        }
-
+        var head = QualifyHead(machine, context, machine.Argument(argument), "access");
         var functorId = FunctorOf(machine, head);
-        RequireClauseAccessible(machine, functorId);
+        var predicate = StaticModulePredicate(machine, functorId);
+        if (predicate is null)
+        {
+            RequireClauseAccessible(machine, functorId);
+        }
 
-        var body = machine.Argument(1);
+        var body = machine.Argument(argument + 1);
         if (body.Tag is not CellTag.Reference and not CellTag.Atom and not CellTag.Structure)
         {
             throw PrologErrors.Type(machine, "callable", body);
         }
 
-        var predicate = FindPredicate(machine, head, declareIfMissing: false);
-        if (predicate is null)
+        var pattern = machine.CreateStructure(RuleFunctor(machine), [head, body]);
+        machine.SetArgument(0, pattern);
+        if (predicate is not null)
         {
-            return false;
+            machine.SetArgument(1, Cell.Integer60(predicate.StaticClauses.Count));
+            return StaticModuleClause(machine, predicate, 0);
         }
 
-        // Clauses are stored as ':-'(Head, Body), so match the caller's pair against the whole term.
-        var pattern = machine.CreateStructure(RuleFunctor(machine), [head, body]);
-        var from = resumed ? machine.BuiltinCursor : predicate.First;
-        return MatchClause(machine, pattern, from, generation, erase: false);
+        return MatchClause(
+            machine,
+            pattern,
+            machine.Program.FindDynamic(functorId)?.First,
+            machine.Program.Generation,
+            erase: false
+        );
     }
+
+    private static bool RetryClause(Machine machine, long state) =>
+        state < 0
+            ? StaticModulePredicate(machine, FunctorOf(machine, machine.Argument(0))) is { } predicate
+                && StaticModuleClause(machine, predicate, checked((int)(-state - 1)))
+            : MatchClause(machine, machine.Argument(0), machine.BuiltinCursor, (int)state, erase: false);
 
     /// <summary>
     /// Finds the first clause at or after <paramref name="from"/> visible at
@@ -931,21 +870,25 @@ internal static class DatabaseBuiltins
         };
     }
 
-    private static DynamicPredicate? FindPredicate(Machine machine, Cell clauseOrHead, bool declareIfMissing)
-    {
-        var functorId = FunctorOf(machine, clauseOrHead);
-        if (!declareIfMissing)
-        {
-            return machine.Program.FindDynamic(functorId);
-        }
-
-        RequireModifiable(machine, functorId);
-        return machine.Program.DeclareDynamic(functorId);
-    }
-
     /// <summary>Rejects clause inspection of static and built-in procedures, which are private.</summary>
     private static void RequireClauseAccessible(Machine machine, int functorId)
     {
+        // Qualified calls can reach predefined procedures by their plain names. A procedure
+        // defined only in user, however, is absent from an unrelated module.
+        if (!machine.Program.IsDefined(functorId) && !machine.Program.IsDynamic(functorId))
+        {
+            var functor = machine.Symbols.GetFunctor(functorId);
+            var compiledName = machine.Symbols.AtomName(functor.NameAtom);
+            if (ModuleProcedureName.TryDecode(compiledName, out var module, out var name) && module != "user")
+            {
+                var plain = machine.Symbols.InternFunctor(name, functor.Arity);
+                if (!machine.Program.IsUserPredicate(plain))
+                {
+                    functorId = plain;
+                }
+            }
+        }
+
         if (
             IsControlProcedure(machine, functorId)
             || (
