@@ -968,6 +968,13 @@ cover 126 upstream cases. Both managed paths agreed on 59 runtime cases. The rem
 selection comprises 59 grammar preparation cases and eight exclusions. Another 24 module
 queries compare the two paths with SWI-Prolog.
 
+The 2026-12-13 StrictIso rerun confirmed **93 matches, nine differences and two
+exclusions** for Part 3. All 18 selected SWI-Prolog grammar cases matched.
+The nine Logtalk differences cover two rule preparation choices, four expanded
+error terms, two optional remainder checks and the meaning of empty braces.
+The stricter variable identity checks for the four error terms confirmed the
+existing classifications after GAP-95 and GAP-96. No new processor gap emerged.
+
 The Trealla fixture reproduced GAP-47 on both paths. A rule asserted with only its head
 qualified lost its calling module on execution and retraction. The related GAP-61 probe
 showed that inspection retained redundant qualifiers and omitted the conversion of

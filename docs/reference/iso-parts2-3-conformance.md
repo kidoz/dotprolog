@@ -77,7 +77,7 @@ unreachable-variable branches checked through generated and consulted execution.
 
 ## Independent comparisons
 
-The Release run on macOS arm64 on 2026-12-12 compared 126 selected cases from
+The Release rerun on macOS arm64 on 2026-12-13 compared 126 selected cases from
 three upstream projects. **108 matched, 10 differed and 8 were excluded.** Each case
 counts once. Both managed paths agreed on all 59 runtime cases. Another 59 cases
 only test whether the compiler accepts a grammar rule.
@@ -86,8 +86,21 @@ only test whether the compiler accepts a grammar rule.
 |---|---:|---:|---:|
 | Part 2 imports, metapredicates and qualified control | 8 | 1 | 4 |
 | Part 2 clause inspection and updates | 7 | 0 | 2 |
-| Part 3 grammar preparation | 57 | 2 | 0 |
-| Part 3 runtime | 36 | 7 | 2 |
+| Part 3 Logtalk grammar preparation | 57 | 2 | 0 |
+| Part 3 Logtalk `phrase/2,3` | 18 | 7 | 2 |
+| Part 3 SWI-Prolog grammar execution | 18 | 0 | 0 |
+
+The **104 grammar cases** account for 93 matches, nine documented differences
+and two exclusions for Logtalk object privacy. Consulted bytecode and direct IL
+agreed on all 43 executable grammar cases. The other 59 applicable cases check
+rule preparation once each.
+
+The rerun followed the fixes for GAP-95 and GAP-96. For Logtalk
+`phrase_3_06` through `phrase_3_09`, the adapter now compares the expanded
+goal by term identity after naming its variables in order of first occurrence.
+This catches a bound remainder, a split list tail or a token shared in the wrong
+position. All four cases retained their documented outcomes. The module and
+negation examples for those fixes remain covered by repository tests.
 
 The runner checks the SHA-256 of each file before reading any examples. The pinned sources are
 Paulo Moura's Logtalk 3.101.0 [imports](https://github.com/LogtalkDotOrg/logtalk3/blob/11dfd24eb6673250be996012489e65c0f9370a7c/tests/logtalk/directives/use_module_2/tests.lgt),
