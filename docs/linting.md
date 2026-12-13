@@ -128,6 +128,10 @@ literal options for `open/4`, `close/2`, `read_term/2,3`, and `write_term/2,3`, 
 nested in `~W`. `DPL3015` checks arithmetic used by `is/2` and arithmetic comparisons for unknown
 functions, non-evaluable operands, and literal zero divisors.
 
+Literal and all-solutions checks skip calls that resolve to user definitions.
+For example, a replacement for `write_term/2` can accept an atom as its second
+argument without triggering `DPL3014`. Lint still visits arguments declared as goals.
+
 `DPL3016` is the file-local form of possible arity analysis used by the reusable single-file API.
 The command-line whole-program path suppresses it in favor of `DPL3029` when it can resolve calls.
 
@@ -172,10 +176,15 @@ unavailable imports, unknown modules, and dynamic declarations remain unknown ra
 ordinary-predicate/nonterminal confusion.
 
 For `call/1`, lint checks a statically visible target. For example, `call(missing)`
-reports `missing/0` when it is undefined. The first argument of `phrase/2,3` is a
+reports `missing/0` when it is undefined. The first argument of predefined `phrase/2,3` is a
 grammar body. In `phrase(([a], token, {check}), Input)` the calls are `token//0`
 and `check/0`. The list contains terminals. Empty braces `{}` still name a
 nonterminal, unlike the braced goal `{check}`.
+
+The call graph resolves `phrase//1` and `call//1` with the two list arguments
+added by the grammar translator. A replacement for `phrase/3` or `call/3`
+uses its own meta-predicate declaration. A grammar definition at that arity
+counts as a nonterminal reference for reachability and unused-import checks.
 
 The call graph, reachability and unused-import checks follow ordinary `^/2` calls
 to their local or imported definition. For example, if a module defines

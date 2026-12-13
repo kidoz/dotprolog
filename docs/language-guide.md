@@ -143,6 +143,12 @@ missing interfaces, invalid exports, and implicit modification of imports are re
 Modern mode retains `module/2`, `use_module/1,2`, and `meta_predicate/1` as
 compatibility extensions. StrictIso requires the standard Part 2 forms.
 
+In a Modern compatibility module, a local or imported predicate can replace
+`phrase/2` or `phrase/3`. Direct calls, explicit module calls and goals built at
+runtime use the replacement's argument modes. For example, with the fact
+`phrase(payload, ok).` in module `m`, both `m:phrase(payload, ok)` and
+`G = phrase(payload, ok), m:G` succeed. The atom `payload` is data.
+
 Ordinary calls to `^/2` follow module lookup. Modern's predefined `^/2` calls its
 right operand in the caller's module. A local or imported definition determines
 its own argument modes. In `bagof(X, K^row(K, X), Xs)`, the predefined collector

@@ -150,6 +150,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- Qualified and runtime-built calls now honor local and imported replacements for
+  `phrase/2,3` and module-sensitive built-ins such as `clause/2` and `assertz/1`.
+  Lint follows the replacement's declared goals, counts grammar imports correctly
+  and skips built-in option checks on data. `DPL3031` shows the source grammar arity.
 - Ordinary `^/2` calls now use local or imported definitions, including calls built
   at runtime. Lint counts those references and leaves data arguments alone.
   Leading carets in predefined `bagof/3`, `setof/3` and `aggregate/3,4` still bind
