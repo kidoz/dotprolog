@@ -384,7 +384,17 @@ DotProlog implements the Part 2 interface/body representation. An interface is b
 `module/1` and `end_module/1`; a body is bracketed by `body/1` and `end_body/1`. Interfaces may
 export, re-export, declare metapredicates, and establish module-local reader state. Bodies may
 import selectively or wholesale, and multiple bodies accumulate state in preparation order.
-Unbracketed module text belongs to `user`; another body may be embedded in that user text.
+Unbracketed module text belongs to `user`, including a file containing just an import.
+An explicit interface for `user` must precede its first body or unbracketed text, even
+across consultations. Another body may be embedded in the body of `user`. Rejecting
+a duplicate interface preserves the original exports and reader state.
+
+An import becomes visible throughout the importing module when its body loads.
+A call compiled before the binding exists looks it up at execution, including when
+a later consultation supplies the import. Preparation directives still execute in
+source order. A later local definition cannot replace an ISO import. Body directives
+for operators, character conversion and flags accumulate in the module across
+consultations without changing the reader for surrounding text.
 
 Within one source text, DotProlog collects direct exports and `metapredicate/1` declarations
 before resolving re-exports. An interface can therefore re-export a procedure from an
@@ -401,10 +411,14 @@ an import used only inside that module.
 
 Selected imports and re-exports must name exported procedures. Source preparation rejects
 malformed selections, duplicate interfaces, local definitions of imported predicates and
-distinct definitions competing for the same visible name and arity. A direct export must name a procedure
-defined in a body of that module; imported procedures use `reexport/1,2`. The same local definition
-check applies to the implicit export made by `metapredicate/1`. An interface prepared on
-its own defers the definition check because its body may arrive in a later module text.
+distinct definitions competing for the same visible name and arity. List selections
+must be proper lists. Direct exports and implicit exports from `metapredicate/1`
+reserve names for local definitions. Neither an import nor a reexport can supply them.
+
+When one text contains an interface and bodies for that module, DotProlog checks
+for missing definitions at the end of the text. An interface loaded on its own
+can receive definitions over several later consultations. There is no final
+consultation marker, so missing definitions in that case remain unresolved.
 
 Compiled module procedure keys are distinct from source atom text. A reversible private encoding
 keeps a module's `h/1` separate from a user procedure whose atom is literally `'m:h'`, including

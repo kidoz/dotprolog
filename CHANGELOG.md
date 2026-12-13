@@ -150,6 +150,14 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- Calls in an earlier module body now see imports added by a later body, even
+  across separate consultations. A later source cannot replace an ISO import
+  with a local definition or supply a direct export through an import.
+- Module bodies keep their operators, character conversions and flags across
+  consultations. StrictIso accepts these directives in bodies.
+- Duplicate or late module interfaces leave the existing interface intact.
+  Invalid module selections and misplaced interface directives now produce
+  source diagnostics.
 - A metapredicate now preserves an explicit module qualifier when a variable
   supplies the goal. Forwarding a goal adds the calling module only when needed.
   Queries in `user` also honor local metapredicate declarations.

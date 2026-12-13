@@ -142,6 +142,13 @@ Interfaces use `export/1`, `reexport/1,2`, and `metapredicate/1`; bodies use `im
 database operations, and meta-arguments all observe the calling module. Conflicting visibility,
 missing interfaces, invalid exports, and implicit modification of imports are rejected.
 
+You can load an interface and its bodies from separate files. Load the interface
+first. An import applies to the whole module once its body loads, including calls
+written in an earlier body. For example, if an earlier body defines
+`read_value(X) :- value(X).`, a later body can supply `:- import(values, value/1).`
+Load that body before calling `read_value/1`. Operators, character conversions
+and flags set in a body carry forward to later bodies of the same module.
+
 A declaration such as `:- metapredicate(inspect(:, *)).` exports `inspect/2`.
 The `:` marks a module-sensitive argument and the `*` marks ordinary data.
 Suppose the body defines `inspect(Goal, Goal).` and `client` imports it.
