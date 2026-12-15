@@ -292,6 +292,27 @@ public sealed class ExecutionTests
     }
 
     [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void HaltUsesTheLowSigned32BitsOfAnyInteger(PrologLanguageMode mode)
+    {
+        (string Goal, int Status)[] cases =
+        [
+            ("halt(4294967295)", -1),
+            ("halt(18446744073709551658)", 42),
+            ("halt(-18446744073709551658)", -42),
+            ("X is 2^100 + 2147483648, call(halt(X))", int.MinValue),
+        ];
+        foreach (var (goal, status) in cases)
+        {
+            using var engine = new PrologEngine(mode);
+            Assert.Equal(RunResult.Halted, engine.RunGoal(goal, out var diagnostics));
+            Assert.Empty(diagnostics);
+            Assert.Equal(status, engine.Machine.ExitCode);
+        }
+    }
+
+    [Theory]
     [InlineData("halt(_)", "instantiation_error")]
     [InlineData("halt(stopped)", "type_error(integer,stopped)")]
     [InlineData("halt(1.0)", "type_error(integer,1.0)")]

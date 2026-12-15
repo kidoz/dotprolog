@@ -34,17 +34,14 @@ public static class CoreBuiltins
             static machine =>
             {
                 var code = machine.Argument(0);
-                if (code.Tag == CellTag.Reference)
+                var status = code.Tag switch
                 {
-                    throw PrologErrors.Instantiation(machine);
-                }
-
-                if (code.Tag != CellTag.Integer)
-                {
-                    throw PrologErrors.Type(machine, "integer", code);
-                }
-
-                machine.RequestHalt((int)code.Integer);
+                    CellTag.Reference => throw PrologErrors.Instantiation(machine),
+                    CellTag.Integer => unchecked((int)code.Integer),
+                    CellTag.BigInteger => int.CreateTruncating(machine.Symbols.GetBig(code.Index)),
+                    _ => throw PrologErrors.Type(machine, "integer", code),
+                };
+                machine.RequestHalt(status);
                 return false;
             }
         );

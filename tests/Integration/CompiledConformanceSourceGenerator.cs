@@ -95,6 +95,8 @@ internal static class CompiledConformanceSourceGenerator
         );
         var metaSource = File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_meta.pl"));
         var reviewSource = File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "strict_iso_review.pl"));
+        // halt/1 ends the run, so exercise it separately after enumerating the ordinary cases.
+        reviewSource += "\nreview_halt :- halt(-18446744073709551658).\n";
         var reviewCompiled = CompiledProgramEmitter.Generate(
             [("strict-iso-review.pl", reviewSource)],
             "__StrictReviewCompiled",
@@ -365,6 +367,13 @@ internal static class CompiledConformanceSourceGenerator
                                 global::System.Console.Error.WriteLine($"strict review mode {mode}: {name}");
                                 return 9;
                             }
+                        }
+
+                        if (review.RunGoal("review_halt", out _) != global::DotProlog.Runtime.RunResult.Halted
+                            || review.Machine.ExitCode != -42)
+                        {
+                            global::System.Console.Error.WriteLine($"strict review mode {mode}: large halt status");
+                            return 26;
                         }
                     }
 
