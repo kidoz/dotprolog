@@ -8,6 +8,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Added
 
+- Documented all 15 additional Modern operators, the `spacing/1` write
+  option, callable `(^)/2`, `sumlist/2`, and the behavior of strings and
+  rationals in stored clauses and arithmetic.
+
 - `dotnet prolog lint --enable-rule DPL3055` warns about numeric goals in ordinary rules,
   grammar braces and explicit calls. It checks the first argument of predefined
   `call/1` through `call/8` and grammar `call//1`, plus the goals in `once/1` and `catch/3`.
@@ -92,11 +96,6 @@ All notable changes to DotProlog are recorded here. The format follows
   is accepted and bound, and a search that runs off the end of an improper list raises
   `type_error(list, Tail)` where it used to fail silently.
 
-- `StrictIso` reads a single-character escape closed by a backslash, as the standard writes it:
-  `'\n\'`, `'\t\a\'`, and `0'\n\` denote the character. The shorter spelling the mode has always
-  accepted still reads the same. `Modern` is unchanged and does not accept the closing backslash,
-  as SWI-Prolog does not.
-
 - The reader's 512-level term-depth limit (`DPL0012`) now counts genuine nesting rather than spine
   length: lists, quoted text under `double_quotes`, goal sequences, disjunctions, if-then-else
   ladders, and indicator lists of any length are read, lowered, compiled, and linted iteratively. A
@@ -158,6 +157,33 @@ All notable changes to DotProlog are recorded here. The format follows
   list before it publishes.
 
 ### Fixed
+
+- StrictIso now ends a control escape at its letter. In `'\n\''` the second
+  backslash escapes the apostrophe. Octal and hexadecimal escapes still
+  require a closing backslash.
+
+- Multiline tokens and unterminated quotes or comments now report the line
+  and column of their opening character.
+
+- `halt/1` now accepts arbitrarily large integers in both modes. The host
+  receives the low 32 bits as a signed exit status.
+
+- StrictIso now quotes Unicode names that its reader requires to be quoted,
+  including emoji and names containing combining marks. This applies to
+  `writeq/1,2`, `write_canonical/1,2` and `write_term/2,3` with `quoted(true)`.
+
+- `atan2/2` now preserves the angle when large integers exceed the float range
+  in either mode, or when Modern rationals are too small to represent. An
+  expression that rounds to zero gives the same angle whether used directly
+  or bound to a variable first.
+
+- Modern now reports an operator priority clash for `X = \+ ;(a,b)`. Previously
+  it silently read a disjunction. Use `X = (\+ ;(a,b))` to bind `X` to the
+  negated term.
+
+- A user-defined `'*->'/2` now behaves as an ordinary predicate on the left of
+  a disjunction in both modes. Modern also honors a replacement loaded after
+  the caller was compiled. Qualified calls pass data arguments unchanged.
 
 - Modern accepts bundled Prolog library names in ISO module definitions, exports
   and grammar rules. Both modes allow `user` to import these names when there is

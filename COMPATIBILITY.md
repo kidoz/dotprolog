@@ -45,7 +45,7 @@ Another 24 [module queries](docs/reference/iso-parts2-3-conformance.md#module-co
 compare ordered answers with SWI-Prolog.
 
 The repository also carries conformance cases encoded from ISO/IEC 13211-1 and its published
-corrigenda. The 604 cases run in StrictIso with an explicit `double_quotes=codes` override.
+corrigenda. The 604 cases run in both modes with an explicit `double_quotes=codes` override.
 Both modes default to `chars`. Passing this fixture alone cannot establish ISO conformance. They live in
 [`tests/conformance/iso_conformance.pl`](tests/conformance/iso_conformance.pl) as ordinary Prolog —
 a goal and its recorded expected outcome — and run as part of the test suite.
@@ -147,10 +147,11 @@ Writing them was worth it immediately: they found these real defects.
 - The licensed Corrigenda audit also exposed two older edge cases: `sort/2` and `keysort/2` now
   validate their result lists and pair elements before unification, and `op/3` rejects every
   prefix or postfix declaration of `|` rather than only declarations below priority 1001.
-- The licensed clause 5 audit found that strict mode inherited the predefined Extended-mode
-  operators `:=`, `.` as an infix operator, and `$`. The strict initial table now omits them, while
-  Extended and Modern modes retain them and a strict program can still define its own permitted
-  operators through `op/3`.
+- StrictIso starts with 43 operator definitions. Modern has 15 more, including
+  `xor`, `*->`, `module`, `use_module` and `meta_predicate`. The
+  [initial operator table](docs/reference/iso-processor-characteristics.md#initial-operator-table)
+  lists their priorities and shows how they affect parsing. Both modes allow
+  user declarations through `op/3`.
 - `read_term/2,3` now validates its complete option list before asking the stream for input.
   Unknown options, variable elements, and partial lists therefore raise their ISO errors without
   consuming the next term.
@@ -166,11 +167,11 @@ Writing them was worth it immediately: they found these real defects.
   is nested, without discarding the following stream term.
 - Runtime term input never turns an oversized decimal float into an incidental IEEE infinity.
   Because the ISO core does not assign oversized float input a representation flag, it raises the
-  catchable `syntax_error(float_overflow)`; underflow follows the ISO-compatible choice of rounding
-  to signed zero. Rejected stream input still leaves the following term available.
-- `halt/1` now validates its input mode before requesting process termination. A variable raises
-  `instantiation_error`, and any non-integer status raises `type_error(integer, Culprit)` instead of
-  silently terminating with status zero.
+  catchable `syntax_error(float_overflow)`. Inputs too small to round to a nonzero float read as
+  `0.0`. Rejected stream input still leaves the following term available.
+- `halt/1` accepts any integer in both modes. The host receives its low 32 bits as a signed
+  status. A variable raises `instantiation_error` and any non-integer status raises
+  `type_error(integer, Culprit)` before termination is requested.
 - `compare/3` validates a bound order before comparing its terms. A non-atom raises
   `type_error(atom, Culprit)`, while an atom outside `<`, `=`, and `>` raises
   `domain_error(order, Culprit)` instead of ordinary failure.
@@ -199,9 +200,9 @@ Writing them was worth it immediately: they found these real defects.
   recovery-goal validation and errors caught by the active catcher itself. A `call/8` result at
   arity 255 executes, while arity 256 raises `representation_error(max_arity)`.
 - The flag audit covers all nine Part 1 flags and the Part 2 `colon_sets_calling_context` flag,
-  each fixed flag's modification permission, and every mutable value domain. Modules enumerate the
-  same core set without exposing extension-specific flags, and NativeAOT retains the same values
-  and permissions.
+  each fixed flag's modification permission, and every mutable value domain. Seven Part 1 flags
+  have values. Both modes enumerate those seven and the Part 2 flag. Modern also enumerates
+  `occurs_check` in user and module code.
 - Quoted atom spelling no longer suppresses the atom's operator definition. ISO prefix, infix, and
   postfix interpretation therefore applies equally to quoted default and dynamically declared
   operator names in compiled source and runtime term input.
@@ -270,17 +271,19 @@ Writing them was worth it immediately: they found these real defects.
 - `writeq/1` left carriage returns and most other control characters raw between quotes, which
   the reader rejects. The named ISO escapes `\a \b \f \n \r \t \v` and delimited `\x...\` hex
   escapes for the rest now round-trip every control character.
-- Against Ulrich Neumerkel's ISO syntax conformity table, `StrictIso` now gives one of the listed
-  answers for every case. `writeq/1` follows Corrigendum 3 in both modes: operator atoms stand bare
+- The [ISO tracker](docs/reference/iso-conformance-tracker.md#scope-and-method) records the historical
+  comparison with Ulrich Neumerkel's syntax table. `writeq/1` follows Corrigendum 3 in both modes: operator atoms stand bare
   as arguments and list elements (`[:-,-]`) and bracketed as operands (`(-)-(-)`), a prefix `-`
   brackets `- (1)` and `- (1^2)`, and `(fy 1)yf` keeps the brackets it needs to read back. The
-  reader reads `+1` as `+(1)`, `0''1` as `0 '' 1`, `0xor 2` as `0 xor 2`, and `[ ](X)` as a
+  reader reads `+1` as `+(1)`, `0''1` as `0 '' 1`, and `[ ](X)` as a
   compound, and rejects the `\d` and `\o` escapes. Both modes read spaced, commented, and quoted
-  minus forms as negative numbers. `Modern` differs from the table only where it reads as SWI-Prolog
-  does: bare operator atoms as operands, the `\e` and `\u` escapes, and back-quoted text.
-- `StrictIso` closes a single-character escape with a backslash, as the standard writes it
-  (`'\n\'`), beside the shorter spelling it has always accepted. `Modern` does not accept the
-  closing backslash, as SWI-Prolog does not.
+  minus forms as negative numbers. Modern also supports bare operator atoms as operands,
+  infix `xor`, and the `\e` and `\u` escapes. Quoted output follows the active operator
+  table and mode's lexical rules. For example, StrictIso quotes `'😀'` where Modern writes `😀`.
+- Both modes finish a control escape at its letter. For example, `'\n\''` contains
+  a newline followed by an apostrophe. Octal and hexadecimal escapes require a closing
+  backslash. The [reader corpus](docs/reference/iso-conformance-tracker.md#reader-corpus)
+  checks 572 input configurations in each mode.
 - `memberchk/2` follows SWI-Prolog: it is `member/2` committed to its first answer, an open tail is
   accepted, and a search that runs off the end of an improper list raises `type_error(list, Tail)`.
   It used to fail silently there. `length/2` keeps the result the conformity table lists for the
@@ -362,12 +365,12 @@ messages. The comparison suite checks both engines' expected results separately 
 | `assertz((p :- \+ 4))` | Both modes store the rule. Calling `p` raises `type_error(callable, 4)` | SWI-Prolog 11.0.2 rejects the assertion with `type_error(callable, \+ 4)` |
 | Two modules exporting the same name | ISO exports require qualification or import in both modes. With Modern `module/2` the first available alias wins | SWI reports a conflict |
 | Clause selection | First-argument indexed in the bytecode VM and direct IL; linear in build-time generated C# | Indexed |
-| Arithmetic extensions | Evaluable `integer/1`, `e/0`, `inf/0`, `nan/0`, and several utility functions remain available in Modern mode and are rejected in strict mode | Not part of the ISO core |
+| Arithmetic extensions | Modern includes `integer/1` and `e/0`. Evaluating `inf` or `infinite` raises `evaluation_error(float_overflow)`. Evaluating `nan` raises `evaluation_error(undefined)`. StrictIso rejects these extensions with `type_error(evaluable, Name/Arity)` | Both modes use finite floats |
 | Initial `double_quotes` | ISO leaves it implementation defined. Both modes start at `chars`; either may be seeded with another ISO value through the `DotPrologFlags` project property or `dotnet prolog --flag`, and `double_quotes=codes` keeps a program written for code lists unchanged | Scryer, Trealla, ichiban, Flowlog, and Trilog default to `chars`; GNU Prolog and SICStus to `codes`; SWI to its own string type |
 | `[]` as text | `[]` is an atom, and `""` is `[]` under `chars`. Where a string predicate reads lists as text, `[]` is empty text, so `string_length('[]', N)` gives 0; where it does not, `[]` is the text `"[]"`; the term parsers read it as the atom and parse the empty list | SWI 7 makes `[]` a distinct constant that is not an atom: empty text where lists are text, `type_error(atom, [])` elsewhere |
-| `double_quotes` scope | Scoped to the load unit: a directive governs the rest of its own file, and the entering value is restored afterwards | SWI and Scryer also scope it per file |
+| Back-quoted text and `\s` | Modern reads back-quoted text as an atom. StrictIso rejects it. Both reject `\s` | SWI-Prolog 11.0.3 defaults to a code list for back-quoted text and accepts `\s` as a space |
+| `double_quotes` scope | An `ensure_loaded/1` dependency starts with the parent's entering value. Included text shares the local value | SWI and Scryer also scope it per file |
 | `length/2` on an argument that is no list | `false`, the result the conformity table lists for the standard, also for an improper list such as `[_|2]` | SWI raises `type_error(list, Culprit)` |
-| A single-character escape closed by a backslash | `StrictIso` reads `'\n\'` as the newline atom; `Modern` rejects the closing backslash | SWI rejects it |
 
 ## Platforms
 

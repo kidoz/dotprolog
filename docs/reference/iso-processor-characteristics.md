@@ -43,6 +43,13 @@ also applies to clauses asserted into named modules. A public call such as
 `phrase(local,S,T)` retains that form when retrieved with `clause/2`. The
 default mode is `Modern`, which adds the documented extensions.
 
+In plain Modern source, a static definition of a native extension such as
+`msort/2` replaces its built-in meaning for direct calls and meta-calls, even
+in previously compiled callers. An ordinary definition of `'*->'/2` also
+preserves the other alternatives in a disjunction. Modern still protects
+native built-ins and control constructs in ISO module declarations and
+grammar heads. The rules for database updates are unchanged.
+
 ## Source depth
 
 The reader accepts at most 512 nested parser calls and a resulting term nesting depth of 512 in both
@@ -99,16 +106,22 @@ program's lifetime, an embedding consideration beside atom growth. Converting a 
 float that overflows binary64 raises `evaluation_error(float_overflow)`; a shift count or exponent
 whose estimated result payload would exceed 64 MiB raises `resource_error(memory)` before the CLR
 attempts the allocation. The budget applies independently to each integer power or left-shift result,
-including rational numerators and denominators; it is not a cumulative expression-memory limit. Float
-arithmetic rejects NaN and infinity with the applicable ISO evaluation error. A decimal float
-literal that overflows binary64 is a `syntax_error(float_overflow)`, in source text and in
-`number_chars/2` and `number_codes/2` input alike; underflow rounds to signed
-zero.
+including rational numerators and denominators; it is not a cumulative expression-memory limit.
+
+Both modes store only finite floats. In Modern, evaluating `inf` or `infinite` raises
+`evaluation_error(float_overflow)`. Evaluating `nan` raises `evaluation_error(undefined)`,
+including in `nan =:= nan`. StrictIso raises `type_error(evaluable, Name/0)` for all three.
+Outside arithmetic the names are atoms. For example, Modern accepts `inf` and `infinite`
+as unbounded upper limits in `between/3`. A decimal float literal that overflows binary64
+raises `syntax_error(float_overflow)` in source, `number_chars/2` and `number_codes/2`.
 
 Integer-to-float conversion uses round-to-nearest, ties-to-even, with sign symmetry and consistent
 scaling. Basic binary64 arithmetic uses the host IEEE operation with one final rounding; this is
 DotProlog's documented approximate-addition choice. Underflow in the basic arithmetic operations
-returns the rounded value, including signed zero. The mathematical functions whose ISO error lists
+returns the rounded value. A literal or intermediate result that rounds to zero has the
+same value as `0.0`. Thus `atan2(-1.0 * 0, -1)` gives π. For extreme exact operands,
+`atan2/2` scales both coordinates by the same power of two before rounding them.
+The mathematical functions whose ISO error lists
 include underflow instead raise `evaluation_error(underflow)` for a nonzero mathematical result
 too small to represent.
 
@@ -156,26 +169,55 @@ use UTF-16 units.
 
 The reader accepts Unicode source characters and ISO's numeric escapes; `\x…\` reaches 0x10FFFF
 in both modes, with surrogate values rejected. `Modern` also reads SWI-Prolog's `\e`, `\uXXXX`,
-and `\UXXXXXXXX` escapes, and a surrogate escape is a syntax error there. Neither mode has a `\d` or
-`\o` escape; octal is `\101\`. The control escapes have their usual ASCII collating integers: `\a` 7, `\b` 8, `\t` 9,
+and `\UXXXXXXXX` escapes, and a surrogate escape is a syntax error there. Both modes reject
+`\d`, `\o` and `\s`. Use `\101\` for octal and a literal space inside quotes for a space.
+The control escapes have their usual ASCII collating integers: `\a` 7, `\b` 8, `\t` 9,
 `\n` 10, `\v` 11, `\f` 12, and `\r` 13. Space, tab, line feed, vertical tab, form feed, and
-carriage return are layout in StrictIso; Modern additionally uses the host Unicode whitespace
-classification. `StrictIso` also closes a single-character escape with a backslash,
-as the standard writes it: `'\n\'` is the newline atom, and a backslash that begins the next escape
-is not a closing one. `Modern` does not accept the closing backslash, as SWI-Prolog does not.
+carriage return are layout in StrictIso. Modern also accepts Unicode whitespace as layout
+outside quotes, including U+0085, U+00A0, U+2003 and U+2028. For example, a nonbreaking
+space between `a` and `b` separates two tokens in Modern. StrictIso rejects it there.
+In both modes a symbolic control escape ends at its letter. For example, `'\n'`
+is a newline and `'\n\''` contains a newline followed by an apostrophe. A character
+code such as `0'\n` ends at the same point. Octal and hexadecimal escapes require
+a closing backslash, as in `'\12\'` and `'\xA\'`.
 
 In both modes, a `-` name token before a numeric literal is a negative number across layout or a
-comment and when quoted: `- 1`, `'-'1`, and `- /* c */ 1` are the integer −1. `StrictIso` reads two
-other spellings as the standard does where `Modern` reads them as SWI-Prolog does. An atom that is
+comment and when quoted: `- 1`, `'-'1`, and `- /* c */ 1` are the integer −1. An atom that is
 an operator has priority 1201 as an operand (6.3.1.3), so `X = -` and `- = -` are syntax errors in
 `StrictIso`, while `X = (-)`, `f(-)`, and `[:-, -]` read in both modes. Part 1 defines no token or term
-for a back quoted string, so `` `abc` `` is a syntax error in `StrictIso` and an atom in `Modern`. In both
+for a back-quoted string, so `` `abc` `` is a syntax error in `StrictIso` and an atom in `Modern`.
+SWI-Prolog defaults to the character codes `[97,98,99]` for the same text. In both
 modes `+` is never part of a number (Corrigendum 2), so `+1` is `+(1)`; and `0` followed by a
 quote or a radix letter that begins no valid literal ends there, so `0''1` reads as `0 '' 1` and
-`0xor 2` as `0 xor 2`.
+`0xor 2` into the tokens `0`, `xor`, `2`. Only Modern initially defines infix `xor`.
 
-`writeq/1` and `print/1` write so that either reading gives the term back, following Corrigendum
-3 7.10.5 in both modes: an atom that is an operator is bracketed as an operand and bare as an
+With `double_quotes=atom`, Modern reads `"-"1` as the compound `-(1)`. The
+double-quoted text supplies the prefix operator. StrictIso reports a syntax
+error. The single-quoted spelling `'-'1` gives the integer −1 in both modes.
+
+In source files and stream input, a terminating full stop normally needs
+following layout or a `%` comment. Modern also accepts a full stop immediately
+before end of input. For example, a stream ending in `a.` gives `a` in Modern
+and `syntax_error(unexpected_end_of_file)` in StrictIso. End the line after
+the full stop for portable input. The host's single-term `TermReader.ReadTerm`
+also accepts a final full stop in either mode.
+
+Functional notation gives the compound priority zero even when its functor
+is also an infix or postfix operator. In `X = - '->'(a,b)` the prefix minus
+has priority 200 and fits the right operand of `=`. In `X = \+ ;(a,b)` the
+prefix `\+` exceeds that limit. Both modes report `DPL0004` at the prefix
+and accept `X = (\+ ;(a,b))`. A space or comment between the functor and
+`(` prevents the functional reading.
+
+`writeq/1,2` and `write_term/2,3` with `quoted(true)` follow the active
+reader's atom rules. For example, StrictIso quotes `'😀'` and `'a١'` while
+Modern can write `😀` and `a١` bare. Both can write `中文` and `𝑎bc` bare.
+This also applies to functor names and to `write_canonical/1,2`.
+Modern's `print/1,2` uses unquoted output and leaves `numbervars` off.
+
+The active operator table determines whether `writeq(xor(1,2))` produces
+`1 xor 2` (Modern by default) or `xor(1,2)` (StrictIso by default).
+Under Corrigendum 3 7.10.5 an operator atom is bracketed as an operand and bare as an
 argument or list element (`(-)=(-)`, `[:-,-]`); a prefix `-` brackets a non-negative number and an
 infix or postfix operand (`- (1)`, `- (1^2)`); and a left operand is bracketed where its operator
 would take the next operator as its own operand (`(fy 1)yf`).
@@ -197,9 +239,11 @@ this page is where DotProlog defines it: `chars` in both language modes. Selecti
 not change this processor characteristic. A host may move the initial value to any of the three
 ISO values in either mode — through the `DotPrologFlags` project property, `dotnet prolog --flag`,
 or the engine constructor's flag overrides — and the chosen value then plays the role the default
-otherwise would. The value is scoped to the load unit: a `set_prolog_flag(double_quotes, _)`
-directive governs the rest of the file that issued it, and the entering value is restored when
-that file finishes loading.
+otherwise would. A `set_prolog_flag(double_quotes, _)` directive governs the rest
+of the load unit. A new dependency loaded by `ensure_loaded/1` or Modern's
+`use_module/1,2` starts with the parent's entering value. On return the parent
+resumes its local setting. `include/1` shares the current setting and any
+subsequent changes with the including text.
 
 In both modes the default engine rejects `set_prolog_flag(double_quotes, string)` with
 `domain_error(flag_value, double_quotes+string)`. A Modern host can explicitly opt into this
@@ -220,25 +264,85 @@ The Part 2 `colon_sets_calling_context` flag is fixed at `true`. Setting it to
 either `true` or `false` raises `permission_error(modify, flag, colon_sets_calling_context)`.
 A value outside that domain raises `domain_error(flag_value, colon_sets_calling_context+Value)`.
 
-`current_prolog_flag/2` preserves the values selected when enumeration begins, even when a
-later goal changes flags before redo. An unsupported flag atom raises
-`domain_error(prolog_flag, Flag)` in both modes.
+`current_prolog_flag/2` enumerates the seven valued Part 1 flags and Part 2's
+`colon_sets_calling_context` in both modes. The unbounded integer limits
+`max_integer` and `min_integer` have no value. Modern also enumerates
+`occurs_check`, initially `false`, including in modules. StrictIso omits it
+and raises `domain_error(prolog_flag, occurs_check)` on direct lookup.
+Enumeration preserves its starting values even if a later goal changes a flag
+before redo. An unsupported flag atom raises `domain_error(prolog_flag, Flag)`.
 
 `write_term/2,3` implements the Corrigendum 3 `variable_names/1` option. Its value is a list of
 `Atom=Term` entries; the leftmost entry whose term is the variable being written supplies the
 output name. Inspecting the list neither unifies nor otherwise binds its terms.
 
-The `StrictIso` initial operator table contains the ISO Part 1 table as corrected by Corrigendum 2,
-together with the documented Part 2 and Part 3 operators. Modern mode additionally
-predefines the convenience directive operators and `:=`, `.` as an infix operator, and `$`.
-`current_op/3` enumerates a captured table version in ordinal operator-name order and then
-operator-specifier order. Mutating the table while an enumeration is active does not change that
-enumeration.
+Modern adds `spacing/1` to `write_term/2,3`. The default `spacing(standard)` writes
+`f(a,[b,c],(d,e))`. With `spacing(next_argument)` the same term prints as
+`f(a, [b, c], (d,e))`. Spaces follow commas separating compound arguments
+and list elements. A conjunction written in operator notation keeps its usual
+spacing. The rightmost setting wins. An unbound value raises `instantiation_error`
+and any other invalid value raises `domain_error(write_option, spacing(Value))`.
+StrictIso raises that domain error for every `spacing/1` option.
 
 Variables are ordered by their stable heap identity. The relative order of distinct variables is
 therefore implementation-dependent, but it remains constant for the lifetime of a sorting or
 solution-collection operation. Atoms use ordinal name order. Every float precedes every integer,
 including numerically equal cross-kind values.
+
+### Initial operator table
+
+Both modes start with 43 definitions from Part 1 table 7 as corrected by
+Corrigendum 2, Part 2 `op(600, xfy, ':')` and Part 3 `op(1105, xfy, '|')`.
+Modern adds the following 15 definitions for a total of 58. A smaller
+priority binds more tightly. In the specifier, `f` marks the operator,
+`x` requires a tighter operand and `y` also allows equal priority.
+
+| Priority | Specifier | Modern names | Example | Canonical term |
+|---:|---|---|---|---|
+| 1150 | `fx` | `dynamic`, `discontiguous`, `multifile`, `ensure_loaded`, `include`, `initialization`, `module`, `use_module`, `meta_predicate` | `dynamic p/1` | `dynamic(/(p,1))` |
+| 1050 | `xfy` | `*->` | `a *-> b ; c` | `;(*->(a,b),c)` |
+| 990 | `xfx` | `:=` | `a := b = c` | `:=(a,=(b,c))` |
+| 500 | `yfx` | `xor` | `a xor b + c` | `+(xor(a,b),c)` |
+| 400 | `yfx` | `rdiv` | `a rdiv b * c` | `*(rdiv(a,b),c)` |
+| 100 | `yfx` | `.` | `a.b.c` | `'.'('.'(a,b),c)` |
+| 1 | `fx` | `$` | `$x.y` | `'.'($(x),y)` |
+
+These are reading and writing rules. For example, both modes evaluate
+`xor(1,2)`, while only Modern initially reads `1 xor 2`. A prefix name
+can also change the reading of a subtraction. At top level `module - 1`
+reads as `module(-1)` in Modern and `-(module,1)` in StrictIso. Write
+`(module) - 1` to get subtraction syntax in either mode. A prefix of
+priority 1150 needs parentheses inside an argument, as in `f((dynamic p/1))`.
+
+`op/3` can change the initial definitions. `current_op/3` enumerates a captured
+table version in ordinal operator-name order and then operator-specifier order.
+Later changes leave that enumeration intact.
+
+### Strings and rationals in Modern
+
+A string is an atomic sequence of Unicode characters. For example,
+`atom_string('a b', S)` creates a string under the default flags. Only
+the explicit `double_quotes=string` configuration reads `"a b"` as that
+string. `write/1` writes its contents directly. `writeq/1` and
+`write_canonical/1` enclose the contents in double quotes and escape
+special characters. Reading that output with the default `chars` setting
+produces a list of characters. Evaluating a string `S` in an arithmetic
+expression raises `type_error(evaluable, S)`, even if it contains digits.
+
+A rational literal joins a decimal numerator and a positive decimal
+denominator with `r`. The value is an exact fraction in lowest terms.
+For example, `X is -2r6` binds `X` to `-1r3`. All three writers above
+print `-1r3`. A reduced denominator of 1 gives an integer. A declared
+infix or postfix operator matching the suffix can take precedence over
+the [literal syntax](../explanation/language-modes.md#character-conversion-and-rational-literals).
+
+Both types retain their values as arguments in facts and rules. For example,
+after `assertz((copy(1r3) :- kept(1r3)))`, `clause(copy(X), Body)` gives
+`X = 1r3` and `Body = kept(1r3)`. A stored fact has body `true`.
+Neither type is callable. For a value `T` of either type, `call(T)`,
+`assertz(T)`, `assertz((T :- true))` and `assertz((p :- T))` raise
+`type_error(callable, T)`. A clause with such a head in source receives
+diagnostic `DPL1001`.
 
 ## Occurs-check and cyclic terms
 
@@ -358,11 +462,11 @@ Clause conversion preserves the argument of `\+/1`. If a rule asserted in
 `clause/2` and `retract/1` return the body `client:(\+ blocked(X))`.
 This retains the calling module and the variable shared with the head.
 
-`halt/0` requests process status zero. `halt/1` accepts the tagged integer representation, narrows
-it to a signed 32-bit host status, and validates other inputs before requesting termination. The
-command-line host returns that signed value to the operating system; on Unix-like systems the
-observable process status is its low eight bits. Embedding hosts observe the halt request through
-the engine rather than having the runtime terminate the CLR process directly.
+`halt/0` requests process status zero. `halt/1` accepts any integer and interprets its low
+32 bits as a signed host status. For example, `halt(-18446744073709551658)` gives the embedding
+host `RunResult.Halted` with `Machine.ExitCode` equal to `-42`. The command-line host returns
+the signed value to the operating system. Unix-like systems expose the low eight bits, so
+the same example gives process status 214. The engine leaves process termination to the host.
 
 Text streams use the host .NET text readers and writers; binary streams use raw bytes. File-system
 names, invalid paths, permissions, seekability, and durable I/O failures follow the host operating

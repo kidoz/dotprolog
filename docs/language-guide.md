@@ -39,8 +39,9 @@ Strict mode starts from the standardized operator table rather than the addition
 operators of Modern mode. A program may still define any operator permitted by `op/3`.
 
 Initial overrides are available through the engine constructor, the CLI's repeatable
-`--flag name=value`, and the SDK's `DotPrologFlags` property. A source `set_prolog_flag/2` directive
-affects the remainder of its load unit. The former `extended` mode has been removed; its starting
+`--flag name=value`, and the SDK's `DotPrologFlags` property. A source `double_quotes`
+directive applies to the [current load unit](explanation/language-modes.md#defaults-and-local-directives-have-different-scopes),
+including inserted text. The former `extended` mode has been removed. Its starting
 settings are `modern` with `double_quotes=codes`.
 
 For a procedure, see [configure language modes and flags](how-to/configure-language.md).
@@ -67,18 +68,57 @@ ancestor(X, Y) :-
 The maximum compound arity is 255. Double-quoted text is a list of characters by default.
 Modern also provides distinct string terms through predicates such as `atom_string/2`,
 regardless of the current reading of double quotes.
+See [strings and rationals](reference/iso-processor-characteristics.md#strings-and-rationals-in-modern)
+for their printed forms, arithmetic behavior and use in stored clauses.
 
 Both modes read `- 1`, `'-'1`, and `- /* comment */ 1` as the integer −1, in source and in
-`number_chars/2` and `number_codes/2`. Strict mode reads two other spellings as ISO does where
-Modern follows SWI-Prolog: an atom that is an operator needs brackets to be an operand
-(`X = (-)`, not `X = -`), and a back-quoted string is a syntax error rather than an atom. See
+`number_chars/2` and `number_codes/2`. StrictIso requires parentheses around
+an operator atom used as an operand, as in `X = (-)`. Modern also accepts
+`X = -`. Back-quoted text denotes an atom in Modern and is a syntax error in StrictIso. See
 [language modes and text](explanation/language-modes.md#some-text-reads-differently).
+
+An operator name immediately followed by `(` can be a functor. For example,
+both modes read `X = - '->'(a,b)` as `X = -('->'(a,b))`. The outer prefix
+operator still has to fit the surrounding expression. Write `X = (\+ ;(a,b))`
+because `\+` has priority 900 and the right operand of `=` allows at most 699.
+Omitting those parentheses gives `DPL0004`.
+
+## Arithmetic extensions
+
+Both modes use finite floats and a single zero. Modern adds the following
+evaluable names to expressions in `is/2` and arithmetic comparisons.
+StrictIso reports `type_error(evaluable, Name/Arity)` for these extensions.
+
+| Expression | Result in Modern |
+|---|---|
+| `e` | Euler's number as a float |
+| `max_tagged_integer`, `min_tagged_integer` | The [limits of the compact integer representation](reference/iso-processor-characteristics.md#representation-limits). Integers can exceed these limits. |
+| `integer(X)` | Rounds to the nearest integer, with ties away from zero |
+| `X rdiv Y` | Exact division of integers or rationals. For example, `1 rdiv 3` gives `1r3` and `6 rdiv 3` gives `2`. |
+| `numerator(X)`, `denominator(X)` | The reduced components of an integer or rational. An integer has denominator 1. |
+| `rational(X)`, `rationalize(X)` | For a float, the exact fraction and a simple fraction that rounds back to the float, respectively. Both preserve integers and rationals. |
+| `inf`, `infinite` | Raises `evaluation_error(float_overflow)` |
+| `nan` | Raises `evaluation_error(undefined)`, even in `nan =:= nan` |
+
+These names are ordinary atoms outside arithmetic. For example,
+`between(1, inf, X)` generates successive integers starting at 1.
 
 ## Control and errors
 
 The extended control surface includes conjunction, disjunction, if-then-else, soft cut, negation
 as failure, cut, `call/1..8`, `once/1`, `repeat/0`, and `ignore/1`. Strict mode excludes soft cut
 and `ignore/1`.
+
+In plain source, a definition of a native extension such as `between/3` takes
+precedence over the built-in. Direct calls and `call/1` see the definition even
+when a later consultation supplies it.
+
+A user-defined `'*->'/2` takes ordinary arguments. For example, given the fact
+`'*->'(1, first).`, the query `findall(X, ('*->'(1, X) ; X = other), Xs)`
+binds `Xs` to `[first,other]`. Without a user definition, Modern interprets
+`(Condition *-> Then ; Else)` as soft cut. Once the condition succeeds, the
+else branch is excluded. StrictIso requires a user definition for the quoted
+predicate and rejects the built-in control.
 
 Engine errors are catchable `error(Formal, Context)` terms:
 
@@ -112,6 +152,14 @@ Kind = vegetable, Items = [carrot]
 Quantify a variable with `^` when it should not create groups:
 `bagof(Item, Kind^kind(Item, Kind), Items)`. `setof/3` uses the same grouping rules, then sorts each
 group in standard order and removes duplicates.
+
+Modern also supplies a callable `(^)/2`. When executed as a goal, `Left^Goal`
+ignores `Left` and runs `call(Goal)` with its bindings, alternatives and
+errors. For example, `findall(X, fail^(X=a;X=b), L)` gives `L = [a,b]`.
+Only leading quantifiers in the goal of `bagof/3` or `setof/3` remove
+variables from grouping. In arithmetic, `2^3` still means exponentiation.
+StrictIso provides the quantifier and exponentiation uses. Calling `(^)/2`
+directly there requires a user definition.
 
 ```prolog
 :- dynamic item/1.
@@ -319,6 +367,8 @@ expanded goal. For `phrase({17}, [])` the error is
 happens before any goal in the expansion runs.
 
 `op/3` changes the program-owned operator table used by both reading and writing terms.
+See the [initial operator table](reference/iso-processor-characteristics.md#initial-operator-table)
+for the 15 Modern additions, their priorities and examples of how they group.
 
 ## Streams and text
 
@@ -326,9 +376,25 @@ DotProlog provides text and binary streams, stream aliases and properties, repos
 supported streams, configurable end-of-file actions, term I/O, character and character-code I/O,
 and byte I/O.
 
+Modern's `print/1,2` displays terms without quoting atoms. To read a term
+back, use `writeq/1,2` with matching syntax and operators. See
+[reading written terms](explanation/language-modes.md#reading-written-terms).
+
+In Modern, `write_term(f(a,[b,c]), [spacing(next_argument)])` prints
+`f(a, [b, c])`. The default `spacing(standard)` prints `f(a,[b,c])`.
+Omit this option in StrictIso. See [text and syntax](reference/iso-processor-characteristics.md#text-and-syntax)
+for option errors, layout and end-of-input rules.
+
 The standard library also includes list processing, sorting, higher-order predicates, atom and
 number conversion, term inspection, arithmetic, formatting, standard-order comparison, ordered
 sets, AVL association lists, and the `library(error)` validation predicates around `must_be/2`.
+
+Modern's `sumlist(List, Sum)` is an alias for `sum_list/2`. It checks for a
+proper list, then evaluates the elements from left to right with `is/2`,
+starting at integer zero. For example, `sumlist([1+2,4], S)` gives `S = 7`.
+The result unifies with `Sum`, so `sumlist([1], 1.0)` fails. An open list
+raises `instantiation_error`, an improper list raises `type_error(list, List)`,
+and expression errors propagate. StrictIso supplies neither alias.
 
 ## Known limits
 

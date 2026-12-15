@@ -50,28 +50,47 @@ Negative numbers follow ISO in both modes: `- 1`, `'-'1`, and `- /* comment */ 1
 −1. `number_chars/2` and `number_codes/2` use the same rule, so `number_chars(N, "- 1")` gives −1
 in either mode.
 
-A few other spellings mean one thing in ISO and another in SWI-Prolog. StrictIso reads them as the
-standard does, and Modern as SWI-Prolog does, so that SWI-style programs load unchanged:
+Check these spellings when moving source between modes or from SWI-Prolog.
 
 - An atom that is an operator needs brackets to be the operand of another operator in StrictIso:
   `X = -` is a syntax error there and `X = (-)` is not. As an argument or a list element it
   stands bare in both modes, as in `f(-)` and `[:-, -]`.
-- `\e` is an escape only in Modern, as are `\uXXXX` and `\UXXXXXXXX`. A back-quoted `` `text` `` is
-  a syntax error in StrictIso and an atom in Modern.
+- Modern supports the additional escapes `\e`, `\uXXXX` and `\UXXXXXXXX`. Both
+  modes reject the SWI-Prolog space escape `\s`. Use a literal space inside quotes.
+- Modern reads `` `abc` `` as the atom `abc`. StrictIso reports a syntax error.
+  SWI-Prolog's default `back_quotes=codes` gives `[97,98,99]`.
 - `1_000_000` reads as one integer in Modern — an underscore and following layout text separate
   digit groups of integer, radix, and rational literals — while StrictIso keeps ISO's tokens, so
   the underscore starts a variable there.
 
-Writing does not depend on the mode. `writeq/1` brackets wherever the two readings could differ, so
-`-(1)` is written `- (1)` and `(-)=(-)` keeps its brackets, and both modes read the output back as
-the same term.
+## Reading written terms
+
+`writeq/1` uses the active mode's syntax and operator table. Both modes
+write `-(1)` as `- (1)` and keep the brackets in `(-)=(-)`. Other terms
+need different spellings to read back under the initial settings.
+
+| Goal | Modern output | StrictIso output |
+|---|---|---|
+| `writeq('😀')` | `😀` | `'😀'` |
+| `writeq('𝑎bc')` | `𝑎bc` | `𝑎bc` |
+| `writeq(xor(1,2))` | `1 xor 2` | `xor(1,2)` |
+
+Use the same mode and operator declarations to read the output.
+`write_canonical/1` avoids operator notation but still uses the writing
+mode's atom syntax. Modern's `print('two words')` displays `two words`
+without quotes. Use `writeq/1` when you need the quoted atom `'two words'`.
 
 ## Defaults and local directives have different scopes
 
-A host override chooses the starting value for every source file without changing the mode's
-supported features. A `set_prolog_flag/2` directive changes the remainder of its load unit; the
-initial setting is restored when that unit ends. This allows a code-list program to keep its
-text representation while using Modern features.
+A host override sets the engine's initial `double_quotes` value. Each load
+unit saves its entering value and restores it on exit. A directive changes
+how the rest of that unit is read, including text inserted by `include/1`.
+
+For example, start with `double_quotes=codes` and put
+`:- set_prolog_flag(double_quotes, atom).` before `:- ensure_loaded(child).`.
+The child starts with the parent's **entering** value, so its `"ab"` gives
+`[97,98]`. The parent resumes with `atom`, so its next `"ab"` gives `ab`.
+Modern's `use_module/1,2` follows the same rule for a new dependency.
 
 Generated code records its mode and initial `double_quotes` value. Requiring the same settings
 in the destination engine keeps build-time parsing and later runtime consultation consistent.

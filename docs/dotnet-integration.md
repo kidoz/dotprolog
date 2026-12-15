@@ -171,10 +171,10 @@ facades deterministically, especially when using the parameterless factory.
 See [configure language modes and flags](how-to/configure-language.md) for project XML and CLI
 commands, and the [language reference](language-guide.md#language-modes) for the mode contract.
 
-The override becomes the value every source file starts from — and returns to when a
-`set_prolog_flag/2` directive's load unit ends. The overridable flags are curated:
-`double_quotes` (`codes`, `chars`, `atom`, and — outside strict ISO mode — `string`) is available
-today; the three ISO values work in every mode. The same overrides are available through the CLI and engine constructor.
+The supported override is `double_quotes`. Both modes accept `codes`, `chars` and
+`atom`. Modern also accepts `string`. The project setting, CLI and engine constructor
+all select the initial value. A load unit restores its entering value on exit.
+See [how nested loads handle directives](explanation/language-modes.md#defaults-and-local-directives-have-different-scopes).
 
 Strings are interned beside atom text and live for the program's lifetime: like atoms, they are
 never reclaimed, which is worth knowing for a long-running host that mints unbounded distinct

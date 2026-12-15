@@ -16,7 +16,7 @@ Known deviations and coverage limits are recorded in the [conformance tracker](i
 | Code | Evidence |
 |---|---|
 | `R` | Focused reader, compiler, runtime, or integration tests |
-| `D` | 604 repository cases in StrictIso with `double_quotes=codes` (see `ConformanceTests`) |
+| `D` | 604 repository cases per mode with `double_quotes=codes` (see `ConformanceTests`) |
 | `I` | 762 executable declarations from the pinned Logtalk 3.101.0 ISO corpus; one declaration is audit-only |
 | `C` | The generated-C# runner |
 | `CB` | Generated C# calling consulted bytecode |
@@ -153,7 +153,7 @@ These results cover the tested programs and platforms.
 | 5.5.5 directives | Standard directives retain their preparation-time meaning and validation | R/I/C/A |
 | 5.5.6 side effects | Stream, flag, database, and process effects occur at the specified execution point | R/D/I/C/A |
 | 5.5.7 control extensions | Part 1 controls retain their cut and backtracking semantics; soft cut is rejected as a Part 1 control in strict source | R/D/I/C/A |
-| 5.5.8 flag extensions | Only the nine Part 1 flags and the Part 2 `colon_sets_calling_context` flag enumerate; extension settings are not exposed as ISO flags | R/D/I/A |
+| 5.5.8 flag extensions | Both modes enumerate seven valued Part 1 flags and Part 2's `colon_sets_calling_context`. The two integer limits have no value. Modern also enumerates `occurs_check` | R/D/I/A |
 | 5.5.9 predicate extensions | User predicates may use arbitrary names, while predefined extensions are excluded by strict mode | R/C/A |
 | 5.5.10 evaluable extensions | Only Part 1 evaluable functors are admitted by strict arithmetic evaluation | R/D/I/C/A |
 | 5.5.11 reserved atoms | Error, option, mode, and flag atoms keep their standardized meanings; StrictIso rejects user access to reserved `$` implementation predicates | R/D/I/A |
@@ -170,7 +170,7 @@ These results cover the tested programs and platforms.
 | 6.3.7 double-quoted notation | `double_quotes` selects the character-code list, one-char atom list, or atom form | R/D/I/C/A |
 | 6.4.1 layout | Spaces, newlines, line comments, bracketed comments, and token boundaries are recognized without changing terms | R/D/I |
 | 6.4.2 names | Alphanumeric, graphic, quoted, semicolon, and cut tokens follow the required lexical categories | R/D/I/A |
-| 6.4.2.1 quoted characters | Doubled delimiters, meta escapes, control escapes, and delimited numeric escapes round-trip | R/D/I/A |
+| 6.4.2.1 quoted characters | The [reader corpus](iso-conformance-tracker.md#reader-corpus) checks doubled delimiters, control letters followed by escaped quotes, and delimited numeric escapes | R/D/I/C/A |
 | 6.4.3 variable tokens | Uppercase and underscore starts, anonymous variables, and subsequent alphanumeric characters are distinguished | R/D/I |
 | 6.4.4 integer tokens | Decimal, character-code, binary, octal, and hexadecimal forms enforce representation limits | R/D/I/A |
 | 6.4.5 float tokens | Decimal point and exponent grammar, finite representation, overflow, and underflow choices are enforced | R/D/I/A/P |
@@ -317,7 +317,7 @@ The characteristics reference separates implementation-defined aspects from requ
 Part 1 compatibility needs continuing evidence. A release must report the results and limitations of
 the following gates, including skips and coverage omissions:
 
-1. The 604 repository cases in StrictIso with `double_quotes=codes`.
+1. The 604 repository cases in each mode with `double_quotes=codes`.
 2. Matching consulted bytecode and direct IL reports for the 762 executable cases, with one audit-only declaration, failures, unsupported cases and skipped paths recorded separately.
 3. The generated three-path matrix: 762 cases per path, or 2,286 checks.
 4. The generated NativeAOT matrix, standalone consulted NativeAOT executable-subset gate, and focused NativeAOT tests for every release RID; the audit-only declaration remains separate from executed passes.

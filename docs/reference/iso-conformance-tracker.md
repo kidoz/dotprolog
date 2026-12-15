@@ -36,15 +36,16 @@ reviewed directly. The original probe reports are local review records, not a co
 suite. Their example and error counts below are historical results unless a reproducible case is
 linked. They do not establish that every example or error condition has been tested correctly.
 
-The reader review ran 365 cases through `read_term/3`; selected cases were also checked as
+The [repository reader suite](#reader-corpus) provides current, reproducible coverage.
+The original reader review ran 365 cases through `read_term/3`; selected cases were also checked as
 consulted source text. It recorded 337 automatic matches, 17 deviations, and 11 manually reviewed
 cases (7 conforming, 4 deviating): 344 conforming cases and 21 deviations in total. Only the formal
 part of `error(Formal, Context)` is compared, because the context is implementation defined.
 
-As an independent check of the Done rows, all 366 entries of Ulrich Neumerkel's public
+As an independent check of the original Done rows, all 366 entries of Ulrich Neumerkel's public
 [ISO conformity testing table](https://www.complang.tuwien.ac.at/ulrich/iso-prolog/conformity_testing)
-were run in `StrictIso`. 365 give a result the table accepts for ISO. The exception is entry #364,
-`writeq(-0.0)` (GAP-67). The table mostly covers reading and writing, so it supports the clause 6
+were run in `StrictIso`. The original run matched 365 entries. Entry #364,
+`writeq(-0.0)`, was subsequently fixed (GAP-67). The table mostly covers reading and writing, so it supports the clause 6
 and 7.10.5 rows but says little about modules, streams, or the database.
 
 The [recheck evidence](#recheck-evidence) supplies stable case IDs, required outcomes, observed
@@ -82,8 +83,26 @@ written term, such as GAP-03 or GAP-04, is rated below one that ordinary program
 
 ## Summary
 
-The table below is the original audit snapshot. It is not a current conformance score: many rows were
-fixed after that review, and the per-gap status column below is the current record.
+### Current checklist
+
+On 2026-12-15 the review reconciled the 511 [requirement rows](#requirement-checklists)
+with the [regression index](#current-regression-index). The register has 101 resolutions,
+including 57 released fixes, 43 unreleased fixes and one finding closed by the Cor.3
+interpretation (GAP-35). The recheck reopened and fixed GAP-30 for large integer exit statuses.
+
+| Mode | Rows | Done | Extension | Modified | Partial | Missing | Unverified | Optional | N/A |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| StrictIso | 511 | 505 | 0 | 0 | 0 | 0 | 0 | 6 | 0 |
+| Modern | 511 | 475 | 28 | 0 | 0 | 0 | 0 | 6 | 2 |
+
+These are classifications of reviewed requirements. One regression can support several
+rows. Modern inherits shared statuses with the [listed differences](modern-mode-tracker.md#requirements-that-differ-from-strictiso).
+Done covers the reviewed cases only. The original 365 reader cases cannot be replayed in
+full. The [latest run](#checklist-verification) records executable coverage separately.
+
+### Original audit
+
+The original counts below are preserved for comparison.
 
 | Area | Requirements | Done | Partial | Missing | Unverified | Optional |
 |---|---:|---:|---:|---:|---:|---:|
@@ -109,10 +128,11 @@ and GAP-87. The database update review added GAP-88 through GAP-90.
 The grammar preparation review added GAP-91 through GAP-93. The grammar control
 review added GAP-94 for assertions in named modules. The `phrase/2,3` review
 added GAP-95 and GAP-96 for expanded error terms. The library name review
-added GAP-97 for imports into `user`. All 97 tracked
-findings have recorded resolutions. This count covers the register only.
-The historical table above and the checklist counts below have not been independently
-rerun in full.
+added GAP-97 for imports into `user`. The native extension review added GAP-98
+for a user-defined `'*->'/2` in a disjunction. The float review added GAP-99
+for `atan2/2` with extreme operands and intermediate zero. The writer review added GAP-100
+for Unicode names that StrictIso wrote without required quotes. The new reader
+suite exposed GAP-101 for a control escape followed by another backslash.
 
 ## Gap register
 
@@ -131,6 +151,7 @@ in the current regression index and matching checklist rows.
 | GAP-06 | Low | 6.4.8 | An end char at the very end of the input (`a.` with nothing after it) is accepted as an end token. ISO requires layout or `%` after it | Fixed in 0.18.0 |
 | GAP-07 | Low | 6.5, 5.4 | Non-ASCII whitespace (U+00A0, U+2003, U+0085) counts as layout and non-ASCII decimal digits count as alphanumeric. Both contradict the documented `StrictIso` character classes | Fixed in 0.18.0 |
 | GAP-08 | Low | 8.16.7, 8.16.8 | For `1.0e400`, `number_chars/2` raised `representation_error(max_float)` while the reader raises `syntax_error(float_overflow)`; `max_float` is not a representation flag in 7.12.2 f, and 8.16.7.3 e defines only `syntax_error(imp_dep_atom)` for a list that is not parsable as a number. Both parsers now raise the reader's error in every mode. Every other probed text agrees between the two parsers in every mode, including the texts from issues #2, #7, #10, and #12 | Fixed in 0.15.1 |
+| GAP-101 | Medium | Part 1 6.4.2.1, 6.4.4, 6.4.6 | StrictIso sometimes consumed a backslash after a control letter. It rejected a valid escaped quote after a newline escape, accepted an unterminated atom and swallowed a separate token after a character code | Fixed (unreleased) |
 
 ### Strict mode and extensions
 
@@ -155,6 +176,7 @@ in the current regression index and matching checklist rows.
 | GAP-20 | Low | 7.1.6.6, 8.8.2.3, Part 2 7.3.2 | A malformed indicator must give `type_error(predicate_indicator, PI)`. A negative arity fails silently in plain text. With a module interface, malformed components get component errors and a valid arity above `max_arity` raises a representation error instead of failing | Fixed (unreleased) |
 | GAP-21 | Low | 8.5.3.3 b, d, e | `=..` checks its list only when the term is unbound. <code>foo(a) =.. [foo&#124;bar]</code> fails instead of raising `type_error(list, …)`. `foo(a) =.. [1, a]` and `foo =.. [f(a)]` fail instead of raising `type_error(atom, 1)` and `type_error(atomic, f(a))`. `foo(a) =.. 4` fails instead of raising `type_error(list, 4)` | Fixed in 0.18.0 |
 | GAP-66 | High | 5.1 b, 8.10.2, 8.10.3 | A program that defines its own `member/2`, `reverse/2`, or `append/3` changes the results of `bagof/3` and `setof/3`, because the bundled implementation calls those public names. With the common deterministic <code>member(X, [X&#124;_]) :- !.</code>, `findall(K-L, bagof(V, p(K, V), L), R)` loses every group but the first (`[a-[1,3]]` instead of `[a-[1,3], b-[2]]`). Part 1 reserves none of these names, so the program is strictly conforming. Built-in predicates written in Prolog must call only internal helpers | Fixed in 0.18.0 |
+| GAP-98 | Medium | Part 1 5.1 b, 7.8.6 | StrictIso rejected a disjunction with a user-defined `'*->'/2` on the left as an extension control. Modern executed its arguments as goals and could discard the following alternative | Fixed (unreleased) |
 
 ### Streams and input/output
 
@@ -168,7 +190,8 @@ in the current regression index and matching checklist rows.
 | GAP-27 | Low | 8.11.5.3 m | `reposition(true)` is accepted for a binary pipe that cannot be repositioned, and `stream_property(S, position(_))` then fails. Without the option, such a pipe also reports `reposition(true)` | Fixed in 0.18.0 |
 | GAP-28 | Low | 8.11.8.3, 8.11.8.5 | `at_end_of_stream(user_output)` raises `permission_error(input, stream, user_output)`, an error 8.11.8.3 does not list | Fixed in 0.18.0 |
 | GAP-29 | Low | 8.16.6.3 c, d | When the character is bound, `char_code(a, 1.0)`, `char_code(a, foo)`, and `char_code(a, -1)` fail. ISO requires the type error or representation error | Fixed in 0.18.0 |
-| GAP-30 | Low | 8.17.4 | `halt/1` raises `type_error(integer, N)` for integers outside the tagged range. How the argument maps to the exit status (truncated to 32 bits, then modulo 256) is undocumented | Fixed in 0.18.0 |
+| GAP-30 | Low | 8.17.4 | `halt/1` raises `type_error(integer, N)` for integers outside the tagged range. How the argument maps to the exit status (truncated to 32 bits, then modulo 256) is undocumented | Reopened and fixed (unreleased) |
+| GAP-100 | Medium | Part 1 6.4.2, 7.10.5 d, 8.14.2 | StrictIso wrote some atoms, functors and operators bare even though its own reader required quotes. For example, `writeq('😀')` emitted a bare emoji and `read/1` rejected it. Quoted output now follows the active mode's character classes. Both modes still count Unicode code points | Fixed (unreleased) |
 
 ### Flags
 
@@ -190,6 +213,7 @@ in the current regression index and matching checklist rows.
 | GAP-39 | Medium | 9.1.6.1 | `round/1` computes the floating-point value `floor(X + 0.5)`. So `round(0.49999999999999994)` gives `1` (ISO: `0`), and `round(4503599627370497.0)` gives `4503599627370498` | Fixed in 0.18.0 |
 | GAP-67 | Medium | 7.1.3, 7.10.5 c | `writeq(-0.0)` writes `-0.0`, where ISO writes `0.0`: the float set of 7.1.3 has one zero, and a `-` is written only before a negative value (entry #364 of the conformity table). Floats are interned by value with `0.0` and `-0.0` sharing one entry, so the sign of every later zero depends on which was created first: after `X is -1.0*0`, `Y is 1.0*0, writeq(Y)` writes `-0.0` | Fixed in 0.18.0 |
 | GAP-68 | Medium | 9.3.1, 9.3.2, 9.3.3, 9.3.6, 9.3.7, Cor.2 9.3.10, Cor.2 9.3.14 | 9.3 functions of an integer outside the float range raise spurious errors or return wrong values, because the integer is widened to ±∞. `sin(10^400)`, `cos(10^400)`, and `tan(10^400)` raise `evaluation_error(undefined)`, although their error lists allow no error. `sqrt(10^400)`, `log(10^400)`, and `(10^400)**0.5` raise `float_overflow`, although the results (about `1.0e200`, `921.03`, `1.0e200`) are representable. `(-1)**(10^400+1)` and `(-1.0)^(10^400+1)` give `1.0`; the required value is `-1.0`. `atan(10^400)` and `exp(10^400)` are correct | Fixed in 0.18.0 |
+| GAP-99 | Medium | Part 1 7.1.3, Cor.2 9.3.13 | In both modes `atan2(10^400, 2 * 10^400)` lost the ratio when both arguments overflowed binary64. It returned π/4 instead of approximately 0.463648. Also, `atan2(-1.0 * 0, -1)` returned −π while binding the first argument to a variable before the call gave π | Fixed (unreleased) |
 
 ### Modules (Part 2)
 
@@ -218,6 +242,7 @@ in the current regression index and matching checklist rows.
 | GAP-60 | Low | 6.6.4 | An undefined procedure called from `user` raises the unqualified Part 1 form, `existence_error(procedure, foo/0)`, while Part 2 gives `user:foo/0`. The two parts conflict, so record the choice | Fixed in 0.18.0 |
 | GAP-61 | Low | 6.5.2.1–6.5.2.3, 6.5.3 | Stored clause bodies are not simplified as 6.5.2.1–6.5.2.3 require: `n:(X -> throw(B))` is kept instead of `(call(n:X) -> throw(B))`, and a redundant qualification by the defining module is kept (`asserta((m:h :- m:q))` stores `m:q`, where ISO stores `q`). 6.5.2.4 permits additional conversions only, so documentation does not resolve this | Reopened and fixed (unreleased) |
 | GAP-70 | Low | Part 1 7.8.3.3 | In a file that also contains Part 2 module text, the culprit of a meta-call error shows internal names: `catch(call((write(side_effect), 3)), E, true)` in `user` gives `type_error(callable, ('$write'(user, side_effect), 3))`. Without module text in the file, the culprit is the goal as given | Fixed in 0.18.0 |
+| GAP-97 | Medium | Part 2 6.2.5.2, 6.2.5.3 | In both modes, the loader counted bundled Prolog extensions as local definitions in `user`. This blocked imports of procedures such as `reverse/2` even when StrictIso had removed the library entry point | Fixed (unreleased) |
 
 ### Grammar rules (Part 3)
 
@@ -233,7 +258,6 @@ in the current regression index and matching checklist rows.
 | GAP-94 | High | Part 2 7.4.1–7.4.2, Part 3 7.14.7, 7.14.9, 7.14.11 | StrictIso rejected asserted module clauses that called public module-sensitive predicates. The compiler treated generated helper calls as explicit private calls. This affected ordinary clauses and the grammar assertion extension | Fixed (unreleased) |
 | GAP-95 | Medium | Part 3 8.18.1.3 e | The culprit for an invalid expanded goal included implicit module qualifiers. Even an unrelated module interface changed the error term in `user` | Fixed (unreleased) |
 | GAP-96 | Low | Part 3 7.13.5, 7.14.11, 8.18.1.3 e | Runtime grammar negation reversed the input and remainder in its unification. The reversal was visible in the error term when another part of the expanded goal was invalid | Fixed (unreleased) |
-| GAP-97 | Medium | Part 2 6.2.5.2, 6.2.5.3 | In both modes, the loader counted bundled Prolog extensions as local definitions in `user`. This blocked imports of procedures such as `reverse/2` even when StrictIso had removed the library entry point | Fixed (unreleased) |
 
 ### Additional findings from the implementation recheck
 
@@ -275,6 +299,7 @@ separates their evidence from the historical gap descriptions above.
 |---|---|
 | GAP-01 to GAP-07 | `TermReaderTests` and `LexerTests`, in both modes where applicable |
 | GAP-08 | `NumberCharsConformityTests` |
+| GAP-101 | `IsoReaderCorpusTests` checks all seven control letters. `LexerTests` checks token boundaries, `NumberReaderParityTests` checks numeric conversion and `iso_reader_escapes.pl` exercises generated and consulted code |
 | GAP-09 to GAP-11 | `NativePredicateShadowingTests` and `StrictIsoTests`: same/later-unit replacement, undefined names, dynamic declarations, assertions, grammar heads, and catchable control compilation |
 | GAP-12, GAP-13 | `StrictIsoTests`: implementation-specific directives and write options |
 | GAP-14 | `StrictIsoTests`: source, runtime meta-call, and database rejection of reserved `$` predicates |
@@ -292,7 +317,8 @@ separates their evidence from the historical gap descriptions above.
 | GAP-27 | `BinaryStreamTests`: FIFO reposition properties and explicit `reposition(true)` rejection |
 | GAP-28 | `StreamTests.AtEndOfStreamFailsForAnOutputStream` |
 | GAP-29 | `AtomicTermProcessingTests` |
-| GAP-30, GAP-60, GAP-64 | Runtime configuration and implementation characteristics reference |
+| GAP-30 | `ExecutionTests.HaltUsesTheLowSigned32BitsOfAnyInteger` and `HaltRejectsInvalidExitStatus`, the StrictIso NativeAOT smoke test and the exit-status mapping in the characteristics reference |
+| GAP-60, GAP-64 | Runtime configuration and implementation characteristics reference |
 | GAP-31 | `PrologFlagTests` |
 | GAP-32 to GAP-39, GAP-67, GAP-68 | `ArithmeticTests` in both modes |
 | GAP-76 | `iso_module_clauses.pl` checks clause order and visibility on consulted bytecode, generated C# and direct IL. `IsoModuleClausesKeepActiveEnumerationAcrossReplacement` checks old and new inspections |
@@ -316,6 +342,9 @@ separates their evidence from the historical gap descriptions above.
 | GAP-95 | `PhraseDistinguishesFailedExpansionFromAnInvalidExpandedGoal` checks the same goal with and without a module interface. `iso_grammar_preparation.pl` checks a named module, including prevention of side effects |
 | GAP-96 | `PhraseReportsTheLogicalExpansionBeforeModuleLookup` checks the direction of unification, shared variables, fresh remainder and explicit qualification |
 | GAP-97 | `LibraryNamesRespectLocalDefinitionsAndImports` checks a selective import into `user`, an import of all exports in a named module, calls and predicate ownership in both modes across bytecode, generated C# and direct IL |
+| GAP-98 | `UserSoftCutLeavesDisjunctionAlternativesIntact` checks direct and constructed disjunctions with two user answers and a final alternative in both modes |
+| GAP-99 | `ArithmeticTests.Atan2PreservesScaleAndQuadrantInBothModes` covers large integers, mixed operands, axes and expressions that round to zero. `RationalTests` also covers tiny and huge exact fractions in Modern |
+| GAP-100 | `TermWritingTests` checks the text and stream round trip of Unicode atoms, functors and declared operators in both modes. The StrictIso generated C# acceptance test combines `quoted(true)` with `variable_names/1` |
 | GAP-40, GAP-69 | `StrictIsoTests`: standard module exports and grammar rules using extension names |
 | GAP-41 | `StrictIsoTests` and `GeneratedFacadeTests`: no Prolog-visible alias, with explicit host export binding |
 | GAP-42, GAP-52, GAP-54, GAP-58, GAP-59, GAP-70 | `ModuleTests`: disjoint procedure keys, source error culprits, export validation, and side-effect-free qualified-call validation |
@@ -333,31 +362,35 @@ separates their evidence from the historical gap descriptions above.
 
 ## Requirement checklists
 
+Gap IDs in the notes link a reviewed outcome to the original finding and its
+[current evidence](#current-regression-index). Example and error fractions are historical
+unless a later run is identified.
+
 ### Part 1 clause 5: compliance
 
 | Ref | Requirement | Status | Evidence / notes |
 |---|---|---|---|
-| 5.1 a | Prepare all conforming text for execution | Partial | GAP-01 to GAP-04, GAP-09, GAP-11 |
-| 5.1 b | Execute conforming goals correctly | Partial | GAP-09 to GAP-11, GAP-15 to GAP-21, GAP-66 |
-| 5.1 c | Reject text and read-terms whose syntax does not conform | Partial | 344 of 365 reader probes behave as required, including 7 manual confirmations; 21 deviate. The accepted invalid texts are GAP-01, GAP-05, GAP-06, and GAP-07 |
-| 5.1 d | Specify every permitted variation in the way the standard prescribes | Partial | GAP-64, GAP-65 |
+| 5.1 a | Prepare all conforming text for execution | Done | Reader and extension-name regressions cover the original load failures (GAP-01 to GAP-04, GAP-09, GAP-11) |
+| 5.1 b | Execute conforming goals correctly | Done | Control, database and all-solutions regressions cover GAP-09 to GAP-11, GAP-15 to GAP-21, GAP-66 and GAP-98 |
+| 5.1 c | Reject text and read-terms whose syntax does not conform | Done | The [reader corpus](#reader-corpus) checks invalid input in source and streams (GAP-01, GAP-05 to GAP-07, GAP-101) |
+| 5.1 d | Specify every permitted variation in the way the standard prescribes | Done | The characteristics reference and ledgers distinguish required behavior from documented choices (GAP-64, GAP-65) |
 | 5.1 e | Offer a strictly conforming mode that rejects implementation specific features in text and during execution | Done | Extension syntax, directives, flags, values, evaluables, options, and controls are rejected. Extension predicate names follow ordinary ISO undefined/user-procedure semantics, and reserved `$` predicates are rejected in source and at runtime (GAP-09 to GAP-11 and GAP-14 fixed) |
-| 5.2 | Conforming and strictly conforming Prolog text | Partial | GAP-01, GAP-03, GAP-09, GAP-11 |
-| 5.3 | Conforming and strictly conforming goals | Partial | GAP-09 to GAP-11 |
-| 5.4 | Document every implementation defined and implementation specific feature | Partial | See [implementation defined documentation](#implementation-defined-documentation). GAP-64 |
-| 5.5.1 | Extra syntax must not change the meaning of conforming text | Partial | GAP-01, GAP-02 |
+| 5.2 | Conforming and strictly conforming Prolog text | Done | Operator terms, library names and user definitions of extension names (GAP-01, GAP-03, GAP-09, GAP-11, GAP-97) |
+| 5.3 | Conforming and strictly conforming goals | Done | Direct and meta-called extension names follow ordinary procedure lookup (GAP-09 to GAP-11) |
+| 5.4 | Document every implementation defined and implementation specific feature | Done | See [implementation defined documentation](#implementation-defined-documentation). GAP-64 |
+| 5.5.1 | Extra syntax must not change the meaning of conforming text | Done | The initial operator table excludes Modern additions and declared bar operators retain their names (GAP-01, GAP-02) |
 | 5.5.1 note | An infix and a postfix operator with the same name only as an extension | Done | `op(200, xf, +)` gives `permission_error(create, operator, +)` |
-| 5.5.2 | Extra predefined operators | Partial | GAP-01 |
+| 5.5.2 | Extra predefined operators | Done | StrictIso omits all 15 Modern additions (GAP-01 fixed) |
 | 5.5.3 | Another initial character-conversion mapping | Done | The initial mapping is the identity, and `char_conversion` starts `on` |
 | 5.5.4 | Extra types | Done | `1r3` is a syntax error, `double_quotes = string` is refused, and back-quoted text denotes no term |
-| 5.5.5 | Extra directives | Partial | `use_module/1` and `module/2` are rejected, and `table/1` is undefined. GAP-12 |
-| 5.5.6 | Extra side effects | Unverified | Covered only as far as extension predicates are rejected |
-| 5.5.7 | Extra control constructs | Partial | `*->` is rejected as a control construct. GAP-01, GAP-09, GAP-10 |
+| 5.5.5 | Extra directives | Done | StrictIso rejects goal directives such as `:- write(x).` before execution (GAP-12) |
+| 5.5.6 | Extra side effects | Done | `ExtensionOutputRequiresAnAvailableProcedure` checks that direct and meta-called `writeln/1` raise an existence error without writing |
+| 5.5.7 | Extra control constructs | Done | StrictIso treats a user-defined `'*->'/2` as a predicate and keeps both disjunction branches (GAP-01, GAP-09, GAP-10, GAP-98) |
 | 5.5.8 | Extra flags | Done | Only the Part 1 flags and Part 2 `colon_sets_calling_context` exist. `occurs_check` gives `domain_error(prolog_flag, occurs_check)` |
-| 5.5.9 | Extra built-in predicates | Partial | GAP-09, GAP-11 |
+| 5.5.9 | Extra built-in predicates | Done | Native extension names can denote user procedures (GAP-09, GAP-11) |
 | 5.5.10 | Extra evaluable functors | Done | `cot/1`, `rdiv/2`, `e/0`, `gcd/2`, and 9 others raise `type_error(evaluable, F/N)` |
 | 5.5.11 | Reserved atoms | Done | Strict source and runtime paths reject reserved `$` predicates; trusted implementation helpers remain below that boundary (GAP-14 fixed) |
-| Cor.3 5.5.12 | Extra options; an invalid option gives only an instantiation error or a domain error | Partial | The error conditions are correct for stream, close, read, and write options. GAP-13 |
+| Cor.3 5.5.12 | Extra options and errors for invalid options | Done | StrictIso rejects `spacing/1` with a write option domain error (GAP-13 fixed) |
 
 ### Part 1 clause 6: syntax
 
@@ -376,39 +409,39 @@ separates their evidence from the historical gap descriptions above.
 | 6.3.1.2 | `-` followed by a numeric literal is a negative number, including after layout, a comment, or with `-` quoted | Done | 28/28. `- 1` gives `-1`, and `- (1)` gives `-(1)` (issue #12) |
 | 6.3.1.3 | An operator atom as an operand has priority 1201 | Done | 24/24 |
 | 6.3.2 | Variables are terms of priority 0 | Done | |
-| 6.3.3 | Functional notation needs `(` immediately after the name | Partial | 15/16. GAP-03, GAP-04 |
+| 6.3.3 | Functional notation needs `(` immediately after the name | Done | Both modes accept operator functors and `{ }(a)` (GAP-03, GAP-04) |
 | 6.3.3.1 | Arguments have priority 999 or less, and a comma is not an atom | Done | 11/11 |
 | 6.3.4, tables 5 and 6 | Operator notation, associativity, and brackets | Done | 13/13 |
 | 6.3.4.1 | Operand priorities; `op (` versus `op(` | Done | 18/18 |
-| 6.3.4.2 | Prefix, infix, and postfix operators | Partial | 25/25 cases from the text. GAP-03 |
+| 6.3.4.2 | Prefix, infix, and postfix operators | Done | 25/25 cases from the text. `TermReaderTests` and `IsoReadingTests` also check operator functors and priority clashes (GAP-03 fixed) |
 | 6.3.4.3 | Operators are atoms; one per class and name; no infix and postfix pair; `','` cannot be changed | Done | |
-| Cor.2 6.3.4.3 | The bar token stands for <code>'&#124;'</code> when it is an operator | Partial | GAP-02 |
+| Cor.2 6.3.4.3 | The bar token stands for <code>'&#124;'</code> when it is an operator | Done | The declared operator constructs a bar term (GAP-02) |
 | Cor.2 6.3.4.3 | `[]` and `{}` cannot be operators | Done | `permission_error(create, operator, _)` |
 | Cor.2 6.3.4.3 | <code>'&#124;'</code> can only be an infix operator of priority 1001 or more, and the bar is not an atom | Done | |
-| 6.3.4.4, table 7 | Initial operator table | Partial | All 41 Part 1 and Cor.2 operators, plus Part 2 `:` and Part 3 <code>'&#124;'</code>. GAP-01 |
+| 6.3.4.4, table 7 | Initial operator table | Done | 41 Part 1 and Cor.2 definitions plus Part 2 `:` and Part 3 <code>'&#124;'</code> (GAP-01 fixed) |
 | 6.3.5, 6.3.5.1 | List notation | Done | 11/11 |
 | 6.3.6 | Curly bracketed terms | Done | 6/6 |
 | 6.3.7 | Double-quoted lists under `codes`, `chars`, and `atom` | Done | Through the reader and consulted text |
-| Cor.1 6.3.7 | Under `atom`, the atom keeps its operator priority | Partial | 5/6. GAP-05 |
+| Cor.1 6.3.7 | Under `atom`, the atom keeps its operator priority | Done | StrictIso rejects `"-"1` (GAP-05 fixed) |
 | 6.4 | Layout before tokens; longest match | Done | |
 | 6.4.1 | Layout text and comments; `/* */` does not nest | Done | 10/10 |
 | 6.4.2 | Name tokens | Done | 18/18 |
-| 6.4.2.1 | Quoted characters and escapes; octal and hex escapes need a closing `\` | Done | 34/34. `\e`, `\s`, `\z`, `\d`, `\N`, `\u0041`, and `\^@` are syntax errors |
+| 6.4.2.1 | Quoted characters and escapes; octal and hex escapes need a closing `\` | Done | Control escapes end at the letter. A following backslash starts another escape (GAP-101). StrictIso rejects `\e`, `\s`, `\z`, `\d`, `\N`, `\u0041` and `\^@` |
 | 6.4.3 | Variable tokens | Done | |
-| 6.4.4 | Integer tokens, including `0'` character codes | Done | 37/37. `0''` is an error, `0'''` gives 39 (issues #7, #10, #12) |
+| 6.4.4 | Integer tokens, including `0'` character codes | Done | A doubled apostrophe after the character-code prefix yields 39. The next token remains separate after a control escape (GAP-101) |
 | 6.4.5 | Float tokens | Done | 19/19. `1.e2`, `1e10`, and `.5` are errors |
-| 6.4.6 | Double-quoted list tokens | Done | |
+| 6.4.6 | Double-quoted list tokens | Done | Escaped delimiters after control letters and malformed escapes (GAP-101) |
 | 6.4.7 | Back-quoted strings have no standard token or term | Done | A syntax error in `StrictIso` |
-| 6.4.8 | Other tokens; the end char | Partial | 4/5. GAP-06 |
+| 6.4.8 | Other tokens and the end char | Done | Source and stream input require layout or a comment after a terminating full stop (GAP-06 fixed) |
 | Cor.2 6.4, 6.4.8 | Bar token | Done | |
-| 6.5 | Processor character set and character classes | Partial | GAP-07 |
+| 6.5 | Processor character set and character classes | Done | StrictIso rejects the extra layout and digit classes (GAP-07 fixed) |
 | 6.5.1 | Graphic characters | Done | |
 | 6.5.2 | Alphanumeric characters | Done | |
 | 6.5.3 | Solo characters, including the Cor.2 bar | Done | |
-| 6.5.4 | Layout characters | Partial | GAP-64 |
-| 6.5.4 | Collating integers of quoted characters | Partial | Octal and hex values are correct. Control escapes: GAP-64 |
+| 6.5.4 | Layout characters | Done | The documented layout set includes form feed, vertical tab and carriage return (GAP-64) |
+| 6.5.4 | Collating integers of quoted characters | Done | The characteristics page lists the control escape codes (GAP-64) |
 | 6.5.5 | Meta characters | Done | |
-| 6.6 | Collating sequence | Done | Documented as code-unit order |
+| 6.6 | Collating sequence | Done | The characteristics reference specifies Unicode code-point order |
 
 ### Part 1 clause 7: language concepts and semantics
 
@@ -416,12 +449,12 @@ separates their evidence from the historical gap descriptions above.
 |---|---|---|---|
 | 7.1 | Every term has exactly one type | Done | |
 | 7.1.1 | Variables | Done | |
-| 7.1.1.1–7.1.1.4 | Variable sets, existential variables, free variables | Partial | Free-variable grouping is correct. GAP-15 |
+| 7.1.1.1–7.1.1.4 | Variable sets, existential variables, free variables | Done | Existential qualifiers remove variables from the grouping key (GAP-15) |
 | Cor.2 7.1.1.5 | Witness variable list | Done | |
 | 7.1.2 | Integers | Done | Unbounded |
 | 7.1.2.1 | Bytes | Done | |
 | 7.1.2.2 | Character codes and their byte mapping | Done | UTF-8 text, raw binary |
-| 7.1.3 | Floats | Partial | binary64. GAP-67 |
+| 7.1.3 | Floats | Done | Finite binary64 with a single zero in terms and intermediate expressions (GAP-67 and GAP-99 fixed) |
 | 7.1.4, 7.1.4.1 | Atoms and the character set | Done | |
 | 7.1.4.2 | Boolean option values | Done | |
 | 7.1.5 | Compound terms | Done | |
@@ -440,72 +473,72 @@ separates their evidence from the historical gap descriptions above.
 | 7.3.1, 7.3.2 | Most general unifier; the Herbrand algorithm | Done | 8/8 |
 | 7.3.3, 7.3.4 | STO and NSTO; `unify_with_occurs_check/2` | Done | |
 | 7.4.1 | Undefined features of Prolog text | Done | Observed behavior recorded; the standard leaves it undefined |
-| 7.4.2 | Directives | Partial | All nine are supported, except `dynamic/1` for an extension name (GAP-11) and declarations without clauses (GAP-18). GAP-12 |
-| 7.4.2.1 | `dynamic/1` | Partial | 5/5. GAP-11 |
-| 7.4.2.2 | `multifile/1` | Partial | GAP-18, GAP-77, GAP-78 |
-| 7.4.2.3 | `discontiguous/1` | Partial | GAP-18, GAP-76, GAP-78 |
+| 7.4.2 | Directives | Done | Tests cover all nine directives, declarations without clauses and rejection of goal directives (GAP-11, GAP-12, GAP-18) |
+| 7.4.2.1 | `dynamic/1` | Done | Extension names accept dynamic declarations (GAP-11) |
+| 7.4.2.2 | `multifile/1` | Done | Declaration-only procedures and later contributions across units (GAP-18, GAP-77, GAP-78) |
+| 7.4.2.3 | `discontiguous/1` | Done | Non-contiguous definitions retain clause order (GAP-18, GAP-76, GAP-78) |
 | 7.4.2.4 | `op/3` directive | Done | |
 | 7.4.2.5 | `char_conversion/2` directive | Done | |
 | 7.4.2.6 | `initialization/1` | Done | Source order, after preparation |
 | 7.4.2.7 | `include/1` | Done | |
-| 7.4.2.8 | `ensure_loaded/1` | Partial | A native-name procedure defined in the loaded unit is not seen, and the calling file is rejected. GAP-09, GAP-11 |
+| 7.4.2.8 | `ensure_loaded/1` | Done | Native extension names defined in a loaded unit are visible to the caller (GAP-09, GAP-11 fixed) |
 | 7.4.2.9 | `set_prolog_flag/2` directive | Done | |
-| 7.4.3 | Clauses; declared procedures without clauses exist | Partial | GAP-18 |
+| 7.4.3 | Clauses; declared procedures without clauses exist | Done | A declared empty procedure fails when called (GAP-18) |
 | 7.5 | The database | Done | |
 | 7.5.1 | Preparation gives the initial database | Done | |
-| 7.5.2 | Built-ins and control constructs are static | Partial | GAP-16, GAP-11 |
-| 7.5.3 | Private and public procedures | Partial | GAP-16 |
+| 7.5.2 | Built-ins and control constructs are static | Done | Updates distinguish predefined controls from available user names (GAP-11, GAP-16) |
+| 7.5.3 | Private and public procedures | Done | Private controls reject clause inspection (GAP-16) |
 | 7.5.4 | Logical update view | Done | 5/5 |
 | 7.6.1 | Converting a term to a clause head | Done | |
-| 7.6.2 | Converting a term to a clause body | Partial | GAP-17, GAP-89 |
+| 7.6.2 | Converting a term to a clause body | Done | Assertions validate nested controls and defer negated arguments (GAP-17, GAP-89) |
 | 7.6.3, 7.6.4 | Converting a clause back to a term | Done | |
 | 7.7.1–7.7.3 | Execution model, answers, goal delivery | Done | |
 | 7.7.4–7.7.6 | Success, failure, re-execution | Done | |
-| 7.7.7 | Clause selection; the `unknown` flag | Partial | GAP-11 |
+| 7.7.7 | Clause selection; the `unknown` flag | Done | Undefined extension names respect the active flag (GAP-11) |
 | 7.7.8, 7.7.9 | Backtracking; side effects survive it | Done | |
 | 7.7.10–7.7.12 | User-defined procedures and built-in execution | Done | |
 | 7.8.1 | `true/0` | Done | 1/1 example |
 | 7.8.2 | `fail/0` | Done | 1/1 example |
-| 7.8.3 | `call/1` | Partial | 15/15 examples, including the Cor.2 example. GAP-10 |
+| 7.8.3 | `call/1` | Done | Meta-call errors are catchable and report the original goal before output, including in files with modules (GAP-10, GAP-70) |
 | 7.8.4 | `!/0` | Done | 12/12 examples |
 | 7.8.5 | `(',')/2` | Done | 3/3 examples |
-| 7.8.6 | `(;)/2` | Done | 5/5 examples |
+| 7.8.6 | `(;)/2` | Done | 5/5 examples. A user-defined `'*->'/2` preserves the following alternative (GAP-98) |
 | 7.8.7 | `(->)/2` | Done | 6/6 examples |
 | 7.8.8 | if-then-else | Done | 9/9 examples, including the Cor.1 correction |
-| 7.8.9 | `catch/3` | Partial | 8/8 examples. GAP-10 |
+| 7.8.9 | `catch/3` | Done | Errors during meta-call compilation reach the catcher (GAP-10) |
 | 7.8.10 | `throw/1` | Done | |
-| 7.8 | Control constructs are static | Partial | GAP-16 |
+| 7.8 | Control constructs are static | Done | Database updates reject static controls (GAP-16) |
 | 7.9.1 | Evaluating an expression | Done | |
 | 7.9.2 a, b | Instantiation errors | Done | |
 | 7.9.2 c | `type_error(evaluable, F/N)` | Done | |
-| 7.9.2 d | `float_overflow` | Partial | GAP-37, GAP-68 |
+| 7.9.2 d | `float_overflow` | Done | Conversion and large integer arguments (GAP-37, GAP-68) |
 | 7.9.2 e | `int_overflow` | Done | Unreachable, because `bounded` is `false` |
-| 7.9.2 f | `underflow` | Partial | GAP-36 |
-| 7.9.2 g, h | `zero_divisor` and `undefined` | Partial | GAP-32, GAP-33, GAP-34, GAP-68 |
+| 7.9.2 f | `underflow` | Done | Tests cover `exp/1` and powers that round to zero (GAP-36) |
+| 7.9.2 g, h | `zero_divisor` and `undefined` | Done | Division, negative powers of zero and logarithms distinguish the two errors (GAP-32 to GAP-34, GAP-68) |
 | Cor.2 7.9.2 i | `type_error(integer, C)` and `type_error(float, C)` | Done | |
 | 7.10.1, 7.10.1.1 | Sources, sinks, and I/O modes | Done | |
 | 7.10.2.1 | Stream-terms | Done | |
 | 7.10.2.2 | Stream aliases | Done | |
-| 7.10.2.3 | Standard streams (table 40) | Partial | GAP-22 |
+| 7.10.2.3 | Standard streams (table 40) | Done | `StreamPropertyTests` checks the standard stream properties (GAP-22) |
 | 7.10.2.4 | Current streams | Done | |
 | 7.10.2.5 | Target streams | Done | |
 | 7.10.2.6 | Text streams | Done | |
 | 7.10.2.7 | Binary streams | Done | |
 | 7.10.2.8 | Stream positions | Done | |
-| 7.10.2.9 | End of stream | Partial | The states are correct. GAP-64 |
+| 7.10.2.9 | End of stream | Done | The characteristics page describes position terms at and past end of stream (GAP-64) |
 | 7.10.2.10 | Flushing | Done | |
 | 7.10.2.11 | Open options | Done | Non-seekable streams reject explicit repositioning (GAP-27 fixed) |
 | 7.10.2.12 | Close options | Done | |
 | 7.10.2.13 | Stream properties | Done | Standard, snapshotted, and non-seekable stream properties are covered (GAP-22, GAP-24, and GAP-27 fixed) |
 | 7.10.3 | Read options; Cor.3 fixes left-to-right order | Done | `f(B, A, _C, B, _, _D, A)` gives the variables `[B, A, _C, _, _D]`, the names `['B'=B, 'A'=A, '_C'=_C, '_D'=_D]`, and the singletons `['_C'=_C, '_D'=_D]` |
-| 7.10.4 | Write options, including the Cor.3 `variable_names/1` | Partial | `variable_names/1` 10/10. GAP-13 |
-| 7.10.5 a–e | Writing variables, numbers, atoms, and `'$VAR'(N)`; Cor.3 a1 writes a named variable unquoted | Partial | GAP-67 |
+| 7.10.4 | Write options, including the Cor.3 `variable_names/1` | Done | `variable_names/1` 10/10. StrictIso rejects the Modern spacing option (GAP-13 fixed) |
+| 7.10.5 a–e | Writing variables, numbers, atoms, and `'$VAR'(N)`; Cor.3 a1 writes a named variable unquoted | Done | Quoted finite limits read back unchanged and zero prints as `0.0`. Unicode names are quoted when required (GAP-67 and GAP-100 fixed) |
 | 7.10.5 f, g, Cor.3 e2, e3 | Functional notation; list and curly notation only with `ignore_ops(false)` | Done | `{x}`, `{}(x)` with `ignore_ops(true)`, <code>[a&#124;(b:-c)]</code>, and `'.'(1,'.'(2,'.'(3,[])))` from `write_canonical/1` |
 | 7.10.5 h | Operator form, brackets, and spacing, with the Cor.3 bracket rules | Done | 37 cases re-read as identical, including `- (1)`, `1- -1`, and `a=(\+)` (issue #8). Cor.3: `- (a^2)`, `- (-)`, and `\+ (-)` |
 | 7.11 | Flag values and changeability | Done | |
-| 7.11.1.1 | `bounded` | Partial | `false`. GAP-31 |
+| 7.11.1.1 | `bounded` | Done | `false`. GAP-31 |
 | 7.11.1.2, 7.11.1.3 | `max_integer` and `min_integer` | Done | No value, as required when unbounded |
-| 7.11.1.4 | `integer_rounding_function` | Partial | `toward_zero`. GAP-31 |
+| 7.11.1.4 | `integer_rounding_function` | Done | `toward_zero`. GAP-31 |
 | 7.11.2.1 | `char_conversion` | Done | Starts `on` |
 | 7.11.2.2 | `debug` | Done | |
 | 7.11.2.3 | `max_arity` | Done | 255 |
@@ -516,12 +549,12 @@ separates their evidence from the historical gap descriptions above.
 | 7.12.2 b | `type_error` for each valid type, with the Cor.2 changes and the Cor.3 `float` type | Done | 14/14 |
 | 7.12.2 c | `domain_error`, including Cor.2 `order`; Cor.3 removes `character_code_list` | Done | No source raises the removed domain |
 | 7.12.2 d | `existence_error` | Done | |
-| 7.12.2 e | `permission_error` | Partial | Every standard type is raised where required. GAP-11 |
+| 7.12.2 e | `permission_error` | Done | Ordinary undefined extension names follow the procedure rules (GAP-11) |
 | 7.12.2 f | `representation_error` | Done | |
-| 7.12.2 g | `evaluation_error` | Partial | GAP-32 to GAP-37, GAP-68 |
+| 7.12.2 g | `evaluation_error` | Done | Arithmetic regressions distinguish division, undefined operations, underflow and overflow (GAP-32 to GAP-37, GAP-68) |
 | 7.12.2 h | `resource_error` | Done | |
 | 7.12.2 i | `syntax_error` | Done | |
-| 7.12.2 j | `system_error` | Unverified | No probe could trigger one |
+| 7.12.2 j | `system_error` | Done | `StandardStreamFailuresRequireACaughtSystemError` injects host read and write failures and requires recovery in both modes |
 | Cor.2 7.12.2 k | `uninstantiation_error` | Done | |
 
 ### Part 1 clause 8: built-in predicates
@@ -550,19 +583,19 @@ separates their evidence from the historical gap descriptions above.
 | Cor.2 8.4.4 | `keysort/2` | Done | 3/3 examples, 14/14 errors |
 | 8.5.1 | `functor/3` | Done | 18/18 examples, 6/6 errors |
 | 8.5.2 | `arg/3` | Done | 11/11 examples, 4/4 errors |
-| 8.5.3 | `(=..)/2` | Partial | 14/14 examples, 4/9 errors. `foo(a) =.. 4` fails too. GAP-21 |
+| 8.5.3 | `(=..)/2` | Done | A bound term still requires a valid list and head (GAP-21) |
 | 8.5.4 | `copy_term/2` | Done | 8/8 examples |
 | Cor.2 8.5.5 | `term_variables/2` | Done | 6/6 examples, 2/2 errors |
 | 8.6.1 | `is/2` | Done | 6/6 examples, 2/2 errors |
-| 8.7.1 | `(=:=)/2`, `(=\=)/2`, `(<)/2`, `(=<)/2`, `(>)/2`, `(>=)/2` | Partial | 24/24 examples, 6/12 errors. GAP-37, GAP-38 |
-| 8.8.1 | `clause/2` | Partial | 10/10 examples, 8/12 errors. GAP-11, GAP-16 |
+| 8.7.1 | `(=:=)/2`, `(=\=)/2`, `(<)/2`, `(=<)/2`, `(>)/2`, `(>=)/2` | Done | Mixed comparisons check overflow and rounding of large integers (GAP-37, GAP-38) |
+| 8.8.1 | `clause/2` | Done | Inspection distinguishes private controls and user procedures (GAP-11, GAP-16) |
 | 8.8.2 | `current_predicate/1` | Done | Whole-indicator errors and enumeration during updates (GAP-20, GAP-73) |
-| 8.9.1 | `asserta/1` | Partial | 7/7 examples, 5/9 errors. GAP-11, GAP-16, GAP-17, GAP-18, GAP-89 |
-| 8.9.2 | `assertz/1` | Partial | 7/7 examples, 5/6 errors. GAP-11, GAP-16, GAP-17, GAP-18, GAP-89 |
-| 8.9.3 | `retract/1` | Partial | 10/10 examples, 6/8 errors. GAP-11, GAP-16, GAP-89 |
-| 8.9.4 | `abolish/1` | Partial | 5/5 examples, 11/15 errors. GAP-11, GAP-16 |
-| Cor.2 8.9.5 | `retractall/1` | Partial | 6/6 examples, 3/5 errors. GAP-11, GAP-16, GAP-19 |
-| 8.10.1 | `findall/3` | Partial | 8/8 examples, 4/4 errors. GAP-10 |
+| 8.9.1 | `asserta/1` | Done | Tests cover static procedures, empty declarations and nested clause bodies (GAP-11, GAP-16 to GAP-18, GAP-89) |
+| 8.9.2 | `assertz/1` | Done | Tests cover static procedures, empty declarations and nested clause bodies (GAP-11, GAP-16 to GAP-18, GAP-89) |
+| 8.9.3 | `retract/1` | Done | Tests cover permissions and negated patterns (GAP-11, GAP-16, GAP-89) |
+| 8.9.4 | `abolish/1` | Done | Static controls reject abolition (GAP-11, GAP-16) |
+| Cor.2 8.9.5 | `retractall/1` | Done | An unknown name remains undefined after retraction (GAP-11, GAP-16, GAP-19) |
+| 8.10.1 | `findall/3` | Done | Errors in the collected goal are catchable (GAP-10) |
 | 8.10.2 | `bagof/3` | Done | An unbound quantified goal raises `instantiation_error` (GAP-72) |
 | 8.10.3 | `setof/3` | Done | An unbound quantified goal raises `instantiation_error` (GAP-72) |
 | 8.10.2, 8.10.3 | `^` makes variables existential | Done | GAP-15 resolved for callable goals. GAP-72 |
@@ -571,17 +604,17 @@ separates their evidence from the historical gap descriptions above.
 | 8.11.3 | `set_input/1` | Done | 6/6 errors |
 | 8.11.4 | `set_output/1` | Done | 5/5 errors |
 | 8.11.5 | `open/4` | Done | Examples, option errors, missing-directory permissions, and non-seekable repositioning have focused regressions (GAP-26 and GAP-27 fixed) |
-| 8.11.5.5 | `open/3` | Partial | GAP-26 |
+| 8.11.5.5 | `open/3` | Done | Missing parent directories have focused error cases (GAP-26) |
 | 8.11.6 | `close/2`, `close/1` | Done | 11/11 errors, 5/5 Cor.3 option errors |
 | 8.11.7 | `flush_output/1`, `flush_output/0` | Done | 5/5 errors |
-| 8.11.8 | `stream_property/2` | Partial | 1/2 examples, 3/4 errors; error c is raised as `type_error(atom, _)` for some malformed properties. GAP-22, GAP-23, GAP-24 |
+| 8.11.8 | `stream_property/2` | Done | Enumeration uses the initial property set. Malformed properties raise a domain error with the full property (GAP-22 to GAP-24) |
 | 8.11.8.5 | `at_end_of_stream/0` | Done | |
-| 8.11.8.5 | `at_end_of_stream/1` | Partial | 4/4 errors. GAP-28 |
+| 8.11.8.5 | `at_end_of_stream/1` | Done | An output stream fails the test (GAP-28) |
 | 8.11.9 | `set_stream_position/2` | Done | 9/9 errors |
-| 8.12.1 | `get_char/1,2` | Partial | 6/6 examples, 9/10 errors. GAP-25 |
-| 8.12.1 | `get_code/1,2` | Partial | 6/6 examples, 10/11 errors. GAP-25 |
-| 8.12.2 | `peek_char/1,2` | Partial | 7/7 examples, 6/7 errors. GAP-25 |
-| 8.12.2 | `peek_code/1,2` | Partial | 6/6 examples, 5/6 errors. GAP-25 |
+| 8.12.1 | `get_char/1,2` | Done | Invalid UTF-8 raises `representation_error(character)` (GAP-25) |
+| 8.12.1 | `get_code/1,2` | Done | Invalid UTF-8 raises `representation_error(character)` (GAP-25) |
+| 8.12.2 | `peek_char/1,2` | Done | Invalid UTF-8 raises `representation_error(character)` (GAP-25) |
+| 8.12.2 | `peek_code/1,2` | Done | Invalid UTF-8 raises `representation_error(character)` (GAP-25) |
 | 8.12.3 | `put_char/1,2` | Done | 4/4 examples, 9/9 errors |
 | 8.12.3 | `put_code/1,2` | Done | 4/4 examples, 9/9 errors |
 | 8.12.3 | `nl/0,1` | Done | 4/4 examples, 3/3 errors |
@@ -590,12 +623,12 @@ separates their evidence from the historical gap descriptions above.
 | Cor.1 8.13.3 | `put_byte/1,2` | Done | 4/4 examples, 10/10 errors |
 | 8.14.1 | `read_term/2,3` | Done | 1/1 example, 9/9 errors, 4/4 Cor.3 option errors |
 | Cor.1 8.14.1 | `read/1,2` | Done | 5/5 examples, 10/10 errors |
-| 8.14.2 | `write_term/2,3` | Partial | 4/4 examples, 4/4 Cor.3 examples, 12/12 errors, 4/4 Cor.3 option errors. GAP-13 |
+| 8.14.2 | `write_term/2,3` | Done | 4/4 examples, 4/4 Cor.3 examples, 12/12 errors, 4/4 Cor.3 option errors. GAP-13 fixed |
 | 8.14.2.5 | `write/1,2` | Done | 3/3 errors |
 | 8.14.2.5 | `writeq/1,2` | Done | 2/2 examples, 2/2 errors |
 | 8.14.2.5 | `write_canonical/1,2` | Done | 1/1 example, 2/2 errors |
 | Cor.2 8.14.3 | `op/3` | Done | 17/17 examples, 14/14 errors |
-| Cor.1 8.14.4 | `current_op/3` | Partial | 1/1 example, 6/6 errors. GAP-01 |
+| Cor.1 8.14.4 | `current_op/3` | Done | 1/1 example, 6/6 errors. No Modern additions in the initial table (GAP-01 fixed) |
 | 8.14.5 | `char_conversion/2` | Done | 4/4 examples, 6/6 errors |
 | 8.14.6 | `current_char_conversion/2` | Done | 1/1 example, 4/4 errors |
 | 8.15.1 | `(\+)/1` | Done | 7/7 examples |
@@ -608,35 +641,35 @@ separates their evidence from the historical gap descriptions above.
 | 8.16.3 | `sub_atom/5` | Done | 7/7 examples, 10/10 errors |
 | Cor.1, Cor.2 8.16.4 | `atom_chars/2` | Done | 8/8 examples, 15/15 errors |
 | Cor.1, Cor.2 8.16.5 | `atom_codes/2` | Done | 8/8 examples, 12/12 errors |
-| 8.16.6 | `char_code/2` | Partial | 7/7 examples, 5/9 errors. GAP-29 |
+| 8.16.6 | `char_code/2` | Done | A bound character still requires a valid code (GAP-29) |
 | Cor.2 8.16.7 | `number_chars/2` | Done | 12/12 examples, 17/17 errors, 71 extra cases (issues #2, #7, #10, #12). GAP-08 fixed in 0.15.1 (`AnOversizedFloatLiteralRaisesTheReadersSyntaxError`) |
 | Cor.2 8.16.8 | `number_codes/2` | Done | 10/10 examples, 11/11 errors. GAP-08 fixed in 0.15.1 (`AnOversizedFloatLiteralRaisesTheReadersSyntaxError`) |
-| 8.17.1 | `set_prolog_flag/2` | Partial | 5/5 examples, 14/14 errors. GAP-31 |
+| 8.17.1 | `set_prolog_flag/2` | Done | A permitted alternative value for a fixed flag raises a permission error (GAP-31) |
 | 8.17.2 | `current_prolog_flag/2` | Done | 3/3 examples, 2/2 errors |
 | 8.17.3 | `halt/0` | Done | Exit status 0 |
-| 8.17.4 | `halt/1` | Partial | 2/2 examples, 2/2 errors. GAP-30 |
+| 8.17.4 | `halt/1` | Done | Both integer representations request termination. Variables and non-integers raise their respective errors (GAP-30) |
 
 ### Part 1 clause 9: evaluable functors
 
 | Ref | Requirement | Status | Evidence / notes |
 |---|---|---|---|
 | 9.1.1, Cor.2 7.9.2 i | The operation is chosen by operand types, and a wrong type gives `type_error(Type, Culprit)` | Done | 14/14 |
-| 9.1.2 | Exceptional values surface as `evaluation_error(E)` | Partial | GAP-32 to GAP-37, GAP-68 |
+| 9.1.2 | Exceptional values surface as `evaluation_error(E)` | Done | The arithmetic suites cover exceptional values and mixed operands (GAP-32 to GAP-37, GAP-68) |
 | 9.1.3 | Integer operations and axioms | Done | `int_overflow` cannot arise |
 | 9.1.3.1 | Integer division rounding | Done | `toward_zero`, documented |
-| 9.1.4 | Float operations; division by zero is `zero_divisor` | Partial | GAP-32 |
-| 9.1.4.1 | Float rounding function | Partial | GAP-38, GAP-64 |
-| 9.1.4.2 | Float result function and underflow | Partial | GAP-64 |
-| 9.1.4.3 | Approximate addition | Partial | GAP-64 |
-| 9.1.5 | Mixed-mode operations; conversion overflow | Partial | GAP-37, GAP-38 |
-| 9.1.6 | Type conversion functions | Partial | GAP-38, GAP-39 |
-| 9.1.6.1 | Rounding axioms | Partial | GAP-39 |
+| 9.1.4 | Float operations; division by zero is `zero_divisor` | Done | Includes zero divided by zero with float operands (GAP-32) |
+| 9.1.4.1 | Float rounding function | Done | Integer conversion rounds to nearest with ties to even (GAP-38, GAP-64) |
+| 9.1.4.2 | Float result function and underflow | Done | The characteristics page documents rounding to zero and the operations that signal underflow (GAP-36, GAP-64) |
+| 9.1.4.3 | Approximate addition | Done | The host binary64 operation rounds once (GAP-64) |
+| 9.1.5 | Mixed-mode operations; conversion overflow | Done | Conversion checks include overflow and rounding of large integers (GAP-37, GAP-38) |
+| 9.1.6 | Type conversion functions | Done | Tests cover large magnitudes and neighboring binary64 values (GAP-38, GAP-39) |
+| 9.1.6.1 | Rounding axioms | Done | Tests distinguish the predecessor of 0.5 from the tie (GAP-39) |
 | 9.1.7 | Examples of simple arithmetic | Done | 55/55 applicable examples, including the Cor.1 corrections. Examples 56–60 need `max_integer` |
 | 9.1.1 | `(+)/2` | Done | 5/5 examples |
 | 9.1.1 | `(-)/2` | Done | 5/5 examples |
-| 9.1.1 | `(*)/2` | Partial | 5/5 examples. GAP-37 |
+| 9.1.1 | `(*)/2` | Done | 5/5 examples. GAP-37 |
 | 9.1.1 | `(//)/2` | Done | |
-| 9.1.1, 9.1.5 | `(/)/2`: two integers give a float | Partial | `1/1` gives `1.0`, as required (issue #13). GAP-32, GAP-37 |
+| 9.1.1, 9.1.5 | `(/)/2`: two integers give a float | Done | `1/1` gives `1.0`, as required (issue #13). GAP-32, GAP-37 |
 | 9.1.1 | `rem/2` | Done | 7/7 |
 | 9.1.1 | `mod/2` | Done | 7/7 examples |
 | 9.1.1 | `(-)/1` | Done | |
@@ -646,30 +679,30 @@ separates their evidence from the historical gap descriptions above.
 | 9.1.1 | `sign/1` | Done | 8/8 |
 | 9.1.1 | `float_integer_part/1` | Done | 4/4 |
 | 9.1.1 | `float_fractional_part/1` | Done | 4/4 |
-| 9.1.1 | `float/1` | Partial | 5/5 examples. GAP-38 |
+| 9.1.1 | `float/1` | Done | 5/5 examples. GAP-38 |
 | 9.1.1 | `floor/1` | Done | |
 | 9.1.1 | `truncate/1` | Done | |
-| 9.1.1 | `round/1` | Partial | 4/4 examples. GAP-39 |
+| 9.1.1 | `round/1` | Done | 4/4 examples. GAP-39 |
 | 9.1.1 | `ceiling/1` | Done | |
 | 9.2 | Result types follow the templates | Done | Results compared with `==` |
-| 9.3.1 | `(**)/2`: the result is always a float | Partial | 7/7 examples, 4/6 errors. GAP-33, GAP-36, GAP-68 |
-| 9.3.2 | `sin/1` | Partial | 5/5 examples. GAP-68 |
-| 9.3.3 | `cos/1` | Partial | 5/5 examples. GAP-68 |
+| 9.3.1 | `(**)/2`: the result is always a float | Done | Negative powers of zero, underflow and large integer inputs (GAP-33, GAP-36, GAP-68) |
+| 9.3.2 | `sin/1` | Done | 5/5 examples. GAP-68 |
+| 9.3.3 | `cos/1` | Done | 5/5 examples. GAP-68 |
 | 9.3.4 | `atan/1` | Done | 5/5 examples |
-| 9.3.5 | `exp/1` | Partial | 5/5 examples, 3/4 errors. GAP-36 |
-| 9.3.6 | `log/1` | Partial | 4/6 examples. GAP-34, GAP-68 |
-| 9.3.7 | `sqrt/1` | Partial | 6/6 examples. GAP-68 |
+| 9.3.5 | `exp/1` | Done | `exp_underflow` verifies the formal error (GAP-36) |
+| 9.3.6 | `log/1` | Done | Zero gives `evaluation_error(undefined)` for both numeric types (GAP-34, GAP-68) |
+| 9.3.7 | `sqrt/1` | Done | 6/6 examples. GAP-68 |
 | Cor.2 9.3.8 | `max/2` | Done | 4/4 examples. With mixed types, an integer is returned on equality (implementation dependent) |
 | Cor.2 9.3.9 | `min/2` | Done | 4/4 examples |
-| Cor.2, Cor.3 9.3.10 | `(^)/2` | Partial | 10/10 examples as amended by Cor.3, 5/7 errors. GAP-33, GAP-36, GAP-68 |
+| Cor.2, Cor.3 9.3.10 | `(^)/2` | Done | Tests distinguish zero bases, negative exponents, underflow and large operands (GAP-33, GAP-35, GAP-36, GAP-68) |
 | Cor.2 9.3.11 | `asin/1` | Done | 3/3 examples |
 | Cor.2 9.3.12 | `acos/1` | Done | 3/3 examples |
-| Cor.2 9.3.13 | `atan2/2` | Done | 3/3 examples |
-| Cor.2 9.3.14 | `tan/1` | Partial | 1/1 example. GAP-68 |
+| Cor.2 9.3.13 | `atan2/2` | Done | 3/3 examples. Common scaling preserves the ratio of extreme operands (GAP-99 fixed) |
+| Cor.2 9.3.14 | `tan/1` | Done | 1/1 example. GAP-68 |
 | Cor.2 9.3.15 | `pi/0` | Done | 1/1 example |
 | 9.4 | Bitwise functors on integers; negative operands | Done | Two's complement, documented |
-| 9.4.1 | `(>>)/2` | Partial | 5/5 examples. GAP-64 |
-| 9.4.2 | `(<<)/2` | Partial | 5/5 examples. GAP-64 |
+| 9.4.1 | `(>>)/2` | Done | 5/5 examples. GAP-64 |
+| 9.4.2 | `(<<)/2` | Done | 5/5 examples. GAP-64 |
 | 9.4.3 | `(/\)/2` | Done | 6/6 examples |
 | 9.4.4 | `(\/)/2` | Done | 6/6 examples |
 | 9.4.5 | `(\)/1` | Done | 5/5 examples |
@@ -686,7 +719,7 @@ to 6.3.4.3, 8.1.3 note 5, and the 8.4 paragraph move; and Cor.3 8.1.2.1 option t
 |---|---|---|---|
 | Cor.1 editorial items | Wording, typography, and notes | Done | No behavior to check |
 | Cor.1 4.1.3.5 | Square root is defined for zero | Done | `sqrt(0)` gives `0.0` |
-| Cor.1 6.3.7 | Double-quoted atoms and operator priority | Partial | GAP-05 |
+| Cor.1 6.3.7 | Double-quoted atoms and operator priority | Done | GAP-05 fixed |
 | Cor.1 7.8.8.4 | Corrected if-then-else example | Done | |
 | Cor.1 7.9.2 | `type_error(integer, C)` and `type_error(float, C)` | Done | Later replaced by Cor.2 7.9.2 i |
 | Cor.1 8.8.1.1 | `clause/2` unifies with `clause(H, B)` | Done | |
@@ -699,7 +732,7 @@ to 6.3.4.3, 8.1.3 note 5, and the 8.4 paragraph move; and Cor.3 8.1.2.1 option t
 | Cor.1 9.3.5.4, 9.3.6.4 | Corrected `exp` and `log` examples | Done | |
 | Cor.1 9.4.1.4–9.4.4.4 | Bitwise examples give `type_error(evaluable, foo/0)` | Done | |
 | Cor.2 editorial items | Notes and moved paragraphs | Done | No behavior to check |
-| Cor.2 6.3.4.3 | The bar as an operator, and restrictions on `[]`, `{}`, and <code>'&#124;'</code> | Partial | GAP-02 |
+| Cor.2 6.3.4.3 | The bar as an operator, and restrictions on `[]`, `{}`, and <code>'&#124;'</code> | Done | Operator declarations preserve the bar functor (GAP-02) |
 | Cor.2 6.3.4.4 | `div` and prefix `+` added to table 7 | Done | Extra operators: GAP-01 |
 | Cor.2 6.4, 6.4.8, 6.5.3 | The bar token and bar char | Done | |
 | Cor.2 7.1.1.5 | Witness variable list | Done | |
@@ -716,7 +749,7 @@ to 6.3.4.3, 8.1.3 note 5, and the 8.4 paragraph move; and Cor.3 8.1.2.1 option t
 | Cor.2 8.4.2–8.4.4 | `compare/3`, `sort/2`, `keysort/2` | Done | |
 | Cor.2 8.5.5 | `term_variables/2` | Done | |
 | Cor.2 8.9.3.3 | `retract/1` on a static procedure is a `modify` error | Done | |
-| Cor.2 8.9.5 | `retractall/1` | Partial | GAP-16, GAP-19 |
+| Cor.2 8.9.5 | `retractall/1` | Done | Retraction respects static procedures and leaves unknown names undefined (GAP-16, GAP-19) |
 | Cor.2 8.11.5.3 f | `open/4` with a bound stream argument | Done | |
 | Cor.2 8.14.3 | `op/3` errors l and m, and seven new examples | Done | |
 | Cor.2 8.15.4 | `call/2..8` | Done | |
@@ -728,15 +761,15 @@ to 6.3.4.3, 8.1.3 note 5, and the 8.4 paragraph move; and Cor.3 8.1.2.1 option t
 | Cor.2 9.1.1, 9.1.3, 9.1.4 | `(div)/2` and `(+)/1` | Done | |
 | Cor.2 9.3.8 | `max/2` | Done | |
 | Cor.2 9.3.9 | `min/2` | Done | |
-| Cor.2 9.3.10 | `(^)/2` | Partial | GAP-33, GAP-36, GAP-68 |
+| Cor.2 9.3.10 | `(^)/2` | Done | Negative exponents and underflow are covered by the arithmetic regressions (GAP-33, GAP-35, GAP-36, GAP-68) |
 | Cor.2 9.3.11 | `asin/1` | Done | |
 | Cor.2 9.3.12 | `acos/1` | Done | |
-| Cor.2 9.3.13 | `atan2/2` | Done | |
-| Cor.2 9.3.14 | `tan/1` | Partial | GAP-68 |
+| Cor.2 9.3.13 | `atan2/2` | Done | GAP-99 fixed |
+| Cor.2 9.3.14 | `tan/1` | Done | Large integer operands have focused regressions (GAP-68) |
 | Cor.2 9.3.15 | `pi/0` | Done | |
 | Cor.2 9.4.6 | `xor/2` | Done | |
 | Cor.3 editorial items | Types, references, and wording | Done | No behavior to check |
-| Cor.3 5.5.12 | Extra options; errors for invalid options | Partial | GAP-13 |
+| Cor.3 5.5.12 | Extra options and errors for invalid options | Done | GAP-13 fixed |
 | Cor.3 6.2.1 | Prolog text may end with layout text | Done | |
 | Cor.3 7.1.6.3 a | Iterated-goal term only for `^(_, G)` | Done | GAP-72 |
 | Cor.3 7.8.3.4 | `call/1` examples use term-to-body conversion | Done | |
@@ -749,11 +782,11 @@ to 6.3.4.3, 8.1.3 note 5, and the 8.4 paragraph move; and Cor.3 8.1.2.1 option t
 | Cor.3 8.1.3 note 7 | Errors for options lists | Done | |
 | Cor.3 8.11.5.3, 8.11.6.3, 8.14.1.3, 8.14.2.3 | Instantiation and domain errors for option elements | Done | 23/23 across the four predicates |
 | Cor.3 8.5.1.4 | `functor/3` beyond `max_arity` | Done | `representation_error(max_arity)` |
-| Cor.3 8.10.3.4 | `setof/3` example 20 restores the 1995 list and must succeed with the existential qualifier retained | Partial | GAP-15. The previous probe omitted the qualifier and tested a different goal. `setof_existential` in [recheck evidence](#recheck-evidence) reproduces the strict-mode error; Modern succeeds |
+| Cor.3 8.10.3.4 | `setof/3` example 20 restores the 1995 list and must succeed with the existential qualifier retained | Done | `setof_existential` succeeds and `setof_unquantified` fails in both modes (GAP-15) |
 | Cor.3 8.11.4.1 b | `set_output/1` succeeds | Done | |
 | Cor.3 8.14.2.4 | New `write_canonical/1` and `write_term/2` examples | Done | 4/4 |
 | Cor.3 8.17.1.4 | `set_prolog_flag(date, 'July 1988')` gives `domain_error(prolog_flag, date)` | Done | |
-| Cor.3 9.3.10.3 e, 9.3.10.4 | `(^)/2` with integers and a negative exponent gives `type_error(float, VX)` unless the base is 1, 0, or −1 | Done | 8/8 cases outside the zero-base error, including `2^(-1)`, `2.0^(-1)`, `(-1)^(-3)`. The ninth probe, `0^(-1)`, deviates under error d (GAP-33). `power_negative_integer` in [recheck evidence](#recheck-evidence) |
+| Cor.3 9.3.10.3 e, 9.3.10.4 | `(^)/2` with integers and a negative exponent gives `type_error(float, VX)` unless the base is 1, 0, or −1 | Done | `power_negative_integer` confirms the amended error. A zero base with a negative exponent instead raises `evaluation_error(undefined)` under error d (GAP-33, GAP-35) |
 
 ### Implementation defined documentation
 
@@ -764,57 +797,57 @@ the choice and the probes confirm it.
 | Ref | Feature | Status | Evidence / notes |
 |---|---|---|---|
 | 6.5 | Processor character set | Done | Unicode scalar values in both modes; UTF-16 code units only for diagnostic spans and editor coordinates |
-| 6.5 | Classes of extended characters | Partial | GAP-07 |
-| 6.5.4 | Collating integers of control escapes; extra layout characters | Partial | GAP-64 |
+| 6.5 | Classes of extended characters | Done | [Text and syntax](iso-processor-characteristics.md#text-and-syntax) describes both modes (GAP-07 fixed) |
+| 6.5.4 | Collating integers of control escapes; extra layout characters | Done | The control codes and layout set are listed in the characteristics reference (GAP-64) |
 | 6.6, 7.2.4 | Collating sequence | Done | |
 | 6.4.4, 6.4.5 | Range of integer and float literals | Done | |
-| 5.5.2, 6.3.4.4 | Initial operator table | Partial | The page lists only standard operators. GAP-01 |
-| 7.1.2.2 | Character code to byte mapping | Partial | UTF-8 text files, raw binary; byte-order marks are detected, which is undocumented. GAP-25 |
+| 5.5.2, 6.3.4.4 | Initial operator table | Done | The [operator reference](iso-processor-characteristics.md#initial-operator-table) separates the 43 shared definitions from the 15 Modern additions (GAP-01 fixed) |
+| 7.1.2.2 | Character code to byte mapping | Done | Binary files preserve bytes. Text input skips an initial UTF-8 byte-order mark and never switches to UTF-16 or UTF-32 (GAP-25) |
 | 7.1.3 | Float parameters | Done | binary64 |
 | 7.4.2.4, 7.4.2.5, 7.4.2.9 | Effect of directives on other text and at run time | Done | |
 | 7.4.2.6 | Order of initialization goals | Done | |
 | 7.4.2.7, 7.4.2.8 | Text-unit designation and the position of `ensure_loaded/1` | Done | |
 | 7.4.3 | How text is prepared | Done | |
-| 7.4.3 | Clauses added or removed by directives during preparation | Partial | GAP-64 |
+| 7.4.3 | Clauses added or removed by directives during preparation | Done | The characteristics reference documents preparation-time updates (GAP-64) |
 | 7.7.1, 7.7.3 | Form of answers; goal delivery | Done | |
 | 7.10.1 | Source/sink representation | Done | |
 | 7.10.2.6 | Record-based streams, line ends, final newline, control characters | Done | The page does not say explicitly that line ends are unchanged |
 | 7.10.2.7 | Trailing zero bytes on binary input | Done | |
 | 7.10.2.8 | Which streams can be repositioned | Done | Seekable disk streams are repositionable by default; FIFOs report `reposition(false)` and reject `reposition(true)` (GAP-27 fixed) |
-| 7.10.2.9 | Position terms at and past end of stream | Partial | GAP-64 |
+| 7.10.2.9 | Position terms at and past end of stream | Done | The characteristics reference describes both end states (GAP-64) |
 | 7.10.2.11 | Effect of `reposition(false)`; default `eof_action` | Done | Table 40: GAP-22 |
 | 7.10.2.13 | The `file_name/1` term | Done | The standard streams report their alias as `file_name/1`: GAP-22 |
 | 7.11 | Flag values | Done | |
 | 7.11.2.2 | Effect of `debug` = `on` | Done | |
 | 7.12.1 | Error context term | Done | |
-| 8.12.1 | Undecodable input | Partial | GAP-25 |
+| 8.12.1 | Undecodable input | Done | Invalid UTF-8 raises `representation_error(character)` (GAP-25) |
 | 8.17.3 | Other effects of `halt/0` | Done | Exit status 0 |
 | 9.4.3–9.4.5 | Bitwise values for negative operands | Done | Two's complement |
-| 8.17.4 | `halt/1` exit status | Partial | GAP-30 |
-| 9.1.4.1–9.1.4.3 | Float rounding, result function, approximate addition | Partial | GAP-64 |
-| 9.4.1, 9.4.2 | Negative shift counts | Partial | GAP-64 |
+| 8.17.4 | `halt/1` exit status | Done | Signed low 32 bits for the host, with the low eight observable on Unix (GAP-30) |
+| 9.1.4.1–9.1.4.3 | Float rounding, result function, approximate addition | Done | The binary64 rounding and underflow rules are documented (GAP-64) |
+| 9.4.1, 9.4.2 | Negative shift counts | Done | Negative counts reverse the shift direction (GAP-64) |
 | 5.5.11 | Reserved atoms | Done | The characteristics page reserves `$` helpers and StrictIso rejects user access (GAP-14 fixed) |
-| Clause 3 terms | The page uses the standard's terms | Partial | GAP-65 |
+| Clause 3 terms | The page uses the standard's terms | Done | The ledgers and characteristics page separate required behavior and processor choices (GAP-65) |
 
 ### Part 2: modules
 
 | Ref | Requirement | Status | Evidence / notes |
 |---|---|---|---|
-| 4.1 a–c, 4.2, 4.3 | Prepare and execute conforming module text and goals | Partial | GAP-40 to GAP-47 |
-| 4.1 d, 4.5 | Document implementation defined and implementation specific features | Partial | GAP-51, GAP-60, GAP-64 |
+| 4.1 a–c, 4.2, 4.3 | Prepare and execute conforming module text and goals | Done | Module fixtures exercise exports, imports, calling context and clause conversion (GAP-40 to GAP-47, GAP-76 to GAP-90, GAP-97) |
+| 4.1 d, 4.5 | Document implementation defined and implementation specific features | Done | The characteristics reference covers module operators and the default `user` culprit (GAP-51, GAP-60, GAP-64) |
 | 4.1 e | The strictly conforming mode rejects implementation specific features | Done | Compatibility module directives are rejected; standard module text may define and export arbitrary procedure names |
 | 4.4.1 | Text without modules is the body of `user` | Done | Ordinary atom names remain distinct from compiled module procedure keys (GAP-42 fixed) |
 | 4.4.2 | The module `user` | Done | User procedures preserve arbitrary atom names; StrictIso publishes no unqualified export aliases (GAP-41 and GAP-42 fixed) |
 | 4.5.1 | Dynamic modules | Optional | Not provided |
 | 4.5.2 | Inaccessible procedures | Optional | Not provided: every procedure is reachable by qualification |
 | 5.1 | Module text | Done | |
-| 5.2.1 | `:` is `op(600, xfy)`; per-module operator tables | Partial | GAP-51 |
+| 5.2.1 | `:` is `op(600, xfy)`; per-module operator tables | Done | Module reader and runtime operator tables agree (GAP-51) |
 | 6.1.1.1–6.1.1.3 | Qualified terms and the qualifying module | Done | |
 | 6.1.1.4 | Metapredicate mode indicators | Done | |
 | 6.2 | Interfaces and bodies | Done | |
-| 6.2 | Qualified `call/1`, `catch/3`, and built-in metapredicates set the context | Partial | GAP-44, GAP-45 |
+| 6.2 | Qualified `call/1`, `catch/3`, and built-in metapredicates set the context | Done | `iso_module_controls.pl` checks qualification through control constructs (GAP-44, GAP-45) |
 | 6.2.1 | Module `user` and its interface | Done | `IsoUserInterfaceMustPrecedeAllUserText` checks explicit and implicit bodies |
-| 6.2.2 | Accessibility and unique visible procedures | Partial | GAP-43, GAP-49 |
+| 6.2.2 | Accessibility and unique visible procedures | Done | Tests cover explicit imports and update permissions (GAP-43, GAP-49) |
 | 6.2.3 | Module interface | Done | |
 | 6.2.4.1 | `module/1` | Done | Duplicate interfaces preserve the existing exports and operator table |
 | 6.2.4.2 | `export/1` | Done | Exports name locally defined, non-predefined procedures; imported procedures require reexport (GAP-40 and GAP-58 fixed) |
@@ -827,33 +860,33 @@ the choice and the probes confirm it.
 | 6.2.4.9 | `end_module/1` | Done | |
 | 6.2.5 | Module bodies | Done | |
 | 6.2.5.1 | `body/1` | Done | |
-| 6.2.5.2 | `import/2` | Partial | Selective imports across consultations, library names in `user` and invalid sources or list tails (GAP-43, GAP-97) |
-| 6.2.5.3 | `import/1` | Partial | Earlier bodies see later imports and conflicting definitions leave imports intact (GAP-43) |
+| 6.2.5.2 | `import/2` | Done | Selective imports across consultations, library names in `user` and invalid sources or list tails (GAP-43, GAP-97) |
+| 6.2.5.3 | `import/1` | Done | Earlier bodies see later imports and conflicting definitions leave imports intact (GAP-43) |
 | 6.2.5.4 | `end_body/1` and reader state across bodies | Done | Operator, conversion and flag changes persist across bodies and consultations (GAP-51) |
-| 6.2.6 | Clauses in bodies | Partial | Clause order, grammar indicators, multifile contributions and rejected heads (GAP-40, GAP-76 to GAP-78) |
-| 6.2.6.1 | Examples | Partial | The original review renamed non-ISO names in four examples. `iso_library_names.pl` now checks `length/2` and `reverse/2` without renaming (GAP-40, GAP-97) |
+| 6.2.6 | Clauses in bodies | Done | Clause order, grammar indicators, multifile contributions and rejected heads (GAP-40, GAP-76 to GAP-78) |
+| 6.2.6.1 | Examples | Done | The original review renamed non-ISO names in four examples. `iso_library_names.pl` now checks `length/2` and `reverse/2` without renaming (GAP-40, GAP-97) |
 | 6.3 | The complete database | Done | Module procedure keys are injective and separate from user atom text (GAP-42 fixed) |
-| 6.3.1, 6.3.2 | Visible database | Partial | Repeated imports expose a single ordered definition (GAP-41, GAP-76 to GAP-78) |
-| 6.4 | `:` sets the calling context | Partial | GAP-44, GAP-45 |
-| 6.4.1 | Built-in metapredicates | Partial | All eleven argument templates checked through `predicate_property/2` (GAP-45, GAP-48, GAP-57) |
+| 6.3.1, 6.3.2 | Visible database | Done | Repeated imports expose a single ordered definition (GAP-41, GAP-76 to GAP-78) |
+| 6.4 | `:` sets the calling context | Done | Qualified control and meta-calls use the selected module (GAP-44, GAP-45) |
+| 6.4.1 | Built-in metapredicates | Done | All eleven argument templates checked through `predicate_property/2` (GAP-45, GAP-48, GAP-57) |
 | 6.4.2 | Context-sensitive built-ins | Done | The 13 predicates listed in this clause are exercised by `iso_module_context.pl`. User context and installed reader settings covered by GAP-79 and GAP-80 |
-| 6.4.3 | Meta-arguments are qualified | Partial | Direct, forwarded and runtime-built calls preserve explicit qualifiers and shared variables (GAP-46) |
-| 6.4.4.1 | Trace metapredicate example | Partial | An independent trace case observes the caller and each answer on redo (GAP-46) |
+| 6.4.3 | Meta-arguments are qualified | Done | Direct, forwarded and runtime-built calls preserve explicit qualifiers and shared variables (GAP-46) |
+| 6.4.4.1 | Trace metapredicate example | Done | An independent trace case observes the caller and each answer on redo (GAP-46) |
 | 6.4.4.2 | Example for the flag set to `false` | Optional | The flag is fixed to `true` |
 | 6.5.1 | Converting a term to a clause head | Done | |
-| 6.5.2 | Converting a term to a clause body | Partial | Variable modules, delayed goals and transparent cuts have focused regressions (GAP-47, GAP-50, GAP-61) |
+| 6.5.2 | Converting a term to a clause body | Done | Variable modules, delayed goals and transparent cuts have focused regressions (GAP-47, GAP-50, GAP-61) |
 | 6.5.2.4 | Further conversions | Optional | Permits additional conversions only; none is observable through `clause/2` |
-| 6.5.3 | Converting a clause body back to a term | Partial | `iso_module_conversion.pl` checks inspection and retraction with shared variables (GAP-61) |
-| 6.6.1–6.6.3 | Execution with a context module and import search | Partial | Explicit imports through reexports take priority over conflicting aliases in host queries and meta-calls (GAP-43) |
+| 6.5.3 | Converting a clause body back to a term | Done | `iso_module_conversion.pl` checks inspection and retraction with shared variables (GAP-61) |
+| 6.6.1–6.6.3 | Execution with a context module and import search | Done | Explicit imports through reexports take priority over conflicting aliases in host queries and meta-calls (GAP-43) |
 | 6.6.2 | Goal delivery and the initial context | Done | |
-| 6.6.4 | Clause selection and unknown procedures | Partial | Module-local error, warning and silent failure, including changes at runtime. The default `user` culprit retains the Part 1 form (GAP-60) |
-| 6.6.5, 6.6.6 | Backtracking and defining-module execution | Partial | `iso_module_execution.pl` checks local helper selection, answer order and active calls across abolition and redefinition (GAP-43) |
-| 6.6.7 | Built-ins reach the calling context | Partial | GAP-45, GAP-48 |
+| 6.6.4 | Clause selection and unknown procedures | Done | Module-local error, warning and silent failure, including changes at runtime. The default `user` culprit retains the Part 1 form (GAP-60) |
+| 6.6.5, 6.6.6 | Backtracking and defining-module execution | Done | `iso_module_execution.pl` checks local helper selection, answer order and active calls across abolition and redefinition (GAP-43) |
+| 6.6.7 | Built-ins reach the calling context | Done | Context-sensitive built-ins preserve caller state (GAP-45, GAP-48, GAP-79, GAP-80) |
 | 6.7.1 | `call/1` | Done | Qualified controls preserve the meta-call cut scope and report the full goal for invalid nested branches before side effects (GAP-44, GAP-59) |
-| 6.7.2 | `catch/3` | Partial | Protected and recovery goals keep separate cut scopes. Tests cover explicit context overrides, delayed recovery and throws on redo (GAP-45) |
+| 6.7.2 | `catch/3` | Done | Protected and recovery goals keep separate cut scopes. Tests cover explicit context overrides, delayed recovery and throws on redo (GAP-45) |
 | 6.7.3 | `throw/1` | Done | `iso_module_controls.pl` checks copied variables, binding rollback, unmatched catchers and rethrows |
-| 6.8 | Predicate properties | Done | GAP-55 |
-| 6.9.1 | `colon_sets_calling_context` | Partial | `iso_module_meta.pl` checks enumeration, read-only errors and qualification after rejected changes (GAP-31, GAP-83) |
+| 6.8 | Predicate properties | Done | Inspection and export are independent. An import alone does not confer export (GAP-55, GAP-56) |
+| 6.9.1 | `colon_sets_calling_context` | Done | `iso_module_meta.pl` checks enumeration, read-only errors and qualification after rejected changes (GAP-31, GAP-83) |
 | 6.10.1 | Additional error types, domains, and permissions | Done | `iso_module_errors.pl` checks property domains, missing modules and implicit access and modification. The loader diagnoses invalid mode declarations (GAP-82, GAP-83) |
 | 7.2.1 | `current_module/1` | Done | 2/2 examples. Prepared interfaces without bodies and stable enumeration across consultation (GAP-84) |
 | 7.2.2 | `predicate_property/2` | Done | Clause access and export are independent. Qualified prototypes and patterns are validated. Active enumerations keep their properties across abolition and additional imports (GAP-55, GAP-81, GAP-82, GAP-85) |
@@ -868,17 +901,17 @@ the choice and the probes confirm it.
 
 | Ref | Requirement | Status | Evidence / notes |
 |---|---|---|---|
-| 5.1 | Part 1 conformance applies to grammar rules | Partial | GAP-64 |
+| 5.1 | Part 1 conformance applies to grammar rules | Done | The characteristics reference records grammar controls and invalid semicontexts (GAP-64) |
 | 5.5.13 | Extra grammar controls are non-terminals in the strictly conforming mode | Done | Soft cut and `:` follow literal non-terminal expansion in StrictIso on static and runtime paths; Modern reserves both forms in rule heads (GAP-71, GAP-92) |
 | 6.1.2, 6.2.1.1 | Prolog text may contain grammar rules | Done | |
 | 6.2.1.2, 6.2.1.3 | Grammar rule terms | Done | `--> a.` is a syntax error |
 | 6.3.4.3 | <code>op(1105, xfy, '&#124;')</code> is predefined | Done | |
-| 7.4.2 | Declarations accept `Name//N` | Partial | Expanded arity and whole-selection validation (GAP-62, GAP-91) |
-| 7.4.4 | Restrictions on grammar rule heads | Partial | Mode-specific controls and predefined predicates (GAP-69, GAP-92) |
+| 7.4.2 | Declarations accept `Name//N` | Done | Expanded arity and whole-selection validation (GAP-62, GAP-91) |
+| 7.4.4 | Restrictions on grammar rule heads | Done | Mode-specific controls and predefined predicates (GAP-69, GAP-92) |
 | 7.5.1 | Rules for `NT//N` combined with clauses for `NT/(N+2)` | Done | `iso_grammar_preparation.pl` checks mixed definitions and runtime additions (GAP-93) |
-| 7.13.1 | Grammar rule format; invalid semicontexts | Partial | `GrammarPreparationRejectsInvalidSemicontexts` checks source diagnostics and assertion errors (GAP-64) |
+| 7.13.1 | Grammar rule format; invalid semicontexts | Done | `GrammarPreparationRejectsInvalidSemicontexts` checks source diagnostics and assertion errors (GAP-64) |
 | 7.13.2 | Terminals, non-terminals, and pushback | Done | 7/7. `iso_grammar_preparation.pl` also checks two-token look-ahead in both directions and asserted pushback |
-| 7.13.3 | Non-terminal indicators | Partial | `Name//N` selects `Name/(N+2)` for declarations and imports (GAP-62, GAP-91) |
+| 7.13.3 | Non-terminal indicators | Done | `Name//N` selects `Name/(N+2)` for declarations and imports (GAP-62, GAP-91) |
 | 7.13.4 | Undefined non-terminals | Done | `GrammarPreparationUsesTheExpandedIndicatorForMissingCalls` checks `unknown=error` and `unknown=fail` for source, asserted and runtime calls |
 | 7.13.5 | Logical expansion | Done | `iso_grammar_preparation.pl` checks literal colon expansion in StrictIso. See also GAP-74 and GAP-75 |
 | 7.14.1 | `[]//0` | Done | `iso_grammar_preparation.pl` checks generation with an empty prefix, duplicate alternatives and a shared suffix |
@@ -886,7 +919,7 @@ the choice and the probes confirm it.
 | 7.14.3 | `(',')//2` | Done | |
 | 7.14.4 | `(;)//2` | Done | |
 | 7.14.5 | if-then-else | Done | 5/5 examples. A failed condition restores the original input before the else branch |
-| 7.14.6 | <code>'&#124;'//2</code> | Partial | The barred conditional commits to the first successful condition even when the then branch fails (GAP-64) |
+| 7.14.6 | <code>'&#124;'//2</code> | Done | The barred conditional commits to the first successful condition even when the then branch fails (GAP-64) |
 | 7.14.7 | `{}//1` | Done | Transparent cuts and module flag lookup inside an asserted rule (GAP-94) |
 | 7.14.8 | `call//1` | Done | 5/5. `call(scoped)` uses the local non-terminal in source, asserted and runtime bodies |
 | 7.14.9 | `phrase//1` | Done | Nested grammar calls retain their module and cut scope (GAP-94) |
@@ -902,7 +935,7 @@ the choice and the probes confirm it.
 
 On 2026-12-12 at `0decb9f`, the local review verified the six publications against the source
 inventory and checked selected clauses against the implementation on macOS arm64 with SDK
-10.0.405. The original checklist is historical. This review focused on corrections, error
+10.0.405. This review focused on corrections, error
 terms, backtracking and interactions between modules and grammars.
 
 After `dotnet build DotProlog.slnx`, run the audit from the repository root.
@@ -983,6 +1016,63 @@ qualified lost its calling module on execution and retraction. The related GAP-6
 showed that inspection retained redundant qualifiers and omitted the conversion of
 qualified controls. Both fixes use the same normalized rule for execution and inspection.
 
+### Reader corpus
+
+[`IsoReaderCorpusTests`](https://github.com/kidoz/dotprolog/blob/main/tests/DotProlog.Compiler.Tests/IsoReaderCorpusTests.cs)
+contains 572 original input configurations derived from Part 1 clause 6 and the three
+corrigenda. This suite is independent of the historical 365 inputs. Its IDs identify
+the family and example, such as `control.escaped-quote.n` or `declared.xfy`. Each
+case fixes the source text, terminator, quote flag and any operator declarations.
+
+| Mode | Expected terms | Expected syntax errors | Total |
+|---|---:|---:|---:|
+| StrictIso | 396 | 176 | 572 |
+| Modern | 428 | 144 | 572 |
+
+Run the suite from the repository root with the .NET SDK. The cases require no ISO
+PDFs, network access or external Prolog installation.
+
+```sh
+dotnet test --project tests/DotProlog.Compiler.Tests/DotProlog.Compiler.Tests.csproj -- --filter-class DotProlog.Compiler.Tests.IsoReaderCorpusTests
+```
+
+The test reads the exact input as source and through `read_term/3`. Rejections require
+a source diagnostic and a caught syntax error. For accepted input it checks a single
+term, the subsequent end of stream and the value obtained by consulting the term
+as data inside a fact. The expected trees are built directly in C# and check numeric
+types, functors, argument order, variable sharing and distinct anonymous variables.
+The inventory test checks for duplicate inputs and pins both modes' rejection counts.
+
+Coverage includes numeric bases, rounding and signs, character codes, Unicode boundaries,
+quoted text in all three ISO quote modes, names, lists, braces, operator priorities and
+all seven operator specifiers, comments, layout and end tokens. The set includes explicit
+Modern extension outcomes. The smaller [escape fixture](https://github.com/kidoz/dotprolog/blob/main/tests/conformance/iso_reader_escapes.pl)
+also runs in the StrictIso NativeAOT test with generated C# and consulted bytecode.
+
+### Checklist verification
+
+On 2026-12-15 all six local publication hashes matched the review inventory. The
+working tree on macOS arm64 with SDK 10.0.405 produced the following results.
+
+| Check | Result |
+|---|---|
+| `IsoReaderCorpusTests` | All 1,144 mode and input combinations passed, plus the inventory check |
+| `iso_recheck.py` | 23 matches in each mode on consulted bytecode and direct IL, 92 comparisons |
+| `iso_tracker_recheck.pl` | All 13 solution or error observations and the writer matched in each mode on both paths, including the four mode-specific expectations |
+| `ConformanceTests` and `StrictIsoReviewTests` | 604 cases with `double_quotes=codes` and 125 review cases with default flags in each mode |
+| Part 1 independent suite | 762 executable declarations passed on consulted bytecode, direct IL and standalone NativeAOT. One applicable declaration remains audit-only |
+| Generated C# and calls across the compiled and consulted paths | 2,286 of 2,286 checks passed in each of the managed and NativeAOT runs |
+| [Independent Parts 2 and 3 cases](iso-parts2-3-conformance.md#independent-comparisons) | 108 matches, 10 classified differences and eight exclusions across 126 distinct cases |
+
+GAP-30 was marked fixed in 0.18.0, but both modes still rejected integers outside
+the tagged range. The host now receives 42 and −42 for the two signs of
+`18446744073709551658`. The CLI and direct IL programs returned 42 and 214 on macOS.
+The StrictIso NativeAOT smoke test also checks −42 in generated and consulted code.
+
+Two previously unverified rows have focused probes. The output test for 5.5.6 compares
+direct and meta-called extension output with the StrictIso error path. The stream
+test for 7.12.2 j requires the handler to catch a host I/O failure in each mode.
+
 ## Recheck evidence
 
 The repository probe
@@ -1032,7 +1122,8 @@ When a gap is fixed:
 1. Add a regression case to `tests/conformance/strict_iso_review.pl`, or to the focused test suite
    for the component.
 2. Set the gap's status to `Fixed in <version>`, and update the checklist rows that cite it.
-3. Update the summary counts.
+3. Update the current counts and the Modern comparison. Leave the original audit intact.
+   `just docs` runs `tests/conformance/iso_tracker_check.py` to check IDs, references and totals.
 4. Correct the ledger or characteristics page that the gap contradicts.
 
 New conformance behavior should get a row here before it is claimed on the ledgers.

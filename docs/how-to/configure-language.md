@@ -78,6 +78,7 @@ Place the directive before the clauses that need it:
 :- set_prolog_flag(double_quotes, codes).
 ```
 
-This governs the rest of that load unit. Use the command-line or project override when every
-source file should start with that value. See [language modes and text](../explanation/language-modes.md)
-for how profiles and text representations relate.
+This governs the rest of that load unit, including text inserted by `include/1`.
+A dependency reached through `ensure_loaded/1` starts with the value in effect
+when the parent unit began. Use the command-line or project override to set
+the initial convention for the program. See [nested loads](../explanation/language-modes.md#defaults-and-local-directives-have-different-scopes).
