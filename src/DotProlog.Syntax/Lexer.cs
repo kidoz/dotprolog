@@ -885,7 +885,20 @@ internal sealed class Lexer
 
     private static int EscapeDigitValue(char c) => char.IsAsciiDigit(c) ? c - '0' : char.ToLowerInvariant(c) - 'a' + 10;
 
-    private SourceSpan SpanFrom(int start) => new(start, Math.Max(1, _position - start), _line, start - _lineStart + 1);
+    private SourceSpan SpanFrom(int start)
+    {
+        var length = Math.Max(1, _position - start);
+        if (start >= _lineStart)
+        {
+            return new(start, length, _line, start - _lineStart + 1);
+        }
+
+        // A continuation or an unterminated token can span lines. Use physical
+        // newlines in the original source, just as Advance does before conversion.
+        var line = _line - _text.AsSpan(start, _position - start).Count('\n');
+        var column = start - _text.AsSpan(0, start).LastIndexOf('\n');
+        return new(start, length, line, column);
+    }
 
     private void Report(string id, string message, SourceSpan span) =>
         _diagnostics.Add(new Diagnostic(id, DiagnosticSeverity.Error, message, span, _fileName));

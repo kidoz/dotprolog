@@ -362,8 +362,24 @@ public sealed class LexerTests
 
             Assert.Empty(diagnostics);
             Assert.Equal("prefixsuffix", tokens[0].Text);
+            Assert.Equal(new SourceSpan(0, 16, 1, 1), tokens[0].Span);
             Assert.Equal("next", tokens[1].Text);
             Assert.Equal(new SourceSpan(17, 4, 2, 9), tokens[1].Span);
+        }
+    }
+
+    [Theory]
+    [InlineData("bad('\\n\\').\n", 4)]
+    [InlineData("  /* unfinished\ncomment\n", 2)]
+    public void UnterminatedTokensPointAtTheirOpeningDelimiter(string source, int offset)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        foreach (var mode in new[] { PrologLanguageMode.StrictIso, PrologLanguageMode.Modern })
+        {
+            const string prefix = "first.\n";
+            Tokenize(prefix + source, new BytecodeProgram(mode).Flags, out var diagnostics);
+            var error = Assert.Single(diagnostics, d => d.Id == DiagnosticIds.UnterminatedQuoted);
+            Assert.Equal(new SourceSpan(prefix.Length + offset, source.Length - offset, 2, offset + 1), error.Span);
         }
     }
 
