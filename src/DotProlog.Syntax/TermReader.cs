@@ -624,7 +624,7 @@ public sealed class TermReader
                 {
                     var braceSpan = token.Span.To(_current.Span);
                     Advance();
-                    if (_current.IsPunctuation("(") && !_current.PrecededByLayout)
+                    if (_current.OpensArgumentList)
                     {
                         Advance();
                         return ParseArguments("{}", braceSpan);
@@ -657,7 +657,7 @@ public sealed class TermReader
 
         // 'foo(' with no intervening layout is a compound term; 'foo (' is not.
         var next = Peek();
-        if (next.IsPunctuation("(") && !next.PrecededByLayout)
+        if (next.OpensArgumentList)
         {
             Advance();
             Advance();
@@ -690,17 +690,37 @@ public sealed class TermReader
                 : FloatLiteral(literal, negate: true, span);
         }
 
-        if (_operators.TryGetPrefix(name, out var prefix) && prefix.Priority <= maxPriority && CanStartTerm(next))
+        if (_operators.TryGetPrefix(name, out var prefix))
         {
-            Advance();
-            var operand = ParseTerm(prefix.RightPriority, out var operandPriority);
-            if (operand is null || !FitsOperand(operand, operandPriority, prefix.RightPriority))
+            if (prefix.Priority <= maxPriority && CanStartTerm(next))
             {
-                return null;
+                Advance();
+                var operand = ParseTerm(prefix.RightPriority, out var operandPriority);
+                if (operand is null || !FitsOperand(operand, operandPriority, prefix.RightPriority))
+                {
+                    return null;
+                }
+
+                priority = prefix.Priority;
+                return new CompoundTerm(name, [operand], token.Span.To(operand.Span)) { NameSpan = token.Span };
             }
 
-            priority = prefix.Priority;
-            return new CompoundTerm(name, [operand], token.Span.To(operand.Span)) { NameSpan = token.Span };
+            // In X = \+ ;(a,b), the adjacent '(' makes ';' the functor of the operand.
+            // Falling back to a bare '\+' would silently turn the term into a disjunction.
+            if (
+                prefix.Priority > maxPriority
+                && next.Kind == TokenKind.Atom
+                && _operators.TryGetReadableInfixOrPostfix(next.Text, IsoReading, out _)
+                && PeekAfterNext().OpensArgumentList
+            )
+            {
+                Report(
+                    DiagnosticIds.OperatorPriorityClash,
+                    $"The prefix expression starting with '{name}' needs brackets here.",
+                    token.Span
+                );
+                return null;
+            }
         }
 
         Advance();
@@ -776,16 +796,15 @@ public sealed class TermReader
             return token.Text is "(" or "[" or "{";
         }
 
-        // An unquoted infix-only operator cannot start a term: in 'X = = 1' the second '=' is an error,
-        // but in '- - 1' the inner '-' is a prefix operator and may.
+        // An infix or postfix name without a prefix definition can start a compound
+        // in functional notation, as in - mod(a,b). Layout before '(' rules that out.
         if (
             token.Kind == TokenKind.Atom
             && _operators.TryGetReadableInfixOrPostfix(token.Text, IsoReading, out _)
             && !_operators.TryGetPrefix(token.Text, out _)
         )
         {
-            var following = PeekAfterNext();
-            return following.IsPunctuation("(") && !following.PrecededByLayout;
+            return PeekAfterNext().OpensArgumentList;
         }
 
         return true;
@@ -855,7 +874,7 @@ public sealed class TermReader
             var emptySpan = openSpan.To(_current.Span);
             var next = Peek();
             Advance();
-            if (next.IsPunctuation("(") && !next.PrecededByLayout)
+            if (next.OpensArgumentList)
             {
                 Advance();
                 return ParseArguments("[]", emptySpan);

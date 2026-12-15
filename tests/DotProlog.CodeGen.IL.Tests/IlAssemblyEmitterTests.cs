@@ -411,6 +411,17 @@ public sealed class IlAssemblyEmitterTests
     }
 
     [Fact]
+    public void PrefixPriorityClashStopsIlGeneration()
+    {
+        using var output = new MemoryStream();
+        var diagnostics = IlAssemblyEmitter.Emit([("prefix.pl", "bad(X) :- X = \\+ ;(a,b).\n")], "Prefix", output);
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("DPL0004", diagnostic.Id);
+        Assert.Equal(15, diagnostic.Span.Column);
+        Assert.Equal(0, output.Length);
+    }
+
+    [Fact]
     public void DeepSourceReturnsPositionedDiagnosticsWithoutAnAssembly()
     {
         using var output = new MemoryStream();

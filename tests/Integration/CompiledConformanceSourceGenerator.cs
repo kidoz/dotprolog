@@ -412,6 +412,7 @@ internal static class CompiledConformanceSourceGenerator
         var compiled = CompiledProgramEmitter.Generate(
             [
                 ("modern-native.pl", "head(L, Ls) :- \"abc\" = [L|Ls]."),
+                ("prefix.pl", "prefix_term(X) :- X = - '->'(a,b)."),
                 ("angle.pl", "angle(D) :- abs(atan2(D, 2 * D) - atan2(1, 2)) < 1.0e-15, atan2(-1.0 * 0, -1) =:= pi."),
                 ("modern_meta_replacements.pl", replacements),
                 ("iso_grammar_preparation.pl", grammarSource),
@@ -457,6 +458,13 @@ internal static class CompiledConformanceSourceGenerator
                     if (!engine.Query("D is 10^400, angle(D), angle(1 rdiv D)").Prove())
                     {
                         return 14;
+                    }
+
+                    var invalid = engine.ConsultText(@"bad(X) :- X = \+ ;(a,b).", "bad-prefix.pl");
+                    if (invalid.Success || invalid.Diagnostics.Count != 1 || invalid.Diagnostics[0].Id != "DPL0004"
+                        || !engine.Query("prefix_term(-('->'(a,b)))").Prove())
+                    {
+                        return 13;
                     }
 
                     // The clause compiled at build time decomposes its literal as characters.

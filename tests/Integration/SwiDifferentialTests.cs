@@ -135,6 +135,8 @@ public sealed partial class SwiDifferentialTests
         "term_to_atom([a, b], A), writeq(A)",
         "term_to_atom(1+2, A), writeq(A)",
         @"atom_codes('\n\'', Codes), write(Codes)",
+        "X = - '->'(a,b), X == -('->'(a,b)), write(ok)",
+        @"catch((read_term_from_atom('X = \\+ ;(a,b)', _, []),write(accepted)),error(syntax_error(_),_),write(rejected))",
         "atom_codes('g(1)', L), read_term_from_atom(L, T, []), writeq(T)",
         "with_output_to(codes(C, [0'!]), write(hi)), atom_codes(A, C), writeq(A)",
         "with_output_to(chars(C, [!]), write(hi)), atom_chars(A, C), writeq(A)",

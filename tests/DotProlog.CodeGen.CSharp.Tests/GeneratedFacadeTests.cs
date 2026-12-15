@@ -512,6 +512,22 @@ public sealed class GeneratedFacadeTests
         Assert.Contains("worker stopped after cancellation", result.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void PrefixPriorityClashStopsCSharpGeneration()
+    {
+        var source = EntryPointGenerator.Generate(
+            "Generated.Prefix",
+            [("prefix.pl", "bad(X) :- X = \\+ ;(a,b).\n")],
+            Runtime.PrologLanguageMode.Modern,
+            Runtime.PrologFlagOverrides.None,
+            out var diagnostics
+        );
+        Assert.Empty(source);
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("DPL0004", diagnostic.Id);
+        Assert.Equal(15, diagnostic.Span.Column);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

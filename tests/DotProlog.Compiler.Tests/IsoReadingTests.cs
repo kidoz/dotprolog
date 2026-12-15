@@ -3,9 +3,8 @@ using DotProlog.Runtime;
 namespace DotProlog.Compiler.Tests;
 
 /// <summary>
-/// Negative numbers read as ISO requires in both modes. Where ISO and SWI-Prolog read other text
-/// differently, strict ISO mode reads it the standard's way and <c>Modern</c> keeps SWI-Prolog's:
-/// an atom that is an operator used as an operand, and a back-quoted string.
+/// Negative numbers read as ISO requires in both modes. Operator operands and back-quoted
+/// text follow the active mode's syntax.
 /// </summary>
 public sealed class IsoReadingTests
 {
@@ -35,6 +34,25 @@ public sealed class IsoReadingTests
         using var engine = new PrologEngine(mode) { Output = new StringWriter() };
         Assert.True(engine.ConsultText(":- op(0, fy, -).\nminus(X) :- X = - 1.\n").Success);
         Assert.True(engine.Query("minus(X), integer(X), X =:= -1").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void OperatorFunctorsRetainTheirGroupingInSourceAndStreamInput(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- op(500, yf, post).
+            terms(X,Y,Z) :- X = - '->'(a,b), Y = (\+ ;(a,b)), Z = - post(a,b).
+            """ + "\n",
+            "prefix.pl"
+        );
+        Assert.True(engine.Query(@"terms(-('->'(a,b)), \+(;(a,b)), -(post(a,b)))").Prove());
+        engine.Input = new StringReader("X = \\+ ;(a,b).\n- '->'(a,b).\n");
+        Assert.True(engine.Query("catch((read(_),fail),error(syntax_error('DPL0004'),_),true)").Prove());
+        Assert.True(engine.Query("read(T), T == -('->'(a,b))").Prove());
     }
 
     // 6.3.1.3: an atom that is an operator has priority 1201 as an operand, so it needs brackets there,

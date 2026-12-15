@@ -33,6 +33,9 @@ internal readonly record struct Token(
     bool DoubleQuoted = false
 )
 {
+    /// <summary>An opening parenthesis immediately adjacent to the preceding token.</summary>
+    public bool OpensArgumentList => IsPunctuation("(") && !PrecededByLayout;
+
     /// <summary>Whether this token is the punctuation <paramref name="text"/>.</summary>
     public bool IsPunctuation(string text) => Kind == TokenKind.Punctuation && Text == text;
 }

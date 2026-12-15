@@ -436,6 +436,8 @@ public sealed class TermReaderTests
     }
 
     [Theory]
+    [InlineData(PrologLanguageMode.Modern, "X = - '.'(a,[])", "=(X,-(.(a,[])))")]
+    [InlineData(PrologLanguageMode.StrictIso, "X = - '.'(a,[])", "=(X,-(.(a,[])))")]
     [InlineData(PrologLanguageMode.Modern, "- '->'(a,b)", "-(->(a,b))")]
     [InlineData(PrologLanguageMode.StrictIso, "- '->'(a,b)", "-(->(a,b))")]
     [InlineData(PrologLanguageMode.Modern, "- ;(a,b)", "-(;(a,b))")]
@@ -458,6 +460,46 @@ public sealed class TermReaderTests
         Assert.Equal(expected, Canonical(term));
         Assert.Equal(new SourceSpan(0, source.Length, 1, 1), term.Span);
     }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void PrefixPriorityClashBeforeOperatorFunctorRecoversAtNextClause(PrologLanguageMode mode)
+    {
+        var result = TermReader.ReadProgram("X = \\+ ;(a,b). ok.\n", "operators.pl", flags: new BytecodeProgram(mode).Flags);
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(DiagnosticIds.OperatorPriorityClash, diagnostic.Id);
+        Assert.Equal(new SourceSpan(4, 2, 1, 5), diagnostic.Span);
+        Assert.Equal("ok", Canonical(Assert.Single(result.Clauses)));
+    }
+
+    [Theory]
+    [InlineData("fy", 699, true)]
+    [InlineData("fy", 700, false)]
+    [InlineData("fx", 699, true)]
+    [InlineData("fx", 700, false)]
+    public void PrefixPriorityUsesTheCurrentOperatorTable(string type, int priority, bool accepted)
+    {
+        var result = TermReader.ReadProgram($":- op({priority}, {type}, pre).\nX = pre '->'(a,b).\n");
+        if (accepted)
+        {
+            Assert.True(result.Success);
+            Assert.Equal("=(X,pre(->(a,b)))", Canonical(result.Clauses[^1]));
+        }
+        else
+        {
+            Assert.Equal(DiagnosticIds.OperatorPriorityClash, Assert.Single(result.Diagnostics).Id);
+        }
+    }
+
+    [Theory]
+    [InlineData(@"X = (\+ ;(a,b)).", @"=(X,\+(;(a,b)))")]
+    [InlineData(@"X = \+ ; (a,b).", @";(=(X,\+),,(a,b))")]
+    [InlineData(@"X = \+ ;/**/(a,b).", @";(=(X,\+),,(a,b))")]
+    [InlineData(@"X = (\+) ;(a,b).", @";(=(X,\+),,(a,b))")]
+    [InlineData(@"X = \+ .", @"=(X,\+)")]
+    public void PrefixPriorityPreservesGroupingAndBareOperatorAtomsInModern(string source, string expected) =>
+        Assert.Equal(expected, ReadSingle(source));
 
     [Fact]
     public void PublicReaderDefaultsFollowTheSuppliedReadingFlags()
