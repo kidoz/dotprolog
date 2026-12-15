@@ -50,6 +50,16 @@ public sealed class RationalTests
     public void EvaluatesRationalsExactly(string goal, string expected) =>
         Assert.Equal(expected, PrologTestHost.RunGoal($"{goal}, write(X)"));
 
+    [Theory]
+    [InlineData("atan2(1 rdiv D, 2 rdiv D)", "atan2(1, 2)")]
+    [InlineData("atan2(-1 rdiv D, -1)", "-pi")]
+    [InlineData("atan2(0, -1 rdiv D)", "pi")]
+    [InlineData("atan2(1 rdiv D, 0)", "pi / 2")]
+    [InlineData("atan2(D rdiv 3, D rdiv 7)", "atan2(7, 3)")]
+    [InlineData("atan2(3 rdiv (2^1076), 5.0e-324)", "atan2(3, 4)")]
+    public void Atan2PreservesTheRatioOutsideTheFloatRange(string expression, string expected) =>
+        Assert.Equal("yes", PrologTestHost.RunGoal($"D is 10^400, abs({expression} - ({expected})) < 1.0e-15, write(yes)"));
+
     // Below about 5.6e-309 a float's reciprocal leaves double range. The simplest convergent is
     // then one over a single huge integer, which only arbitrary precision can name.
     [Theory]
@@ -137,6 +147,7 @@ public sealed class RationalTests
     [InlineData("X is float(1 rdiv (10 ^ 400))", "0.0")]
     [InlineData("X is float(1 rdiv (2 ^ 1075))", "0.0")]
     [InlineData("X is float(3 rdiv (2 ^ 1076))", "5.0E-324")]
+    [InlineData("X is float((2^54 - 1) rdiv (2^54))", "1.0")]
     public void ConvertsHugeRationalsWithoutOverflowingTheirComponents(string goal, string expected) =>
         Assert.Equal(expected, PrologTestHost.RunGoal($"{goal}, write(X)"));
 

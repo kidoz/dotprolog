@@ -508,12 +508,7 @@ public static class ArithmeticEvaluator
                 return IntegerPower(machine, left, right, maxResultBytes);
 
             case "atan2":
-                if (left.AsDouble == 0 && right.AsDouble == 0)
-                {
-                    throw PrologErrors.Evaluation(machine, "undefined");
-                }
-
-                return FloatResult(machine, Math.Atan2(left.AsDouble, right.AsDouble));
+                return Atan2(machine, left, right);
 
             case ">>":
                 RequireIntegers(machine, left, right);
@@ -881,6 +876,36 @@ public static class ArithmeticEvaluator
         return Math.Log(significand) + (shift * Math.Log(2.0));
     }
 
+    private static PrologNumber Atan2(Machine machine, PrologNumber y, PrologNumber x)
+    {
+        if (IsZero(y) && IsZero(x))
+        {
+            throw PrologErrors.Evaluation(machine, "undefined");
+        }
+
+        var dy = y.AsDouble;
+        var dx = x.AsDouble;
+        if (
+            !double.IsFinite(dy)
+            || !double.IsFinite(dx)
+            || (y.IsRational && !double.IsNormal(dy))
+            || (x.IsRational && !double.IsNormal(dx))
+        )
+        {
+            // A common positive factor preserves the angle. Leave room for a small
+            // coordinate even when the ratio is near the subnormal boundary.
+            var largest =
+                IsZero(y) ? x.BinaryExponent
+                : IsZero(x) ? y.BinaryExponent
+                : Math.Max(y.BinaryExponent, x.BinaryExponent);
+            var scale = 512 - largest;
+            dy = y.ScaledDouble(scale);
+            dx = x.ScaledDouble(scale);
+        }
+
+        return FloatResult(machine, Math.Atan2(dy, dx));
+    }
+
     private static PrologNumber Trigonometric(Machine machine, PrologNumber value, Func<double, double> operation)
     {
         var operand = value.AsDouble;
@@ -961,7 +986,8 @@ public static class ArithmeticEvaluator
             throw PrologErrors.Evaluation(machine, "underflow");
         }
 
-        return PrologNumber.FromReal(value);
+        // Intermediate arithmetic results must have the same zero as interned terms.
+        return PrologNumber.FromReal(value == 0 ? 0.0 : value);
     }
 
     private static void RequireIntegers(Machine machine, PrologNumber left, PrologNumber right)

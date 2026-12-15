@@ -171,7 +171,15 @@ public readonly struct PrologNumber : IEquatable<PrologNumber>
         return negative ? -result : result;
     }
 
-    private static double RationalToDouble(BigInteger numerator, BigInteger denominator)
+    // Approximate floor(log2(abs(value))) to within one bit for a nonzero operand.
+    internal long BinaryExponent =>
+        IsFloat ? Math.ILogB(_real) : BigInteger.Abs(Numerator).GetBitLength() - Denominator.GetBitLength();
+
+    // Apply the shared exponent before rounding so atan2 retains the ratio of extreme operands.
+    internal double ScaledDouble(long exponent) =>
+        IsFloat ? Math.ScaleB(_real, int.CreateSaturating(exponent)) : RationalToDouble(Numerator, Denominator, exponent);
+
+    private static double RationalToDouble(BigInteger numerator, BigInteger denominator, long binaryScale = 0)
     {
         if (numerator.IsZero)
         {
@@ -180,7 +188,8 @@ public readonly struct PrologNumber : IEquatable<PrologNumber>
 
         var negative = numerator.Sign < 0;
         numerator = BigInteger.Abs(numerator);
-        var exponent = numerator.GetBitLength() - denominator.GetBitLength();
+        var unscaledExponent = numerator.GetBitLength() - denominator.GetBitLength();
+        var exponent = unscaledExponent + binaryScale;
         if (exponent > 1024)
         {
             return negative ? double.NegativeInfinity : double.PositiveInfinity;
@@ -191,7 +200,10 @@ public readonly struct PrologNumber : IEquatable<PrologNumber>
             return negative ? -0.0 : 0.0;
         }
 
-        var below = exponent >= 0 ? numerator < (denominator << (int)exponent) : (numerator << (int)-exponent) < denominator;
+        var below =
+            unscaledExponent >= 0
+                ? numerator < (denominator << (int)unscaledExponent)
+                : (numerator << (int)-unscaledExponent) < denominator;
         if (below)
         {
             exponent--;
@@ -207,29 +219,13 @@ public readonly struct PrologNumber : IEquatable<PrologNumber>
             return negative ? -0.0 : 0.0;
         }
 
-        BigInteger significand;
-        int resultExponent;
-        if (exponent < -1022)
-        {
-            var quotient = BigInteger.DivRem(numerator << 1074, denominator, out var remainder);
-            significand = RoundQuotient(quotient, remainder, denominator);
-            resultExponent = -1074;
-        }
-        else
-        {
-            var scale = 52 - (int)exponent;
-            var scaledNumerator = scale >= 0 ? numerator << scale : numerator;
-            var scaledDenominator = scale < 0 ? denominator << -scale : denominator;
-            var quotient = BigInteger.DivRem(scaledNumerator, scaledDenominator, out var remainder);
-            significand = RoundQuotient(quotient, remainder, scaledDenominator);
-            resultExponent = (int)exponent - 52;
-            if (significand.GetBitLength() > 53)
-            {
-                significand >>= 1;
-                resultExponent++;
-            }
-        }
-
+        // Subnormal results use the fixed spacing 2^-1074.
+        var resultExponent = Math.Max(-1074, (int)exponent - 52);
+        var scale = (int)(binaryScale - resultExponent);
+        var scaledNumerator = scale >= 0 ? numerator << scale : numerator;
+        var scaledDenominator = scale < 0 ? denominator << -scale : denominator;
+        var quotient = BigInteger.DivRem(scaledNumerator, scaledDenominator, out var remainder);
+        var significand = RoundQuotient(quotient, remainder, scaledDenominator);
         var result = Math.ScaleB((double)significand, resultExponent);
         return negative ? -result : result;
     }

@@ -404,6 +404,7 @@ internal static class CompiledConformanceSourceGenerator
         var compiled = CompiledProgramEmitter.Generate(
             [
                 ("modern-native.pl", "head(L, Ls) :- \"abc\" = [L|Ls]."),
+                ("angle.pl", "angle(D) :- abs(atan2(D, 2 * D) - atan2(1, 2)) < 1.0e-15, atan2(-1.0 * 0, -1) =:= pi."),
                 ("modern_meta_replacements.pl", replacements),
                 ("iso_grammar_preparation.pl", grammarSource),
                 ("iso_library_names.pl", libraryNamesSource),
@@ -443,6 +444,11 @@ internal static class CompiledConformanceSourceGenerator
                     if (!engine.Query("verify_library_names, list_observer:verify").Prove())
                     {
                         return 11;
+                    }
+
+                    if (!engine.Query("D is 10^400, angle(D), angle(1 rdiv D)").Prove())
+                    {
+                        return 14;
                     }
 
                     // The clause compiled at build time decomposes its literal as characters.

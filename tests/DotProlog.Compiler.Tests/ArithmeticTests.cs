@@ -223,6 +223,22 @@ public sealed class ArithmeticTests
         Assert.Equal(expected, ErrorInMode(PrologLanguageMode.Modern, $"X is {name}"));
 
     [Theory]
+    [InlineData("atan2(-1.0 * 0, -1) =:= pi")]
+    [InlineData("atan2(-5.0e-324 / 2, -1) =:= pi")]
+    [InlineData("abs(atan2(10^400, 2 * 10^400) - atan2(1, 2)) < 1.0e-15")]
+    [InlineData("abs(atan2(-(10^400), -(2 * 10^400)) - atan2(-1, -2)) < 1.0e-15")]
+    [InlineData("abs(atan2(1.0e300, 10^400) * 1.0e100 - 1) < 1.0e-15")]
+    [InlineData("atan2(0, -(10^400)) =:= pi")]
+    [InlineData("atan2(-(10^400), 0) =:= -pi / 2")]
+    public void Atan2PreservesScaleAndQuadrantInBothModes(string goal)
+    {
+        foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
+        {
+            Assert.Equal("yes", RunInMode(mode, $"{goal}, write(yes)"));
+        }
+    }
+
+    [Theory]
     [InlineData("X is sin(10 ^ 400), abs(X) =< 1.0")]
     [InlineData("X is cos(10 ^ 400), abs(X) =< 1.0")]
     [InlineData("X is tan(10 ^ 400), float(X)")]
