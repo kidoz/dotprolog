@@ -29,6 +29,17 @@ public sealed class WriteTermOptionTests : IDisposable
         Assert.Equal(expected, PrologTestHost.RunGoal(goal));
 
     [Fact]
+    public void SpacingAffectsArgumentAndListSeparatorsOnly()
+    {
+        const string term = "f(a,[b,c],(d,e))";
+        Assert.Equal(term, PrologTestHost.RunGoal($"write_term({term}, [spacing(standard)])"));
+        Assert.Equal(
+            "f(a, [b, c], (d,e))",
+            PrologTestHost.RunGoal($"write_term(user_output, {term}, [spacing(standard),spacing(next_argument)])")
+        );
+    }
+
+    [Fact]
     public void RightmostWriteOptionsWin()
     {
         Assert.Equal(
@@ -79,6 +90,8 @@ public sealed class WriteTermOptionTests : IDisposable
 
     [Theory]
     [InlineData("write_term(x, [quoted(_)])", "instantiation_error")]
+    [InlineData("write_term(x, [spacing(_)])", "instantiation_error")]
+    [InlineData("write_term(x, [spacing(compact)])", "domain_error(write_option,spacing(compact))")]
     [InlineData("write_term(x, [numbervars(_)])", "instantiation_error")]
     [InlineData("write_term(x, [quoted(on)])", "domain_error(write_option,quoted(on))")]
     [InlineData("write_term(x, [ignore_ops(1)])", "domain_error(write_option,ignore_ops(1))")]

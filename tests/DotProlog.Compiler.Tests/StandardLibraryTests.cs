@@ -96,6 +96,9 @@ public sealed class StandardLibraryTests
     [InlineData("delete([a, b, a], a, R), write(R)", "[b]")]
     [InlineData("numlist(1, 4, L), write(L)", "[1,2,3,4]")]
     [InlineData("sum_list([1, 2, 3], S), write(S)", "6")]
+    [InlineData("sumlist([], S), write(S)", "0")]
+    [InlineData("sumlist([1+2, 4], S), write(S)", "7")]
+    [InlineData("findall(ok, sumlist([1], 1.0), L), write(L)", "[]")]
     [InlineData("max_list([1, 9, 3], M), write(M)", "9")]
     [InlineData("min_list([1, 9, 3], M), write(M)", "1")]
     [InlineData("max_member(M, [a, c, b]), write(M)", "c")]
@@ -120,6 +123,7 @@ public sealed class StandardLibraryTests
 
     [Theory]
     [InlineData("sum_list")]
+    [InlineData("sumlist")]
     [InlineData("max_list")]
     [InlineData("min_list")]
     public void NumericListAggregatesRejectPartialListsWithoutClosingThem(string predicate)

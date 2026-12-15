@@ -134,29 +134,55 @@ public sealed class OperatorDeclarationTests
     [Fact]
     public void CurrentOpEnumeratesEveryDefinition()
     {
-        // The ISO table this engine starts with; the count is asserted so that adding an operator to
-        // the defaults has to be a deliberate edit here as well.
+        // Modern includes the standard table and its predefined extensions.
         Assert.Equal("58", PrologTestHost.RunGoal("findall(N, current_op(_, _, N), L), length(L, C), write(C)"));
     }
 
-    [Theory]
-    [InlineData(PrologLanguageMode.Modern, 58)]
-    [InlineData(PrologLanguageMode.StrictIso, 43)]
-    public void InitialOperatorInventoryExcludesExtensionsFromStrictIso(PrologLanguageMode mode, int expected)
+    [Fact]
+    public void InitialOperatorInventoryExcludesExtensionsFromStrictIso()
     {
-        using var engine = new PrologEngine(mode);
-        Assert.Equal(expected, engine.Program.Operators.All().Length);
-        var extensionsAbsent =
-            mode == PrologLanguageMode.StrictIso
-                ? "(current_op(_, _, xor) -> fail ; true), "
-                    + "(current_op(_, _, '*->') -> fail ; true), "
-                    + "(current_op(_, _, module) -> fail ; true), "
-                    + "(current_op(_, _, use_module) -> fail ; true), "
-                    + "(current_op(_, _, meta_predicate) -> fail ; true)"
-                : "true";
+        using var modern = new PrologEngine(PrologLanguageMode.Modern);
+        using var strict = new PrologEngine(PrologLanguageMode.StrictIso);
+        var standard = strict.Program.Operators.All();
+        var extended = modern.Program.Operators.All();
+        Assert.Equal(43, standard.Length);
+        Assert.Empty(standard.Except(extended));
 
-        Assert.Equal(RunResult.Success, engine.RunGoal(extensionsAbsent, out _));
+        PrologOperator[] additions =
+        [
+            new(1, OperatorType.Fx, "$"),
+            new(1050, OperatorType.Xfy, "*->"),
+            new(100, OperatorType.Yfx, "."),
+            new(990, OperatorType.Xfx, ":="),
+            new(1150, OperatorType.Fx, "discontiguous"),
+            new(1150, OperatorType.Fx, "dynamic"),
+            new(1150, OperatorType.Fx, "ensure_loaded"),
+            new(1150, OperatorType.Fx, "include"),
+            new(1150, OperatorType.Fx, "initialization"),
+            new(1150, OperatorType.Fx, "meta_predicate"),
+            new(1150, OperatorType.Fx, "module"),
+            new(1150, OperatorType.Fx, "multifile"),
+            new(400, OperatorType.Yfx, "rdiv"),
+            new(1150, OperatorType.Fx, "use_module"),
+            new(500, OperatorType.Yfx, "xor"),
+        ];
+        Assert.Equal(additions, extended.Except(standard).OrderBy(op => op.Name, StringComparer.Ordinal));
+        foreach (var op in additions)
+        {
+            Assert.False(strict.Query($"current_op(_, _, '{op.Name}')").Prove());
+        }
     }
+
+    [Theory]
+    [InlineData("dynamic p/1", "dynamic(/(p,1))")]
+    [InlineData("a *-> b ; c", ";(*->(a,b),c)")]
+    [InlineData("a := b = c", ":=(a,=(b,c))")]
+    [InlineData("a xor b + c", "+(xor(a,b),c)")]
+    [InlineData("a rdiv b * c", "*(rdiv(a,b),c)")]
+    [InlineData("a.b.c", "'.'('.'(a,b),c)")]
+    [InlineData("$x.y", "'.'($(x),y)")]
+    public void ModernOperatorsGroupAsDocumented(string source, string expected) =>
+        Assert.Equal(expected, PrologTestHost.RunGoal($"write_canonical(({source}))"));
 
     [Theory]
     [InlineData("current_op(a, _, _)", "domain_error(operator_priority,a)")]

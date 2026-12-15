@@ -141,6 +141,10 @@ public sealed class BagofTests
     public void CaretCalledAsAGoalRunsTheGoal() => Assert.Equal("yes", PrologTestHost.RunGoal("call(_^true), write(yes)"));
 
     [Fact]
+    public void CallableCaretIgnoresTheLeftOperandAndPreservesAllAnswers() =>
+        Assert.Equal("[a,b]", PrologTestHost.RunGoal("findall(X, fail^(X=a;X=b), L), write(L)"));
+
+    [Fact]
     public void AnUninstantiatedGoalIsReported() =>
         Assert.Equal("instantiation_error", PrologTestHost.RunGoal("catch(bagof(_, _, _), error(E, _), write(E))"));
 

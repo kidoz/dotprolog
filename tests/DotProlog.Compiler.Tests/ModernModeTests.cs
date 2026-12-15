@@ -9,6 +9,38 @@ namespace DotProlog.Compiler.Tests;
 public sealed class ModernModeTests
 {
     [Theory]
+    [InlineData("atom_string('a b', T)", "a b", "\"a b\"")]
+    [InlineData("T = -2r6", "-1r3", "-1r3")]
+    public void ExtensionValuesSurviveClauseConversionAsData(string setup, string plain, string quoted)
+    {
+        using var engine = new PrologEngine { Output = new StringWriter() };
+        Assert.True(
+            engine
+                .Query(
+                    $"{setup}, assertz(kept(T)), assertz((copy(T) :- kept(T))), "
+                        + "clause(kept(A), true), A == T, clause(copy(B), Body), B == T, Body == kept(T), "
+                        + "write(A), nl, writeq(B), nl, write_canonical(B)"
+                )
+                .Prove()
+        );
+        Assert.Equal($"{plain}\n{quoted}\n{quoted}", engine.Output.ToString());
+
+        foreach (var goal in new[] { "assertz(T)", "assertz((T :- true))", "assertz((bad :- T))", "call(T)" })
+        {
+            Assert.True(engine.Query($"{setup}, catch(({goal}, fail), error(type_error(callable,T),_), true)").Prove(), goal);
+        }
+    }
+
+    [Fact]
+    public void ArithmeticAcceptsRationalsAndRejectsStrings() =>
+        Assert.Equal(
+            "1r3",
+            PrologTestHost.RunGoal(
+                "atom_string('1', S), catch((X is S, fail), error(type_error(evaluable,S),_), true), X is 2r6, writeq(X)"
+            )
+        );
+
+    [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
     public void DefaultReadingPreservesConversionsAndDeclaredOperators(PrologLanguageMode mode)
