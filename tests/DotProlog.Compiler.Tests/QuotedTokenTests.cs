@@ -5,6 +5,15 @@ namespace DotProlog.Compiler.Tests;
 /// <summary>ISO backquoted names, quoted control-character escapes, and runtime syntax errors.</summary>
 public sealed class QuotedTokenTests
 {
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void SpaceEscapeIsRejectedInBothModes(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode) { Input = new StringReader(@"'\s'. ") };
+        Assert.True(engine.Query("catch((read(_),fail),error(syntax_error('DPL0007'),_),true)").Prove());
+    }
+
     [Fact]
     public void CompiledSourceReadsBackquotedNames()
     {

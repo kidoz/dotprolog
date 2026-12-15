@@ -294,6 +294,19 @@ public sealed class SourceLoadingTests : IDisposable
     }
 
     [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void EnsureLoadedUsesTheEnteringQuoteConventionAndRestoresTheParent(PrologLanguageMode mode)
+    {
+        Write("child.pl", "child(\"ab\").\n:- set_prolog_flag(double_quotes, chars).\nlater(\"ab\").\n");
+        var parent = Write("parent.pl", ":- set_prolog_flag(double_quotes, atom).\n:- ensure_loaded(child).\nafter(\"ab\").\n");
+        using var engine = new PrologEngine(mode, new PrologFlagOverrides { DoubleQuotes = DoubleQuotesMode.Codes });
+
+        Assert.True(engine.ConsultFile(parent).Success);
+        Assert.True(engine.Query("child([97,98]), later([a,b]), after(ab), current_prolog_flag(double_quotes,codes)").Prove());
+    }
+
+    [Theory]
     [InlineData("use_module")]
     [InlineData("ensure_loaded")]
     public void ADoubleQuotesDirectiveDoesNotReachTheFilesItsUnitLoads(string directive)

@@ -73,13 +73,15 @@ public sealed class StrictIsoReviewTests
         );
     }
 
-    [Fact]
-    public void RuntimeReadRequiresLayoutAfterTheEndCharAtActualEof()
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern, "read(kept)")]
+    [InlineData(PrologLanguageMode.StrictIso, "catch((read(_), fail), error(syntax_error(unexpected_end_of_file), _), true)")]
+    public void RuntimeReadChecksTheEndCharAtActualEof(PrologLanguageMode mode, string goal)
     {
-        using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
+        using var engine = new PrologEngine(mode);
 
         engine.Input = new StringReader("kept.");
-        Assert.Single(engine.Query("catch(read(_), error(syntax_error(_), _), true)").Solutions());
+        Assert.Single(engine.Query(goal).Solutions());
 
         engine.Input = new StringReader("kept.\n");
         Assert.Single(engine.Query("read(kept)").Solutions());

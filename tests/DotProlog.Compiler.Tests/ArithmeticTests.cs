@@ -219,8 +219,14 @@ public sealed class ArithmeticTests
     [InlineData("inf", "evaluation_error(float_overflow)")]
     [InlineData("infinite", "evaluation_error(float_overflow)")]
     [InlineData("nan", "evaluation_error(undefined)")]
-    public void ModernNonFiniteConstantNamesRejectNonFiniteResults(string name, string expected) =>
-        Assert.Equal(expected, ErrorInMode(PrologLanguageMode.Modern, $"X is {name}"));
+    public void NonFiniteNamesRaiseModeSpecificErrorsBeforeWritingOrComparing(string name, string expected)
+    {
+        foreach (var goal in new[] { $"X is {name}, writeq(X)", $"{name} =:= {name}", $"0 < {name}" })
+        {
+            Assert.Equal(expected, ErrorInMode(PrologLanguageMode.Modern, goal));
+            Assert.Equal($"type_error(evaluable,{name}/0)", ErrorInMode(PrologLanguageMode.StrictIso, goal));
+        }
+    }
 
     [Theory]
     [InlineData("atan2(-1.0 * 0, -1) =:= pi")]
@@ -236,6 +242,16 @@ public sealed class ArithmeticTests
         {
             Assert.Equal("yes", RunInMode(mode, $"{goal}, write(yes)"));
         }
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void QuotedFloatLimitsReadBackAsTheSameTerms(PrologLanguageMode mode)
+    {
+        const string values = "[1.7976931348623157e308, -5.0e-324, -0.0, inf, infinite, nan]";
+        var text = RunInMode(mode, $"writeq({values})");
+        Assert.Equal("yes", RunInMode(mode, $"{text} == {values}, write(yes)"));
     }
 
     [Theory]

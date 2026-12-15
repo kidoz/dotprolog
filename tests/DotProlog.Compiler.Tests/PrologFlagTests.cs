@@ -66,7 +66,7 @@ public sealed class PrologFlagTests
     }
 
     [Fact]
-    public void EnumeratesEveryIsoFlagInStableOrder()
+    public void ModernEnumeratesValuedFlagsInStableOrder()
     {
         Assert.Equal(
             "[bounded-false,integer_rounding_function-toward_zero,max_arity-255,char_conversion-on,debug-off,"
@@ -89,7 +89,7 @@ public sealed class PrologFlagTests
     }
 
     [Fact]
-    public void ModulesSeeOnlyTheSameIsoFlagSet()
+    public void ModernModulesAlsoEnumerateOccursCheck()
     {
         Assert.Equal(
             "[bounded,integer_rounding_function,max_arity,char_conversion,debug,double_quotes,unknown,"

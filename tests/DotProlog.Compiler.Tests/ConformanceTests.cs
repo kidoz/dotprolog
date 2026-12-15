@@ -15,8 +15,10 @@ namespace DotProlog.Compiler.Tests;
 /// </remarks>
 public sealed class ConformanceTests
 {
-    [Fact]
-    public void EveryConformanceCaseBehavesAsTheStandardSays()
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void EveryConformanceCaseBehavesAsTheStandardSays(PrologLanguageMode mode)
     {
         var suite = Path.Combine(RepositoryRoot(), "tests", "conformance", "iso_conformance.pl");
         Assert.True(File.Exists(suite), $"The conformance suite is missing from {suite}.");
@@ -24,15 +26,12 @@ public sealed class ConformanceTests
         try
         {
             var output = new StringWriter();
-            using var engine = new PrologEngine(
-                PrologLanguageMode.StrictIso,
-                new PrologFlagOverrides { DoubleQuotes = DoubleQuotesMode.Codes }
-            )
+            using var engine = new PrologEngine(mode, new PrologFlagOverrides { DoubleQuotes = DoubleQuotesMode.Codes })
             {
                 Output = output,
                 Input = TextReader.Null,
             };
-            Assert.Equal(PrologLanguageMode.StrictIso, engine.Program.LanguageMode);
+            Assert.Equal(mode, engine.Program.LanguageMode);
             Assert.Equal(DoubleQuotesMode.Codes, engine.Program.InitialDoubleQuotes);
 
             var loaded = engine.ConsultFile(suite);

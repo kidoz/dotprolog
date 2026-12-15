@@ -8,6 +8,17 @@ namespace DotProlog.Compiler.Tests;
 public sealed class StreamSystemErrorTests
 {
     [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void StandardStreamFailuresRequireACaughtSystemError(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode) { Input = new FailingReader(), Output = new FailingWriter() };
+        // A successful operation would also make catch/3 succeed without entering recovery.
+        Assert.True(engine.Query("catch((get_char(_), fail), error(system_error, _), true)").Prove());
+        Assert.True(engine.Query("catch((write(x), fail), error(system_error, _), true)").Prove());
+    }
+
+    [Theory]
     [InlineData("get_char(_)")]
     [InlineData("peek_char(_)")]
     [InlineData("get_code(_)")]

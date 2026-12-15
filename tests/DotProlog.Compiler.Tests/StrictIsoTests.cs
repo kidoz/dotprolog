@@ -474,7 +474,7 @@ public sealed class StrictIsoTests
         Assert.Equal(
             RunResult.Success,
             engine.RunGoal(
-                $"catch(write_term(f(a,b), [{option}]), error(domain_error(write_option, {option}), _), true)",
+                $"catch((write_term(f(a,b), [{option}]), fail), error(domain_error(write_option, {option}), _), true)",
                 out var diagnostics
             )
         );
