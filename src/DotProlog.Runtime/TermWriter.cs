@@ -108,7 +108,7 @@ public static class TermWriter
         bool spacingNextArgument = false
     )
     {
-        var writer = new Emitter(output, machine.Symbols.CodePoints);
+        var writer = new Emitter(output, !machine.Program.Flags.IsoReading);
         List<Item> work = [Item.OfTerm(term, TopPriority)];
         HashSet<int> active = [];
 
@@ -385,7 +385,7 @@ public static class TermWriter
 
             // Pushed in reverse: right argument, then the operator, then the left.
             work.Add(Item.OfOperand(machine.HeapAt(cell.Index + 2), infix.RightPriority));
-            work.Add(Item.OfText(OperatorText(name, quoted, output.CodePoints)));
+            work.Add(Item.OfText(OperatorText(name, quoted, output.ModernSyntax)));
             AddLeftOperand(machine, operators, machine.HeapAt(cell.Index + 1), infix, numberVariables, work);
             return true;
         }
@@ -410,7 +410,7 @@ public static class TermWriter
             }
 
             work.Add(Item.OfPrefixGuard());
-            work.Add(Item.OfText(OperatorText(name, quoted, output.CodePoints)));
+            work.Add(Item.OfText(OperatorText(name, quoted, output.ModernSyntax)));
             return true;
         }
 
@@ -423,7 +423,7 @@ public static class TermWriter
                 work.Add(Item.OfText(")"));
             }
 
-            work.Add(Item.OfText(OperatorText(name, quoted, output.CodePoints)));
+            work.Add(Item.OfText(OperatorText(name, quoted, output.ModernSyntax)));
             AddLeftOperand(machine, operators, machine.HeapAt(cell.Index + 1), postfix, numberVariables, work);
             return true;
         }
@@ -612,11 +612,11 @@ public static class TermWriter
     /// is the only way to pass the comma as an argument — but as operators they are bare (Cor.3
     /// 7.10.5 h1), because <c>a','b</c> does not read back as a conjunction while <c>a,b</c> does.
     /// </remarks>
-    private static string OperatorText(string name, bool quoted, bool codePoints) =>
-        name is "," or "|" ? name : QuotedAtomText(name, quoted, codePoints);
+    private static string OperatorText(string name, bool quoted, bool modernSyntax) =>
+        name is "," or "|" ? name : QuotedAtomText(name, quoted, modernSyntax);
 
     private static void WriteAtomText(string name, Emitter output, bool quoted) =>
-        output.Write(QuotedAtomText(name, quoted, output.CodePoints));
+        output.Write(QuotedAtomText(name, quoted, output.ModernSyntax));
 
     /// <summary>A string writes its bare text, or <c>"..."</c> with the ISO escapes when quoted.</summary>
     private static string StringText(string text, bool quoted)
@@ -655,9 +655,9 @@ public static class TermWriter
 
     private static bool IsEscapedLayout(char c) => char.IsControl(c) || (c != ' ' && char.IsWhiteSpace(c));
 
-    private static string QuotedAtomText(string name, bool quoted, bool codePoints)
+    private static string QuotedAtomText(string name, bool quoted, bool modernSyntax)
     {
-        if (!quoted || !NeedsQuotes(name, codePoints))
+        if (!quoted || !NeedsQuotes(name, modernSyntax))
         {
             return name;
         }
@@ -691,14 +691,8 @@ public static class TermWriter
         return quotedText.Append('\'').ToString();
     }
 
-    /// <summary>
-    /// Whether an atom needs quotes to read back. A letter-led name is bare only when every character
-    /// is a letter, digit, or underscore, judged per character as the reader judges it: per code point
-    /// in <c>Modern</c>, so a supplementary letter needs no quotes, and per code unit in strict ISO mode.
-    /// <c>Modern</c> also reads what Unicode calls identifiers — any letter that is not uppercase
-    /// may lead, and combining marks may follow — and a lone symbol outside ASCII, such as 😀, bare.
-    /// </summary>
-    private static bool NeedsQuotes(string name, bool codePoints)
+    /// <summary>Whether the active reader needs quotes to recognize this atom.</summary>
+    private static bool NeedsQuotes(string name, bool modernSyntax)
     {
         if (name.Length == 0)
         {
@@ -715,18 +709,18 @@ public static class TermWriter
             return false;
         }
 
-        var (first, firstWidth) = CharacterClass.At(name, 0, codePoints);
-        if (codePoints && firstWidth == name.Length && CharacterClass.IsSolo(first))
+        var (first, firstWidth) = CharacterClass.At(name, 0, codePoints: true);
+        if (modernSyntax && firstWidth == name.Length && CharacterClass.IsSolo(first))
         {
             return false;
         }
 
-        if (CharacterClass.IsLower(first) || (codePoints && IsUnicodeAtomStart(first)))
+        if (CharacterClass.IsNameStart(first, modernSyntax) && !CharacterClass.IsUpper(first))
         {
-            for (var index = 0; index < name.Length; )
+            for (var index = firstWidth; index < name.Length; )
             {
-                var (code, width) = CharacterClass.At(name, index, codePoints);
-                if (!IsIdentifierContinue(code, codePoints))
+                var (code, width) = CharacterClass.At(name, index, codePoints: true);
+                if (!CharacterClass.IsNameContinue(code, modernSyntax))
                 {
                     return true;
                 }
@@ -754,15 +748,6 @@ public static class TermWriter
         return false;
     }
 
-    private static bool IsUnicodeAtomStart(int code) =>
-        code >= 0x80 && CharacterClass.IsIdentifierStart(code) && !CharacterClass.IsUpper(code);
-
-    /// <summary>Whether <paramref name="code"/> may continue a letter-led atom or a variable name, as the reader decides.</summary>
-    private static bool IsIdentifierContinue(int code, bool codePoints) =>
-        code == '_'
-        || CharacterClass.IsLetterOrDigit(code)
-        || (codePoints && code >= 0x80 && CharacterClass.IsIdentifierContinue(code));
-
     /// <summary>
     /// Writes text while keeping adjacent tokens apart.
     /// </summary>
@@ -772,14 +757,13 @@ public static class TermWriter
     /// <c>1--2</c>, which reads back as <c>1</c> and the operator <c>--</c>, and <c>a mod b</c> would
     /// become <c>amodb</c>.
     /// </remarks>
-    private sealed class Emitter(TextWriter output, bool codePoints)
+    private sealed class Emitter(TextWriter output, bool modernSyntax)
     {
         private int _last;
         private bool _afterZero;
         private bool _afterPrefix;
 
-        /// <summary>Whether characters are code points, which decides how adjacent characters are judged.</summary>
-        internal bool CodePoints => codePoints;
+        internal bool ModernSyntax => modernSyntax;
 
         internal void Write(string text)
         {
@@ -788,7 +772,7 @@ public static class TermWriter
                 return;
             }
 
-            var next = CharacterClass.At(text, 0, codePoints).Code;
+            var next = CharacterClass.At(text, 0, codePoints: true).Code;
             if (NeedsSeparator(_last, next) || NeedsPrefixSeparator(next))
             {
                 output.Write(' ');
@@ -796,7 +780,7 @@ public static class TermWriter
 
             _afterPrefix = false;
             output.Write(text);
-            _last = CharacterClass.Last(text, codePoints);
+            _last = CharacterClass.Last(text, codePoints: true);
             _afterZero = text == "0";
         }
 
@@ -825,7 +809,10 @@ public static class TermWriter
                 return true;
             }
 
-            if (IsIdentifierContinue(last, codePoints) && IsIdentifierContinue(next, codePoints))
+            // Unquoted display can contain the extended characters in either mode.
+            if (
+                CharacterClass.IsNameContinue(last, modernSyntax: true) && CharacterClass.IsNameContinue(next, modernSyntax: true)
+            )
             {
                 return true;
             }
@@ -836,9 +823,8 @@ public static class TermWriter
 
         // A symbol outside ASCII is an atom by itself here, but SWI-Prolog 10.0 still joins it to
         // the symbol characters around it, so a space keeps `- 😀` readable by both.
-        private bool IsSymbol(int c) =>
-            (c <= char.MaxValue && SymbolCharacters.Contains((char)c, StringComparison.Ordinal))
-            || (codePoints && CharacterClass.IsSolo(c));
+        private static bool IsSymbol(int c) =>
+            (c <= char.MaxValue && SymbolCharacters.Contains((char)c, StringComparison.Ordinal)) || CharacterClass.IsSolo(c);
     }
 
     private enum ItemKind

@@ -135,7 +135,7 @@ internal static class CompiledConformanceSourceGenerator
                         bagof(V, Y^((V=Y, Y=a) ; (V=Y, Y=b)), [a,b]),
                         current_predicate(token/2), current_prolog_flag(char_conversion, on), z, reader_text(ok),
                         predicate_property('q', exported), \+ predicate_property(z, exported).
-                    named_write :- write_term(f(X), [variable_names(['X'=X])]).
+                    named_write :- write_term(f(X,'😀','x́','𝑎bc'), ['quoted'(true),variable_names(['X'=X])]).
                     local(ok).
                     module_clause(X) :- clause(local(X), true).
                     cross_back :- runtime_native:probe(42).
@@ -200,7 +200,7 @@ internal static class CompiledConformanceSourceGenerator
                     }
 
                     if (!host.Prove(host.Bind("named_write", 0))
-                        || output.ToString() != "f(X)")
+                        || output.ToString() != "f(X,'😀','x́',𝑎bc)")
                     {
                         return 2;
                     }

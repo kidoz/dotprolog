@@ -14,10 +14,8 @@ namespace DotProlog.Runtime;
 /// accept strings the way SWI's do was deliberately deferred, keeping their ISO errors intact.
 /// </para>
 /// <para>
-/// A character is a one-character atom, and what counts as one character follows the program's
-/// mode: a Unicode code point in <c>Modern</c>, where a character outside the Basic Multilingual
-/// Plane is one character with one code, and a UTF-16 code unit in strict ISO mode. Lengths and
-/// positions are counted in those characters.
+/// A character is a one-character atom. Both modes count lengths and positions in Unicode
+/// code points, including characters outside the Basic Multilingual Plane.
 /// </para>
 /// </remarks>
 internal static class TextBuiltins
@@ -113,8 +111,7 @@ internal static class TextBuiltins
     }
 
     /// <summary>
-    /// Enumerates every character (or code) of a bound type on backtracking, in code order: every
-    /// Unicode scalar value in <c>Modern</c>, every UTF-16 code unit in strict ISO mode. The retry
+    /// Enumerates the Unicode scalar values of a bound type on backtracking in code order. The retry
     /// state is the next candidate code, so assignments between solutions cannot skew it.
     /// </summary>
     private static bool EnumerateCharType(Machine machine, bool code, int fromCode)

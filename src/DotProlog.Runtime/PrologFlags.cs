@@ -81,15 +81,14 @@ public sealed class PrologFlags
     public bool RationalLiterals { get; internal set; } = true;
 
     /// <summary>
-    /// Whether a character is a Unicode code point rather than a UTF-16 code unit. Seeded from the
-    /// language mode — strict ISO keeps its code-unit characters — and not a Prolog flag.
+    /// Both modes count characters as Unicode code points. This internal setting is independent
+    /// of the syntax rules for unquoted names.
     /// </summary>
     public bool CodePointCharacters { get; internal set; } = true;
 
     /// <summary>
-    /// Whether the reader reads text the way ISO does where SWI-Prolog reads it differently: an atom
-    /// that is an operator is no bare operand, and a back-quoted string is no term. Seeded from the
-    /// language mode — strict ISO reads the standard's way — and not a Prolog flag.
+    /// Whether reading and quoted output use StrictIso syntax, including its narrower set
+    /// of unquoted atom names. The language mode sets this value.
     /// </summary>
     public bool IsoReading { get; internal set; }
 

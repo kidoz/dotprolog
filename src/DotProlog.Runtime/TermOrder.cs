@@ -167,7 +167,7 @@ public static class TermOrder
     /// where a supplementary character, stored as a surrogate pair, meets a character from U+E000 up:
     /// when characters are code points, the first differing units are remapped so the surrogates
     /// sort above them. Interned text is well-formed then, so both differing units are surrogates of
-    /// the same kind or neither is. Strict ISO mode keeps plain code-unit order.
+    /// the same kind or neither is. Both language modes use code-point order.
     /// </summary>
     private static int CompareText(Machine machine, string left, string right)
     {

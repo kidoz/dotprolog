@@ -27,7 +27,7 @@ public sealed class SymbolTable
 
     /// <summary>
     /// Creates a table whose characters are Unicode code points when <paramref name="codePoints"/> is
-    /// set, and UTF-16 code units — the strict ISO model — otherwise.
+    /// set, and UTF-16 code units otherwise. Both language modes use code points.
     /// </summary>
     public SymbolTable(bool codePoints)
     {

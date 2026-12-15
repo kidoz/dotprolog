@@ -228,10 +228,7 @@ internal sealed class Lexer
     private bool IsAlphanumericAt(int position, out int width)
     {
         (var code, width) = CharacterAt(position);
-        return code == '_'
-            || CharacterClass.IsLetter(code)
-            || code is >= '0' and <= '9'
-            || (ModernSyntax && code >= 0x80 && CharacterClass.IsIdentifierContinue(code));
+        return CharacterClass.IsNameContinue(code, ModernSyntax);
     }
 
     /// <summary>
@@ -239,8 +236,7 @@ internal sealed class Lexer
     /// starts one when it may start an identifier — every letter, and in <c>Modern</c> the letter
     /// numbers too — and is not an uppercase letter, which starts a variable.
     /// </summary>
-    private bool IsAtomStart(int code) =>
-        CharacterClass.IsLetter(code) || (ModernSyntax && code >= 0x80 && CharacterClass.IsIdentifierStart(code));
+    private bool IsAtomStart(int code) => CharacterClass.IsNameStart(code, ModernSyntax);
 
     /// <summary>Whether <paramref name="code"/> is a one-character atom by itself: a symbol outside ASCII in <c>Modern</c>.</summary>
     private bool IsSolo(int code) => ModernSyntax && CharacterClass.IsSolo(code);

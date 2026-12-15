@@ -489,9 +489,8 @@ internal static class FormatBuiltins
     /// that a single <c>~t</c> right-aligns and two of them centre.
     /// </remarks>
     /// <summary>
-    /// The text being formatted, with its column stops. Columns count characters as the program's mode
-    /// counts them — code points in <c>Modern</c>, code units in strict ISO mode — while fill positions
-    /// stay indexes into the text.
+    /// The text being formatted, with its column stops. Columns count Unicode code points
+    /// in both modes while fill positions stay indexes into the text.
     /// </summary>
     private sealed class Layout(bool codePoints)
     {

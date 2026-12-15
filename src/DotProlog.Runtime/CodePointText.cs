@@ -6,7 +6,7 @@ namespace DotProlog.Runtime;
 /// A text indexed by Prolog character. When characters are code points, the positions of the text's
 /// supplementary characters — each two UTF-16 code units — map character positions to code units;
 /// a text without any, which is nearly every text, maps each position to itself. When characters
-/// are UTF-16 code units, as in strict ISO mode, there is never anything to map.
+/// are counted in UTF-16 code units, there is never anything to map.
 /// </summary>
 internal readonly struct CodePointText
 {

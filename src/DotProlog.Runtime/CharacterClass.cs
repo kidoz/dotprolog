@@ -4,17 +4,21 @@ using System.Text;
 namespace DotProlog.Runtime;
 
 /// <summary>
-/// Classifies a character by its code, the one place the text predicates and the writer decide what
-/// a character is. A code below 0x10000 is classified as a UTF-16 code unit, which also covers the
-/// surrogates strict ISO mode keeps as characters; a supplementary code is classified as the Unicode
-/// scalar value it is.
+/// Classifies Unicode characters for the lexer, the writer and the text predicates.
 /// </summary>
 internal static class CharacterClass
 {
-    internal static bool IsLetter(int code) => code <= char.MaxValue ? char.IsLetter((char)code) : Rune.IsLetter(new Rune(code));
+    // Both modes read code points. Only Modern extends the set of unquoted names.
+    internal static bool IsNameStart(int code, bool modernSyntax) =>
+        IsLetter(code) || (modernSyntax && code >= 0x80 && IsIdentifierStart(code));
 
-    internal static bool IsLetterOrDigit(int code) =>
-        code <= char.MaxValue ? char.IsLetterOrDigit((char)code) : Rune.IsLetterOrDigit(new Rune(code));
+    internal static bool IsNameContinue(int code, bool modernSyntax) =>
+        code == '_'
+        || IsLetter(code)
+        || code is >= '0' and <= '9'
+        || (modernSyntax && code >= 0x80 && IsIdentifierContinue(code));
+
+    internal static bool IsLetter(int code) => code <= char.MaxValue ? char.IsLetter((char)code) : Rune.IsLetter(new Rune(code));
 
     internal static bool IsWhiteSpace(int code) =>
         code <= char.MaxValue ? char.IsWhiteSpace((char)code) : Rune.IsWhiteSpace(new Rune(code));
@@ -23,8 +27,6 @@ internal static class CharacterClass
         code <= char.MaxValue ? char.IsControl((char)code) : Rune.IsControl(new Rune(code));
 
     internal static bool IsUpper(int code) => code <= char.MaxValue ? char.IsUpper((char)code) : Rune.IsUpper(new Rune(code));
-
-    internal static bool IsLower(int code) => code <= char.MaxValue ? char.IsLower((char)code) : Rune.IsLower(new Rune(code));
 
     internal static int ToUpper(int code) =>
         code <= char.MaxValue ? char.ToUpperInvariant((char)code) : Rune.ToUpperInvariant(new Rune(code)).Value;

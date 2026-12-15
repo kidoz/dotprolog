@@ -1,8 +1,62 @@
+using DotProlog.Runtime;
+
 namespace DotProlog.Compiler.Tests;
 
 /// <summary>How terms come back out as text, exercised through <c>write/1</c> and <c>writeq/1</c>.</summary>
 public sealed class TermWritingTests
 {
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern, "f(😀,€,x́,Ⅰx,a١,a²,中文,𝑎bc,'X',😀(a))")]
+    [InlineData(PrologLanguageMode.StrictIso, "f('😀','€','x́','Ⅰx','a١','a²',中文,𝑎bc,'X','😀'(a))")]
+    public void QuotedUnicodeNamesReadBackInTheWritingMode(PrologLanguageMode mode, string expected)
+    {
+        const string term = "f('😀','€','x́','Ⅰx','a١','a²','中文','𝑎bc','X','😀'(a))";
+        using var engine = new PrologEngine(mode);
+        foreach (var writer in new[] { "writeq(T)", "write_canonical(T)", "write_term(T,[quoted(true)])" })
+        {
+            var output = new StringWriter();
+            engine.Output = output;
+            Assert.True(engine.Query($"T = {term}, {writer}").Prove());
+            Assert.Equal(expected, output.ToString());
+            engine.Input = new StringReader($"{output}.\n");
+            Assert.True(engine.Query($"read(T), T == {term}").Prove(), writer);
+        }
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso, "0 '😀'b")]
+    [InlineData(PrologLanguageMode.Modern, "0😀b")]
+    public void UnicodeOperatorNamesReadBackAfterZero(PrologLanguageMode mode, string expected)
+    {
+        var output = new StringWriter();
+        using var engine = new PrologEngine(mode) { Output = output };
+        Assert.True(engine.Query("op(500, xfx, '😀')").Prove());
+        Assert.True(engine.Query("writeq('😀'(0,b))").Prove());
+        Assert.Equal(expected, output.ToString());
+        engine.Input = new StringReader($"{output}.\n");
+        Assert.True(engine.Query("read(T), T == '😀'(0,b)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso, "xor(1,2)")]
+    [InlineData(PrologLanguageMode.Modern, "1 xor 2")]
+    public void QuotedOutputUsesTheActiveOperatorTable(PrologLanguageMode mode, string expected)
+    {
+        var output = new StringWriter();
+        using var engine = new PrologEngine(mode) { Output = output };
+        Assert.True(engine.Query("writeq(xor(1,2))").Prove());
+        Assert.Equal(expected, output.ToString());
+    }
+
+    [Fact]
+    public void ModernPrintLeavesAtomsUnquotedOnBothStreams() =>
+        Assert.Equal(
+            "two words two words 'two words'",
+            PrologTestHost.RunGoal(
+                "print('two words'), write(' '), print(user_output,'two words'), write(' '), writeq('two words')"
+            )
+        );
+
     [Theory]
     [InlineData("X = hello", "hello")]
     [InlineData("X = 'Hello! World!'", "Hello! World!")]

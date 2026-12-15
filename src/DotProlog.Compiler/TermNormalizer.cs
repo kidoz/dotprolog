@@ -9,8 +9,8 @@ namespace DotProlog.Compiler;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A character or code list holds one element per character: per Unicode code point when
-/// <c>codePoints</c> is set, as in <c>Modern</c>, and per UTF-16 code unit in strict ISO mode.
+/// Both language modes set <c>codePoints</c> so a character or code list holds one element
+/// per Unicode code point.
 /// </para>
 /// <para>
 /// The walk is iterative. Reader terms are depth-bounded, but the same normalisation runs over terms

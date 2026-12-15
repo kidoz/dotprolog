@@ -313,7 +313,11 @@ public sealed partial class SwiDifferentialTests
         ["writeq(- '😀')"] = new("- 😀", (10_01_07, "-'😀'"), (10_01_08, "-😀")),
         ["X = [€, ∀], writeq(X)"] = new("[€,∀]", (10_01_07, "['€','∀']"), (10_01_08, "[€,∀]")),
         ["atom_codes(A, [0'x, 0x301]), writeq(A)"] = new("x\u0301", (10_01_07, "'x\u0301'")),
-        ["atom_codes(A, [0'a, 0x2028, 0'b]), writeq(A)"] = new("'a\\x2028\\b'", (10_01_07, "'a\u2028b'")),
+        ["atom_codes(A, [0'a, 0x2028, 0'b]), writeq(A)"] = new(
+            "'a\\x2028\\b'",
+            (10_01_07, "'a\u2028b'"),
+            (11_00_03, "'a\\x2028\\b'")
+        ),
         ["catch(code_type(1114112, _), error(E, _), true), write(E)"] = new(
             "domain_error(character,1114112)",
             (10_01_08, "type_error(character_code,1114112)")
