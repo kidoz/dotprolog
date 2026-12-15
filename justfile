@@ -39,8 +39,9 @@ format: tools
 format-check: tools
     dotnet csharpier check .
 
-# Build the documentation and fail on warnings or broken links.
+# Check ISO tracker consistency and build the documentation with warnings as errors.
 docs:
+    uv run --locked --only-group docs python tests/conformance/iso_tracker_check.py
     uv run --locked --only-group docs mkdocs build --strict
 
 # Preview the documentation at http://127.0.0.1:8000/.
