@@ -38,6 +38,7 @@ public sealed class NumberReaderParityTests
                 "0'",
                 "0'\n",
                 "0'\\n",
+                "0'\\n\\",
                 "0'\\7\\",
                 "0'\\7",
                 "0'.",

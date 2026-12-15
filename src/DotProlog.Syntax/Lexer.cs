@@ -388,7 +388,7 @@ internal sealed class Lexer
             if (_text[_position] == '\\')
             {
                 var builder = new StringBuilder();
-                ReadEscape(builder, '\'');
+                ReadEscape(builder);
                 code =
                     builder.Length == 0 ? 0
                     : CodePoints && builder.Length == 2 && char.IsHighSurrogate(builder[0])
@@ -659,7 +659,7 @@ internal sealed class Lexer
             if (c == '\\')
             {
                 builder ??= new StringBuilder(_text, contentStart, _position - contentStart, capacity: 0);
-                ReadEscape(builder, quote);
+                ReadEscape(builder);
                 continue;
             }
 
@@ -692,7 +692,7 @@ internal sealed class Lexer
         return builder?.ToString() ?? _text.Substring(contentStart, _position - contentStart - (terminated ? 1 : 0));
     }
 
-    private void ReadEscape(StringBuilder builder, char quote)
+    private void ReadEscape(StringBuilder builder)
     {
         var start = _position;
         Advance();
@@ -708,25 +708,25 @@ internal sealed class Lexer
         switch (c)
         {
             case 'n':
-                ReadSingleEscape(builder, '\n', quote);
+                builder.Append('\n');
                 return;
             case 't':
-                ReadSingleEscape(builder, '\t', quote);
+                builder.Append('\t');
                 return;
             case 'r':
-                ReadSingleEscape(builder, '\r', quote);
+                builder.Append('\r');
                 return;
             case 'a':
-                ReadSingleEscape(builder, '\a', quote);
+                builder.Append('\a');
                 return;
             case 'b':
-                ReadSingleEscape(builder, '\b', quote);
+                builder.Append('\b');
                 return;
             case 'f':
-                ReadSingleEscape(builder, '\f', quote);
+                builder.Append('\f');
                 return;
             case 'v':
-                ReadSingleEscape(builder, '\v', quote);
+                builder.Append('\v');
                 return;
             // SWI-Prolog's escape character, which ISO does not have.
             case 'e' when ModernSyntax:
@@ -755,34 +755,6 @@ internal sealed class Lexer
                 return;
         }
     }
-
-    /// <summary>
-    /// A single-character escape such as <c>\n</c>. The standard closes it with a second backslash,
-    /// as in <c>'\n\'</c>; SWI-Prolog has no closing backslash, and <c>Modern</c> reads as SWI-Prolog
-    /// does. Strict ISO reading takes a backslash as closing unless it begins the next escape, so the
-    /// standard's spelling reads there beside the shorter one the mode has always accepted.
-    /// </summary>
-    private void ReadSingleEscape(StringBuilder builder, char value, char quote)
-    {
-        builder.Append(value);
-
-        if (_flags?.IsoReading != true || _position >= _text.Length || _text[_position] != '\\')
-        {
-            return;
-        }
-
-        // A backslash that begins the next escape is not a closing one: '\n\\' is a newline and a
-        // backslash. Before anything else it closes this escape: '\n\a\'', and '\n\'' itself.
-        if (_position + 1 < _text.Length && _text[_position + 1] != quote && StartsEscape(_text[_position + 1]))
-        {
-            return;
-        }
-
-        Advance();
-    }
-
-    private static bool StartsEscape(char c) =>
-        c is '\\' or '\'' or '"' or '`' or 'x' or >= '0' and <= '7' or 'n' or 't' or 'r' or 'a' or 'b' or 'f' or 'v' or '\n';
 
     private void ReadNumericEscape(StringBuilder builder, int start, int radix, string description, int? firstDigit = null)
     {

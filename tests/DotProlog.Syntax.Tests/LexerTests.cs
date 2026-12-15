@@ -817,63 +817,40 @@ public sealed class LexerTests
         Assert.Equal(["a", "b", string.Empty], tokens.Select(t => t.Text));
     }
 
-    // The standard closes a single-character escape with a second backslash. SWI-Prolog has no
-    // closing backslash, and Modern reads as SWI-Prolog does.
     [Theory]
-    [InlineData(@"'\n\'", "\n")]
-    [InlineData(@"'\t\a\'", "\t\a")]
+    [InlineData(@"'\n'", "\n")]
+    [InlineData(@"'\t\a'", "\t\a")]
     [InlineData(@"'\n\x41\'", "\nA")]
-    [InlineData(@"""a\t\|b""", "a\t|b")]
-    public void StrictIsoReadsTheStandardSpellingOfASingleCharacterEscape(string source, string expected)
-    {
-        var tokens = TokenizeStrict(source, out var diagnostics);
-
-        Assert.Empty(diagnostics);
-        Assert.True(tokens[0].Kind is TokenKind.Atom or TokenKind.String);
-        Assert.Equal(expected, tokens[0].Text);
-    }
-
-    [Theory]
-    [InlineData(@"'\n'", "\n")]
-    [InlineData(@"'\n\\'", "\n\\")]
     [InlineData(@"'a\n\\b'", "a\n\\b")]
-    public void StrictIsoStillReadsASingleCharacterEscapeWithoutAClosingBackslash(string source, string expected)
+    [InlineData(@"'\n\''", "\n'")]
+    [InlineData("\"\\t\\\"\"", "\t\"")]
+    public void ControlEscapesLeaveTheNextEscapeIntact(string source, string expected)
     {
-        var tokens = TokenizeStrict(source, out var diagnostics);
-
-        Assert.Empty(diagnostics);
-        Assert.Equal(expected, tokens[0].Text);
-    }
-
-    [Fact]
-    public void StrictIsoReadsAClosedEscapeInACharacterCodeLiteral()
-    {
-        var tokens = TokenizeStrict(@"0'\n\ + 1", out var diagnostics);
-
-        Assert.Empty(diagnostics);
-        Assert.Equal(TokenKind.Integer, tokens[0].Kind);
-        Assert.Equal(10, tokens[0].Integer);
-        // The backslash closed the escape, so what follows is read as ordinary source.
-        Assert.Equal("+", tokens[1].Text);
-        Assert.Equal(1, tokens[2].Integer);
+        foreach (var mode in new[] { PrologLanguageMode.StrictIso, PrologLanguageMode.Modern })
+        {
+            var tokens = Tokenize(source, new BytecodeProgram(mode).Flags, out var diagnostics);
+            Assert.Empty(diagnostics);
+            Assert.Equal(expected, tokens[0].Text);
+        }
     }
 
     [Theory]
-    [InlineData(@"'\n'", "\n")]
-    [InlineData(@"'\n\\'", "\n\\")]
-    public void ModernReadsASingleCharacterEscapeAsSwiPrologDoes(string source, string expected)
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ABackslashAfterAControlLetterStartsAnotherTokenOrEscape(PrologLanguageMode mode)
     {
-        var tokens = Tokenize(source, out var diagnostics);
-
+        var flags = new BytecodeProgram(mode).Flags;
+        var tokens = Tokenize(@"0'\n\ + 1", flags, out var diagnostics);
         Assert.Empty(diagnostics);
-        Assert.Equal(expected, tokens[0].Text);
-    }
+        Assert.Equal(10, tokens[0].Integer);
+        Assert.Equal(4, tokens[0].Span.Length);
+        Assert.Equal("\\", tokens[1].Text);
+        Assert.Equal(4, tokens[1].Span.Start);
 
-    [Fact]
-    public void ModernDoesNotCloseASingleCharacterEscapeWithABackslash()
-    {
-        Tokenize(@"'\n\'", out var diagnostics);
-
-        Assert.NotEmpty(diagnostics);
+        Tokenize(@"'\n\'", flags, out diagnostics);
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal(DiagnosticIds.UnterminatedQuoted, diagnostic.Id);
+        Assert.Equal(0, diagnostic.Span.Start);
+        Assert.Equal(5, diagnostic.Span.Length);
     }
 }

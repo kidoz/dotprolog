@@ -95,6 +95,8 @@ internal static class CompiledConformanceSourceGenerator
         );
         var metaSource = File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_module_meta.pl"));
         var reviewSource = File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "strict_iso_review.pl"));
+        reviewSource +=
+            "\n" + File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso_reader_escapes.pl"));
         // halt/1 ends the run, so exercise it separately after enumerating the ordinary cases.
         reviewSource += "\nreview_halt :- halt(-18446744073709551658).\n";
         var reviewCompiled = CompiledProgramEmitter.Generate(
@@ -367,6 +369,12 @@ internal static class CompiledConformanceSourceGenerator
                                 global::System.Console.Error.WriteLine($"strict review mode {mode}: {name}");
                                 return 9;
                             }
+                        }
+
+                        if (!review.Query("reader_escapes").Prove())
+                        {
+                            global::System.Console.Error.WriteLine($"strict review mode {mode}: control escapes");
+                            return 27;
                         }
 
                         if (review.RunGoal("review_halt", out _) != global::DotProlog.Runtime.RunResult.Halted
