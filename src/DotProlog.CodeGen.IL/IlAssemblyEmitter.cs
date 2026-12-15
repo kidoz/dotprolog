@@ -462,6 +462,10 @@ public static class IlAssemblyEmitter
             case OpCode.UnifyConstant:
                 Reference(nameof(CompiledProgram.Constant), instruction.FirstReference, typeof(Cell));
                 break;
+            case OpCode.JumpUnlessUserDefined:
+                Reference(nameof(CompiledProgram.Functor), instruction.FirstReference, typeof(int));
+                Target(instruction.Second);
+                break;
             case OpCode.TryBranch:
             case OpCode.PushCatch:
             case OpCode.PopCatch:

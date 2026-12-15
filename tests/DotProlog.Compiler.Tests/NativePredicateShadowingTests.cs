@@ -4,6 +4,76 @@ namespace DotProlog.Compiler.Tests;
 
 public sealed class NativePredicateShadowingTests
 {
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void UserSoftCutLeavesDisjunctionAlternativesIntact(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            '*->'(1, first).
+            '*->'(1, second).
+            direct(X) :- (fail ; '*->'(1, X) ; X = other).
+            meta(X) :- G = ('*->'(1, X) ; X = other), call(G).
+            """ + "\n",
+            "choice.pl"
+        );
+        Assert.True(engine.Query("findall(X,direct(X),[first,second,other])").Prove());
+        Assert.True(engine.Query("findall(X,meta(X),[first,second,other])").Prove());
+    }
+
+    [Fact]
+    public void LocalSoftCutReceivesDataInQualifiedAndConstructedGoals()
+    {
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow(
+            """
+            :- module(local, [choice/1]).
+            '*->'(1, selected).
+            choice(X) :- (true, '*->'(1, X) ; X = other).
+            """ + "\n",
+            "local.pl"
+        );
+        Assert.True(engine.Query("findall(X,local:choice(X),[selected,other])").Prove());
+        Assert.True(engine.Query("local:'*->'(1,selected)").Prove());
+        Assert.True(engine.Query("G = ('*->'(1,X) ; X=other), findall(X,local:G,[selected,other])").Prove());
+        Assert.True(engine.Query("findall(X,(true *-> X=ok ; X=other),[ok])").Prove());
+
+        // Validate both occurrences before the first fail can hide the invalid control.
+        Assert.True(
+            engine
+                .Query("G = (fail,'*->'(1,selected)), catch(call((local:G,user:G)),error(type_error(callable,_),_),true)")
+                .Prove()
+        );
+    }
+
+    [Fact]
+    public void UserSoftCutKeepsLiveArgumentsInsideMetaCalledControls()
+    {
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow("'*->'(T, ok) :- setarg(1,T,new).\n", "replacement.pl");
+        Assert.True(engine.Query("T=box(old), G=(true,'*->'(T,ok)), call(G), T==box(new)").Prove());
+    }
+
+    [Fact]
+    public void ConsultedSoftCutReplacesEarlierCallsAndCachedControls()
+    {
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow(
+            """
+            bare(X) :- (true *-> X = original).
+            choice(X) :- (true *-> X = original ; X = other).
+            meta(X) :- G = (true *-> X = original ; X = other), call(G).
+            """ + "\n",
+            "calls.pl"
+        );
+        Assert.True(engine.Query("bare(original), findall(X,choice(X),[original]), findall(X,meta(X),[original])").Prove());
+        engine.ConsultOrThrow("'*->'(true, X = original) :- X = replacement.\n", "replacement.pl");
+        Assert.True(engine.Query("bare(replacement), findall(X,choice(X),[replacement,other])").Prove());
+        Assert.True(engine.Query("findall(X,meta(X),[replacement,other])").Prove());
+    }
+
     private const string Definitions =
         """
             msort(Value, user_sort) :- true.

@@ -414,6 +414,7 @@ internal static class CompiledConformanceSourceGenerator
                 ("modern-native.pl", "head(L, Ls) :- \"abc\" = [L|Ls]."),
                 ("prefix.pl", "prefix_term(X) :- X = - '->'(a,b)."),
                 ("angle.pl", "angle(D) :- abs(atan2(D, 2 * D) - atan2(1, 2)) < 1.0e-15, atan2(-1.0 * 0, -1) =:= pi."),
+                ("choice.pl", "choice(X) :- (true *-> X = original ; X = other)."),
                 ("modern_meta_replacements.pl", replacements),
                 ("iso_grammar_preparation.pl", grammarSource),
                 ("iso_library_names.pl", libraryNamesSource),
@@ -526,6 +527,13 @@ internal static class CompiledConformanceSourceGenerator
                             != global::DotProlog.Runtime.RunResult.Success)
                     {
                         return 7;
+                    }
+
+                    if (!engine.Query("findall(X,choice(X),[original])").Prove()
+                        || !engine.ConsultText("'*->'(true, X = original) :- X = replacement.\n", "replacement.pl").Success
+                        || !engine.Query("findall(X,choice(X),[replacement,other])").Prove())
+                    {
+                        return 12;
                     }
 
                     // Generated code refuses an engine whose double_quotes starts elsewhere.

@@ -68,7 +68,7 @@ public sealed class Machine : IDisposable
     private Cell[] _unificationStack = new Cell[256];
     private int _unificationTop;
     private readonly HashSet<ulong> _unificationVisited = [];
-    private readonly HashSet<int> _callableVisited = [];
+    private readonly HashSet<(int Index, int Module)> _callableVisited = [];
     private Cell[] _callableStack = new Cell[256];
     private int _callableTop;
 
@@ -685,6 +685,15 @@ public sealed class Machine : IDisposable
                     _pc = code[_pc];
                     break;
 
+                case OpCode.JumpUnlessUserDefined:
+                    if (_wokenCount != 0 && Wake(_pc - 1, 0))
+                    {
+                        break;
+                    }
+
+                    _pc = _program.IsUserPredicate(code[_pc]) ? _pc + 2 : code[_pc + 1];
+                    break;
+
                 case OpCode.TryBranch:
                 {
                     if (_wokenCount != 0 && Wake(_pc - 1, 0))
@@ -1238,6 +1247,16 @@ public sealed class Machine : IDisposable
             return true;
         }
 
+        /// <summary>Tests the current definition without changing the branch's choice point.</summary>
+        public bool JumpUnlessUserDefined(int functorId, int target, int next)
+        {
+            if (!Woke(0))
+            {
+                _machine._pc = _machine._program.IsUserPredicate(functorId) ? next : target;
+            }
+            return true;
+        }
+
         /// <summary>Continues at an unconditional target.</summary>
         public bool Jump(int target)
         {
@@ -1559,17 +1578,19 @@ public sealed class Machine : IDisposable
     /// The goal the caller passed, which is what the error names: the standard reports the culprit
     /// as the whole term, not the part of it that turned out not to be callable.
     /// </param>
+    /// <param name="module">The lookup module for a possible local soft-cut replacement.</param>
     /// <returns>Whether a control contains explicit module qualifications to distribute.</returns>
-    private bool RequireCallable(Cell goal, Cell whole)
+    private bool RequireCallable(Cell goal, Cell whole, Cell module = default)
     {
         var root = goal;
         var hasQualification = false;
         _callableVisited.Clear();
         _callableTop = 0;
-        PushCallable(goal, whole);
+        PushCallable(goal, whole, module);
 
         while (_callableTop > 0)
         {
+            module = _callableStack[--_callableTop];
             whole = _callableStack[--_callableTop];
             goal = Dereference(_callableStack[--_callableTop]);
 
@@ -1591,7 +1612,7 @@ public sealed class Machine : IDisposable
             var binary =
                 functor.Arity == 2
                 && name is "," or ";" or "->" or "*->"
-                && (name != "*->" || !_program.IsUserPredicate(functorId));
+                && (name != "*->" || IsSoftCutControl(functorId, module));
             var unary = functor.Arity == 1 && name == "\\+";
 
             // A top-level qualifier is checked by $qualify before it validates the
@@ -1599,43 +1620,47 @@ public sealed class Machine : IDisposable
             // original culprit. The module may be bound by an earlier conjunct.
             var qualified = goal != root && functor.Arity == 2 && name == ":";
 
-            // A cyclic control term revisits a construct it already validated; stop rather than
-            // walking it forever.
-            if ((binary || unary || qualified) && !_callableVisited.Add(goal.Index))
+            // A shared control can contain a soft cut in one module and data in another.
+            // Stop only when revisiting it in the same context, including on cyclic paths.
+            if (
+                (binary || unary || qualified)
+                && !_callableVisited.Add((goal.Index, module.Tag == CellTag.Atom ? module.Index : -1))
+            )
             {
                 continue;
             }
 
             if (binary)
             {
-                PushCallable(_heap[goal.Index + 2], whole);
-                PushCallable(_heap[goal.Index + 1], whole);
+                PushCallable(_heap[goal.Index + 2], whole, module);
+                PushCallable(_heap[goal.Index + 1], whole, module);
             }
             else if (unary)
             {
                 // \+/1 names its own argument as the culprit, where call/1 names the goal it was given.
                 var inner = Dereference(_heap[goal.Index + 1]);
-                PushCallable(inner, inner);
+                PushCallable(inner, inner, module);
             }
             else if (qualified)
             {
                 hasQualification = true;
-                PushCallable(_heap[goal.Index + 2], whole);
+                PushCallable(_heap[goal.Index + 2], whole, Dereference(_heap[goal.Index + 1]));
             }
         }
 
         return hasQualification;
     }
 
-    private void PushCallable(Cell goal, Cell whole)
+    private void PushCallable(Cell goal, Cell whole, Cell module)
     {
-        if (2 > _callableStack.Length - _callableTop)
+        if (3 > _callableStack.Length - _callableTop)
         {
-            GrowArray(ref _callableStack, (long)_callableTop + 2, Array.MaxLength);
+            GrowArray(ref _callableStack, (long)_callableTop + 3, Array.MaxLength);
         }
 
         _callableStack[_callableTop++] = goal;
         _callableStack[_callableTop++] = whole;
+        _callableStack[_callableTop++] = module;
     }
 
     /// <summary>
@@ -1647,7 +1672,7 @@ public sealed class Machine : IDisposable
         ValidateCallable(goal, goal);
     }
 
-    internal void ValidateCallable(Cell goal, Cell whole)
+    internal void ValidateCallable(Cell goal, Cell whole, Cell module = default)
     {
         goal = Dereference(goal);
         if (goal.Tag == CellTag.Reference)
@@ -1655,7 +1680,7 @@ public sealed class Machine : IDisposable
             throw PrologErrors.Instantiation(this);
         }
 
-        RequireCallable(goal, whole);
+        RequireCallable(goal, whole, module);
     }
 
     /// <summary>Wraps <paramref name="term"/> as a thrown ball, detached from the heap.</summary>
@@ -1984,7 +2009,7 @@ public sealed class Machine : IDisposable
         _callableVisited.Clear();
         while (goal.Tag == CellTag.Structure && _heap[goal.Index].Index == _callFunctor)
         {
-            if (!_callableVisited.Add(goal.Index))
+            if (!_callableVisited.Add((goal.Index, -1)))
             {
                 throw PrologErrors.Representation(this, "cyclic_term");
             }
@@ -2097,7 +2122,7 @@ public sealed class Machine : IDisposable
     /// Whether <paramref name="goal"/> needs the clause compiler's inline control lowering to give
     /// cuts reached through <c>call/1</c> their ISO meta-call scope.
     /// </summary>
-    internal bool IsControlGoal(Cell goal, bool includeNegation = true)
+    internal bool IsControlGoal(Cell goal, bool includeNegation = true, Cell module = default)
     {
         if (goal.Tag != CellTag.Structure)
         {
@@ -2107,8 +2132,22 @@ public sealed class Machine : IDisposable
         var functorId = _heap[goal.Index].Index;
         var functor = _symbols.GetFunctor(functorId);
         var name = _symbols.AtomName(functor.NameAtom);
-        return (functor.Arity == 2 && (name is "," or ";" or "->" || (name == "*->" && !_program.IsUserPredicate(functorId))))
+        return (functor.Arity == 2 && (name is "," or ";" or "->" || (name == "*->" && IsSoftCutControl(functorId, module))))
             || (includeNegation && functor.Arity == 1 && name == "\\+");
+    }
+
+    private bool IsSoftCutControl(int functorId, Cell module)
+    {
+        if (_program.IsUserPredicate(functorId))
+        {
+            return false;
+        }
+        if (module.Tag == CellTag.Atom)
+        {
+            _program.Modules.FollowImports(_symbols.AtomName(module.Index), new("*->", 2), out var definition);
+            return definition is not { Defined: true };
+        }
+        return true;
     }
 
     /// <summary>Requests that the current run stop with <paramref name="exitCode"/>, as <c>halt/1</c> does.</summary>

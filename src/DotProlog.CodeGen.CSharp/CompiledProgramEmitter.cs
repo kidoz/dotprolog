@@ -532,6 +532,8 @@ internal static class CompiledProgramEmitter
             OpCode.Cut => $"execution.Cut({next})",
             OpCode.TryBranch => $"execution.TryBranch({a}, {Target(model, instruction.Second)}, {next})",
             OpCode.MarkBarrier => $"execution.MarkBarrier({a}, {next})",
+            OpCode.JumpUnlessUserDefined =>
+                $"execution.JumpUnlessUserDefined(program.Functor({instruction.FirstReference}), {Target(model, instruction.Second)}, {next})",
             OpCode.Jump => $"execution.Jump({Target(model, instruction.First)})",
             OpCode.CutTo => $"execution.CutTo({a}, {next})",
             OpCode.SoftCut => $"execution.SoftCut({a}, {next})",

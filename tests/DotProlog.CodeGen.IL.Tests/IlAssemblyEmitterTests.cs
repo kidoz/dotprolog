@@ -927,6 +927,17 @@ public sealed class IlAssemblyEmitterTests
     }
 
     [Fact]
+    public void DirectIlSoftCutObservesLaterConsultedDefinition()
+    {
+        using var compiled = new LoadedProgram("choice(X) :- (true *-> X = original ; X = other).");
+        using var engine = new PrologEngine();
+        compiled.Install(engine);
+        Assert.True(engine.Query("findall(X,choice(X),[original])").Prove());
+        engine.ConsultOrThrow("'*->'(true, X = original) :- X = replacement.\n", "replacement.pl");
+        Assert.True(engine.Query("findall(X,choice(X),[replacement,other])").Prove());
+    }
+
+    [Fact]
     public void DynamicClausesRetainLogicalUpdateView()
     {
         using var compiled = new LoadedProgram(

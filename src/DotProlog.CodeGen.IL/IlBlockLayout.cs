@@ -66,6 +66,7 @@ internal sealed class IlBlockLayout
                 case OpCode.RetryMeElse:
                     Address(instruction.First);
                     break;
+                case OpCode.JumpUnlessUserDefined:
                 case OpCode.TryBranch:
                 case OpCode.PushCatch:
                 case OpCode.PopCatch:

@@ -34,6 +34,7 @@ internal static class BytecodeLayout
             OpCode.Call
             or OpCode.Execute
             or OpCode.CallBuiltin
+            or OpCode.JumpUnlessUserDefined
             or OpCode.TryBranch
             or OpCode.PushCatch
             or OpCode.PopCatch
@@ -54,7 +55,7 @@ internal static class BytecodeLayout
         code switch
         {
             OpCode.Jump or OpCode.TryMeElse or OpCode.RetryMeElse => 1,
-            OpCode.TryBranch or OpCode.PushCatch or OpCode.PopCatch => 2,
+            OpCode.JumpUnlessUserDefined or OpCode.TryBranch or OpCode.PushCatch or OpCode.PopCatch => 2,
             _ => 0,
         };
 

@@ -176,4 +176,7 @@ public enum OpCode
     /// goals pending. Reached only as the continuation of <c>'$wakeup'/1</c>.
     /// </summary>
     WakeReturn,
+
+    /// <summary>Operands: functor identifier, target. Jump if there is no user definition.</summary>
+    JumpUnlessUserDefined,
 }

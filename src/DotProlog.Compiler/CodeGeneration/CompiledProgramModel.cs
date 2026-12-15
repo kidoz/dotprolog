@@ -73,6 +73,7 @@ internal sealed class CompiledProgramModel
                     );
                     break;
                 }
+                case OpCode.JumpUnlessUserDefined:
                 case OpCode.Call:
                 case OpCode.Execute:
                 case OpCode.GetStructureArgument:

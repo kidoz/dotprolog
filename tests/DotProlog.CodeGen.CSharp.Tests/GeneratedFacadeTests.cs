@@ -479,6 +479,20 @@ public sealed class GeneratedFacadeTests
     }
 
     [Fact]
+    public void GeneratedSoftCutObservesLaterConsultedDefinition()
+    {
+        const string calls = "choice(X) :- (true *-> X = original ; X = other).";
+        var source = EntryPointGenerator.GenerateTestHost("Generated.SoftCut", [("calls.pl", calls)]);
+        var type = CompileGenerated(source).GetType("Generated.SoftCut.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        Assert.True(engine.Query("findall(X,choice(X),[original])").Prove());
+        engine.ConsultOrThrow("'*->'(true, X = original) :- X = replacement.\n", "replacement.pl");
+        Assert.True(engine.Query("findall(X,choice(X),[replacement,other])").Prove());
+    }
+
+    [Fact]
     public void GeneratedNativeCallsObserveLaterConsultedDefinitions()
     {
         const string calls = """

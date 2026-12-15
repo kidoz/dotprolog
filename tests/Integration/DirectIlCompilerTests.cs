@@ -30,6 +30,7 @@ public sealed class DirectIlCompilerTests
                 count(0).
                 count(N) :- N > 0, M is N-1, count(M).
                 bound(a,b).
+                choice(X) :- (true *-> X = original ; X = other).
                 main :-
                     findall(X,ancestor(a,X),[b,c]), count(10000),
                     findall(X-Y,parent(X,Y),[a-b,b-c]),
@@ -46,7 +47,9 @@ public sealed class DirectIlCompilerTests
                     catch(throw(ball(done)),ball(done),true),
                     assertz(value(added)), retract(value(initial)),
                     findall(X,value(X),[added]),
+                    findall(X,choice(X),[original]),
                     consult('runtime.pl'),
+                    findall(X,choice(X),[replacement,other]),
                     findall(X,runtime_bridge(X),[b,c]),
                     writeln('direct-il-native: passed').
                 :- initialization(main).
@@ -86,7 +89,7 @@ public sealed class DirectIlCompilerTests
             File.Delete(source);
             await File.WriteAllTextAsync(
                 Path.Combine(isolated, "runtime.pl"),
-                "runtime_bridge(X) :- ancestor(a,X).",
+                "runtime_bridge(X) :- ancestor(a,X). '*->'(true, X = original) :- X = replacement.",
                 TestContext.Current.CancellationToken
             );
             var (runExit, runLog) = await ChildProcess.RunAsync(executable, [], isolated);

@@ -1510,11 +1510,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
                     var functorId = machine.HeapAt(cell.Index).Index;
                     var functor = machine.Symbols.GetFunctor(functorId);
-                    var name = machine.Symbols.AtomName(functor.NameAtom);
-                    var control =
-                        (functor.Arity == 2 && name is "," or ";" or "->" or "*->") || (functor.Arity == 1 && name == "\\+");
+                    var control = machine.IsControlGoal(cell);
 
-                    key.Append('s').Append(functorId).Append('(');
+                    key.Append(control ? 'c' : 's').Append(functorId).Append('(');
                     work.Add((cell, LeavingPosition));
                     for (var i = functor.Arity; i >= 1; i--)
                     {

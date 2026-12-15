@@ -60,9 +60,7 @@ internal static class TermReifier
 
             var functor = machine.Symbols.GetFunctor(machine.HeapAt(cell.Index).Index);
             var name = machine.Symbols.AtomName(functor.NameAtom);
-            var control = (functor.Arity == 2 && name is "," or ";" or "->" or "*->") || (functor.Arity == 1 && name == "\\+");
-
-            if (!control)
+            if (!machine.IsControlGoal(cell))
             {
                 var arguments = new SyntaxTerm[functor.Arity];
                 for (var i = 0; i < functor.Arity; i++)

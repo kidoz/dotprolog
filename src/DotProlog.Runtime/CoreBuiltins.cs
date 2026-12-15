@@ -352,7 +352,7 @@ public static class CoreBuiltins
         }
 
         RejectReservedGoal(machine, goal);
-        machine.ValidateCallable(goal, qualifiedSource);
+        machine.ValidateCallable(goal, qualifiedSource, module);
 
         if (goal.Tag == CellTag.Atom)
         {
@@ -391,7 +391,7 @@ public static class CoreBuiltins
 
         var functor = machine.Symbols.GetFunctor(machine.HeapAt(goal.Index).Index);
         var goalName = machine.Symbols.AtomName(functor.NameAtom);
-        if (machine.IsControlGoal(goal))
+        if (machine.IsControlGoal(goal, module: module))
         {
             // Keep the entire control structure visible to the compiler. Qualifying
             // each branch separately would give a nested cut its own call barrier.

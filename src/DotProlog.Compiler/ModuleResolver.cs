@@ -93,7 +93,7 @@ internal sealed class ModuleResolver
             goal = qualified.Arguments[1];
         }
 
-        if (goal is CompoundTerm { Name: "," or ";" or "->" or "*->", Arity: 2 } control)
+        if (goal is CompoundTerm control && IsControl(control, qualifier))
         {
             return ResolveControl(control, clauseBody, qualifier, asTerm);
         }
@@ -249,6 +249,22 @@ internal sealed class ModuleResolver
         return BindGoal(goal, owner, asTerm);
     }
 
+    private bool IsControl(CompoundTerm term, SyntaxTerm? qualifier)
+    {
+        if (term is not { Name: "*->", Arity: 2 })
+        {
+            return term is { Name: "," or ";" or "->", Arity: 2 };
+        }
+
+        // A replacement takes data arguments. Resolving them as goals would qualify them.
+        var module = qualifier is AtomTerm atom ? atom.Name : _module;
+        var indicator = new PredicateIndicator("*->", 2);
+        return !(module == _module && _local.Contains(indicator))
+            && !_modules.Defines(module, indicator)
+            && _modules.ImportedFrom(module, indicator) is null
+            && !_modules.Defines(ModuleTable.UserModule, indicator);
+    }
+
     // The right-hand side of a sequence or a choice continues the same chain. It is followed by
     // this loop rather than by a recursive call, so a body of any length costs a bounded number of
     // frames. Each link keeps its resolved first goal until the end of the chain is known.
@@ -263,7 +279,7 @@ internal sealed class ModuleResolver
             var first = ResolveGoal(current.Arguments[0], clauseBody, qualifier, asTerm);
             var second = current.Arguments[1];
 
-            if (second is not CompoundTerm { Name: "," or ";" or "->" or "*->", Arity: 2 } continuation)
+            if (second is not CompoundTerm continuation || !IsControl(continuation, qualifier))
             {
                 resolved = WithArguments(current, first, ResolveGoal(second, clauseBody, qualifier, asTerm));
                 break;

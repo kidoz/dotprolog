@@ -54,11 +54,15 @@ internal static class GoalConversion
             && machine.HeapAt(term.Index).Index == colon
             && machine.Dereference(machine.HeapAt(term.Index + 1)).Tag is CellTag.Atom or CellTag.Reference;
 
-        bool IsBranch(Cell term) =>
-            term.Tag == CellTag.Structure && (IsQualification(term) || machine.IsControlGoal(term, includeNegation: metaCall));
+        bool IsBranch(Cell term, Cell? context) =>
+            term.Tag == CellTag.Structure
+            && (
+                IsQualification(term)
+                || machine.IsControlGoal(term, includeNegation: metaCall, module: context.GetValueOrDefault())
+            );
 
         goal = machine.Dereference(goal);
-        if (!IsBranch(goal))
+        if (!IsBranch(goal, caller))
         {
             return Leaf(goal, caller);
         }
@@ -122,7 +126,7 @@ internal static class GoalConversion
             for (var i = arity; i >= (qualified ? 2 : 1); i--)
             {
                 var child = machine.Dereference(machine.HeapAt(current.Index + i));
-                if (IsBranch(child))
+                if (IsBranch(child, context))
                 {
                     work.Add((child, context, false));
                 }

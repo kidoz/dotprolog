@@ -424,8 +424,14 @@ internal sealed class ClauseCompiler
                     return true;
                 }
 
-                // A bare soft-cut if-then is just a conjunction: every solution of the condition is kept.
+                // Both paths must agree on slots even when only one of them executes.
+                CreateVariablesBeforeBranching(goal);
+                var end = EmitSoftCutReplacement(goal, isLast);
                 CompileSequence(new CompoundTerm(",", [goal.Arguments[0], goal.Arguments[1]], goal.Span), isLast);
+                if (!isLast)
+                {
+                    _program.Patch(end, _program.CodeLength);
+                }
                 return true;
 
             case "\\+" when goal.Arity == 1:
@@ -436,6 +442,27 @@ internal sealed class ClauseCompiler
             default:
                 return false;
         }
+    }
+
+    // A later consultation can supply '*->'/2. Take the ordinary call path in that case,
+    // leaving the surrounding disjunction intact. Only the inline control can prune its else.
+    private int EmitSoftCutReplacement(CompoundTerm goal, bool isLast)
+    {
+        var functor = FunctorOf(goal);
+        var control = _program.Emit(OpCode.JumpUnlessUserDefined, functor, 0) + 2;
+        EmitArguments(goal);
+        if (isLast)
+        {
+            _program.Emit(OpCode.Deallocate);
+            _program.Emit(OpCode.Execute, functor, 2);
+            _program.Patch(control, _program.CodeLength);
+            return -1;
+        }
+
+        _program.Emit(OpCode.Call, functor, 2);
+        var end = _program.Emit(OpCode.Jump, 0) + 1;
+        _program.Patch(control, _program.CodeLength);
+        return end;
     }
 
     private void CompileDisjunction(SyntaxTerm left, SyntaxTerm right, bool isLast)
@@ -449,7 +476,10 @@ internal sealed class ClauseCompiler
 
         while (true)
         {
-            if (left is CompoundTerm { Name: "->" or "*->", Arity: 2 } rung)
+            if (
+                left is CompoundTerm { Name: "->" or "*->", Arity: 2 } rung
+                && (rung.Name != "*->" || !HasUserDefinition(FunctorOf(rung)))
+            )
             {
                 var soft = rung.Name == "*->";
                 if (soft && _enforceStrictIso)
@@ -465,6 +495,10 @@ internal sealed class ClauseCompiler
                 var slot = AllocateTemporary();
                 var conditionSlot = AllocateTemporary();
                 var alternative = _program.Emit(OpCode.TryBranch, slot, 0) + 2;
+                if (soft)
+                {
+                    ends.Add(EmitSoftCutReplacement(rung, isLast: false));
+                }
                 _program.Emit(OpCode.MarkBarrier, conditionSlot);
 
                 CompileCondition(rung.Arguments[0], conditionSlot);
