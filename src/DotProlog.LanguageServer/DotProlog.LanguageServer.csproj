@@ -6,7 +6,7 @@
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="../DotProlog.Compiler/DotProlog.Compiler.csproj" />
-        <PackageReference Include="StreamJsonRpc" Version="2.26.150" />
+        <PackageReference Include="StreamJsonRpc" Version="2.26.154" />
         <InternalsVisibleTo Include="DotProlog.LanguageServer.Tests" />
     </ItemGroup>
 </Project>
