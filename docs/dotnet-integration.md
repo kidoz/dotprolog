@@ -24,9 +24,14 @@ foreach (PrologSolution solution in engine.Query("colour(C)").Solutions())
 bool trueStatement = engine.Query("1 < 2").Prove();
 ```
 
-Each binding is marshalled into a `PrologValue` before the engine backtracks, so returned values
-remain valid while the query advances. Solutions are lazy; callers may stop enumerating an
-unbounded goal.
+Each binding is marshalled into a `PrologValue` before the engine backtracks. Saved answers
+remain valid after the query advances or the engine is disposed. Solutions are lazy, so callers
+may stop enumerating an unbounded goal.
+
+Use `solution["C"]` or `solution.TryGetValue("C", out var value)` to read a named binding.
+Names are case-sensitive. `solution.Bindings` enumerates the variables in first-occurrence
+order, omitting anonymous `_` variables. Treat `Bindings` and `query.VariableNames` as
+read-only views. The concrete collection types can change.
 
 One engine runs one goal at a time and is not thread-safe. Use separate engine instances when
 independent callers need to execute concurrently. Once a `PrologQuery.Solutions()` or

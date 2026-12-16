@@ -353,6 +353,45 @@ host allocated 48,152 bytes per query and named solutions allocated 226,080.
 Average allocation differed by less than 0.1 byte per query between builds
 in every case.
 
+### Sharing variable names across answers
+
+The next comparison kept the faster indexes in both builds. Only the compiler
+assembly changed. The baseline built a dictionary for each answer. The new
+implementation shares variable names across answers and stores a single value
+directly. The same host, build order and timing settings were used with the
+filter `*IndexedQueryBenchmarks.QuerySolutions*`. The allocation figures use the
+separate current-thread check described above.
+
+| Clauses | Workload | Answers | Bytes per query before → after | Median µs per query before → after |
+|---:|---|---:|---:|---:|
+| 64 | Hit | 1 | 360 → 168 | 0.214 → 0.130 |
+| 64 | Miss | 0 | 96 → 96 | 0.082 → 0.083 |
+| 64 | Repeated | 9 | 2,472 → 744 | 1.341 → 0.601 |
+| 64 | Mixed | 13 | 3,528 → 1,032 | 2.000 → 0.940 |
+| 64 | Scan | 64 | 18,528 → 8,800 | 8.92 → 4.03 |
+| 4,096 | Hit | 1 | 360 → 168 | 0.211 → 0.131 |
+| 4,096 | Miss | 0 | 96 → 96 | 0.082 → 0.081 |
+| 4,096 | Repeated | 585 | 154,536 → 42,216 | 86.51 → 42.47 |
+| 4,096 | Mixed | 856 | 226,080 → 61,728 | 143.14 → 80.27 |
+| 4,096 | Scan | 4,096 | 1,179,744 → 557,152 | 550.97 → 248.27 |
+
+For the mixed query with 856 answers, allocation fell 73% and elapsed time
+fell 44%. Each answer with one integer binding took 72 bytes, down from 264.
+The scan returned two integer bindings per answer. Misses produced no
+solutions and showed little change.
+
+There are two tradeoffs. Compiling a query now allocates shared metadata
+once, including a name lookup table above four variables. A separate probe
+compiled 128 goals per width after 64 warmups. Setup allocated 32 extra bytes
+for one variable and about 2.1 KB extra for 64 variables. For a wide query
+that runs only once, this can outweigh the saving on its first answer.
+
+In another probe, capturing a 64-variable answer with `FirstOrDefault()` and
+reading each value by name took 2.21 µs, down from 2.72 µs. Rereading all
+64 names on an already saved answer took 754 ns, up from 656 ns. Rereading
+one, two or four names became faster. These medians cover ten batches per
+build and width with the build order reversed halfway through.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

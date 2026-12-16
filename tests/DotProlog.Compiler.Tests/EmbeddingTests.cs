@@ -315,6 +315,99 @@ public sealed class EmbeddingTests
         Assert.Equal(["a=1", "b=2"], query.Solutions().Select(s => $"{s["Name"]}={s["Number"]}"));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(64)]
+    public void NamedBindingsKeepTheirOrderAndValuesAfterEngineDisposal(int width)
+    {
+        var numbers = Enumerable.Range(1, width).ToArray();
+        var names = numbers.Reverse().Select(i => $"V{i}").ToArray();
+        var goal = $"row({string.Join(",", names)})";
+        var source = $"row({string.Join(",", numbers)}). row({string.Join(",", numbers.Reverse())}).";
+        var expected = numbers.Select(i => new PrologInteger(i)).ToArray();
+        PrologSolution first;
+        PrologSolution[] answers;
+        using (var engine = NewEngine(source))
+        {
+            var query = engine.Query(goal);
+            Assert.Equal(names, query.VariableNames);
+            first = query.FirstOrDefault()!;
+            answers = [.. query.Solutions()];
+            Assert.Equal(2, answers.Length);
+            Assert.True(engine.Query("true").Prove());
+        }
+
+        Assert.Equal(expected, first.Bindings.Values);
+        Assert.Equal(expected.Reverse(), answers[1].Bindings.Values);
+        var solution = answers[0];
+        var bindings = solution.Bindings;
+        Assert.Equal(width, bindings.Count);
+        Assert.Equal(names, bindings.Keys);
+        Assert.Equal(names, bindings.Select(pair => pair.Key));
+        Assert.Equal(expected, bindings.Select(pair => pair.Value));
+        for (var i = 0; i < width; i++)
+        {
+            var name = names[i];
+            Assert.True(bindings.ContainsKey(name));
+            Assert.True(bindings.TryGetValue(name, out var value));
+            Assert.Equal(expected[i], value);
+            Assert.Same(value, bindings[name]);
+            Assert.Same(value, solution[name]);
+            Assert.True(solution.TryGetValue(name, out var direct));
+            Assert.Same(value, direct);
+        }
+        Assert.Equal(string.Join(", ", names.Select((name, i) => $"{name} = {i + 1}")), solution.ToString());
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("Name = 1")]
+    [InlineData("Name = 1, A = 2, B = 3, C = 4, D = 5")]
+    public void MissingBindingsPreserveDictionaryLookupBehavior(string goal)
+    {
+        using var engine = NewEngine();
+        var solution = Assert.Single(engine.Query(goal).Solutions());
+        Assert.False(solution.TryGetValue("NAME", out var value));
+        Assert.Null(value);
+        Assert.False(solution.Bindings.ContainsKey("NAME"));
+        Assert.False(solution.Bindings.TryGetValue("NAME", out var other));
+        Assert.Null(other);
+        Assert.Throws<KeyNotFoundException>(() => solution["NAME"]);
+        Assert.Throws<KeyNotFoundException>(() => solution.Bindings["NAME"]);
+        Assert.Throws<ArgumentNullException>(() => solution.TryGetValue(null!, out _));
+        Assert.Throws<ArgumentNullException>(() => solution.Bindings.ContainsKey(null!));
+    }
+
+    [Fact]
+    public void RepeatedAndAnonymousVariablesDoNotAddBindings()
+    {
+        using var engine = NewEngine("pair(a,1). pair(b,2).");
+        var query = engine.Query("pair(X,_), pair(X,_N)");
+        Assert.Equal(["X", "_N"], query.VariableNames);
+        Assert.Equal(["X = a, _N = 1", "X = b, _N = 2"], query.Solutions().Select(answer => answer.ToString()));
+    }
+
+    [Fact]
+    public void SavedBindingViewsSurviveRedoAndEarlyDisposal()
+    {
+        using var engine = NewEngine("row(1,a). row(2,b). row(3,c).");
+        var query = engine.Query("row(Key,Value)");
+        IReadOnlyDictionary<string, PrologValue> saved;
+        using (var answers = query.Solutions().GetEnumerator())
+        {
+            Assert.True(answers.MoveNext());
+            saved = answers.Current.Bindings;
+            Assert.True(answers.MoveNext());
+            Assert.Equal(new PrologAtom("b"), answers.Current["Value"]);
+        }
+        Assert.Equal(3, query.Solutions().Count());
+        Assert.Equal(new PrologInteger(1), saved["Key"]);
+        Assert.Equal(new PrologAtom("a"), saved["Value"]);
+    }
+
     [Fact]
     public void YieldsOneEmptySolutionForAGroundGoalThatSucceeds()
     {

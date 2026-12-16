@@ -21,13 +21,13 @@ public sealed class PrologQuery
 {
     private readonly PrologEngine _engine;
     private readonly int _address;
-    private readonly string[] _variableNames;
+    private readonly QueryVariables _variableNames;
 
     internal PrologQuery(PrologEngine engine, int address, string[] variableNames)
     {
         _engine = engine;
         _address = address;
-        _variableNames = variableNames;
+        _variableNames = new QueryVariables(variableNames);
     }
 
     /// <summary>The query's variables, in the order they appear in the goal.</summary>
@@ -82,27 +82,25 @@ public sealed class PrologQuery
 
     private PrologSolution Capture(Machine machine)
     {
-        Dictionary<string, PrologValue> bindings = new(_variableNames.Length, StringComparer.Ordinal);
+        var count = _variableNames.Count;
+        if (count == 0)
+            return new PrologSolution(_variableNames, []);
 
-        if (_variableNames.Length > 0)
+        // Validate the holder before copying anything from the machine. Redo
+        // can reclaim every cell referenced by this answer.
+        var holder = machine.Dereference(machine.QueryBindings);
+        if (holder.Tag != CellTag.Structure || machine.Symbols.GetFunctor(machine.HeapAt(holder.Index).Index).Arity != count)
         {
-            // The engine records the bindings as one structure with one argument per variable. A
-            // goal that replaced it would have these read out of whatever the heap holds there.
-            var holder = machine.Dereference(machine.QueryBindings);
-            if (
-                holder.Tag != CellTag.Structure
-                || machine.Symbols.GetFunctor(machine.HeapAt(holder.Index).Index).Arity != _variableNames.Length
-            )
-            {
-                throw new PrologException("A goal replaced the query's bindings, so its answer cannot be read.");
-            }
-
-            for (var i = 0; i < _variableNames.Length; i++)
-            {
-                bindings[_variableNames[i]] = PrologValue.FromTerm(machine, machine.HeapAt(holder.Index + 1 + i));
-            }
+            throw new PrologException("A goal replaced the query's bindings, so its answer cannot be read.");
         }
 
-        return new PrologSolution(bindings);
+        var start = holder.Index + 1;
+        if (count == 1)
+            return new PrologSolution(_variableNames, PrologValue.FromTerm(machine, machine.HeapAt(start)));
+
+        var values = new PrologValue[count];
+        for (var i = 0; i < count; i++)
+            values[i] = PrologValue.FromTerm(machine, machine.HeapAt(start + i));
+        return new PrologSolution(_variableNames, values);
     }
 }

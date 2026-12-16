@@ -27,6 +27,17 @@ The runtime does not reference the compiler. When a running program needs to com
 `assertz/1`, `consult/1`, term input, or a meta-call, it uses `IRuntimeCompiler`, an interface
 declared by the runtime and implemented by the compiler layer.
 
+## Named query answers
+
+`PrologQuery` shares a read-only list of variable names with its answers. Lookup scans
+up to four names directly. Larger queries use a single ordinal dictionary mapping names
+to positions. The shared data has no reference to the query, machine or engine.
+
+`Solutions()` and `FirstOrDefault()` copy each value out of the machine before backtracking.
+`PrologSolution` stores a single value directly and multiple values in an answer-owned
+array. Accessing `Bindings` creates a read-only dictionary view on demand. Direct named
+lookups need no view.
+
 ## Term representation
 
 A term is a 64-bit `Cell` with a 4-bit tag and a 60-bit payload. Compound terms live on a heap of
