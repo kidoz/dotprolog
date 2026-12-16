@@ -1438,6 +1438,12 @@ public sealed partial class LogtalkConformanceTests
             CompiledConformanceSourceGenerator.Generate(groups, testsRoot, Path.Combine(checkout, "generated-adapter")),
             cancellationToken
         );
+        var output = await RunCompiledRunnerAsync(checkout, generatedPath, nativeAot);
+        Require(output.Contains("compiled-conformance: 2286/2286, failed=0", StringComparison.Ordinal), output);
+    }
+
+    private static async Task<string> RunCompiledRunnerAsync(string checkout, string generatedPath, bool nativeAot)
+    {
         var project = Path.Combine(RepositoryLayout.Root, "tests", "Integration", "Integration.Tests.csproj");
         if (!nativeAot)
         {
@@ -1457,8 +1463,7 @@ public sealed partial class LogtalkConformanceTests
                 RepositoryLayout.Root
             );
             Require(exitCode == 0, $"Generated-C# conformance matrix failed:\n{log}");
-            Require(log.Contains("compiled-conformance: 2286/2286, failed=0", StringComparison.Ordinal), log);
-            return;
+            return log;
         }
 
         var publish = Path.Combine(checkout, "publish");
@@ -1484,10 +1489,11 @@ public sealed partial class LogtalkConformanceTests
         );
         Require(publishExit == 0, $"Generated-C# NativeAOT publish failed:\n{publishLog}");
         Require(!publishLog.Contains("warning IL", StringComparison.Ordinal), publishLog);
+        Require(!Directory.EnumerateFiles(publish, "*.dll").Any(), "Managed assemblies in NativeAOT output.");
         var executable = Path.Combine(publish, OperatingSystem.IsWindows() ? "Integration.Tests.exe" : "Integration.Tests");
         (var runExit, var runLog) = await ChildProcess.RunAsync(executable, [], RepositoryLayout.Root);
         Require(runExit == 0, $"Generated-C# NativeAOT matrix failed:\n{runLog}");
-        Require(runLog.Contains("compiled-conformance: 2286/2286, failed=0", StringComparison.Ordinal), runLog);
+        return runLog;
     }
 
     private static string BuildCompiledCases(

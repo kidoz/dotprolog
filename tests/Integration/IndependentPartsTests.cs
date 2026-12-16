@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using DotProlog.CodeGen.CSharp;
 using DotProlog.Compiler;
 using DotProlog.Runtime;
+using DotProlog.Syntax;
 
 namespace Integration.Tests;
 
@@ -13,7 +16,46 @@ public sealed partial class LogtalkConformanceTests
     private const string LogtalkRoot = $"https://raw.githubusercontent.com/LogtalkDotOrg/logtalk3/{Commit}/tests/logtalk/";
     private const string SwiRoot = $"https://raw.githubusercontent.com/SWI-Prolog/swipl-devel/{SwiCommit}/tests/";
 
-    private sealed record Example(int Part, string Id, string Source, string? Exclusion = null, bool? AcceptRule = null);
+    private sealed record Example(
+        int Part,
+        string Id,
+        string Source,
+        string? Exclusion = null,
+        bool? AcceptRule = null,
+        MixedSource? Mixed = null
+    );
+
+    // Keep interfaces with the generated half so imports and meta-argument templates
+    // are available before either body is prepared.
+    private sealed record MixedSource(
+        string Interfaces,
+        string Provider,
+        string Caller,
+        string CallerModule,
+        string ProviderModule,
+        string Predicate,
+        int Arity
+    )
+    {
+        internal Example ToModuleExample(string id) => new(2, id, $"{Interfaces}\n{Provider}\n{Caller}\n", Mixed: this);
+
+        internal (string Compiled, IndependentPartsRunner.MixedCall Call) Split(bool generatedCaller)
+        {
+            var compiled = Interfaces + "\n" + (generatedCaller ? Caller : Provider) + "\n";
+            var consulted = (generatedCaller ? Provider : Caller) + "\n";
+            var check = ModuleProcedureName.For(CallerModule, "check");
+            var target = ModuleProcedureName.For(ProviderModule, Predicate);
+            return (compiled, new(consulted, check, target, Arity, generatedCaller));
+        }
+    }
+
+    private const string GeneratedCaller = "generated-to-consulted";
+    private const string ConsultedCaller = "consulted-to-generated";
+
+    private sealed record RunnerCheck(Example Example, PrologLanguageMode Mode, string? Direction = null)
+    {
+        internal string Key => Direction == null ? $"{Mode}/{Example.Id}" : $"{Mode}/{Direction}/{Example.Id}";
+    }
 
     // A difference is reported separately from an upstream pass. Check both the original
     // assertion and the specific observed alternative so an unrelated failure cannot satisfy it.
@@ -29,34 +71,53 @@ public sealed partial class LogtalkConformanceTests
                 "[Input,Token,Rest]",
                 "([Input]=[Token|Rest];1,[Input]=Rest)"
             ),
-            "logtalk/phrase_3_11" or "logtalk/phrase_3_13" => "Result = threw(error(existence_error(procedure,foo/2),_))",
-            "logtalk/phrase_3_15" => "Result = threw(error(existence_error(procedure,{}/2),_))",
+            "logtalk/phrase_3_11" or "logtalk/phrase_3_13" => ErrorOutcome("existence_error(procedure,foo/2)"),
+            "logtalk/phrase_3_15" => ErrorOutcome("existence_error(procedure,{}/2)"),
             _ => null,
         };
+
+    // A pattern may ignore context or a wildcard field, but must never fill in a
+    // missing part of the observed exception.
+    private static string ErrorOutcome(string formal) => $"subsumes_term(threw(error({formal},_)), Result)";
 
     // Name the actual variables in first-occurrence order. Identity then checks
     // the whole expansion without binding its variables to fit the expectation.
     private static string ExpandedCulprit(string variables, string goal) =>
-        $"Result = threw(error(type_error(callable,Expansion),_)), term_variables(Expansion,{variables}), Expansion == {goal}";
+        ErrorOutcome("type_error(callable,_)")
+        + $", Result = threw(error(type_error(callable,Expansion),_)), term_variables(Expansion,{variables}), Expansion == {goal}";
 
     [Theory]
     [InlineData("consulted")]
     [InlineData("direct-il")]
     public void IndependentExamplesCheckOutcomesAndAllAnswers(string path)
     {
-        const string fixture = """
+        const string matches = """
             test(sequence, all(X == [one,two])) :- (X=one ; X=two).
+            test(any_culprit, error(type_error(callable,_))) :- throw(error(type_error(callable,1),ctx)).
+            test(any_tag, throws(tag(_))) :- throw(tag(1)).
+            """;
+        const string mismatches = """
             test(missing, all(X == [one])) :- (X=one ; X=two).
             test(wrong_ball, error(instantiation_error)) :- throw(error(other,ctx)).
+            test(missing_culprit, error(type_error(callable,1))) :- throw(error(type_error(callable,_),ctx)).
+            test(missing_tag, throws(tag(1))) :- throw(tag(_)).
             test(unexpected, fail) :- throw(unexpected).
             """;
-        var tests = ReadTests(fixture, "fixture", 4);
         void Run(LogtalkTestDeclaration test) =>
-            CheckExample(new Example(3, test.Id, Assertion(test)), path, TestContext.Current.CancellationToken);
+            CheckExample(
+                new Example(3, test.Id, Assertion(test)),
+                path,
+                PrologLanguageMode.StrictIso,
+                TestContext.Current.CancellationToken
+            );
 
-        Run(tests[0]);
-        foreach (var test in tests.Skip(1))
-            Assert.Throws<InvalidOperationException>(() => Run(test));
+        foreach (var test in ReadTests(matches, "fixture", 3))
+            Run(test);
+        foreach (var test in ReadTests(mismatches, "fixture", 5))
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => Run(test));
+            Assert.StartsWith("Unexpected output '", error.Message, StringComparison.Ordinal);
+        }
     }
 
     [Theory]
@@ -64,14 +125,18 @@ public sealed partial class LogtalkConformanceTests
     [InlineData("direct-il")]
     public void IndependentGrammarDifferencesCheckVariableSharing(string path)
     {
-        // These malformed expansions unify with the expected goals. They bind
-        // a fresh variable, split a shared tail, or change which token is shared.
+        // Unification alone could fill in a missing error field or make a
+        // malformed expansion appear to have the expected variable sharing.
         const string fixture = """
             test(phrase_3_06, error(type_error(callable,1))) :- throw(error(type_error(callable,(1,X=[])),ctx)).
             test(phrase_3_07, error(type_error(callable,1))) :- throw(error(type_error(callable,([]=[_|T],1,U=_)),ctx)).
             test(phrase_3_08, error(type_error(callable,1))) :- throw(error(type_error(callable,([A]=[B|T];1,[B]=T)),ctx)).
+            test(phrase_3_09, error(type_error(callable,1))) :- throw(error(type_error(_,([A]=[B|T];1,[A]=T)),ctx)).
+            test(phrase_3_11, error(type_error(list,1))) :- throw(error(existence_error(procedure,_),ctx)).
+            test(phrase_3_13, error(type_error(list,[1|2]))) :- throw(error(existence_error(_,foo/2),ctx)).
+            test(phrase_3_15, true(Input == Rest)) :- throw(error(existence_error(procedure,{}/_),ctx)).
             """;
-        foreach (var test in ReadTests(fixture, "fixture", 3))
+        foreach (var test in ReadTests(fixture, "fixture", 7))
         {
             var id = "logtalk/" + test.Id;
             var expected = ExpectedDifference(id);
@@ -83,6 +148,85 @@ public sealed partial class LogtalkConformanceTests
                 TestContext.Current.CancellationToken
             );
             Assert.StartsWith("threw(", output, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void IndependentRunnerRequiresOneOutcomePerModeAndCase()
+    {
+        var example = new Example(3, "logtalk/dcgs_graphic_02", "", AcceptRule: true);
+        RunnerCheck[] checks = [new(example, PrologLanguageMode.StrictIso)];
+        const string key = "StrictIso/logtalk/dcgs_graphic_02";
+        const string row = $"parts/{key}=predefined procedure";
+        var results = ReadPartsOutput($"Build succeeded.\n{row}\r\n", checks);
+        CheckOutput(example, results[key]);
+        Assert.Throws<InvalidOperationException>(() => CheckOutput(example, "rejected"));
+        Assert.Throws<InvalidOperationException>(() => ReadPartsOutput("", checks));
+        Assert.Throws<InvalidOperationException>(() => ReadPartsOutput($"{row}\n{row}", checks));
+        Assert.Throws<InvalidOperationException>(() =>
+            ReadPartsOutput("parts/Modern/logtalk/dcgs_graphic_02=predefined procedure", checks)
+        );
+        Assert.Throws<InvalidOperationException>(() => ReadPartsOutput($"{row}\nparts/{key}_extra=passed", checks));
+    }
+
+    [Fact]
+    public void IndependentRunnerRejectsAnEntirelyConsultedModulePair()
+    {
+        // The query alone would print "passed" in either direction.
+        const string source = """
+            :- module(provider).
+            :- export(ok/0).
+            :- end_module(provider).
+            :- body(provider).
+            ok.
+            :- end_body(provider).
+            :- import(provider, ok/0).
+            check :- ok, write(passed).
+            :- initialization(check).
+
+            """;
+        var call = new IndependentPartsRunner.MixedCall(source, "check", ModuleProcedureName.For("provider", "ok"), 0, true);
+        const PrologLanguageMode mode = PrologLanguageMode.StrictIso;
+        Assert.Equal("passed", RunStrictExample("fixture", source, false, TestContext.Current.CancellationToken));
+        Assert.Equal("Wrong or missing check/0 entry point", IndependentPartsRunner.Execute(mode, _ => [], call));
+        Assert.Equal(
+            "Wrong or missing provider entry point",
+            IndependentPartsRunner.Execute(mode, _ => [], call with { GeneratedCaller = false })
+        );
+    }
+
+    // Exercise the same source split without downloading fixtures or building a child project.
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso, false)]
+    [InlineData(PrologLanguageMode.StrictIso, true)]
+    [InlineData(PrologLanguageMode.Modern, false)]
+    [InlineData(PrologLanguageMode.Modern, true)]
+    public void IndependentRunnerChecksGrammarAnswersCutsAndThrowsOnRedo(PrologLanguageMode mode, bool compiledCaller)
+    {
+        const string fixture = """
+            test(answers, all(X-R == [a-[b,c],b-[],a-[b,c]])) :- phrase(([X];[_,X,_];[X]),[a,b,c],R).
+            test(cut, all(X == [first])) :- phrase(token,[X]).
+            test(redo, throws(on_redo)) :- findall(X,phrase(token,[X]),_).
+            """;
+        var tests = ReadTests(fixture, "fixture", 3);
+        Run(GrammarExample("answers", tests[0]));
+        Run(GrammarExample("cut", tests[1], "token", "token --> [first], !. token --> [second]."));
+        Run(GrammarExample("redo", tests[2], "token", "token --> [first]. token --> {throw(on_redo)}."));
+
+        void Run(Example example)
+        {
+            var (compiled, call) = example.Mixed!.Split(compiledCaller);
+            var model = CompiledProgramBuilder.Compile(
+                [(example.Id, compiled)],
+                [],
+                mode,
+                IndependentPartsRunner.Flags,
+                out var diagnostics,
+                indexFirstArgument: true
+            );
+            Assert.True(model != null, string.Join("; ", diagnostics));
+            var output = WithDirectIl(model, install => IndependentPartsRunner.Execute(mode, install, call));
+            CheckOutput(example, output);
         }
     }
 
@@ -105,6 +249,9 @@ public sealed partial class LogtalkConformanceTests
             "Review exclusions and differences."
         );
         var results = new List<object>();
+        var modernRecheck = new List<object>();
+        var mixedModules = new { strictIso = new List<object>(), modern = new List<object>() };
+        var mixedGrammars = new { strictIso = new List<object>(), modern = new List<object>() };
         var failures = new List<string>();
         foreach (var example in cases)
         {
@@ -115,35 +262,105 @@ public sealed partial class LogtalkConformanceTests
                 : ["consulted", "direct-il"];
             foreach (var path in paths)
             {
-                string? failure = null;
-                if (example.Exclusion == null)
+                results.Add(Compare(example, path, PrologLanguageMode.StrictIso));
+                // Keep the 126-case upstream baseline independent of mode parity checks.
+                if (ExpectedDifference(example.Id) != null)
+                    modernRecheck.Add(Compare(example, path, PrologLanguageMode.Modern));
+            }
+        }
+
+        if (Environment.GetEnvironmentVariable(CompiledOptInVariable) == "1")
+        {
+            var runtime = cases.Where(c => c.Exclusion == null && c.AcceptRule == null).ToArray();
+            Require(
+                runtime.Count(c => c.Part == 2) == 16
+                    && runtime.Count(c => c.Part == 3) == 43
+                    && runtime.All(c => c.Mixed != null),
+                "Review mixed module and grammar coverage."
+            );
+            var checks = cases
+                .Where(c => c.Exclusion == null)
+                .Select(c => new RunnerCheck(c, PrologLanguageMode.StrictIso))
+                .Concat(
+                    cases.Where(c => ExpectedDifference(c.Id) != null).Select(c => new RunnerCheck(c, PrologLanguageMode.Modern))
+                )
+                .ToList();
+            foreach (var example in runtime)
+            foreach (var mode in new[] { PrologLanguageMode.StrictIso, PrologLanguageMode.Modern })
+            {
+                checks.Add(new(example, mode, GeneratedCaller));
+                checks.Add(new(example, mode, ConsultedCaller));
+            }
+            var root = Directory.CreateTempSubdirectory("dotprolog-parts-");
+            try
+            {
+                var source = Path.Combine(root.FullName, "Parts.g.cs");
+                await File.WriteAllTextAsync(source, GeneratePartsRunner(checks), token);
+                await CheckRunner(false);
+                if (Environment.GetEnvironmentVariable(AotOptInVariable) == "1")
+                    await CheckRunner(true);
+
+                async Task CheckRunner(bool nativeAot)
                 {
-                    try
+                    token.ThrowIfCancellationRequested();
+                    var log = await RunCompiledRunnerAsync(root.FullName, source, nativeAot);
+                    var observations = ReadPartsOutput(log, checks);
+                    foreach (var check in checks)
                     {
-                        CheckExample(example, path, token);
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        failure = ex.Message;
-                        failures.Add($"{example.Id} ({path}): {failure}");
+                        var (example, mode, direction) = check;
+                        var path = nativeAot ? "nativeaot" : "generated-csharp";
+                        if (example.AcceptRule != null)
+                            path += "-preparation";
+                        var rows = mode == PrologLanguageMode.StrictIso ? results : modernRecheck;
+                        if (direction != null)
+                        {
+                            path += "/" + direction;
+                            var mixed = example.Part == 2 ? mixedModules : mixedGrammars;
+                            rows = mode == PrologLanguageMode.StrictIso ? mixed.strictIso : mixed.modern;
+                        }
+                        rows.Add(Compare(example, path, mode, observations[check.Key]));
                     }
                 }
-                results.Add(
-                    new
-                    {
-                        example.Part,
-                        example.Id,
-                        path,
-                        status = failure != null ? "failed"
-                        : example.Exclusion != null ? "excluded"
-                        : ExpectedDifference(example.Id) != null ? "different"
-                        : "passed",
-                        difference = ExpectedDifference(example.Id),
-                        example.Exclusion,
-                        failure,
-                    }
-                );
             }
+            finally
+            {
+                root.Delete(recursive: true);
+            }
+        }
+
+        object Compare(Example example, string path, PrologLanguageMode mode, string? output = null)
+        {
+            string? failure = null;
+            if (example.Exclusion == null)
+            {
+                try
+                {
+                    if (output == null)
+                        CheckExample(example, path, mode, token);
+                    else
+                        CheckOutput(example, output);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    failure = ex.Message;
+                    failures.Add($"{example.Id} ({mode}, {path}): {failure}");
+                }
+            }
+
+            var difference = ExpectedDifference(example.Id);
+            return new
+            {
+                example.Part,
+                example.Id,
+                path,
+                status = failure != null ? "failed"
+                : example.Exclusion != null ? "excluded"
+                : difference != null ? "different"
+                : "passed",
+                difference,
+                example.Exclusion,
+                failure,
+            };
         }
 
         if (Environment.GetEnvironmentVariable("DOTPROLOG_PARTS_REPORT_PATH") is { Length: > 0 } report)
@@ -158,6 +375,9 @@ public sealed partial class LogtalkConformanceTests
                         swi = SwiCommit,
                         trealla = TreallaCommit,
                         results,
+                        modernRecheck,
+                        mixedModules,
+                        mixedGrammars,
                     },
                     JsonSerializerOptions.Web
                 ),
@@ -167,38 +387,108 @@ public sealed partial class LogtalkConformanceTests
         Assert.True(failures.Count == 0, string.Join("\n", failures));
     }
 
-    private static void CheckExample(Example example, string path, CancellationToken token)
+    private static void CheckExample(Example example, string path, PrologLanguageMode mode, CancellationToken token)
     {
-        if (example.AcceptRule is { } accept)
-        {
-            using var engine = new PrologEngine(PrologLanguageMode.StrictIso, ExampleFlags);
-            var loaded = engine.ConsultText(example.Source, example.Id);
-            var invalidRule = loaded.Diagnostics.FirstOrDefault(d => d.Id == CompilerDiagnosticIds.InvalidGrammarRule);
-            Require(loaded.Success || invalidRule != null, string.Join("; ", loaded.Diagnostics));
-            var difference = ExpectedDifference(example.Id);
-            Require(
-                (loaded.Success == accept) == (difference == null),
-                $"Unexpected grammar preparation result. {string.Join("; ", loaded.Diagnostics)}"
-            );
-            if (difference != null && !loaded.Success)
-                Require(invalidRule!.Message.Contains("predefined procedure", StringComparison.Ordinal), invalidRule.Message);
-            return;
-        }
-
-        var output = RunStrictExample(example.Id, example.Source, path == "direct-il", token);
-        Require(output == (ExpectedDifference(example.Id) == null ? "passed" : "different"), $"Unexpected output '{output}'.");
+        var output =
+            example.AcceptRule != null
+                ? IndependentPartsRunner.Prepare(mode, example.Id, example.Source)
+                : RunExample(example.Id, example.Source, path == "direct-il", mode, token);
+        CheckOutput(example, output);
     }
 
-    private static PrologFlagOverrides ExampleFlags => new() { DoubleQuotes = DoubleQuotesMode.Codes };
+    private static void CheckOutput(Example example, string output)
+    {
+        var different = ExpectedDifference(example.Id) != null;
+        var expected = example.AcceptRule switch
+        {
+            true => different ? "predefined procedure" : "accepted",
+            false => different ? "accepted" : "rejected",
+            null => different ? "different" : "passed",
+        };
+        Require(output == expected, $"Unexpected output '{output}', expected '{expected}'.");
+    }
 
-    internal static string RunStrictExample(string id, string source, bool directIl, CancellationToken token)
+    // Compile each runnable fixture separately to preserve its own modules, operators and database.
+    // Preparation cases include invalid rules, so the child consults those sources at runtime.
+    private static string GeneratePartsRunner(IReadOnlyList<RunnerCheck> checks)
+    {
+        var source = new StringBuilder(
+            """
+            // <auto-generated />
+            #nullable enable
+            using DotProlog.Runtime;
+            namespace Integration.Tests;
+            internal static class CompiledConformanceGenerated
+            {
+                internal static int Run()
+                {
+            """
+        );
+        var fixtures = new StringBuilder();
+        for (var index = 0; index < checks.Count; index++)
+        {
+            var (example, mode, direction) = checks[index];
+            var id = SyntaxFacts.Literal(example.Id);
+            var key = SyntaxFacts.Literal($"parts/{checks[index].Key}=");
+            string call;
+            if (example.AcceptRule != null)
+            {
+                call = $"IndependentPartsRunner.Prepare(PrologLanguageMode.{mode}, {id}, {SyntaxFacts.Literal(example.Source)})";
+            }
+            else
+            {
+                var name = $"Fixture{index.ToString(CultureInfo.InvariantCulture)}";
+                var compiled = example.Source;
+                var extra = "";
+                if (direction != null)
+                {
+                    var (sourceText, mixed) = example.Mixed!.Split(direction == GeneratedCaller);
+                    compiled = sourceText;
+                    extra = string.Create(
+                        CultureInfo.InvariantCulture,
+                        $", new({SyntaxFacts.Literal(mixed.Source)}, {SyntaxFacts.Literal(mixed.Caller)}, {SyntaxFacts.Literal(mixed.Provider)}, {mixed.Arity}, {(mixed.GeneratedCaller ? "true" : "false")})"
+                    );
+                }
+                var generated = CompiledProgramEmitter.Generate(
+                    [(example.Id, compiled)],
+                    name,
+                    [],
+                    mode,
+                    IndependentPartsRunner.Flags,
+                    out var diagnostics
+                );
+                Require(generated.Length > 0, $"{example.Id} ({mode}) {string.Join("; ", diagnostics)}");
+                fixtures.AppendLine(generated);
+                call = $"IndependentPartsRunner.Execute(PrologLanguageMode.{mode}, {name}.Install{extra})";
+            }
+            source.AppendLine(CultureInfo.InvariantCulture, $"global::System.Console.WriteLine({key} + {call});");
+        }
+        return source.AppendLine("return 0; }").Append(fixtures).AppendLine("}").ToString();
+    }
+
+    private static Dictionary<string, string> ReadPartsOutput(string output, IReadOnlyList<RunnerCheck> checks)
+    {
+        var observations = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!line.StartsWith("parts/", StringComparison.Ordinal))
+                continue;
+            var pair = line[6..].Split('=', 2);
+            Require(pair.Length == 2 && observations.TryAdd(pair[0], pair[1]), $"Invalid or duplicate result '{line}'.");
+        }
+        foreach (var check in checks)
+            Require(observations.ContainsKey(check.Key), $"Missing result for {check.Key}.");
+        Require(observations.Count == checks.Count, $"Expected {checks.Count} results, received {observations.Count}.");
+        return observations;
+    }
+
+    internal static string RunStrictExample(string id, string source, bool directIl, CancellationToken token) =>
+        RunExample(id, source, directIl, PrologLanguageMode.StrictIso, token);
+
+    private static string RunExample(string id, string source, bool directIl, PrologLanguageMode mode, CancellationToken token)
     {
         using var output = new StringWriter();
-        using var engine = new PrologEngine(PrologLanguageMode.StrictIso, ExampleFlags)
-        {
-            Input = TextReader.Null,
-            Output = output,
-        };
+        using var engine = new PrologEngine(mode, IndependentPartsRunner.Flags) { Input = TextReader.Null, Output = output };
         engine.Machine.CancellationToken = token;
         RunResult result;
         if (directIl)
@@ -206,8 +496,8 @@ public sealed partial class LogtalkConformanceTests
             var model = CompiledProgramBuilder.Compile(
                 [(id, source)],
                 [],
-                PrologLanguageMode.StrictIso,
-                ExampleFlags,
+                mode,
+                IndependentPartsRunner.Flags,
                 out var diagnostics,
                 indexFirstArgument: true
             );
@@ -265,31 +555,37 @@ public sealed partial class LogtalkConformanceTests
             var id = "logtalk/" + test.Id;
             if (test.Id == "use_module_2_01")
                 cases.Add(
-                    new(
-                        2,
-                        id,
-                        $"""
+                    new MixedSource(
+                        """
                         :- module(module).
                         :- export([p/1,q/1,r/1,s/2,t/2]).
                         :- end_module(module).
+                        """,
+                        $"""
                         :- body(module).
                         {Lines(module, 43, 53)}
                         :- end_body(module).
+                        """,
+                        $"""
                         :- import(module,p/1).
                         {Assertion(test)}
-                        """ + "\n"
-                    )
+                        """,
+                        "user",
+                        "module",
+                        "p",
+                        1
+                    ).ToModuleExample(id)
                 );
             else if (test.Id == "use_module_2_06")
                 cases.Add(
-                    new(
-                        2,
-                        id,
-                        $"""
+                    new MixedSource(
+                        """
                         :- module(user).
                         :- metapredicate(bar(:)).
                         :- end_module(user).
-                        {plain.Split(":- meta_predicate(bar(0)).")[1]}
+                        """,
+                        plain.Split(":- meta_predicate(bar(0)).")[1],
+                        $"""
                         :- module(client).
                         :- end_module(client).
                         :- body(client).
@@ -297,8 +593,12 @@ public sealed partial class LogtalkConformanceTests
                         {Lines(use, 61, 61)}
                         {Assertion(test)}
                         :- end_body(client).
-                        """ + "\n"
-                    )
+                        """,
+                        "client",
+                        "user",
+                        "bar",
+                        1
+                    ).ToModuleExample(id)
                 );
             else
                 cases.Add(new(2, id, "", "Logtalk import aliases or argument templates"));
@@ -325,7 +625,7 @@ public sealed partial class LogtalkConformanceTests
             {
                 const string prefix = "{logtalk << ";
                 Require(test.Body!.StartsWith(prefix, StringComparison.Ordinal) && test.Body.EndsWith('}'), test.Body);
-                cases.Add(new(3, id, Assertion(test with { Body = test.Body[prefix.Length..^1] }, ExpectedDifference(id))));
+                cases.Add(GrammarExample(id, test with { Body = test.Body[prefix.Length..^1] }));
             }
         }
 
@@ -335,10 +635,8 @@ public sealed partial class LogtalkConformanceTests
             var test = SwiTest(meta, start, end);
             var id = $"swi/meta_predicate/{test.Id}/{start}";
             cases.Add(
-                new(
-                    2,
-                    id,
-                    $"""
+                new MixedSource(
+                    """
                     :- module(provider).
                     :- metapredicate(m(:,*)).
                     :- metapredicate(m(:,*,*)).
@@ -346,54 +644,71 @@ public sealed partial class LogtalkConformanceTests
                     :- end_module(provider).
                     :- module(client).
                     :- end_module(client).
+                    """,
+                    $"""
                     :- body(provider).
                     {Lines(meta, 53, 56)}
                     :- end_body(provider).
+                    """,
+                    $"""
                     :- body(client).
                     :- import(provider).
                     this(client).
                     {Lines(meta, 67, 67)}
                     {Assertion(test, ExpectedDifference(id))}
                     :- end_body(client).
-                    """ + "\n"
-                )
+                    """,
+                    "client",
+                    "provider",
+                    start == 124 ? "m2" : "m",
+                    start >= 122 ? 3 : 2
+                ).ToModuleExample(id)
             );
         }
         cases.Add(
-            new(
-                2,
-                "swi/module/qcontrol",
-                $"""
+            new MixedSource(
+                """
                 :- module(test_module).
                 :- end_module(test_module).
+                """,
+                $"""
                 :- body(test_module).
                 {Lines(control, 61, 62)}
+                :- end_body(test_module).
+                """,
+                $"""
+                :- body(test_module).
                 {Assertion(SwiTest(control, 84, 85))}
                 :- end_body(test_module).
-                """ + "\n"
-            )
+                """,
+                "test_module",
+                "test_module",
+                "t",
+                1
+            ).ToModuleExample("swi/module/qcontrol")
         );
 
-        void Grammar(int first, int last, string rules = "")
+        void Grammar(int first, int last, string? predicate = null, string rules = "")
         {
             var test = SwiTest(grammar, first, last);
-            cases.Add(new(3, $"swi/dcg/{test.Id}/{first}", rules + "\n" + Assertion(test)));
+            cases.Add(GrammarExample($"swi/dcg/{test.Id}/{first}", test, predicate, rules));
         }
         foreach (var line in new[] { 84, 86, 88, 90, 92, 101, 103, 109 })
             Grammar(line, line + 1);
         Grammar(94, 98);
-        Grammar(161, 162, Lines(grammar, 158, 159));
-        Grammar(163, 165, Lines(grammar, 158, 159));
-        Grammar(170, 171, Lines(grammar, 167, 168));
-        Grammar(172, 174, Lines(grammar, 167, 168));
-        Grammar(178, 179, Lines(grammar, 176, 176));
-        Grammar(180, 182, Lines(grammar, 176, 176));
-        Grammar(198, 199, Lines(grammar, 196, 197));
+        Grammar(161, 162, "a", Lines(grammar, 158, 159));
+        Grammar(163, 165, "a", Lines(grammar, 158, 159));
+        Grammar(170, 171, "ac", Lines(grammar, 167, 168));
+        Grammar(172, 174, "ac", Lines(grammar, 167, 168));
+        Grammar(178, 179, "bx", Lines(grammar, 176, 176));
+        Grammar(180, 182, "bx", Lines(grammar, 176, 176));
+        Grammar(198, 199, "a", Lines(grammar, 196, 197));
         // The generator only uses a finite ascending range and lists of a known length.
         // Neither helper is predefined in StrictIso.
         Grammar(
             241,
             252,
+            "s",
             """
             between(L,H,L) :- L =< H.
             between(L,H,N) :- L < H, Next is L+1, between(Next,H,N).
@@ -402,7 +717,7 @@ public sealed partial class LogtalkConformanceTests
 
             """ + Lines(grammar, 226, 238)
         );
-        Grammar(278, 281, Lines(grammar, 257, 276));
+        Grammar(278, 281, "zeroes", Lines(grammar, 257, 276));
         const string database =
             $"https://raw.githubusercontent.com/trealla-prolog/trealla-prolog/{TreallaCommit}/tests/sundry/clause_retract_module";
         var clauses = await Fetch(database + ".pl", "33c131d3a125a24598df70f5725173875b91d9adc4339d00936792a389ad8082");
@@ -411,13 +726,40 @@ public sealed partial class LogtalkConformanceTests
         return cases;
     }
 
+    private static Example GrammarExample(string id, LogtalkTestDeclaration test, string? predicate = null, string rules = "")
+    {
+        var difference = ExpectedDifference(id);
+        var assertion = Assertion(test, difference);
+        var source = rules.Length == 0 ? assertion : rules + "\n" + assertion;
+        if (predicate != null)
+        {
+            // The named nonterminals in this selection all have two implicit list arguments.
+            return new(3, id, source, Mixed: new MixedSource("", rules, assertion, "user", "user", predicate, 2));
+        }
+
+        // A standalone phrase call has no user rule to split off. Keep the original
+        // goal intact and pass its named variables back to the caller's assertion.
+        var parsed = TermReader.ReadTerm(test.Body!, id);
+        Require(parsed.Success && parsed.Clauses.Count == 1, $"{id}: {string.Join("; ", parsed.Diagnostics)}");
+        var names = LintSyntax
+            .Variables(parsed.Clauses[0])
+            .Where(variable => !variable.IsAnonymous)
+            .Select(variable => variable.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        const string helper = "dcg_probe";
+        var call = names.Length == 0 ? helper : $"{helper}({string.Join(",", names)})";
+        var provider = $"{call} :- ({test.Body}).";
+        var caller = Assertion(test with { Body = call }, difference);
+        return new(3, id, source, Mixed: new MixedSource("", provider, caller, "user", "user", helper, names.Length));
+    }
+
     private static IEnumerable<Example> TreallaDatabaseExamples(string source, string answers)
     {
         // Each case starts in a fresh engine. Declare the module and its empty dynamic
         // predicates up front instead of creating the module implicitly on first assertion.
+        const string declarations = ":- module(crm).\n:- end_module(crm).";
         var setup = $"""
-            :- module(crm).
-            :- end_module(crm).
             :- body(crm).
             :- dynamic(d/1).
             :- dynamic(r/1).
@@ -449,16 +791,19 @@ public sealed partial class LogtalkConformanceTests
             // Trealla numbers the shared variable in its printed rule. Compare the
             // actual variable identities without relying on a particular printer.
             var check = name == "t_retract_rule" ? $"R = A-_, var(A), R == {expected}" : $"R == {expected}";
-            yield return new(
-                2,
-                id,
+            yield return new MixedSource(
+                declarations,
+                setup,
                 $"""
-                {setup}
                 {predicate}
                 :- initialization(check).
                 check :- {name}(R), (({check}) -> write(passed) ; writeq(R)).
-                """ + "\n"
-            );
+                """,
+                "user",
+                "user",
+                "setup",
+                0
+            ).ToModuleExample(id);
         }
     }
 
@@ -497,8 +842,8 @@ public sealed partial class LogtalkConformanceTests
             "" or "true" => "Result == success",
             "false" or "fail" => "Result == failure",
             _ when expected.StartsWith("true(", StringComparison.Ordinal) => $"Result == success, ({expected[5..^1]})",
-            _ when expected.StartsWith("error(", StringComparison.Ordinal) => $"Result = threw(error({expected[6..^1]},_))",
-            _ when expected.StartsWith("throws(", StringComparison.Ordinal) => $"Result = threw({expected[7..^1]})",
+            _ when expected.StartsWith("error(", StringComparison.Ordinal) => ErrorOutcome(expected[6..^1]),
+            _ when expected.StartsWith("throws(", StringComparison.Ordinal) => $"subsumes_term(threw({expected[7..^1]}), Result)",
             _ when expected.Contains("==", StringComparison.Ordinal) => $"Result == success, ({expected})",
             _ => throw new InvalidDataException(expected),
         };

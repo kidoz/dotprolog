@@ -180,16 +180,19 @@ jobs:
           DOTPROLOG_RUN_AOT_TESTS: '1'
           DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS: '1'
 
-      # Check both managed execution paths against the pinned declarations, including
-      # skipped and audit-only cases in each report.
+      # The full test step already ran the Part 1 generated matrices. Select only
+      # the two Part 1 reports and the independent Parts 2 and 3 comparison here.
       - name: Check independent ISO cases and module and grammar examples
         if: matrix.os == 'ubuntu-latest'
         run: >-
           dotnet test --project tests/Integration/Integration.Tests.csproj
           -c Release --no-build --no-ansi --
-          --filter-class Integration.Tests.LogtalkConformanceTests
+          --filter-method '*PinnedIsoCorpusIsCompleteAndDirectCasesExecute'
+          '*PinnedIsoCorpusExecutesThroughDirectIl' '*IndependentModuleAndGrammarExamples'
         env:
           DOTPROLOG_RUN_EXTERNAL_CONFORMANCE_TESTS: '1'
+          DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS: '1'
+          DOTPROLOG_RUN_AOT_TESTS: '1'
           DOTPROLOG_LOGTALK_REPORT_PATH: '${{ github.workspace }}/artifacts/logtalk-iso-conformance.json'
           DOTPROLOG_PARTS_REPORT_PATH: '${{ github.workspace }}/artifacts/iso-parts2-3.json'
           DOTPROLOG_LOGTALK_IL_REPORT_PATH: '${{ github.workspace }}/artifacts/logtalk-iso-direct-il.json'
@@ -199,6 +202,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json
+          from collections import Counter
           from pathlib import Path
 
           def report(name, backend):
@@ -211,6 +215,34 @@ jobs:
 
           if report('conformance', 'consulted') != report('direct-il', 'direct-il'):
               raise SystemExit('Consulted and direct IL ISO reports differ')
+
+          parts = json.loads(Path('artifacts/iso-parts2-3.json').read_text())
+          for section, runtime, rules in [('results', 59, 59), ('modernRecheck', 8, 2)]:
+              def outcomes(path):
+                  return Counter((r['id'], r['status']) for r in parts[section] if r['path'] == path)
+
+              queries = outcomes('consulted')
+              preparation = outcomes('preparation')
+              if len(queries) != runtime or len(preparation) != rules:
+                  raise SystemExit(f'Incomplete module and grammar inventory in {section}')
+              for backend in ('generated-csharp', 'nativeaot'):
+                  if outcomes(backend) != queries or outcomes(backend + '-preparation') != preparation:
+                      raise SystemExit(f'{backend} differs from consulted results in {section}')
+
+          for section, part, count in [('mixedModules', 2, 16), ('mixedGrammars', 3, 43)]:
+              baseline = [r for r in parts['results'] if r['part'] == part and r['path'] == 'consulted']
+              if len({r['id'] for r in baseline}) != count:
+                  raise SystemExit(f'Incomplete inventory in {section}')
+              expected = Counter(
+                  (f'{backend}/{direction}', r['id'], r['status'])
+                  for r in baseline
+                  for backend in ('generated-csharp', 'nativeaot')
+                  for direction in ('generated-to-consulted', 'consulted-to-generated')
+              )
+              for mode in ('strictIso', 'modern'):
+                  actual = Counter((r['path'], r['id'], r['status']) for r in parts[section][mode])
+                  if actual != expected:
+                      raise SystemExit(f'{section} differs from consulted results in {mode}')
           PY
 
       # Every release platform proves its NativeAOT tool subpackage. The portable package and
