@@ -363,6 +363,34 @@ public sealed class EmbeddingTests
     }
 
     [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(64)]
+    public void WideQueriesDistinguishNamesWithIdenticalSuffixes(int collisions)
+    {
+        using var engine = NewEngine();
+        // Four names fill one lookup window. A fifth needs the dictionary.
+        var names = Enumerable.Range(1, collisions).Select(i => $"V{i}Code").Append("Other").ToArray();
+        var terms = string.Join(",", names.Select((name, i) => $"{name}={i}"));
+        var query = engine.Query($"({terms}, V1Code=0 ; V1Code=99)");
+        Assert.Equal(names, query.VariableNames);
+        var answers = query.Solutions().ToArray();
+        Assert.Equal(2, answers.Length);
+        Assert.Equal(new PrologInteger(99), answers[1]["V1Code"]);
+        Assert.IsType<PrologVariable>(answers[1]["Other"]);
+        for (var i = 0; i < names.Length; i++)
+        {
+            var key = new string(names[i].AsSpan());
+            Assert.True(answers[0].TryGetValue(key, out var value));
+            Assert.Equal(new PrologInteger(i), value);
+            Assert.Same(value, answers[0].Bindings[key]);
+        }
+        Assert.False(answers[0].TryGetValue("MissingCode", out _));
+        Assert.False(answers[0].Bindings.ContainsKey(string.Empty));
+        Assert.Throws<KeyNotFoundException>(() => answers[0]["V1code"]);
+    }
+
+    [Theory]
     [InlineData("true")]
     [InlineData("Name = 1")]
     [InlineData("Name = 1, A = 2, B = 3, C = 4, D = 5")]

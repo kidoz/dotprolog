@@ -11,6 +11,8 @@ dotnet run -c Release -- --filter '*ReloadBenchmarks*' --inProcess --warmupCount
 dotnet run -c Release -- --measure-reload-indexes
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*StaticIndexBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --invocationCount 512 --unrollFactor 1
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*IndexedQueryBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --iterationTime 50
+DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-query-setup
+DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*QueryBindingBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --iterationTime 50
 dotnet run -c Release -- --profile-churn dynamic 30 1000 --verify-storage
 dotnet run -c Release -- --profile-churn dynamic-rules 30 1000 --verify-storage
 dotnet run -c Release -- --profile-churn dynamic-held 30 1000 --verify-storage
@@ -391,6 +393,45 @@ reading each value by name took 2.21 µs, down from 2.72 µs. Rereading all
 64 names on an already saved answer took 754 ns, up from 656 ns. Rereading
 one, two or four names became faster. These medians cover ten batches per
 build and width with the build order reversed halfway through.
+
+### Wide query variables
+
+This follow-up compares `44868d2` with the compiler that reuses parsed
+variables and builds a compact name lookup for wide queries. Both builds
+ran the same benchmark assembly on an Apple M4 Max, macOS Arm64, .NET SDK
+10.0.405 and runtime 10.0.16. Only the compiler assembly differed.
+
+The goal binds `X1=1` through `Xn=n`. Setup measures current-thread allocation
+inside `PrologEngine.Query` for 128 compilations after 64 warmups, with a
+fresh engine per batch. Each compiled goal is checked outside the measurement.
+The table gives median bytes per compilation across ten batches, rounded to
+whole bytes. The two timing columns use BenchmarkDotNet with the settings
+above and independently constructed lookup names. Each median covers 16
+iterations per build, reversing build order for the second pair of runs.
+
+| Variables | Setup bytes before → after | Read all saved bindings, ns before → after | Capture and read, ns before → after |
+|---:|---:|---:|---:|
+| 1 | 3,696 → 3,160 | 2.86 → 2.98 | 71.9 → 70.2 |
+| 4 | 9,984 → 9,280 | 24.2 → 23.6 | 179 → 173 |
+| 5 | 11,576 → 10,480 | 44.8 → 22.2 | 225 → 206 |
+| 16 | 24,016 → 21,960 | 157 → 83.5 | 628 → 555 |
+| 64 | 99,624 → 92,936 | 724 → 321 | 2,446 → 1,962 |
+
+At 64 variables, setup allocated 6.7% less, reading all saved bindings took
+56% less time and capturing and reading an answer took 20% less time. Saved
+reads allocated zero bytes at every width. Capture still allocated 2,120
+bytes at 64 variables. Allocation also held steady across the ten indexed
+query cases above, including 61,728 bytes for 856 mixed answers.
+
+The timing gains depend on the names. Five variables ending in the same
+four characters force a fallback to an ordinal dictionary. The temporary
+lookup array then adds to setup allocation. The one-variable read increased
+by 0.12 ns in this run.
+
+Compilation timings varied with batch order and garbage collections. At
+16 variables the first ten batches showed a 17% slowdown. A follow-up
+with 60 batches per build interleaved with other widths showed an 11%
+speedup. Setup allocation was more consistent across runs.
 
 ## Local before/after evidence
 

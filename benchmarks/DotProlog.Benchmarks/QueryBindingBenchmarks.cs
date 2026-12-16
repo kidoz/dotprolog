@@ -1,0 +1,85 @@
+using BenchmarkDotNet.Attributes;
+using DotProlog.Compiler;
+using DotProlog.Runtime;
+
+namespace DotProlog.Benchmarks;
+
+/// <summary>Separate reading an existing answer from capturing a new one.</summary>
+[MemoryDiagnoser]
+public class QueryBindingBenchmarks : IDisposable
+{
+    private PrologEngine _engine = null!;
+    private PrologQuery _query = null!;
+    private PrologSolution _answer = null!;
+    private string[] _names = null!;
+
+    [Params(1, 4, 5, 16, 64)]
+    public int Variables { get; set; }
+
+    private static string Goal(int width) => string.Join(',', Enumerable.Range(1, width).Select(i => $"X{i}={i}"));
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _engine = new PrologEngine();
+        _query = _engine.Query(Goal(Variables));
+        _answer = _query.FirstOrDefault()!;
+        // Use names constructed independently of the parser.
+        _names = Enumerable.Range(1, Variables).Select(i => $"X{i}").ToArray();
+        if (!_query.VariableNames.SequenceEqual(_names) || ReadSaved() != Variables * (Variables + 1) / 2)
+            throw new InvalidOperationException("Unexpected bindings or variable order.");
+    }
+
+    [Benchmark]
+    public long ReadSaved() => Read(_answer);
+
+    [Benchmark]
+    public long CaptureAndRead() => Read(_query.FirstOrDefault()!);
+
+    private long Read(PrologSolution answer)
+    {
+        long sum = 0;
+        foreach (var name in _names)
+            sum += ((PrologInteger)answer[name]).Value;
+        return sum;
+    }
+
+    // Compilation appends code to the engine. Keep the number of queries fixed.
+    internal static void MeasureSetup()
+    {
+        const int warmups = 64;
+        const int queries = 128;
+        Console.WriteLine("variables,queries,bytes_per_query");
+        foreach (var width in new[] { 0, 1, 2, 4, 5, 16, 64 })
+        {
+            using var engine = new PrologEngine();
+            var goal = width == 0 ? "true" : Goal(width);
+            long allocated = 0;
+            for (var i = 0; i < warmups + queries; i++)
+            {
+                var start = GC.GetAllocatedBytesForCurrentThread();
+                var query = engine.Query(goal);
+                if (i >= warmups)
+                    allocated += GC.GetAllocatedBytesForCurrentThread() - start;
+                if (query.VariableNames.Count != width || !query.Prove())
+                    throw new InvalidOperationException("Unexpected compiled query.");
+            }
+            Console.WriteLine($"{width},{queries},{(double)allocated / queries}");
+        }
+    }
+
+    [GlobalCleanup]
+    public void Cleanup() => Dispose();
+
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (disposing)
+            _engine?.Dispose();
+    }
+}

@@ -29,9 +29,14 @@ declared by the runtime and implemented by the compiler layer.
 
 ## Named query answers
 
-`PrologQuery` shares a read-only list of variable names with its answers. Lookup scans
-up to four names directly. Larger queries use a single ordinal dictionary mapping names
-to positions. The shared data has no reference to the query, machine or engine.
+The compiler reuses the first occurrence of each named variable to build the query's
+binding holder. `PrologQuery` shares only the ordered names and their lookup data with
+its answers. This data holds no reference to the syntax tree, query, machine or engine.
+
+Lookup scans up to four names directly. For larger queries, a hash of the last four
+UTF-16 code units selects up to four candidate positions. Each candidate must match
+the entire name using ordinal equality. If any name fails to fit during construction,
+the query uses an ordinal dictionary for all names.
 
 `Solutions()` and `FirstOrDefault()` copy each value out of the machine before backtracking.
 `PrologSolution` stores a single value directly and multiple values in an answer-owned

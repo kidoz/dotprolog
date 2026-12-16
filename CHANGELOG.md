@@ -48,8 +48,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 - `PrologQuery.Solutions()` and `FirstOrDefault()` share the variable names
   of a compiled query across answers. Reading a named value no longer
-  requires a separate dictionary for each solution. Saved answers remain
-  valid after backtracking and engine disposal.
+  requires a separate dictionary for each solution. Query compilation
+  reuses parsed variables, and wide queries use a compact lookup table
+  when the names fit. Saved answers remain valid after backtracking and
+  engine disposal.
 
 - In both modes, runtime term input, `number_chars/2` and `number_codes/2` now raise
   `representation_error(max_float)` for positive float overflow and

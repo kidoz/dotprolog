@@ -1325,17 +1325,13 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         }
 
         var goal = parsed.Clauses[0];
-        var names = CollectVariableNames(goal);
+        var variables = CollectNamedVariables(goal);
         var body = goal;
 
-        if (names.Length > 0)
+        if (variables.Count > 0)
         {
-            var holder = new CompoundTerm(
-                "v",
-                [.. names.Select(name => (SyntaxTerm)new VariableTerm(name, goal.Span))],
-                goal.Span
-            );
-
+            // The first occurrence already carries the name and source span.
+            var holder = new CompoundTerm("v", variables, goal.Span);
             body = new CompoundTerm(",", [new CompoundTerm("$bindings", [holder], goal.Span), goal], goal.Span);
         }
 
@@ -1350,22 +1346,21 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         );
         var address = compiler.Compile(new AtomTerm("$query", goal.Span), body);
 
-        return address < 0
-            ? throw new PrologException($"The goal did not compile: {string.Join("; ", diagnostics)}")
-            : new PrologQuery(this, address, names);
+        if (address < 0)
+            throw new PrologException($"The goal did not compile: {string.Join("; ", diagnostics)}");
+
+        // Detached answers share only the names, never the source terms.
+        var names = variables.Count == 0 ? [] : new string[variables.Count];
+        for (var i = 0; i < variables.Count; i++)
+            names[i] = variables[i].Name;
+        return new PrologQuery(this, address, names);
     }
 
-    /// <summary>Collects the goal's named variables, in first-occurrence order.</summary>
-    private static string[] CollectVariableNames(SyntaxTerm goal)
+    /// <summary>Collects named variables in first-occurrence order. Only the reader needs occurrence counts.</summary>
+    private static List<VariableTerm> CollectNamedVariables(SyntaxTerm goal, Dictionary<string, int>? counts = null)
     {
-        return [.. CollectNamedVariables(goal).Select(variable => variable.Name)];
-    }
-
-    /// <summary>Collects named variables and occurrence counts in first-occurrence order.</summary>
-    private static NamedVariable[] CollectNamedVariables(SyntaxTerm goal)
-    {
-        List<string> order = [];
-        Dictionary<string, int> counts = new(StringComparer.Ordinal);
+        List<VariableTerm> order = [];
+        var seen = counts ?? new Dictionary<string, int>(StringComparer.Ordinal);
         List<SyntaxTerm> pending = [goal];
 
         while (pending.Count > 0)
@@ -1377,15 +1372,10 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             {
                 // '_' is deliberately not reported: each occurrence is a different variable.
                 case VariableTerm { IsAnonymous: false } variable:
-                    if (counts.TryGetValue(variable.Name, out var count))
-                    {
-                        counts[variable.Name] = count + 1;
-                    }
-                    else
-                    {
-                        counts[variable.Name] = 1;
-                        order.Add(variable.Name);
-                    }
+                    if (seen.TryAdd(variable.Name, 1))
+                        order.Add(variable);
+                    else if (counts is not null)
+                        counts[variable.Name]++;
 
                     break;
 
@@ -1402,10 +1392,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             }
         }
 
-        return [.. order.Select(name => new NamedVariable(name, counts[name]))];
+        return order;
     }
-
-    private readonly record struct NamedVariable(string Name, int Count);
 
     /// <summary>Proves <paramref name="goalText"/>, read as a single term, and reports the outcome.</summary>
     /// <param name="goalText">A goal in Prolog syntax, with or without a trailing full stop.</param>
@@ -1471,27 +1459,21 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
         var variables = new Dictionary<string, Cell>(StringComparer.Ordinal);
         var body = TermReifier.ToControlSyntax(machine, goal, variables);
-        var names = CollectVariableNames(body);
+        var named = CollectNamedVariables(body);
 
-        if (names.Length >= Machine.ArgumentRegisterCount || names.Length > arguments.Length)
+        if (named.Count >= Machine.ArgumentRegisterCount || named.Count > arguments.Length)
         {
             throw PrologErrors.Representation(machine, "max_arity");
         }
 
         RequireLowerableDepth(machine, body);
-
-        var headArguments = new SyntaxTerm[names.Length];
-        for (var i = 0; i < names.Length; i++)
-        {
-            var name = names[i];
-            headArguments[i] = new VariableTerm(name, SourceSpan.None);
-            arguments[i] = variables[name];
-        }
+        for (var i = 0; i < named.Count; i++)
+            arguments[i] = variables[named[i].Name];
 
         SyntaxTerm head =
-            headArguments.Length == 0
+            named.Count == 0
                 ? new AtomTerm("$meta_control", SourceSpan.None)
-                : new CompoundTerm("$meta_control", headArguments, SourceSpan.None);
+                : new CompoundTerm("$meta_control", named, SourceSpan.None);
 
         List<Diagnostic> diagnostics = [];
         var compiler = new ClauseCompiler(
@@ -1503,7 +1485,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             sourceGoals: true
         );
         var address = compiler.Compile(head, body);
-        argumentCount = names.Length;
+        argumentCount = named.Count;
 
         if (address < 0)
         {
@@ -1520,7 +1502,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
         if (_controlGoals.Count < ControlGoalCacheLimit)
         {
-            _controlGoals[key] = (address, names.Length);
+            _controlGoals[key] = (address, named.Count);
         }
 
         return address;
@@ -1566,7 +1548,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// <summary>
     /// Builds the cache key for a meta-called control term — its structure with constants by
     /// interned identity and variables numbered by first occurrence — and collects those variables
-    /// in the same order <see cref="CollectVariableNames"/> reaches them in the reified goal.
+    /// in the same order <see cref="CollectNamedVariables"/> reaches them in the reified goal.
     /// </summary>
     private const byte ControlPosition = 0;
     private const byte LeafPosition = 1;
@@ -2043,14 +2025,15 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         List<Cell> pairs = [];
         List<Cell> singletonPairs = [];
         var equals = machine.Symbols.InternFunctor("=", 2);
-        foreach (var named in CollectNamedVariables(parsed.Clauses[0]))
+        Dictionary<string, int> counts = new(StringComparer.Ordinal);
+        foreach (var named in CollectNamedVariables(parsed.Clauses[0], counts))
         {
             if (namedVariables.TryGetValue(named.Name, out var variable))
             {
                 var pair = machine.CreateStructure(equals, [Cell.Atom(machine.Symbols.InternAtom(named.Name)), variable]);
                 pairs.Add(pair);
 
-                if (named.Count == 1)
+                if (counts[named.Name] == 1)
                 {
                     singletonPairs.Add(pair);
                 }
