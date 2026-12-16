@@ -236,7 +236,7 @@ jobs:
               expected = Counter(
                   (f'{backend}/{direction}', r['id'], r['status'])
                   for r in baseline
-                  for backend in ('generated-csharp', 'nativeaot')
+                  for backend in ('direct-il', 'generated-csharp', 'nativeaot')
                   for direction in ('generated-to-consulted', 'consulted-to-generated')
               )
               for mode in ('strictIso', 'modern'):

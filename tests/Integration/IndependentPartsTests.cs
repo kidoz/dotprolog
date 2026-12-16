@@ -187,11 +187,12 @@ public sealed partial class LogtalkConformanceTests
             """;
         var call = new IndependentPartsRunner.MixedCall(source, "check", ModuleProcedureName.For("provider", "ok"), 0, true);
         const PrologLanguageMode mode = PrologLanguageMode.StrictIso;
-        Assert.Equal("passed", RunStrictExample("fixture", source, false, TestContext.Current.CancellationToken));
-        Assert.Equal("Wrong or missing check/0 entry point", IndependentPartsRunner.Execute(mode, _ => [], call));
+        var token = TestContext.Current.CancellationToken;
+        Assert.Equal("passed", RunStrictExample("fixture", source, false, token));
+        Assert.Equal("Wrong or missing check/0 entry point", IndependentPartsRunner.Execute(mode, _ => [], call, token));
         Assert.Equal(
             "Wrong or missing provider entry point",
-            IndependentPartsRunner.Execute(mode, _ => [], call with { GeneratedCaller = false })
+            IndependentPartsRunner.Execute(mode, _ => [], call with { GeneratedCaller = false }, token)
         );
     }
 
@@ -213,21 +214,54 @@ public sealed partial class LogtalkConformanceTests
         Run(GrammarExample("cut", tests[1], "token", "token --> [first], !. token --> [second]."));
         Run(GrammarExample("redo", tests[2], "token", "token --> [first]. token --> {throw(on_redo)}."));
 
-        void Run(Example example)
-        {
-            var (compiled, call) = example.Mixed!.Split(compiledCaller);
-            var model = CompiledProgramBuilder.Compile(
-                [(example.Id, compiled)],
-                [],
-                mode,
-                IndependentPartsRunner.Flags,
-                out var diagnostics,
-                indexFirstArgument: true
-            );
-            Assert.True(model != null, string.Join("; ", diagnostics));
-            var output = WithDirectIl(model, install => IndependentPartsRunner.Execute(mode, install, call));
-            CheckOutput(example, output);
-        }
+        void Run(Example example) => CheckMixedDirectIl(example, mode, compiledCaller, TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso, false)]
+    [InlineData(PrologLanguageMode.StrictIso, true)]
+    [InlineData(PrologLanguageMode.Modern, false)]
+    [InlineData(PrologLanguageMode.Modern, true)]
+    public void IndependentRunnerChecksImportedCallbacksAcrossDirectIl(PrologLanguageMode mode, bool compiledCaller)
+    {
+        var example = new MixedSource(
+            """
+            :- module(provider).
+            :- metapredicate(invoke(:)).
+            :- end_module(provider).
+            :- module(client).
+            :- end_module(client).
+            """,
+            """
+            :- body(provider).
+            invoke(G) :- call(G).
+            item(wrong_module).
+            :- end_body(provider).
+            """,
+            """
+            :- body(client).
+            :- import(provider).
+            item(a).
+            item(b).
+            item(a).
+            check :- findall(X, invoke(item(X)), Xs), Xs == [a,b,a], write(passed).
+            :- initialization(check).
+            :- end_body(client).
+            """,
+            "client",
+            "provider",
+            "invoke",
+            1
+        ).ToModuleExample("callback");
+        CheckMixedDirectIl(example, mode, compiledCaller, TestContext.Current.CancellationToken);
+    }
+
+    private static void CheckMixedDirectIl(Example example, PrologLanguageMode mode, bool compiledCaller, CancellationToken token)
+    {
+        var (compiled, call) = example.Mixed!.Split(compiledCaller);
+        var model = CompileExample(example.Id, compiled, mode);
+        var output = WithDirectIl(model, install => IndependentPartsRunner.Execute(mode, install, call, token));
+        CheckOutput(example, output);
     }
 
     [Fact]
@@ -255,42 +289,46 @@ public sealed partial class LogtalkConformanceTests
         var failures = new List<string>();
         foreach (var example in cases)
         {
-            token.ThrowIfCancellationRequested();
             string[] paths =
                 example.Exclusion != null ? ["excluded"]
                 : example.AcceptRule != null ? ["preparation"]
                 : ["consulted", "direct-il"];
             foreach (var path in paths)
             {
-                results.Add(Compare(example, path, PrologLanguageMode.StrictIso));
+                Record(new(example, PrologLanguageMode.StrictIso), path);
                 // Keep the 126-case upstream baseline independent of mode parity checks.
                 if (ExpectedDifference(example.Id) != null)
-                    modernRecheck.Add(Compare(example, path, PrologLanguageMode.Modern));
+                    Record(new(example, PrologLanguageMode.Modern), path);
             }
         }
 
+        var runtime = cases.Where(c => c.Exclusion == null && c.AcceptRule == null).ToArray();
+        Require(
+            runtime.Count(c => c.Part == 2) == 16 && runtime.Count(c => c.Part == 3) == 43 && runtime.All(c => c.Mixed != null),
+            "Review mixed module and grammar coverage."
+        );
+        var mixedChecks = new List<RunnerCheck>();
+        foreach (var example in runtime)
+        foreach (var mode in new[] { PrologLanguageMode.StrictIso, PrologLanguageMode.Modern })
+        {
+            mixedChecks.Add(new(example, mode, GeneratedCaller));
+            mixedChecks.Add(new(example, mode, ConsultedCaller));
+        }
+
+        // Direct IL runs inside the managed test host, independently of the child builds.
+        foreach (var check in mixedChecks)
+            Record(check, "direct-il");
+
         if (Environment.GetEnvironmentVariable(CompiledOptInVariable) == "1")
         {
-            var runtime = cases.Where(c => c.Exclusion == null && c.AcceptRule == null).ToArray();
-            Require(
-                runtime.Count(c => c.Part == 2) == 16
-                    && runtime.Count(c => c.Part == 3) == 43
-                    && runtime.All(c => c.Mixed != null),
-                "Review mixed module and grammar coverage."
-            );
             var checks = cases
                 .Where(c => c.Exclusion == null)
                 .Select(c => new RunnerCheck(c, PrologLanguageMode.StrictIso))
                 .Concat(
                     cases.Where(c => ExpectedDifference(c.Id) != null).Select(c => new RunnerCheck(c, PrologLanguageMode.Modern))
                 )
-                .ToList();
-            foreach (var example in runtime)
-            foreach (var mode in new[] { PrologLanguageMode.StrictIso, PrologLanguageMode.Modern })
-            {
-                checks.Add(new(example, mode, GeneratedCaller));
-                checks.Add(new(example, mode, ConsultedCaller));
-            }
+                .Concat(mixedChecks)
+                .ToArray();
             var root = Directory.CreateTempSubdirectory("dotprolog-parts-");
             try
             {
@@ -306,20 +344,7 @@ public sealed partial class LogtalkConformanceTests
                     var log = await RunCompiledRunnerAsync(root.FullName, source, nativeAot);
                     var observations = ReadPartsOutput(log, checks);
                     foreach (var check in checks)
-                    {
-                        var (example, mode, direction) = check;
-                        var path = nativeAot ? "nativeaot" : "generated-csharp";
-                        if (example.AcceptRule != null)
-                            path += "-preparation";
-                        var rows = mode == PrologLanguageMode.StrictIso ? results : modernRecheck;
-                        if (direction != null)
-                        {
-                            path += "/" + direction;
-                            var mixed = example.Part == 2 ? mixedModules : mixedGrammars;
-                            rows = mode == PrologLanguageMode.StrictIso ? mixed.strictIso : mixed.modern;
-                        }
-                        rows.Add(Compare(example, path, mode, observations[check.Key]));
-                    }
+                        Record(check, nativeAot ? "nativeaot" : "generated-csharp", observations[check.Key]);
                 }
             }
             finally
@@ -328,17 +353,31 @@ public sealed partial class LogtalkConformanceTests
             }
         }
 
-        object Compare(Example example, string path, PrologLanguageMode mode, string? output = null)
+        void Record(RunnerCheck check, string path, string? output = null)
         {
+            token.ThrowIfCancellationRequested();
+            var (example, mode, direction) = check;
+            var rows = mode == PrologLanguageMode.StrictIso ? results : modernRecheck;
+            if (direction != null)
+            {
+                path += "/" + direction;
+                var mixed = example.Part == 2 ? mixedModules : mixedGrammars;
+                rows = mode == PrologLanguageMode.StrictIso ? mixed.strictIso : mixed.modern;
+            }
+            else if (example.AcceptRule != null && output != null)
+                path += "-preparation";
+
             string? failure = null;
             if (example.Exclusion == null)
             {
                 try
                 {
-                    if (output == null)
-                        CheckExample(example, path, mode, token);
-                    else
+                    if (output != null)
                         CheckOutput(example, output);
+                    else if (direction != null)
+                        CheckMixedDirectIl(example, mode, direction == GeneratedCaller, token);
+                    else
+                        CheckExample(example, path, mode, token);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -348,19 +387,21 @@ public sealed partial class LogtalkConformanceTests
             }
 
             var difference = ExpectedDifference(example.Id);
-            return new
-            {
-                example.Part,
-                example.Id,
-                path,
-                status = failure != null ? "failed"
-                : example.Exclusion != null ? "excluded"
-                : difference != null ? "different"
-                : "passed",
-                difference,
-                example.Exclusion,
-                failure,
-            };
+            rows.Add(
+                new
+                {
+                    example.Part,
+                    example.Id,
+                    path,
+                    status = failure != null ? "failed"
+                    : example.Exclusion != null ? "excluded"
+                    : difference != null ? "different"
+                    : "passed",
+                    difference,
+                    example.Exclusion,
+                    failure,
+                }
+            );
         }
 
         if (Environment.GetEnvironmentVariable("DOTPROLOG_PARTS_REPORT_PATH") is { Length: > 0 } report)
@@ -485,6 +526,19 @@ public sealed partial class LogtalkConformanceTests
     internal static string RunStrictExample(string id, string source, bool directIl, CancellationToken token) =>
         RunExample(id, source, directIl, PrologLanguageMode.StrictIso, token);
 
+    private static CompiledProgramModel CompileExample(string id, string source, PrologLanguageMode mode)
+    {
+        var model = CompiledProgramBuilder.Compile(
+            [(id, source)],
+            [],
+            mode,
+            IndependentPartsRunner.Flags,
+            out var diagnostics,
+            indexFirstArgument: true
+        );
+        return model ?? throw new InvalidOperationException(string.Join("; ", diagnostics));
+    }
+
     private static string RunExample(string id, string source, bool directIl, PrologLanguageMode mode, CancellationToken token)
     {
         using var output = new StringWriter();
@@ -493,16 +547,8 @@ public sealed partial class LogtalkConformanceTests
         RunResult result;
         if (directIl)
         {
-            var model = CompiledProgramBuilder.Compile(
-                [(id, source)],
-                [],
-                mode,
-                IndependentPartsRunner.Flags,
-                out var diagnostics,
-                indexFirstArgument: true
-            );
-            Require(model != null, string.Join("; ", diagnostics));
-            result = WithDirectIl(model!, install => engine.RunInitializers(install(engine)));
+            var model = CompileExample(id, source, mode);
+            result = WithDirectIl(model, install => engine.RunInitializers(install(engine)));
         }
         else
         {

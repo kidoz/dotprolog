@@ -25,10 +25,16 @@ internal static class IndependentPartsRunner
 
     internal readonly record struct MixedCall(string Source, string Caller, string Provider, int Arity, bool GeneratedCaller);
 
-    internal static string Execute(PrologLanguageMode mode, Func<PrologEngine, int[]> install, MixedCall? mixed = null)
+    internal static string Execute(
+        PrologLanguageMode mode,
+        Func<PrologEngine, int[]> install,
+        MixedCall? mixed = null,
+        CancellationToken token = default
+    )
     {
         using var output = new StringWriter();
         using var engine = new PrologEngine(mode, Flags) { Input = TextReader.Null, Output = output };
+        engine.Machine.CancellationToken = token;
         var initialization = install(engine);
         if (mixed is { } call)
         {
