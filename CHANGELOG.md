@@ -165,6 +165,20 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Fixed
 
+- Reloading a source file now removes clauses it no longer supplies, including
+  grammar rules reached through imports and re-exports. Active calls and
+  `clause/2` enumerations keep their original answers. Runtime assertions
+  and contributions from other files survive the reload.
+  If a replacement has a syntax or compilation error, the previous
+  definitions and operators stay in effect. The rejected source runs
+  no directives.
+
+- If a directive throws or halts during a reload, the next successful
+  reload can remove clauses published before the interruption. A halt in
+  a dependency or module body stops the enclosing load and preserves the
+  exit code. An uncaught exception in a queued goal now discards the
+  remaining goals so they cannot run on retry.
+
 - StrictIso now ends a control escape at its letter. In `'\n\''` the second
   backslash escapes the apostrophe. Octal and hexadecimal escapes still
   require a closing backslash.

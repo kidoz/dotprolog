@@ -151,6 +151,8 @@ internal sealed class SourceFileSet
     /// <summary>The files as stored, each spelled as the file system spells it.</summary>
     internal IReadOnlyCollection<string> Files => _files;
 
+    internal void CopyFrom(SourceFileSet source) => _files.UnionWith(source._files);
+
     internal bool Add(string path) => _files.Add(SourcePath.Canonical(path));
 
     internal bool Remove(string path) => _files.Remove(SourcePath.Canonical(path));

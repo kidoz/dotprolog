@@ -31,6 +31,10 @@ public sealed class ModuleTable
     private readonly Dictionary<(string Module, PredicateIndicator Predicate), int[]> _moduleMetaArguments = [];
     private readonly Dictionary<string, string> _loaded = new(StringComparer.Ordinal);
 
+    // Definitions published by each named text, including an interrupted prefix.
+    // An entry address distinguishes a static definition superseded by another file.
+    internal Dictionary<string, Dictionary<int, int>> SourceDefinitions { get; } = new(StringComparer.Ordinal);
+
     // A compiled prefix can precede the clauses supplied by runtime consultation.
     private readonly Dictionary<MultifileKey, int?> _multifile = [];
     private readonly Dictionary<MultifileKey, List<Contribution>> _multifileClauses = [];
@@ -103,6 +107,20 @@ public sealed class ModuleTable
     public ModuleCatalog Catalog { get; }
 
     internal bool UserTextPrepared { get; set; }
+
+    internal ModuleTable CopyForPreparation(ModuleCatalog catalog)
+    {
+        var copy = new ModuleTable(catalog) { UserTextPrepared = UserTextPrepared };
+        foreach (var module in Catalog.Definitions)
+            module.CopyDeclarationsTo(catalog.Declare(module.Name));
+        foreach (var (key, modes) in _moduleMetaArguments)
+            copy._moduleMetaArguments.Add(key, modes);
+        foreach (var (path, module) in _loaded)
+            copy._loaded.Add(path, module);
+        foreach (var key in _multifile.Keys)
+            copy._multifile.Add(key, null);
+        return copy;
+    }
 
     /// <summary>Records that <paramref name="module"/> exports <paramref name="exports"/>.</summary>
     public void Declare(string module, IEnumerable<PredicateIndicator> exports)

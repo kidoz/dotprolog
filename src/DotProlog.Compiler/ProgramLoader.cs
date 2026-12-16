@@ -80,8 +80,11 @@ public sealed class ProgramLoader
     {
         ArgumentNullException.ThrowIfNull(clauses);
         MainInitializationAddress = -1;
+        _halted = false;
         // The file is spelled as the file system spells it, so a second load under another spelling replaces.
         _clauseSource = fileName is null ? null : new DynamicClauseSource(SourcePath.Canonical(fileName));
+        _sourceDefinitions = _userPredicates && fileName is not null ? [] : null;
+        _emptyDeclarations = null;
 
         // double_quotes belongs to the load unit. A directive still changes how the rest of this file
         // reads, but the entering value is restored afterwards, so a library that declares its own
@@ -96,14 +99,34 @@ public sealed class ProgramLoader
             _program.SourceReaderState = enclosing.Copy();
         }
 
+        var completed = false;
         try
         {
-            return isoModuleText
+            var result = isoModuleText
                 ? LoadIsoModuleText(clauses, fileName, directiveExecutor)
                 : LoadScoped(clauses, fileName, directiveExecutor);
+            if (_halted)
+                return new LoadResult(result.Diagnostics, [], []) { Halted = true };
+            completed = true;
+            if (result.Success && _clauseSource is { } source && _sourceDefinitions is { } definitions)
+                return FinishSource(source, definitions, result);
+            return result;
         }
         finally
         {
+            // A directive saw these already published definitions. Keep track of
+            // them alongside untouched ones so the next complete load can remove
+            // either set, without treating an interruption as an empty suffix.
+            if (!completed && _clauseSource is { File: var path } && _sourceDefinitions is { Count: > 0 } published)
+            {
+                if (_modules.SourceDefinitions.TryGetValue(path, out var previous))
+                {
+                    foreach (var (id, address) in published)
+                        previous[id] = address;
+                }
+                else
+                    _modules.SourceDefinitions[path] = published;
+            }
             if (isoModuleText)
             {
                 _program.SourceReaderState = enclosing;
@@ -122,6 +145,63 @@ public sealed class ProgramLoader
     // Identifies this load of its file on each clause it adds, so that loading the file
     // again replaces what an earlier load added and nothing this load added before a directive.
     private DynamicClauseSource? _clauseSource;
+    private bool _halted;
+    private Dictionary<int, int>? _sourceDefinitions;
+    private HashSet<int>? _emptyDeclarations;
+
+    // Ordinary replacement happens as each predicate is emitted. A predicate with
+    // no clauses left never reaches that path. Wait for every body before removing it.
+    private LoadResult FinishSource(DynamicClauseSource source, Dictionary<int, int> definitions, LoadResult result)
+    {
+        List<Diagnostic>? diagnostics = null;
+        if (_modules.SourceDefinitions.TryGetValue(source.File, out var previous))
+        {
+            foreach (var (id, entry) in previous)
+            {
+                if (definitions.ContainsKey(id))
+                    continue;
+                if (_program.FindDynamic(id) is { } dynamicPredicate)
+                {
+                    RetirePreviousClauses(dynamicPredicate, source);
+                    continue;
+                }
+
+                var functor = _program.Symbols.GetFunctor(id);
+                var key = _program.Symbols.AtomName(functor.NameAtom);
+                if (!ModuleProcedureName.TryDecode(key, out var module, out var name))
+                    continue;
+                var indicator = new PredicateIndicator(name, functor.Arity);
+                var multifile = _modules.IsMultifile(module, indicator);
+                if (!multifile && _program.EntryPointOf(id) != entry)
+                    continue;
+
+                var metadata = _modules.Catalog.Declare(module).Predicate(new(name, functor.Arity));
+                metadata.BeginStaticDefinition(_program, source.File);
+                if (multifile)
+                {
+                    var remaining = _modules.AppendMultifileClauses(module, indicator, [], source);
+                    var installed = _modules.CompiledMultifileEntry(module, indicator);
+                    if (remaining.Count == 0 && installed is int target)
+                        _program.DefinePredicate(id, target);
+                    else
+                        EmitPredicate(id, remaining, diagnostics ??= [], source.File, null, installed);
+                }
+                else if (_emptyDeclarations?.Contains(id) == true)
+                {
+                    EmitPredicate(id, [], diagnostics ??= [], source.File, null);
+                    definitions[id] = _program.EntryPointOf(id);
+                }
+                else
+                {
+                    metadata.Defined = false;
+                    _program.RemoveStaticDefinition(id);
+                }
+            }
+        }
+        // Even a declaration-only text has been prepared and may be reconsulted.
+        _modules.SourceDefinitions[source.File] = definitions;
+        return diagnostics is { Count: > 0 } ? result with { Diagnostics = [.. result.Diagnostics, .. diagnostics] } : result;
+    }
 
     private LoadResult LoadScoped(
         IReadOnlyList<SyntaxTerm> clauses,
@@ -181,7 +261,6 @@ public sealed class ProgramLoader
         Dictionary<int, List<(SyntaxTerm Head, SyntaxTerm? Body)>>? storedPending = forcedModule is null ? null : [];
         List<int> dirtyOrder = [];
         HashSet<int> dirty = [];
-        var halted = false;
 
         foreach (var item in unit.Items)
         {
@@ -253,6 +332,8 @@ public sealed class ProgramLoader
                 LoadDependency(() =>
                     EnsureLoaded(ensureLoaded, diagnostics, directiveItem.SourceFile, directiveItem.SourceDepth)
                 );
+                if (_halted)
+                    break;
                 continue;
             }
 
@@ -311,16 +392,15 @@ public sealed class ProgramLoader
             var result = directiveExecutor(address);
             if (result == RunResult.Halted)
             {
-                halted = true;
+                _halted = true;
                 break;
             }
         }
 
-        if (!halted)
-        {
-            FlushPredicates();
-            DefineDeclaredEmptyPredicates();
-        }
+        if (_halted)
+            return new LoadResult(diagnostics, [], []);
+        FlushPredicates();
+        DefineDeclaredEmptyPredicates();
 
         // SWI-Prolog starts the main goal once everything else has loaded and initialized.
         if (main >= 0)
@@ -393,6 +473,11 @@ public sealed class ProgramLoader
                 EmitPredicate(functorId, accumulated[functorId], diagnostics, fileName, unitDefinitions);
             }
 
+            if (_sourceDefinitions is not null)
+            {
+                foreach (var id in dirtyOrder)
+                    _sourceDefinitions[id] = _program.EntryPointOf(id);
+            }
             pending.Clear();
             storedPending?.Clear();
             dirty.Clear();
@@ -407,14 +492,16 @@ public sealed class ProgramLoader
                     ModuleTable.QualifiedName(unit.Module, indicator.Name),
                     indicator.Arity
                 );
-                if (
-                    !accumulated.ContainsKey(functorId)
-                    && !dynamicPredicates.Contains(functorId)
-                    && !_program.IsDefined(functorId)
-                )
+                if (accumulated.ContainsKey(functorId) || dynamicPredicates.Contains(functorId))
+                    continue;
+                if (!_program.IsDefined(functorId))
                 {
                     EmitPredicate(functorId, [], diagnostics, fileName, unitDefinitions);
+                    if (_sourceDefinitions is not null && !_modules.IsMultifile(unit.Module, indicator))
+                        _sourceDefinitions[functorId] = _program.EntryPointOf(functorId);
                 }
+                else if (_sourceDefinitions is not null && !_modules.IsMultifile(unit.Module, indicator))
+                    (_emptyDeclarations ??= []).Add(functorId);
             }
         }
     }
@@ -678,6 +765,10 @@ public sealed class ProgramLoader
         foreach (var body in bodies)
         {
             PredeclareIsoBody(body, diagnostics, fileName);
+            // Claim this text's reader snapshots before a directive can
+            // interrupt it or consult another text for the same module.
+            if (_modules.Catalog.Declare(body.Module).TryTakePreparedBody(out var state))
+                body.ReaderState = state;
         }
 
         List<int> directives = [];
@@ -688,24 +779,18 @@ public sealed class ProgramLoader
         foreach (var body in bodies)
         {
             var definition = _modules.Catalog.Declare(body.Module);
-            if (definition.TryTakePreparedBody(out var state))
-            {
-                _program.Operators.ReplaceWith(state!.Operators);
-                _program.CharacterConversions.ReplaceWith(state.CharacterConversions);
-                _program.Flags.ReplaceWith(state.Flags);
-            }
-            else
-            {
-                _program.Operators.ReplaceWith(definition.Operators);
-                _program.CharacterConversions.ReplaceWith(definition.CharacterConversions);
-                _program.Flags.ReplaceWith(definition.Flags);
-            }
+            var state = body.ReaderState ?? definition.ReaderState;
+            _program.Operators.ReplaceWith(state.Operators);
+            _program.CharacterConversions.ReplaceWith(state.CharacterConversions);
+            _program.Flags.ReplaceWith(state.Flags);
 
             var executable = PrepareIsoBody(body, diagnostics, fileName);
             var result = LoadScoped(executable, fileName, directiveExecutor, body.Module, textClauses);
             // The reader already saved the final state on the module. Contextual
             // directives update it directly. The program holds only the body-start copy.
             diagnostics.AddRange(result.Diagnostics);
+            if (_halted)
+                return new LoadResult(diagnostics, [], []);
             directives.AddRange(result.DirectiveAddresses);
             initialization.AddRange(result.InitializationAddresses);
             Module = body.Module;
@@ -1360,6 +1445,8 @@ public sealed class ProgramLoader
                         }
 
                         LoadDependency(() => UseModule(import, unit, diagnostics, sourceFile, sourceDepth));
+                        if (_halted)
+                            return false;
                         continue;
 
                     case CompoundTerm { Name: "meta_predicate", Arity: 1 } meta:
@@ -1553,29 +1640,27 @@ public sealed class ProgramLoader
             return;
         }
 
-        if (
-            sourceDepth >= PrologEngine.MaxSourceChainDepth
-            && (_program.RuntimeCompiler is not PrologEngine engine || engine.NeedsEnsureLoaded(path))
-        )
+        var engine = _program.RuntimeCompiler as PrologEngine;
+        if (engine is not null && !engine.NeedsEnsureLoaded(path))
+            return;
+        if (sourceDepth >= PrologEngine.MaxSourceChainDepth)
         {
             ReportSourceDepthExceeded(diagnostics, "ensure_loaded", file, fileName);
             return;
         }
 
+        if (engine is not null)
+        {
+            var dependency = engine.ConsultDependency(path, sourceDepth + 1, (file.Span, fileName));
+            _halted = dependency.Halted;
+            if (!dependency.Success)
+                diagnostics.AddRange(dependency.Diagnostics);
+            return;
+        }
+
         try
         {
-            if (_program.RuntimeCompiler is PrologEngine prologEngine)
-            {
-                var dependency = prologEngine.EnsureLoadedDependency(_machine, path, sourceDepth + 1);
-                if (dependency is { Success: false })
-                {
-                    diagnostics.AddRange(dependency.Diagnostics);
-                }
-            }
-            else
-            {
-                _program.RuntimeCompiler.EnsureLoadedFile(_machine, path);
-            }
+            _program.RuntimeCompiler.EnsureLoadedFile(_machine, path);
         }
         catch (PrologException exception)
         {
@@ -1756,6 +1841,11 @@ public sealed class ProgramLoader
             if (_program.RuntimeCompiler is PrologEngine engine)
             {
                 var dependency = engine.ConsultDependency(path, sourceDepth + 1);
+                if (dependency.Halted)
+                {
+                    _halted = true;
+                    return;
+                }
                 if (!dependency.Success)
                 {
                     diagnostics.AddRange(dependency.Diagnostics);
@@ -1996,6 +2086,8 @@ public sealed class ProgramLoader
 
     private sealed class IsoBody(string module, SourceSpan span)
     {
+        internal ModuleReaderState? ReaderState { get; set; }
+
         internal string Module { get; } = module;
 
         internal SourceSpan Span { get; } = span;
@@ -2124,10 +2216,8 @@ public sealed class ProgramLoader
         // Loading a file again replaces the dynamic clauses an earlier load of it added, as it
         // replaces its static clauses; without this every reconsult appended them a second time. A
         // call already running keeps seeing the old clauses, as it does after retract/1.
-        if (_clauseSource is { } source && predicate.Retire(_program.NextGeneration(), source) is var retired and > 0)
-        {
-            _program.NoteRetraction(retired);
-        }
+        if (_clauseSource is { } source)
+            RetirePreviousClauses(predicate, source);
 
         for (var index = 0; index < clauses.Count; index++)
         {
@@ -2185,6 +2275,13 @@ public sealed class ProgramLoader
                 throw;
             }
         }
+    }
+
+    private void RetirePreviousClauses(DynamicPredicate predicate, DynamicClauseSource source)
+    {
+        var retired = predicate.Retire(_program.NextGeneration(), source);
+        if (retired > 0)
+            _program.NoteRetraction(retired);
     }
 
     private static void ReportSourceDepthExceeded(
@@ -2291,7 +2388,7 @@ public sealed class ProgramLoader
         IReadOnlyList<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
         List<Diagnostic> diagnostics,
         string? fileName,
-        IReadOnlySet<int> unitDefinitions,
+        IReadOnlySet<int>? unitDefinitions,
         int? installed = null
     )
     {
@@ -2366,7 +2463,7 @@ public sealed class ProgramLoader
         IReadOnlyList<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
         List<Diagnostic> diagnostics,
         string? fileName,
-        IReadOnlySet<int> unitDefinitions
+        IReadOnlySet<int>? unitDefinitions
     )
     {
         var stub = _program.Emit(OpCode.EnterStatic, 0);

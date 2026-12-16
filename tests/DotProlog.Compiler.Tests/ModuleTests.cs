@@ -854,6 +854,237 @@ public sealed class ModuleTests : IDisposable
         );
     }
 
+    private static PrologEngine GrammarClient(PrologLanguageMode mode)
+    {
+        var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(store). :- export(item//1). :- end_module(store).
+            :- module(bridge). :- reexport(store, [item//1]). :- end_module(bridge).
+            :- module(client). :- end_module(client).
+            :- body(client).
+            :- import(bridge).
+            read_item(X) --> item(X).
+            gather(X) :- phrase(read_item(X), [t]).
+            :- end_body(client).
+
+            """,
+            "interfaces.pl"
+        );
+        return engine;
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ReconsultDynamicGrammarRetiresOnlyThatFilesClauses(PrologLanguageMode mode)
+    {
+        using var engine = GrammarClient(mode);
+        var path = Write(
+            "store.pl",
+            ":- body(store). :- dynamic(item//1). item(a) --> [t]. item(b) --> [t]. :- end_body(store)."
+        );
+        Assert.True(engine.ConsultFile(path).Success);
+        engine.ConsultOrThrow(":- body(store). :- dynamic(item//1). item(other) --> [t]. :- end_body(store).\n", "other.pl");
+        Assert.True(engine.Query("asserta(store:(item(front) --> [t])), assertz(store:(item(back) --> [t]))").Prove());
+        var query = engine.Query("client:gather(X)");
+        using (var answers = query.Solutions().GetEnumerator())
+        {
+            Assert.True(answers.MoveNext());
+            Assert.Equal("front", answers.Current["X"].ToString());
+            Write("store.pl", ":- body(store). :- dynamic(item//1). item(c) --> [t]. :- end_body(store).");
+            Assert.True(engine.ConsultFile(path).Success);
+            List<string> rest = [];
+            while (answers.MoveNext())
+                rest.Add(answers.Current["X"].ToString());
+            Assert.Equal(["a", "b", "other", "back"], rest);
+        }
+        Assert.Equal(["front", "other", "back", "c"], query.Solutions().Select(s => s["X"].ToString()));
+
+        Write("store.pl", ":- body(store). :- dynamic(item//1). :- end_body(store).");
+        Assert.True(engine.ConsultFile(path).Success);
+        Assert.Equal(["front", "other", "back"], query.Solutions().Select(s => s["X"].ToString()));
+        Assert.True(engine.Query("findall(X, clause(store:item(X,_,_),_), [front,other,back])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ReconsultDroppedGrammarDoesNotLeaveAStaleImport(PrologLanguageMode mode)
+    {
+        using var engine = GrammarClient(mode);
+        var path = Write("store.pl", ":- body(store). item(a) --> [t]. item(b) --> [t]. :- end_body(store).");
+        Assert.True(engine.ConsultFile(path).Success);
+        var query = engine.Query("client:gather(X)");
+        using (var answers = query.Solutions().GetEnumerator())
+        {
+            Assert.True(answers.MoveNext());
+            Assert.Equal("a", answers.Current["X"].ToString());
+            Write("store.pl", ":- body(store). unrelated --> [t]. :- end_body(store).");
+            Assert.True(engine.ConsultFile(path).Success);
+            Assert.True(answers.MoveNext());
+            Assert.Equal("b", answers.Current["X"].ToString());
+            Assert.False(answers.MoveNext());
+        }
+
+        Assert.False(engine.Query("current_predicate(client:item/3)").Prove());
+        Assert.False(engine.Query("clause(store:item(_,_,_),_)").Prove());
+        Assert.True(
+            engine
+                .Query("catch((client:gather(_), fail), error(Formal,_), Formal == existence_error(procedure,client:item/3))")
+                .Prove()
+        );
+        Write("store.pl", ":- body(store). item(new) --> [t]. :- end_body(store).");
+        Assert.True(engine.ConsultFile(path).Success);
+        Assert.Equal(["new"], query.Solutions().Select(s => s["X"].ToString()));
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ReconsultMultifileGrammarCanRemoveItsLastContribution(PrologLanguageMode mode)
+    {
+        using var engine = GrammarClient(mode);
+        const string body = ":- body(store). :- multifile(item//1). ";
+        engine.ConsultOrThrow(body + "item(old) --> [t]. :- end_body(store).\n", "first.pl");
+        engine.ConsultOrThrow(body + "item(other) --> [t]. :- end_body(store).\n", "second.pl");
+        Assert.True(engine.Query("findall(X, client:gather(X), [old,other])").Prove());
+        engine.ConsultOrThrow(body + ":- end_body(store).\n", "first.pl");
+        Assert.Equal(["other"], engine.Query("client:gather(X)").Solutions().Select(s => s["X"].ToString()));
+        Assert.True(engine.Query("findall(X, clause(store:item(X,_,_),_), [other])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ReconsultKeepsSuspendedClauseAnswersWhenTheRuleDisappears(PrologLanguageMode mode)
+    {
+        using var engine = GrammarClient(mode);
+        engine.ConsultOrThrow(":- body(store). item(a) --> [t]. item(b) --> [t]. :- end_body(store).\n", "body.pl");
+        var query = engine.Query("clause(store:item(X,_,_),_)");
+        using (var answers = query.Solutions().GetEnumerator())
+        {
+            Assert.True(answers.MoveNext());
+            Assert.Equal("a", answers.Current["X"].ToString());
+            engine.ConsultOrThrow("", "body.pl");
+            Assert.True(answers.MoveNext());
+            Assert.Equal("b", answers.Current["X"].ToString());
+            Assert.False(answers.MoveNext());
+        }
+
+        Assert.Empty(query.Solutions());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ReconsultKeepsAnExplicitlyDeclaredEmptyGrammar(PrologLanguageMode mode)
+    {
+        using var engine = GrammarClient(mode);
+        engine.ConsultOrThrow(":- body(store). item(old) --> [t]. :- end_body(store).\n", "body.pl");
+        engine.ConsultOrThrow(":- body(store). :- discontiguous(item//1). :- end_body(store).\n", "body.pl");
+        Assert.True(engine.Query("current_predicate(client:item/3)").Prove());
+        Assert.False(engine.Query("client:gather(_)").Prove());
+        Assert.False(engine.Query("clause(store:item(_,_,_),_)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ReconsultPreservesNewerDefinitionsAndSkipsCleanupOnFailure(PrologLanguageMode mode)
+    {
+        using var engine = GrammarClient(mode);
+        engine.ConsultOrThrow(":- body(store). item(old) --> [t]. :- end_body(store).\n", "first.pl");
+        var failed = engine.ConsultText(":- body(absent). :- end_body(absent).\n", "first.pl");
+        Assert.False(failed.Success);
+        Assert.True(engine.Query("client:gather(old)").Prove());
+
+        engine.ConsultOrThrow(":- body(store). item(new) --> [t]. :- end_body(store).\n", "second.pl");
+        engine.ConsultOrThrow("", "first.pl");
+        Assert.True(engine.Query("findall(X, client:gather(X), [new]), findall(X, clause(store:item(X,_,_),_), [new])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ReconsultInvalidLaterBodyPreservesRulesAndAllowsRepair(PrologLanguageMode mode)
+    {
+        using var engine = GrammarClient(mode);
+        const string header = ":- body(store). :- dynamic(entry//1). :- multifile(part//1). ";
+        const string end = " :- end_body(store).";
+        const string original = "item(old) --> [t]. entry(old) --> [t]. part(old) --> [t].";
+        var path = Write("store.pl", header + original + end);
+        Assert.True(engine.ConsultFile(path).Success);
+        engine.ConsultOrThrow(header + "part(other) --> [t]." + end + "\n", "other.pl");
+        Assert.True(engine.Query("assertz(store:(entry(asserted) --> [t]))").Prove());
+        var query = engine.Query("client:gather(X)");
+        const string changed = "item(new) --> [t]. entry(new) --> [t]. part(new) --> [t].";
+        Write("store.pl", header + changed + " leaked --> [t]." + end + "\n:- body(store). bad --> 42." + end);
+        var rejected = engine.ConsultFile(path);
+        Assert.Equal(CompilerDiagnosticIds.InvalidGrammarRule, Assert.Single(rejected.Diagnostics).Id);
+        Assert.Equal(["old"], query.Solutions().Select(s => s["X"].ToString()));
+        Assert.True(engine.Query("findall(X, clause(store:item(X,_,_),_), [old])").Prove());
+        Assert.True(engine.Query("findall(X, store:phrase(entry(X),[t]), [old,asserted])").Prove());
+        Assert.True(engine.Query("findall(X, store:phrase(part(X),[t]), [old,other])").Prove());
+        Assert.False(engine.Query("current_predicate(store:leaked/2)").Prove());
+
+        Write("store.pl", header + changed + end);
+        Assert.True(engine.ConsultFile(path).Success);
+        Assert.Equal(["new"], query.Solutions().Select(s => s["X"].ToString()));
+        Assert.True(engine.Query("findall(X, store:phrase(entry(X),[t]), [asserted,new])").Prove());
+        Assert.True(engine.Query("findall(X, store:phrase(part(X),[t]), [other,new])").Prove());
+        Assert.False(engine.Query("current_predicate(store:leaked/2)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ReconsultSyntaxErrorDoesNotChangeTheModuleReader(PrologLanguageMode mode)
+    {
+        using var engine = GrammarClient(mode);
+        engine.ConsultOrThrow(":- body(store). item(old) --> [t]. :- end_body(store).\n", "rules.pl");
+        var rejected = engine.ConsultText(
+            ":- body(store). :- op(500, xfy, leaked_op). item(new) --> [t]. :- end_body(store).\n'unterminated",
+            "rules.pl"
+        );
+        Assert.Contains(rejected.Diagnostics, d => d.Id == DiagnosticIds.UnterminatedQuoted);
+        Assert.True(engine.Query("client:gather(old)").Prove());
+        Assert.False(engine.Query("store:current_op(_,_,leaked_op)").Prove());
+        engine.ConsultOrThrow(":- body(store). item(fixed) --> [t]. :- end_body(store).\n", "rules.pl");
+        Assert.True(engine.Query("client:gather(fixed)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ReconsultInvalidDeclarationDoesNotPublishEarlierClauses(PrologLanguageMode mode)
+    {
+        using var engine = GrammarClient(mode);
+        engine.ConsultOrThrow(":- body(store). item(old) --> [t]. :- end_body(store).\n", "rules.pl");
+        var rejected = engine.ConsultText(
+            ":- body(store). item(new) --> [t]. :- dynamic(item//1). :- end_body(store).\n",
+            "rules.pl"
+        );
+        Assert.Contains(rejected.Diagnostics, d => d.Id == CompilerDiagnosticIds.InvalidDynamicDeclaration);
+        Assert.True(engine.Query("findall(X,client:gather(X),[old])").Prove());
+        engine.ConsultOrThrow("", "rules.pl");
+        Assert.False(engine.Query("current_predicate(client:item/3)").Prove());
+    }
+
+    [Fact]
+    public void ReconsultRemovesOnlyAliasesStillOwnedByTheModule()
+    {
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow(":- module(words, [token//1,other//1]). token(old) --> [t]. other(old) --> [t].\n", "words.pl");
+        engine.ConsultOrThrow("other(local) --> [t].\n", "user.pl");
+        engine.ConsultOrThrow(":- module(words, []).\n", "words.pl");
+        Assert.False(engine.Query("current_predicate(token/3)").Prove());
+        Assert.True(engine.Query("phrase(other(local),[t])").Prove());
+        engine.ConsultOrThrow(":- module(fresh, [token//1]). token(new) --> [t].\n", "fresh.pl");
+        engine.ConsultOrThrow(":- module(words, [token//1]). token(late) --> [t].\n", "words.pl");
+        Assert.True(engine.Query("phrase(token(new),[t])").Prove());
+    }
+
     [Fact]
     public void IsoModuleClausesKeepActiveEnumerationAcrossReplacement()
     {

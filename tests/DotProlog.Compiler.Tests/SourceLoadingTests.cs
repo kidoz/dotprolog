@@ -86,6 +86,17 @@ public sealed class SourceLoadingTests : IDisposable
             var error = Assert.Throws<PrologException>(() => engine.ConsultFile(secret));
             Assert.Contains("permission_error(open, source_sink", error.Message, StringComparison.Ordinal);
 
+            // A replacement is checked in isolation, but its error is caught by the caller.
+            engine.ConsultOrThrow("original(old).", importer);
+            Assert.True(
+                engine
+                    .Query(
+                        $"catch((consult({Quote(importer)}),fail),error(permission_error(open,source_sink,{Quote(secret)}),_),true)"
+                    )
+                    .Prove()
+            );
+            Assert.True(engine.Query("original(old)").Prove());
+
             // The file is not remembered as loaded, so making it readable lets it load.
             MakeReadable(secret);
             Assert.True(engine.ConsultFile(secret).Success);
@@ -159,6 +170,315 @@ public sealed class SourceLoadingTests : IDisposable
         Assert.True(engine.ConsultFile(file).Success);
 
         Assert.NotNull(engine.Query("p(1)").FirstOrDefault());
+    }
+
+    [Theory]
+    [InlineData("throw(interrupted)", false)]
+    [InlineData("halt(17)", true)]
+    public void ReconsultInterruptedDirectiveKeepsPublishedClausesUntilRepair(string stop, bool halt)
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output };
+        const string file = "interrupted.pl";
+        const string declarations = ":- dynamic(entry/1). :- multifile(part/1). ";
+        engine.ConsultOrThrow(declarations + "item(old). entry(old). part(old). untouched(old).", file);
+        engine.ConsultOrThrow(":- multifile(part/1). part(other).", "other.pl");
+        var replacement =
+            declarations
+            + $$"""
+                item(prefix). entry(prefix). part(prefix). added(prefix).
+                :- initialization(write(incomplete)).
+                :- (item(X), write(X), assertz(entry(effect)), {{stop}}).
+                item(after). untouched(after).
+                :- write(late).
+                """;
+        if (halt)
+        {
+            Assert.True(engine.ConsultText(replacement, file).Success);
+            Assert.Equal(RunResult.Halted, engine.RunPendingGoals());
+            Assert.Equal(17, engine.Machine.ExitCode);
+        }
+        else
+        {
+            var error = Assert.Throws<PrologException>(() => engine.ConsultText(replacement, file));
+            Assert.True(error.HasBall);
+            Assert.Contains("interrupted", error.Message, StringComparison.Ordinal);
+        }
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("prefix", output.ToString());
+        Assert.True(engine.Query("findall(X,item(X),[prefix]), added(prefix), untouched(old)").Prove());
+        Assert.True(engine.Query("findall(X,entry(X),[prefix,effect]), findall(X,part(X),[other,prefix])").Prove());
+
+        engine.ConsultOrThrow(declarations + "fixed. :- initialization(write(repaired)).", file);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("prefixrepaired", output.ToString());
+        Assert.True(
+            engine
+                .Query("fixed, \\+ current_predicate(item/1), \\+ current_predicate(added/1), \\+ current_predicate(untouched/1)")
+                .Prove()
+        );
+        Assert.True(engine.Query("findall(X,entry(X),[effect]), findall(X,part(X),[other])").Prove());
+    }
+
+    [Fact]
+    public void ReconsultOrdinaryFailureWarnsAndCompletesTheReplacement()
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output };
+        engine.ConsultOrThrow("p(old). removed.", "warning.pl");
+        engine.ConsultOrThrow("p(a). :- (write(before),fail). p(b). :- initialization(write(done)).", "warning.pl");
+        Assert.Equal("beforeWarning: directive failed.\n", output.ToString());
+        Assert.True(engine.Query("findall(X,p(X),[a,b]), \\+ current_predicate(removed/0)").Prove());
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("beforeWarning: directive failed.\ndone", output.ToString());
+    }
+
+    [Fact]
+    public void ReconsultHaltStopsLaterModuleBodiesAndPreservesExitCode()
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output };
+        const string file = "bodies.pl";
+        engine.ConsultOrThrow(":- module(store). :- end_module(store).", "interface.pl");
+        engine.ConsultOrThrow(":- body(store). word(old). :- end_body(store).", file);
+        engine.ConsultOrThrow(
+            """
+            :- body(store). word(prefix). :- halt(23). :- end_body(store).
+            :- body(store). word(late). :- write(late). :- end_body(store).
+            """,
+            file
+        );
+        Assert.Equal(RunResult.Halted, engine.RunPendingGoals());
+        Assert.Equal(23, engine.Machine.ExitCode);
+        Assert.Equal("", output.ToString());
+        Assert.True(engine.Query("findall(X,store:word(X),[prefix])").Prove());
+        engine.ConsultOrThrow(":- body(store). word(fixed). :- end_body(store).", file);
+        Assert.True(engine.Query("findall(X,store:word(X),[fixed])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern, "throw(stopped)")]
+    [InlineData(PrologLanguageMode.StrictIso, "throw(stopped)")]
+    [InlineData(PrologLanguageMode.Modern, "halt(19)")]
+    [InlineData(PrologLanguageMode.StrictIso, "halt(19)")]
+    public void ReconsultInterruptedInitializationDoesNotRunStaleGoalsOnRetry(PrologLanguageMode mode, string stop)
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine(mode) { Output = output };
+        const string file = "initialization.pl";
+        engine.ConsultOrThrow("p(old).\n", file);
+        engine.ConsultOrThrow($"p(new). :- initialization((write(start),{stop})). :- initialization(write(stale)).\n", file);
+        Assert.Equal("", output.ToString());
+        if (stop == "throw(stopped)")
+        {
+            var error = Assert.Throws<PrologException>(() => engine.RunPendingGoals());
+            Assert.Contains("stopped", error.Message, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Equal(RunResult.Halted, engine.RunPendingGoals());
+            Assert.Equal(19, engine.Machine.ExitCode);
+        }
+        Assert.True(engine.Query("findall(X,p(X),[new])").Prove());
+        engine.ConsultOrThrow("p(fixed). :- initialization(write(done)).\n", file);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("startdone", output.ToString());
+        Assert.True(engine.Query("findall(X,p(X),[fixed])").Prove());
+    }
+
+    [Theory]
+    [InlineData("ensure_loaded", "")]
+    [InlineData("use_module", ":- module(provider,[ready/0]). ")]
+    public void ReconsultDependencyHaltStopsParentAndRetriesDependency(string load, string header)
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output };
+        var file = Write("parent.pl", "old.\n");
+        Assert.True(engine.ConsultFile(file).Success);
+        Write("provider.pl", header + ":- halt(24). ready.\n");
+        Write("parent.pl", $":- {load}(provider). :- write(late). after.\n");
+        Assert.True(engine.ConsultFile(file).Success);
+        Assert.Equal(RunResult.Halted, engine.RunPendingGoals());
+        Assert.Equal(24, engine.Machine.ExitCode);
+        Assert.Equal("", output.ToString());
+        Assert.True(engine.Query("old, \\+ current_predicate(after/0)").Prove());
+
+        Write("provider.pl", header + "ready. :- write(loaded).\n");
+        Assert.True(engine.ConsultFile(file).Success);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("loadedlate", output.ToString());
+        Assert.True(engine.Query("after, ready, \\+ current_predicate(old/0)").Prove());
+    }
+
+    [Fact]
+    public void ReconsultThrowFromEnsuredFileStopsParentAndRetainsTheOriginalError()
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output };
+        var file = Write("parent.pl", "old.\n");
+        Assert.True(engine.ConsultFile(file).Success);
+        Write("provider.pl", ":- throw(provider_error).\n");
+        Write("parent.pl", "before. :- ensure_loaded(provider). :- write(late). after.\n");
+        var error = Assert.Throws<PrologException>(() => engine.ConsultFile(file));
+        Assert.True(error.HasBall);
+        Assert.Contains("provider_error", error.Message, StringComparison.Ordinal);
+        Assert.Equal("", output.ToString());
+        Assert.True(engine.Query("old, before, \\+ current_predicate(after/0)").Prove());
+
+        Write("provider.pl", "ready.\n");
+        Write("parent.pl", ":- ensure_loaded(provider). after.\n");
+        Assert.True(engine.ConsultFile(file).Success);
+        Assert.True(engine.Query("after, ready, \\+ current_predicate(old/0), \\+ current_predicate(before/0)").Prove());
+    }
+
+    [Fact]
+    public void ReconsultQueuedThrowDoesNotResumeLaterDirectivesOrMainOnRetry()
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output };
+        var path = Write("queued.pl", "p(old).\n");
+        var consult = $"consult({Quote(path)})";
+        Assert.True(engine.Query(consult).Prove());
+        Write(
+            "queued.pl",
+            """
+            p(new).
+            :- throw(stopped).
+            :- write(late).
+            :- initialization(write(stale)).
+            :- initialization(write(main), main).
+            """
+        );
+        Assert.True(engine.Query(consult).Prove());
+        Assert.True(engine.Query("findall(X,p(X),[new])").Prove());
+        var error = Assert.Throws<PrologException>(() => engine.RunPendingGoals());
+        Assert.Contains("stopped", error.Message, StringComparison.Ordinal);
+
+        Write("queued.pl", "p(fixed). :- write(done).\n");
+        Assert.True(engine.Query(consult).Prove());
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("done", output.ToString());
+        Assert.True(engine.Query("findall(X,p(X),[fixed])").Prove());
+    }
+
+    [Fact]
+    public void ReconsultChecksTheWholeFileBeforeRunningDirectives()
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output };
+        engine.ConsultOrThrow("p(old). :- initialization(write(original)).\n", "rules.pl");
+        const string replacement = """
+            p(first).
+            :- (findall(X,p(X),Xs),write(Xs)).
+            p(second).
+            :- initialization(write(repaired)).
+
+            """;
+        var args = string.Join(",", Enumerable.Repeat("_", Machine.ArgumentRegisterCount));
+        var rejected = engine.ConsultText(replacement + $"invalid :- too_many({args}).\n", "rules.pl");
+        Assert.Contains(rejected.Diagnostics, d => d.Id == CompilerDiagnosticIds.ArityTooLarge);
+        Assert.Empty(rejected.DirectiveAddresses);
+        Assert.Empty(rejected.InitializationAddresses);
+        Assert.True(engine.Query("findall(X,p(X),[old])").Prove());
+        Assert.False(engine.Query("current_predicate(invalid/0)").Prove());
+        Assert.Equal("", output.ToString());
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("original", output.ToString());
+
+        engine.ConsultOrThrow(replacement, "rules.pl");
+        Assert.Equal("original[first]", output.ToString());
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("original[first]repaired", output.ToString());
+        Assert.True(engine.Query("findall(X,p(X),[first,second])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultDoesNotPublishDependenciesOfRejectedText(PrologLanguageMode mode)
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine(mode) { Output = output };
+        var file = Write("parent.pl", "rule(old) --> [t].\n");
+        Assert.True(engine.ConsultFile(file).Success);
+        Write("dep.pl", "dependency(ok). :- initialization(write(loaded)).\n");
+        Write("included.pl", "rule(new) --> [t].\n");
+        const string replacement = ":- ensure_loaded(dep). :- include(included).\n";
+        Write("parent.pl", replacement + "bad --> 42.\n");
+        var rejected = engine.ConsultFile(file);
+        Assert.Equal(CompilerDiagnosticIds.InvalidGrammarRule, Assert.Single(rejected.Diagnostics).Id);
+        Assert.False(engine.Query("current_predicate(dependency/1)").Prove());
+        Assert.True(engine.Query("phrase(rule(old),[t])").Prove());
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("", output.ToString());
+
+        Write("parent.pl", replacement);
+        Assert.True(engine.ConsultFile(file).Success);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("loaded", output.ToString());
+        Assert.True(engine.Query("dependency(ok), findall(X,phrase(rule(X),[t]),[new])").Prove());
+    }
+
+    [Fact]
+    public void ReconsultDoesNotInstallImportsUntilTheReplacementIsValid()
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output };
+        var path = Write("client.pl", "value(old).\n");
+        Assert.True(engine.ConsultFile(path).Success);
+        Write("provider.pl", ":- module(provider,[token//1]). token(ok) --> [t]. :- initialization(write(dep)).\n");
+        const string replacement = """
+            :- use_module(provider).
+            value(new).
+            :- initialization((phrase(token(X),[t]),write(X))).
+
+            """;
+        Write("client.pl", replacement + "bad --> 42.\n");
+        var rejected = engine.ConsultFile(path);
+        Assert.Equal(CompilerDiagnosticIds.InvalidGrammarRule, Assert.Single(rejected.Diagnostics).Id);
+        Assert.False(engine.Query("current_module(provider)").Prove());
+        Assert.False(engine.Query("current_predicate(token/3)").Prove());
+        Assert.True(engine.Query("findall(X,value(X),[old])").Prove());
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("", output.ToString());
+
+        Write("client.pl", replacement);
+        Assert.True(engine.ConsultFile(path).Success);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("depok", output.ToString());
+        Assert.True(engine.ConsultFile(path).Success);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("depokok", output.ToString());
+        Assert.True(engine.Query("findall(X,value(X),[new])").Prove());
+    }
+
+    [Fact]
+    public void ReconsultProtectsADeclarationOnlySource()
+    {
+        using var engine = new PrologEngine();
+        const string declaration = ":- dynamic(item//1). ";
+        engine.ConsultOrThrow(declaration, "declared.pl");
+        Assert.True(engine.Query("assertz((item(runtime) --> [t]))").Prove());
+        var rejected = engine.ConsultText(declaration + "item(leak) --> [t]. bad --> 42.", "declared.pl");
+        Assert.Equal(CompilerDiagnosticIds.InvalidGrammarRule, Assert.Single(rejected.Diagnostics).Id);
+        Assert.True(engine.Query("findall(X,phrase(item(X),[t]),[runtime])").Prove());
+    }
+
+    [Fact]
+    public void ReconsultFromRunningGoalCatchesErrorAndRetriesSameFile()
+    {
+        using var engine = new PrologEngine();
+        const string declaration = ":- dynamic(word//1). ";
+        var path = Write("words.pl", declaration + "word(a) --> [t]. word(b) --> [t].\n");
+        var consult = $"consult({Quote(path)})";
+        Assert.True(engine.Query(consult).Prove());
+        Write("words.pl", declaration + "word(leaked) --> [t]. bad --> 42.\n");
+        Assert.True(engine.Query($"catch(({consult},fail),error(syntax_error(_),_),true)").Prove());
+        Assert.True(engine.Query("findall(X,phrase(word(X),[t]),[a,b])").Prove());
+
+        Write("words.pl", declaration + "word(new) --> [t].\n");
+        Assert.True(engine.Query(consult).Prove());
+        Assert.True(engine.Query("findall(X,phrase(word(X),[t]),[new])").Prove());
     }
 
     [Fact]

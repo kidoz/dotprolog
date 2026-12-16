@@ -91,6 +91,30 @@ public sealed class ModuleDefinition
         Name = name;
     }
 
+    // A replacement is checked against the current interface and syntax. Keep
+    // clause storage and pending reader states exclusive to the live module.
+    internal void CopyDeclarationsTo(ModuleDefinition target)
+    {
+        target.InterfacePrepared = InterfacePrepared;
+        target.ReaderState = ReaderState.Copy();
+        foreach (var (indicator, source) in _predicates)
+        {
+            var predicate = target.Predicate(indicator);
+            predicate.Exported = source.Exported;
+            predicate.Defined = source.Defined;
+            predicate.LibraryExtension = source.LibraryExtension;
+            predicate.Dynamic = source.Dynamic;
+            predicate.Multifile = source.Multifile;
+            predicate.MetapredicateTemplate = source.MetapredicateTemplate;
+        }
+        foreach (var (indicator, from) in _imports)
+            target._imports.Add(indicator, from);
+        if (_isoImports is not null)
+            target._isoImports = [.. _isoImports];
+        if (_additionalSources is not null)
+            target._additionalSources = _additionalSources.ToDictionary(p => p.Key, p => new List<string>(p.Value));
+    }
+
     /// <summary>The module atom.</summary>
     public string Name { get; }
 

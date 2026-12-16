@@ -566,6 +566,45 @@ Other files' clauses keep their relative order and the reloaded clauses follow
 them. The installed clauses stay in place until the program is rebuilt. An
 enumeration already in progress keeps its original answers.
 
+On a successful reload, the loader also checks for procedures the file no
+longer supplies. If a static rule disappears, imports stop finding it until
+the provider defines it again. A more recent definition from another file
+stays in place. A procedure still declared with `discontiguous/1` but left
+without clauses fails normally. For a dynamic procedure, the loader retires
+only that file's old clauses. Runtime assertions and other files' clauses
+survive. A suspended `clause/2` enumeration keeps its original range.
+The host can also reconsult text by passing the same source name to
+`ConsultText` on each load.
+
+When a named source has loaded successfully before, DotProlog first reads
+and compiles the replacement in isolation. An unterminated quote or an
+invalid rule in a later module body leaves the previous definitions,
+imports, operators and pending goals intact. The check runs no executable
+directives. On success the loader prepares the replacement in the running
+program, using the same dependency text. Ordinary directives run once at
+their source positions and initialization goals follow the usual schedule.
+
+Once a host-side load starts executing Modern directives, an ordinary
+failure warns and continues. An uncaught exception or a halt stops the
+load, including later module bodies and the parent of an interrupted
+dependency. A host receives the exception from consultation. For a halt,
+`RunPendingGoals()` returns `Halted` and `Machine.ExitCode` holds the
+requested status. The host should check that result before running another
+goal.
+
+There is no rollback of output, assertions or clauses already published
+before the interruption. The loader keeps definitions it has yet to
+replace. For example, if the file replaces `p/1` and then throws before
+reaching `q/1`, callers see the new `p/1` and the previous `q/1`. The next
+complete reload can remove either definition if the file omits it.
+
+In both modes, `initialization/1` runs after preparation. A file consulted
+by a running goal also queues its executable directives until the machine
+returns. If a queued goal halts or raises an uncaught Prolog exception,
+`RunPendingGoals()` discards the rest of the pending queue, including any
+main goal. The prepared definitions stay installed. A retry starts with
+fresh goals.
+
 Within one source text, DotProlog collects direct exports and `metapredicate/1` declarations
 before resolving re-exports. An interface can therefore re-export a procedure from an
 interface that appears later in the same text. A cycle of selective re-exports passes along

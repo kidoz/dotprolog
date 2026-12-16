@@ -14,4 +14,7 @@ public sealed record LoadResult(
 {
     /// <summary>Whether lowering completed without errors.</summary>
     public bool Success => !Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error);
+
+    // A directive can stop a dependency and its callers without a source error.
+    internal bool Halted { get; init; }
 }

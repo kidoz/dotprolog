@@ -280,6 +280,17 @@ public sealed class BytecodeProgram
         }
     }
 
+    // Leave the code in place for suspended calls, but detach any Modern aliases.
+    internal void RemoveStaticDefinition(int functorId)
+    {
+        DefinePredicate(functorId, Undefined, userDefined: false);
+        if (_staticAliases.Remove(functorId, out var aliases))
+        {
+            foreach (var alias in aliases)
+                _staticAliasTargets.Remove(alias);
+        }
+    }
+
     private void SetPredicate(int functorId, int address, bool userDefined)
     {
         EnsureEntryPoints(functorId + 1);
