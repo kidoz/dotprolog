@@ -1006,15 +1006,16 @@ the generated runner agreed on all 59 grammar preparation cases. Eight cases rem
 excluded. Another 24 module queries compare consulted bytecode and direct IL with
 SWI-Prolog.
 
-On macOS arm64, all 128 [mixed module checks](iso-parts2-3-conformance.md#mixed-module-calls)
-agreed with the consulted baseline. Each direction in both language modes and
-both builds reproduced 15 upstream matches and one known difference in nested
-qualification. The NativeAOT executable ran 64 of these checks.
+The 2026-12-16 rerun on macOS arm64 confirmed that all 708 mixed checks agreed
+with the consulted baseline. Direct IL, generated C# and NativeAOT each ran 236
+checks across both call directions and both language modes.
 
-All 344 [mixed grammar checks](iso-parts2-3-conformance.md#mixed-grammar-calls)
-also agreed with the consulted baseline on macOS arm64. Each direction, mode and
-build reproduced 36 matches and seven documented differences across 43 executable
-cases. NativeAOT accounted for 172 checks. The 59 preparation cases remain separate.
+| Area | Cases | Upstream matches per run | Known differences per run | Mixed checks |
+|---|---:|---:|---:|---:|
+| [Modules](iso-parts2-3-conformance.md#mixed-module-calls) | 16 | 15 | 1 | 192 |
+| [Grammars](iso-parts2-3-conformance.md#mixed-grammar-calls) | 43 | 36 | 7 | 516 |
+
+Each run uses one backend, direction and mode. The 59 preparation cases remain separate.
 
 The 2026-12-15 StrictIso rerun confirmed **93 matches, nine differences and two
 exclusions** for Part 3. All 18 selected SWI-Prolog grammar cases matched.

@@ -153,17 +153,23 @@ of the expected kinds.
 | One SWI-Prolog qualified control case | Two bodies of `test_module` separate the query from `t/1`. |
 | Seven Trealla database cases | Each test calls `setup/0` before inspecting or updating the predicates in `crm`. |
 
-Both build types run each case with a generated caller and a consulted provider,
-then with a consulted caller and a generated provider. StrictIso and Modern use
-the same upstream expectations. These runs repeat existing cases and leave the
-126-case inventory unchanged.
+Direct IL, generated C# and the NativeAOT build of that C# each run both call
+directions. In `generated-to-consulted` the compiled caller invokes a bytecode
+provider. In `consulted-to-generated` the bytecode caller invokes a compiled
+provider. StrictIso and Modern use the same upstream expectations. These runs
+repeat existing cases and leave the 126-case inventory unchanged.
+
+An offline regression test also imports a metapredicate that calls back into
+the client. Both modules define `item/1` with different answers. The test
+checks the client's complete answer sequence, including a duplicate, in both
+directions between direct IL and consulted bytecode.
 
 ### Mixed grammar calls
 
-The runner repeats all 43 executable grammar cases in both directions. It checks
-the entry points before running each query, then compares the result with the
-original expectation or the documented difference. The 59 preparation cases
-have no query to run.
+The runner repeats all 43 executable grammar cases in both directions for the
+same three backends. It checks the entry points before running each query, then
+compares the result with the original expectation or the documented difference.
+The 59 preparation cases have no query to run.
 
 | Cases | What crosses the boundary |
 |---|---|
@@ -262,10 +268,11 @@ dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
   --filter-method '*IndependentModuleAndGrammarExamples'
 ```
 
-The external switch alone runs consulted bytecode and direct IL. The compiled
-switch adds generated C#. With both switches enabled, the AOT switch also builds
-and runs a standalone native executable from the same generated source. Each
-runtime case gets a fresh engine and its own statically registered predicates.
+The external switch alone runs consulted bytecode, direct IL and both mixed
+directions between them. The managed test host emits and loads the IL assembly
+for each fixture. The compiled switch adds generated C#. With both switches
+enabled, the AOT switch also builds and runs a standalone native executable
+from the same generated source. Each runtime case gets a fresh engine.
 The preparation cases include invalid rules. Each host reads those rules at
 runtime through `ConsultText`. Accepted rules compile to internal bytecode.
 
@@ -273,10 +280,10 @@ runtime through `ConsultText`. Accepted rules compile to internal bytecode.
 |---|---:|---:|---:|---:|
 | `results` (StrictIso) | 59 × 4 | 59 × 3 | 8 | 421 |
 | `modernRecheck` (ten differences only) | 8 × 4 | 2 × 3 | 0 | 38 |
-| `mixedModules.strictIso` | 16 × 2 directions × 2 builds | 0 | 0 | 64 |
-| `mixedModules.modern` | 16 × 2 directions × 2 builds | 0 | 0 | 64 |
-| `mixedGrammars.strictIso` | 43 × 2 directions × 2 builds | 0 | 0 | 172 |
-| `mixedGrammars.modern` | 43 × 2 directions × 2 builds | 0 | 0 | 172 |
+| `mixedModules.strictIso` | 16 × 2 directions × 3 backends | 0 | 0 | 96 |
+| `mixedModules.modern` | 16 × 2 directions × 3 backends | 0 | 0 | 96 |
+| `mixedGrammars.strictIso` | 43 × 2 directions × 3 backends | 0 | 0 | 258 |
+| `mixedGrammars.modern` | 43 × 2 directions × 3 backends | 0 | 0 | 258 |
 
 These counts assume all three switches. Count distinct IDs in `results` for the
 upstream comparison. Both modes use `double_quotes=codes`. The ISO interface
@@ -285,8 +292,9 @@ is separate.
 
 ### Module comparisons with SWI-Prolog
 
-A separate set of **24 repository queries** passed on SWI-Prolog 11.0.2 and both managed
-StrictIso paths on macOS arm64. These queries are outside the 126 upstream cases.
+A separate set of **24 repository queries** passed on SWI-Prolog 11.0.3 and on
+StrictIso consulted bytecode and direct IL on macOS arm64. These queries are
+outside the 126 upstream cases.
 Each starts with a provider, a selective re-export, a full re-export and a consumer.
 The two programs use their native module declarations with the same predicates and goals.
 Each query compares all ordered solutions with a fixed answer, including duplicates and
