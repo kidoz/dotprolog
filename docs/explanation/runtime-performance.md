@@ -8,6 +8,7 @@ cd benchmarks/DotProlog.Benchmarks
 dotnet run -c Release -- --filter '*TermOrderBenchmarks*' '*SortingBenchmarks*' '*HostCallBenchmarks*' --job Short
 dotnet run -c Release -- --filter '*LargeClauseBenchmarks*' '*EngineBenchmarks*' --job Short
 dotnet run -c Release -- --filter '*ReloadBenchmarks*' --inProcess --warmupCount 3 --iterationCount 8 --launchCount 1 --outliers DontRemove --invocationCount 1 --unrollFactor 1
+dotnet run -c Release -- --measure-reload-indexes
 dotnet run -c Release -- --profile-churn dynamic 30 1000 --verify-storage
 dotnet run -c Release -- --profile-churn dynamic-rules 30 1000 --verify-storage
 dotnet run -c Release -- --profile-churn dynamic-held 30 1000 --verify-storage
@@ -87,6 +88,161 @@ the loader copies entries. It excludes other objects and arrays awaiting collect
 
 These figures describe the lookup arrays only. Peak process memory depends on
 other allocations and collection timing. Distinct published code still accumulates.
+
+### Bytecode retained by distinct facts
+
+A separate comparison kept the smaller lookup increments in both builds and
+changed how the compiler emits reloaded static facts with constant arguments.
+The same 4,608 three-fact replacements each added two words for the ordered
+index. Omitting the empty frame reduced each one-argument fact from seven
+words to four. Both runs started with 27,066 words of code and finished with
+14,021 constants and 626 atoms. Every bound query succeeded.
+
+| Storage after 4,608 replacements | With frames | Without empty fact frames |
+|---|---:|---:|
+| Bytecode words added | 105,984 | 64,512 |
+| Total bytecode words | 133,050 | 91,578 |
+| Code array capacity in words | 262,144 | 131,072 |
+| Managed heap after full GC | 4,459,272 B | 3,922,664 B |
+
+The 39% reduction in added words includes the index instructions. Heap savings
+depend on array growth boundaries. At 4,096 replacements both code arrays
+still held 131,072 words. A host can retain and run an earlier entry address,
+so the engine keeps distinct published blocks even when no reader is active.
+
+The same four-run benchmark protocol on the same host gave the following
+median rates. Measured allocation per replacement increased by 2.1 to 2.5 KB
+on a base of 2.7 to 2.9 MB. These short runs establish no general speedup.
+
+| Facts per version | Workload | With frames, reloads/s | Without empty fact frames, reloads/s |
+|---:|---|---:|---:|
+| 3 | Growth | 448.3 | 482.9 |
+| 3 | Replay | 523.7 | 532.4 |
+| 64 | Growth | 489.6 | 511.6 |
+| 64 | Replay | 516.2 | 510.7 |
+
+For comparison, a separate Modern run declared `:- dynamic(item/1).` in every
+version and enumerated the three answers in order after each reload. With no
+suspended reader, the 133 post-reload samples ranged from 27,089 to 27,103 code
+words and 200 to 202 constant slots. The code array stayed at 32,768 words.
+Dynamic clauses can be reclaimed when no active call can see them. Use this
+option only for predicates that should allow runtime updates. The workload
+used small integers and introduced no new atoms during the replacements.
+
+### Repeated constants across definitions
+
+Two Release builds with the same fact instructions compared local constant
+deduplication with an additional lookup of published constants. Each run
+started with `item(0,0,0,0).` and loaded 2,048 different single-fact versions
+of the same named file. Each replacement returned exactly one answer with
+all four expected arguments. Both builds added 26,624 code words per workload.
+
+| Values in each fact | Slots added with local lookup | Slots added with sharing |
+|---|---:|---:|
+| Version number and three fixed integers | 8,192 | 2,051 |
+| Four consecutive integers, shifted by one per version | 8,192 | 2,051 |
+| Four base-eight digits of the version number | 6,781 | 8 |
+| Four entirely new integers | 8,192 | 8,192 |
+
+For the first two workloads, final constant array capacity fell from 16,384
+to 4,096 cells, saving 96 KiB of array payload. The extra lookup uses 254
+integer indices per reload cache (1,016 bytes of payload) even if every value
+is new. A hash collision can evict an index and cause a later duplicate.
+New values and distinct published instructions can still accumulate.
+
+On the same host, the four-run `ReloadBenchmarks` comparison with disjoint
+integer facts was repeated with the build order reversed. Rates below use
+the median of all 32 timed batches per build and case. The largest slowdown
+was in 64-fact replay, down 5.7% in the first comparison and 1.4% on repeat.
+Pooled median allocation differed by less than 1.3 KB per reload on a base
+of 2.7 to 2.9 MB.
+
+| Facts per version | Workload | Local lookup, reloads/s | With sharing, reloads/s |
+|---:|---|---:|---:|
+| 3 | Growth | 460.8 | 477.7 |
+| 3 | Replay | 537.3 | 530.0 |
+| 64 | Growth | 502.3 | 492.8 |
+| 64 | Replay | 510.9 | 499.4 |
+
+### Static indexes with changing clause addresses
+
+`--measure-reload-indexes` registers 2,048 tables of 64 clauses each, with new
+addresses for every table. It counts bytes allocated by registration on the
+calling thread. After construction, it checks the first address of each table
+and counts distinct key arrays by comparing the underlying spans. The two
+Release builds used the same measurement code on the host above. This first
+comparison isolated key sharing while both builds used dictionary buckets.
+
+| First-argument keys | Before, allocated bytes | After, allocated bytes | Key arrays before | Key arrays after |
+|---|---:|---:|---:|---:|
+| Same 64 integers | 15,712,576 | 712,248 | 2,048 | 1 |
+| Four rotating orders | 15,712,464 | 734,120 | 2,048 | 4 |
+| Repeated integers and wildcards | 7,405,776 | 708,080 | 2,048 | 1 |
+| Last key changes | 15,712,464 | 15,712,552 | 2,048 | 2,048 |
+| All keys change | 15,712,464 | 15,712,552 | 2,048 | 2,048 |
+
+With unchanged keys, the retained key array payload fell from 1 MiB to 512
+bytes. Matching buckets are shared too. Each table still needs its own
+addresses. The bounded lookup added 88 bytes of allocation when every key
+sequence was different. These figures exclude parsing and code emission.
+
+The separate end-to-end `ReloadBenchmarks` workload uses distinct keys for
+each new version. Across 32 timed batches per build and case, median reload
+rates changed by −0.7% to +6.1%. The 64-fact growth case was 3.0% slower
+in the first comparison and 6.8% faster when build order was reversed.
+The timing results are inconclusive. In separate lookup checks, 100,000
+bound hits and 100,000 misses allocated zero bytes for 64 distinct keys.
+
+### Static indexes with changing keys
+
+The next comparison kept key sharing enabled in both Release builds. The new
+lookup stores clause positions and checks the keys already held by the table.
+The same registration benchmark measured the following allocations for 2,048
+tables of 64 clauses each.
+
+| First-argument keys | Dictionary, bytes | With compact buckets, bytes |
+|---|---:|---:|
+| Same 64 integers | 712,248 | 705,704 |
+| Four rotating orders | 734,120 | 708,296 |
+| Repeated integers and wildcards | 708,080 | 708,208 |
+| Last key changes | 15,712,552 | 3,055,144 |
+| All new consecutive integers | 15,712,552 | 2,490,664 |
+| All new scattered integers | 15,712,552 | 2,507,464 |
+| Seven new integers repeated per table | 7,897,384 | 7,930,152 |
+| New integers with every thirteenth key a wildcard | 15,319,336 | 2,588,968 |
+
+With new consecutive integers, registration allocated 84% fewer bytes. Both
+builds kept 2,048 distinct key arrays. Each new lookup needed 64 four-byte
+bucket heads and no links, or 512 KiB of array payload across all versions.
+The seven-key case exceeded the limit of eight entries in one bucket and
+used the dictionary fallback, costing an extra 16 bytes per table.
+
+A separate engine run replaced a named file with 256 versions of 64 facts
+each, using new consecutive integers in both arguments of `item/2`. Managed
+heap growth after full GC fell from 3,112,488 to 2,171,288 bytes in that run.
+Both builds finished with 142,269 code words and 16,581 constants. Replaying
+all versions in reverse order left both counts unchanged.
+
+An isolated bound lookup test used equal numbers of present and absent
+integer keys. It requested the next candidate once if the first lookup
+succeeded. With tiered compilation disabled, each process warmed up for
+four batches and timed eight batches of 524,288 requests. Median times
+below cover four processes per build with the launch order reversed halfway
+through. All timed batches allocated zero bytes.
+
+| 64-clause table | Before, ns per request | After, ns per request |
+|---|---:|---:|
+| Consecutive integers | 5.45 | 3.31 |
+| Scattered integers | 5.77 | 3.48 |
+| Consecutive integers and wildcards | 51.05 | 48.07 |
+| Repeated integers and wildcards | 68.91 | 70.49 |
+| Public registration with consecutive integers | 5.45 | 5.78 |
+
+The last two cases still use dictionaries. Public registration was 6% slower
+in this test. End-to-end `ReloadBenchmarks` rates for 64 facts barely changed
+across 32 timed batches per build. Growth went from 499.9 to 499.8 reloads/s
+and replay from 503.1 to 502.3. For three facts, which use linear search,
+growth fell 2.3% and replay held at 527.4 reloads/s.
 
 ## Local before/after evidence
 

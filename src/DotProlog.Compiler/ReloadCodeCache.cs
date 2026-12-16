@@ -12,6 +12,23 @@ internal sealed class ReloadCodeCache
     private const int IndexGroup = 0;
     private readonly Dictionary<string, Dictionary<int, BlockGroup>> _files = new(StringComparer.Ordinal);
 
+    // Keep two pinned indices per bucket, stored plus one so zero means empty.
+    // A collision can cost a reuse opportunity but never changes a published operand.
+    private readonly (int Recent, int Older)[] _constants = new (int, int)[127];
+
+    private int Bucket(Cell value) => (int)((uint)value.GetHashCode() % (uint)_constants.Length);
+
+    internal int FindConstant(BytecodeProgram program, Cell value)
+    {
+        ref var pair = ref _constants[Bucket(value)];
+        if (pair.Recent != 0 && program.Constants[pair.Recent - 1] == value)
+            return pair.Recent - 1;
+        if (pair.Older == 0 || program.Constants[pair.Older - 1] != value)
+            return -1;
+        (pair.Recent, pair.Older) = (pair.Older, pair.Recent);
+        return pair.Recent - 1;
+    }
+
     private BlockGroup Group(string file, int length)
     {
         if (!_files.TryGetValue(file, out var groups))
@@ -112,6 +129,14 @@ internal sealed class ReloadCodeCache
         }
 
         blocks.Add(definition, fingerprint, start, cursor);
+        // Only a new published block owns its tail permanently. A discarded
+        // copy could otherwise leave an index into a future private allocation.
+        for (var i = constantStart; i < program.ConstantCount; i++)
+        {
+            ref var pair = ref _constants[Bucket(program.Constants[i])];
+            pair.Older = pair.Recent;
+            pair.Recent = i + 1;
+        }
         return start;
     }
 

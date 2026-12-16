@@ -29,6 +29,12 @@ internal static class Program
             return 0;
         }
 
+        if (args.Length == 1 && args[0] == "--measure-reload-indexes")
+        {
+            ReloadBenchmarks.MeasureIndexes();
+            return 0;
+        }
+
         if (args.Length == 1 && args[0] == "--compiler-metrics")
         {
             CompilerArtifactMetrics.Write();

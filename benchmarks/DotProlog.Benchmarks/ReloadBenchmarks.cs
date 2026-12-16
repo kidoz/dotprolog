@@ -73,6 +73,57 @@ public class ReloadBenchmarks : IDisposable
             _engine.ConsultOrThrow(source, FileName);
     }
 
+    // Measure index construction separately from parsing and clause emission.
+    internal static void MeasureIndexes()
+    {
+        const int clauses = 64;
+        const int versions = 2048;
+        Console.WriteLine("keys,clauses,versions,allocated_bytes,distinct_key_arrays");
+        string[] shapes = ["stable", "four", "mixed", "changed", "fresh", "scattered", "duplicates", "wildcards"];
+        foreach (var shape in shapes)
+        {
+            var program = new BytecodeProgram();
+            var keys = Enumerable.Repeat(ClauseIndexing.AnyKey, clauses).ToList();
+            var addresses = Enumerable.Range(1, clauses).ToList();
+            long allocated = 0;
+            for (var v = 0; v < versions; v++)
+            {
+                for (var i = 0; i < clauses; i++)
+                {
+                    addresses[i] = v * clauses + i + 1;
+                    keys[i] = shape switch
+                    {
+                        "four" => Cell.Integer60((i + v % 4) % clauses),
+                        "mixed" => i % 13 == 0 ? ClauseIndexing.AnyKey : Cell.Integer60(i % 7),
+                        "changed" when i == clauses - 1 => Cell.Integer60(clauses + v),
+                        "fresh" => Cell.Integer60(v * clauses + i),
+                        "scattered" => Cell.Integer60(((long)v * clauses + i) * 7919 % 16777213),
+                        "duplicates" => Cell.Integer60(v * clauses + i % 7),
+                        "wildcards" => i % 13 == 0 ? ClauseIndexing.AnyKey : Cell.Integer60(v * clauses + i),
+                        _ => Cell.Integer60(i),
+                    };
+                }
+
+                var start = GC.GetAllocatedBytesForCurrentThread();
+                program.AddReloadIndex(addresses, keys);
+                allocated += GC.GetAllocatedBytesForCurrentThread() - start;
+            }
+
+            // These large tables span full arrays. Count distinct backing
+            // storage by identity, outside the measured construction loop.
+            List<BytecodeProgram.StaticClauseIndex> representatives = [];
+            for (var v = 0; v < versions; v++)
+            {
+                var table = program.StaticIndex(v);
+                if (table.Addresses[0] != v * clauses + 1)
+                    throw new InvalidOperationException("Reload changed an earlier clause address.");
+                if (!representatives.Exists(other => other.Keys.Overlaps(table.Keys)))
+                    representatives.Add(table);
+            }
+            Console.WriteLine($"{shape},{clauses},{versions},{allocated},{representatives.Count}");
+        }
+    }
+
     [GlobalCleanup]
     public void Cleanup() => Dispose();
 

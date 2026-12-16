@@ -8,6 +8,92 @@ namespace DotProlog.Runtime.Tests;
 /// </summary>
 public sealed class MachineTests
 {
+    [Theory]
+    [InlineData(32, 1)]
+    [InlineData(64, 8)]
+    [InlineData(64, 9)]
+    [InlineData(1024, 8)]
+    [InlineData(1024, 9)]
+    public void ReloadIndexesMatchLinearSearchAcrossCollisionsAndRetries(int count, int chainLength)
+    {
+        var program = new BytecodeProgram();
+        var addresses = Enumerable.Range(100, count).ToList();
+        var keys = Enumerable.Range(0, count).Select(i => Cell.Integer60(i)).ToList();
+        // Equal high and low halves cancel in the integer hash. Interleave
+        // distinct colliding keys, duplicate answers and wildcards.
+        const long stride = (1L << 32) + 1;
+        for (var i = 0; i < chainLength; i++)
+            keys[2 * i] = Cell.Integer60(stride * (1 + i % 3));
+        keys[1] = ClauseIndexing.AnyKey;
+        keys[17] = ClauseIndexing.AnyKey;
+        keys[19] = Cell.Atom(21);
+        var first = program.StaticIndex(program.AddReloadIndex(addresses, keys));
+        addresses.Reverse();
+        var second = program.StaticIndex(program.AddReloadIndex(addresses, keys));
+        Assert.True(first.Keys.Overlaps(second.Keys));
+        Cell[] calls =
+        [
+            ClauseIndexing.AnyKey,
+            Cell.Integer60(stride),
+            Cell.Integer60(2 * stride),
+            Cell.Integer60(3 * stride),
+            Cell.Integer60(4 * stride),
+            Cell.Integer60(21),
+            Cell.Atom(21),
+            Cell.Integer60(count - 1),
+        ];
+        foreach (var key in calls)
+        {
+            for (var from = 0; from <= count; from++)
+            {
+                var expected = ClauseIndexing.NextMatch(first.Keys, from, key);
+                Assert.Equal(expected, first.NextMatch(from, key));
+                Assert.Equal(expected, second.NextMatch(from, key));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(32)]
+    [InlineData(64)]
+    public void ReloadIndexesShareOnlyIdenticalOrderedKeysAndKeepSeparateAddresses(int count)
+    {
+        var program = new BytecodeProgram();
+        var addresses = Enumerable.Range(100, count).ToList();
+        var keys = Enumerable.Range(0, count).Select(i => Cell.Integer60(i % 5)).ToList();
+        keys[1] = Cell.Reference(0);
+        var first = program.StaticIndex(program.AddReloadIndex(addresses, keys));
+        (keys[0], keys[1]) = (keys[1], keys[0]);
+        var reordered = program.StaticIndex(program.AddReloadIndex(addresses, keys));
+        (keys[0], keys[1]) = (keys[1], keys[0]);
+        addresses[0] = 900;
+        var next = program.StaticIndex(program.AddReloadIndex(addresses, keys));
+        keys.Clear();
+        addresses.Clear();
+
+        Assert.True(first.Keys.Overlaps(next.Keys));
+        Assert.False(first.Keys.Overlaps(reordered.Keys));
+        Assert.False(first.Addresses.Overlaps(next.Addresses));
+        Assert.Equal(100, first.Addresses[0]);
+        Assert.Equal(900, next.Addresses[0]);
+        Assert.Equal(0, reordered.NextMatch(0, Cell.Integer60(99)));
+        Assert.Equal(1, next.NextMatch(0, Cell.Integer60(99)));
+        Assert.Equal(5, next.NextMatch(2, Cell.Integer60(0)));
+    }
+
+    [Fact]
+    public void ReloadIndexesDoNotShareCallerOwnedKeys()
+    {
+        var program = new BytecodeProgram();
+        var addresses = Enumerable.Range(100, 32).ToArray();
+        var keys = Enumerable.Range(0, 32).Select(i => Cell.Integer60(i)).ToArray();
+        program.AddStaticIndex(addresses, keys);
+        var reload = program.StaticIndex(program.AddReloadIndex([.. addresses], [.. keys]));
+        keys[0] = Cell.Reference(0);
+        Assert.Equal(Cell.Integer60(0), reload.Keys[0]);
+        Assert.Equal(-1, reload.NextMatch(0, Cell.Integer60(99)));
+    }
+
     [Fact]
     public void ReloadIndexesKeepLocalOrdinalsAcrossPagesAndBucketThreshold()
     {

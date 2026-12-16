@@ -74,9 +74,23 @@ and the generated-C# paths alike.
 Static clause indexes retain source-ordered addresses and keys. Small tables use linear filtering.
 During named reloads, they share fixed-size pages. Each table owns a permanent slice with its own
 zero-based clause ordinals, so an old entry point or suspended retry still selects the original
-clauses. Tables with at least 32 clauses store a single matching ordinal directly for each unique
-key. Repeated keys and wildcards have ordered lists of ordinals. Bound entry and redo select the
+clauses. Tables with at least 32 clauses use hash buckets. Bound entry and redo select the
 earlier of the next matching and wildcard ordinals. Unbound calls advance directly.
+
+Large reload tables store clause ordinals in the buckets and check the original key
+array for equality. When keys share a bucket, a second array links their ordinals
+in source order. The loader counts bucket sizes before allocating either array.
+If any bucket would have more than eight entries, it uses the standard dictionary
+index to bound the work on retry. The dictionary stores a single ordinal directly
+for each unique key and a sorted list for each repeated key. Both representations
+keep a separate sorted list of wildcard ordinals.
+
+For tables of 32 clauses or more, the loader can reuse immutable keys and matching
+ordinals from the eight most recently used key sequences in the program. It checks
+the entire sequence, including repeats and wildcard positions. Each distinct table
+keeps its own address array and identifier. Replacing a lookup entry leaves earlier
+tables intact. Public registrations can use caller-owned arrays and stay outside
+this lookup.
 
 Term comparison handles atomic terms directly. Compound comparison uses separate machine-owned
 work and cycle-detection collections, cleared on every exit. It remains iterative for deep terms.
@@ -114,6 +128,20 @@ the loader rehashes every entry, including collisions, without moving published 
 Groups double up to 64 slots and grow by half thereafter to limit spare capacity.
 Generated program extraction and predicates extending installed compiled entries bypass
 this comparison.
+
+For a static fact eligible for reload reuse, the compiler omits the environment frame
+if the normalized head has only constant arguments. Each `GetConstant` checks an
+argument register and leaves the continuation intact. `Proceed` still runs pending
+wakes after the whole head matches. A failed match uses ordinary backtracking.
+Rules and heads with variables or compound arguments keep their frames.
+
+Static replacements and queued goals can share constant slots across definitions
+in the same program. The reload cache keeps two recent slot indices in each of
+127 buckets and checks cell equality on a hit. It records new indices only after
+accepting a new block. A discarded tail can become private dynamic storage, so
+even a matching value there would be unsafe to share. Evicting a lookup entry
+leaves every published operand valid. Dynamic clauses and immediate directives
+keep their own constant pools.
 
 An indexed static replacement can share individual clauses with earlier versions
 of the same predicate. Each clause includes its head checks and resolved body.

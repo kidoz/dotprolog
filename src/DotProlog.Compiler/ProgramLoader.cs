@@ -2393,7 +2393,7 @@ public sealed class ProgramLoader
             _program,
             immediate ? null
                 : ReloadCode is null ? _constants
-                : new ConstantPool(_program),
+                : new ConstantPool(_program, ReloadCode),
             diagnostics,
             fileName,
             unitDefinitions,
@@ -2450,7 +2450,7 @@ public sealed class ProgramLoader
         var errors = diagnostics.Count;
         var compiler = new ClauseCompiler(
             _program,
-            cache is null ? _constants : new ConstantPool(_program),
+            cache is null ? _constants : new ConstantPool(_program, cache),
             diagnostics,
             fileName,
             unitDefinitions,
@@ -2479,7 +2479,7 @@ public sealed class ProgramLoader
                 }
             }
 
-            compiler.Compile(clauses[i].Head, clauses[i].Body);
+            compiler.Compile(clauses[i].Head, clauses[i].Body, compactFacts: cache is not null);
         }
 
         if (cache is not null && diagnostics.Count == errors)
@@ -2504,7 +2504,7 @@ public sealed class ProgramLoader
         // A runtime replacement can point at pinned clauses from older
         // versions. Publish its ordered table only after resolving each body.
         var stub = cache is null ? _program.Emit(OpCode.EnterStatic, 0) : -1;
-        var constants = cache is null ? _constants : new ConstantPool(_program);
+        var constants = cache is null ? _constants : new ConstantPool(_program, cache);
         var errors = diagnostics.Count;
         List<int> addresses = new(clauses.Count);
         List<Cell> keys = new(clauses.Count);
@@ -2522,7 +2522,7 @@ public sealed class ProgramLoader
         foreach ((var head, var body) in clauses)
         {
             var constantStart = _program.ConstantCount;
-            var address = compiler.Compile(head, body);
+            var address = compiler.Compile(head, body, compactFacts: cache is not null);
             if (address < 0)
             {
                 continue;

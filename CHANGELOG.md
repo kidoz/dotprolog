@@ -172,9 +172,14 @@ All notable changes to DotProlog are recorded here. The format follows
   preserving duplicate answers and their order. The loader also groups
   lookup records by file and block size to reduce memory use when every
   clause changes. Larger lookup tables grow in smaller increments to
-  reduce spare capacity. Small static indexes share storage across reloads,
-  and large indexes avoid allocating an array for each key with a single
-  clause. Suspended readers keep their answers while the engine reclaims
+  reduce spare capacity. Reloaded static facts with only constant arguments
+  use three fewer bytecode words each. Static replacements and queued
+  goals can share constants even when their instructions differ.
+  Small static indexes share storage across reloads. Large indexes reuse
+  first-argument keys and lookup buckets when the key order stays the same.
+  When keys change, large reload indexes can store clause positions
+  and look up the original keys without copying them into a dictionary.
+  Suspended readers keep their answers while the engine reclaims
   intermediate dynamic clauses that no call could have seen.
 
 - Closed streams leave the open stream table. Enumerating streams across

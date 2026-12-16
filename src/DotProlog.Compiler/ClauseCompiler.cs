@@ -9,8 +9,8 @@ namespace DotProlog.Compiler;
 /// <remarks>
 /// Every clause variable — named or temporary — gets an environment slot holding a heap cell, so the
 /// engine never has to distinguish stack variables from heap variables. Argument registers are used
-/// only to pass arguments across a call. That costs one environment per call, including for facts,
-/// and is the first thing to revisit when the engine is benchmarked.
+/// only to pass arguments across a call. Reloaded constant facts can match those registers
+/// directly and return without allocating an environment.
 /// </remarks>
 internal sealed class ClauseCompiler
 {
@@ -68,18 +68,18 @@ internal sealed class ClauseCompiler
     /// Emits <paramref name="head"/> and <paramref name="body"/> and returns the address of the
     /// clause's first instruction, or -1 if the clause could not be compiled.
     /// </summary>
-    internal int Compile(SyntaxTerm head, SyntaxTerm? body)
+    internal int Compile(SyntaxTerm head, SyntaxTerm? body, bool compactFacts = false)
     {
         CodeStorage = default;
         if (!_reclaimableCode)
-            return CompileCore(head, body);
+            return CompileCore(head, body, compactFacts);
 
         _constants.Reset();
         var start = _program.CodeLength;
         var constantStart = _program.ConstantCount;
         try
         {
-            var address = CompileCore(head, body);
+            var address = CompileCore(head, body, compactFacts: false);
             if (address < 0)
             {
                 _program.DiscardPrivateCompilation(start, constantStart);
@@ -95,7 +95,7 @@ internal sealed class ClauseCompiler
         }
     }
 
-    private int CompileCore(SyntaxTerm head, SyntaxTerm? body)
+    private int CompileCore(SyntaxTerm head, SyntaxTerm? body, bool compactFacts)
     {
         // Keep the variable-table capacity for sibling clauses, but no clause-local state.
         _slots.Clear();
@@ -129,6 +129,16 @@ internal sealed class ClauseCompiler
                 head.Span
             );
             return -1;
+        }
+
+        // GetConstant needs no slots and leaves the continuation intact.
+        // Proceed still wakes goals after the entire head has matched.
+        if (compactFacts && body is null && HasOnlyConstantArguments(head))
+        {
+            var entry = _program.CodeLength;
+            CompileHead(head);
+            _program.Emit(_failed ? OpCode.Fail : OpCode.Proceed);
+            return _failed ? -1 : entry;
         }
 
         var start = _program.Emit(OpCode.Allocate, 0);
@@ -191,6 +201,17 @@ internal sealed class ClauseCompiler
         {
             CompileGoal(body, isLast: isTail);
         }
+    }
+
+    private static bool HasOnlyConstantArguments(SyntaxTerm head)
+    {
+        if (head is CompoundTerm compound)
+        {
+            for (var i = 0; i < compound.Arity; i++)
+                if (compound.Arguments[i] is VariableTerm or CompoundTerm)
+                    return false;
+        }
+        return true;
     }
 
     private void CompileHead(SyntaxTerm head)

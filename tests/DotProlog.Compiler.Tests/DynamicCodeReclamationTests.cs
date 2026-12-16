@@ -245,6 +245,49 @@ public sealed class DynamicCodeReclamationTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultLargeIndexKeepsSavedAddressesAndSuspendedRetriesWhenOnlyBodiesChange(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        const string file = "large-index.pl";
+        engine.ConsultOrThrow("item(0,0).\n", file);
+        var program = engine.Program;
+        var item = program.Symbols.InternFunctor("item", 2);
+        void Load(int version, int offset)
+        {
+            var source = string.Join(
+                ' ',
+                Enumerable.Range(0, 64).Select(i => i == 1 ? $"item(_,{version})." : $"item({i % 32 + offset},{version + i}).")
+            );
+            engine.ConsultOrThrow(source + "\n", file);
+        }
+
+        Load(100, 0);
+        var saved = program.EntryPointOf(item);
+        using var reader = new Machine(program);
+        var host = new PrologHost(reader);
+        using var answers = host.CallAll(host.Bind("item", 2), PrologInput.Integer(0), PrologInput.Output).GetEnumerator();
+        Assert.True(answers.MoveNext());
+        Assert.Equal("100", Assert.Single(answers.Current).ToString());
+
+        Load(200, 0);
+        Assert.True(engine.Query("findall(X,item(0,X),[200,200,232])").Prove());
+        // Cycle through enough different key sequences to evict the original.
+        for (var i = 1; i <= 12; i++)
+            Load(300 + i, i);
+        Assert.True(answers.MoveNext());
+        Assert.Equal("100", Assert.Single(answers.Current).ToString());
+        Assert.True(answers.MoveNext());
+        Assert.Equal("132", Assert.Single(answers.Current).ToString());
+        Assert.False(answers.MoveNext());
+        program.DefinePredicate(program.Symbols.InternFunctor("saved_item", 2), saved);
+        Assert.True(engine.Query("findall(X,saved_item(0,X),[100,100,132]), findall(X,item(0,X),[312])").Prove());
+        Load(100, 0);
+        Assert.Equal(saved, program.EntryPointOf(item));
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void ReconsultReordersSharedClausesWithoutCopyingTheirBodies(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);
@@ -287,6 +330,69 @@ public sealed class DynamicCodeReclamationTests
         Assert.Equal(constants, program.ConstantCount);
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultConstantFactsUseOnlyHeadChecksAndReturn(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        const string file = "constant-facts.pl";
+        engine.ConsultOrThrow("pair(0,zero).\n", file);
+        var program = engine.Program;
+        var start = program.CodeLength;
+        engine.ConsultOrThrow("pair(1,one).\n", file);
+        // Two three-word GetConstant instructions and one Proceed.
+        Assert.Equal(start + 7, program.CodeLength);
+        var saved = program.EntryPointOf(program.Symbols.InternFunctor("pair", 2));
+        engine.ConsultOrThrow("pair(1,one). pair(2,two). pair(1,one).\n", file);
+        Assert.Equal(start + 14 + 2, program.CodeLength);
+        program.DefinePredicate(program.Symbols.InternFunctor("saved_pair", 2), saved);
+        Assert.True(engine.Query("findall(X-Y, saved_pair(X,Y), [1-one])").Prove());
+        Assert.True(engine.Query("findall(X-Y, pair(X,Y), [1-one,2-two,1-one])").Prove());
+    }
+
+    [Fact]
+    public void ReconsultConstantFactsRestoreBindingsAndWakeBeforeReturningToCaller()
+    {
+        using var engine = new PrologEngine();
+        const string file = "wake.pl";
+        engine.ConsultOrThrow("pair(seed,ok).", file);
+        engine.ConsultOrThrow(
+            """
+            pair(partial,miss). pair(rejected,ok). pair(first,ok). pair(last,ok).
+            choose(X) :- freeze(X, check(X)), pair(X,ok), !.
+            check(partial) :- throw(too_early).
+            check(first).
+            check(last).
+            """,
+            file
+        );
+        Assert.True(engine.Query("findall(X, choose(X), [first])").Prove());
+        Assert.True(engine.Query("findall(X, pair(X,ok), [rejected,first,last])").Prove());
+    }
+
+    [Fact]
+    public void ReconsultMixedHeadsPreserveCallerSlotsAndCutScope()
+    {
+        using var engine = new PrologEngine();
+        const string file = "mixed-heads.pl";
+        engine.ConsultOrThrow("ready.", file);
+        engine.ConsultOrThrow(
+            """
+            :- set_prolog_flag(double_quotes, codes).
+            ready. ready.
+            pick(a,1). pick(b,2).
+            same(X,X).
+            wrapped(f(g(X)),X).
+            codes("abc").
+            first(X) :- ready, pick(X,N), same(N,1), !, wrapped(f(g(X)),X).
+            """,
+            file
+        );
+        Assert.True(engine.Query("findall(X, (first(X) ; X = fallback), [a,fallback])").Prove());
+        Assert.True(engine.Query("codes([97,98,99]), \\+ same(1,2), \\+ wrapped(f(g(a)),b)").Prove());
+    }
+
     [Fact]
     public void ReconsultChangingOneIndexedFactAddsOnlyOneBodyAndOneEntry()
     {
@@ -313,7 +419,7 @@ public sealed class DynamicCodeReclamationTests
     }
 
     [Fact]
-    public void ReconsultReusedClauseDoesNotLeaveStaleConstantsForItsSiblings()
+    public void ReconsultSharesPublishedConstantsWithNewIndexedClauses()
     {
         using var engine = new PrologEngine();
         const string file = "constants.pl";
@@ -321,8 +427,76 @@ public sealed class DynamicCodeReclamationTests
         engine.ConsultOrThrow("p(1,2). p(2,3).", file);
         var constants = engine.Program.ConstantCount;
         engine.ConsultOrThrow("p(4,5). p(1,2). p(5,1). p(4,2). p(2,3).", file);
-        Assert.Equal(constants + 4, engine.Program.ConstantCount);
+        Assert.Equal(constants + 2, engine.Program.ConstantCount);
         Assert.True(engine.Query("findall(X-Y,p(X,Y),[4-5,1-2,5-1,4-2,2-3])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultSharesConstantsAcrossDefinitionsAndQueuedGoals(PrologLanguageMode mode)
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine(mode) { Output = output };
+        const string file = "published.pl";
+        engine.ConsultOrThrow("accept(fixed,N) :- write(N).\n", "accept.pl");
+        engine.ConsultOrThrow("item(0,seed).\n", file);
+        var program = engine.Program;
+        var initial = program.ConstantCount;
+        int Load(int value)
+        {
+            engine.ConsultOrThrow(
+                $"item({value},fixed). other(fixed,{value}). :- initialization(accept(fixed,{value})).\n",
+                file
+            );
+            return program.EntryPointOf(program.Symbols.InternFunctor("item", 2));
+        }
+
+        var saved = Load(1);
+        for (var i = 2; i <= 32; i++)
+            Load(i);
+        Assert.Equal(initial + 33, program.ConstantCount);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal(string.Concat(Enumerable.Range(1, 32)), output.ToString());
+        program.DefinePredicate(program.Symbols.InternFunctor("saved_item", 2), saved);
+        Assert.True(engine.Query("saved_item(1,fixed), item(32,fixed), other(fixed,32)").Prove());
+    }
+
+    [Fact]
+    public void ReconsultReusedClauseDoesNotLeaveStaleConstantsForItsSiblings()
+    {
+        using var engine = new PrologEngine();
+        const string file = "evicted.pl";
+        // All these values have the same cell hash. Push the first value out
+        // of the constant lookup, then discard a copy of its original clause.
+        const long stride = (1L << 32) + 1;
+        engine.ConsultOrThrow("p(0,0).", file);
+        engine.ConsultOrThrow($"p({stride},{stride}).", file);
+        engine.ConsultOrThrow($"p({2 * stride},{3 * stride}).", file);
+        engine.ConsultOrThrow($"p({stride},{stride}). p({4 * stride},{5 * stride}). p({stride},{4 * stride}).", file);
+        Assert.True(
+            engine.Query($"findall(X-Y,p(X,Y),[{stride}-{stride},{4 * stride}-{5 * stride},{stride}-{4 * stride}])").Prove()
+        );
+    }
+
+    [Fact]
+    public void ReconsultPublishedConstantsSurviveReuseOfADiscardedTailByDynamicCode()
+    {
+        using var engine = new PrologEngine();
+        const long stride = (1L << 32) + 1;
+        engine.ConsultOrThrow("p(0).", "p.pl");
+        engine.ConsultOrThrow("q(0).", "q.pl");
+        engine.ConsultOrThrow(":- dynamic(d/1).", "d.pl");
+        engine.ConsultOrThrow($"p({stride}).", "p.pl");
+        engine.ConsultOrThrow($"p({2 * stride}). p({3 * stride}).", "p.pl");
+        // The discarded copy and the next private allocation have the same
+        // value at the same slot. A value check alone cannot prove ownership.
+        engine.ConsultOrThrow($"p({stride}).", "p.pl");
+        engine.ConsultOrThrow($":- dynamic(d/1). d({stride}).", "d.pl");
+        engine.ConsultOrThrow($"q({stride}).", "q.pl");
+        for (var i = 1; i <= 8; i++)
+            engine.ConsultOrThrow($":- dynamic(d/1). d({i}).", "d.pl");
+        Assert.True(engine.Query($"p({stride}), q({stride}), d(8)").Prove());
     }
 
     [Fact]

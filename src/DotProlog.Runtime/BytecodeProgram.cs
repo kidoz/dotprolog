@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
+
 namespace DotProlog.Runtime;
 
 /// <summary>
@@ -114,6 +117,7 @@ public sealed class BytecodeProgram
     private readonly List<(CompiledPredicateBlock Block, CompiledProgram Program)> _compiledBlocks = [];
     private readonly List<StaticClauseIndex> _staticIndexes = [];
     private const int BucketThreshold = 32;
+    private StaticClauseIndex?[]? _recentReloadIndexes;
     private int[] _reloadAddresses = [];
     private Cell[] _reloadKeys = [];
     private int _reloadUsed;
@@ -569,18 +573,43 @@ public sealed class BytecodeProgram
     }
 
     /// <summary>The clause addresses and first-argument keys of one indexed static predicate.</summary>
-    internal sealed class StaticClauseIndex(int[] addresses, Cell[] keys, int start, int count)
+    internal sealed class StaticClauseIndex
     {
-        private readonly StaticBuckets? _buckets = count < BucketThreshold ? null : new(keys.AsSpan(start, count));
+        private readonly int[] _addresses;
+        private readonly Cell[] _keys;
+        private readonly int _start;
+        private readonly int _count;
+        private readonly StaticBuckets? _buckets;
 
-        internal ReadOnlySpan<int> Addresses => addresses.AsSpan(start, count);
-        internal ReadOnlySpan<Cell> Keys => keys.AsSpan(start, count);
+        internal StaticClauseIndex(int[] addresses, Cell[] keys, int start, int count, bool reload = false)
+        {
+            _addresses = addresses;
+            _keys = keys;
+            _start = start;
+            _count = count;
+            if (count >= BucketThreshold)
+                _buckets = new StaticBuckets(Keys, reload);
+        }
+
+        // Only large reload indexes have private, full-length arrays. Their
+        // matching ordinals depend on the ordered keys alone.
+        internal StaticClauseIndex(int[] addresses, StaticClauseIndex previous)
+        {
+            System.Diagnostics.Debug.Assert(previous._start == 0 && previous._count == addresses.Length);
+            _addresses = addresses;
+            _keys = previous._keys;
+            _count = addresses.Length;
+            _buckets = previous._buckets;
+        }
+
+        internal ReadOnlySpan<int> Addresses => _addresses.AsSpan(_start, _count);
+        internal ReadOnlySpan<Cell> Keys => _keys.AsSpan(_start, _count);
 
         internal int NextMatch(int from, Cell key)
         {
             if (key.IsReference)
-                return from < count ? from : -1;
-            return _buckets is null ? ClauseIndexing.NextMatch(Keys, from, key) : _buckets.NextMatch(from, key);
+                return from < _count ? from : -1;
+            return _buckets is null ? ClauseIndexing.NextMatch(Keys, from, key) : _buckets.NextMatch(from, key, _keys);
         }
     }
 
@@ -588,12 +617,37 @@ public sealed class BytecodeProgram
     {
         // A nonnegative value is the sole matching ordinal. Only repeated
         // keys need an array, addressed by the complement of its index.
-        private readonly Dictionary<Cell, int> _entries = [];
-        private readonly int[][] _repeated;
+        private readonly Dictionary<Cell, int>? _entries;
+        private readonly int[][] _repeated = [];
         private readonly int[] _wildcards;
+        private readonly int[]? _heads;
+        private readonly int[]? _links;
 
-        internal StaticBuckets(ReadOnlySpan<Cell> keys)
+        internal StaticBuckets(ReadOnlySpan<Cell> keys, bool reload)
         {
+            if (reload && CanUseOrdinals(keys, out var wildcardCount, out var collisions))
+            {
+                _heads = new int[keys.Length];
+                _links = collisions ? new int[keys.Length] : null;
+                _wildcards = wildcardCount == 0 ? [] : new int[wildcardCount];
+                // Store ordinals plus one so zero means empty. Prepending in
+                // reverse preserves source order for collisions and repeats.
+                for (var i = keys.Length - 1; i >= 0; i--)
+                {
+                    if (keys[i].IsReference)
+                    {
+                        _wildcards[--wildcardCount] = i;
+                        continue;
+                    }
+                    ref var head = ref _heads[Bucket(keys[i], keys.Length)];
+                    if (_links is not null)
+                        _links[i] = head;
+                    head = i + 1;
+                }
+                return;
+            }
+
+            _entries = [];
             List<List<int>> repeated = [];
             List<int> wildcards = [];
             for (var i = 0; i < keys.Length; i++)
@@ -618,10 +672,62 @@ public sealed class BytecodeProgram
             _wildcards = [.. wildcards];
         }
 
-        internal int NextMatch(int from, Cell key)
+        private static int Bucket(Cell key, int count) => (int)((uint)key.GetHashCode() % (uint)count);
+
+        // Bound the work on each retry. Long chains use the dictionary with
+        // sorted ordinal lists instead of rescanning a long prefix on redo.
+        private static bool CanUseOrdinals(ReadOnlySpan<Cell> keys, out int wildcardCount, out bool collisions)
+        {
+            wildcardCount = 0;
+            collisions = false;
+            byte[]? rented = null;
+            Span<byte> counts =
+                keys.Length <= 256
+                    ? stackalloc byte[keys.Length]
+                    : (rented = ArrayPool<byte>.Shared.Rent(keys.Length)).AsSpan(0, keys.Length);
+            try
+            {
+                counts.Clear();
+                foreach (var key in keys)
+                {
+                    if (key.IsReference)
+                    {
+                        wildcardCount++;
+                        continue;
+                    }
+                    var length = ++counts[Bucket(key, keys.Length)];
+                    if (length > 8)
+                        return false;
+                    collisions |= length > 1;
+                }
+                return true;
+            }
+            finally
+            {
+                if (rented is not null)
+                    ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+
+        internal int NextMatch(int from, Cell key, Cell[] keys)
         {
             var matching = -1;
-            if (_entries.TryGetValue(key, out var entry))
+            if (_heads is not null)
+            {
+                var candidate = _heads[Bucket(key, _heads.Length)] - 1;
+                while (candidate >= 0)
+                {
+                    if (candidate >= from && keys[candidate] == key)
+                    {
+                        matching = candidate;
+                        break;
+                    }
+                    if (_links is null)
+                        break;
+                    candidate = _links[candidate] - 1;
+                }
+            }
+            else if (_entries!.TryGetValue(key, out var entry))
             {
                 if (entry < 0)
                     matching = AtOrAfter(_repeated[~entry], from);
@@ -665,16 +771,19 @@ public sealed class BytecodeProgram
 
     internal StaticClauseIndex StaticIndex(int id) => _staticIndexes[id];
 
-    // Each published table owns a permanent slice. When a page fills, old
-    // tables keep it alive and all choice points still use local ordinals.
     internal int AddReloadIndex(List<int> addresses, List<Cell> keys)
     {
         var count = keys.Count;
         if (addresses.Count != count)
             throw new ArgumentException("Clause addresses and keys must be parallel lists.", nameof(keys));
         if (count >= BucketThreshold)
-            return AddStaticIndex([.. addresses], [.. keys]);
+        {
+            _staticIndexes.Add(CreateLargeReloadIndex([.. addresses], CollectionsMarshal.AsSpan(keys)));
+            return _staticIndexes.Count - 1;
+        }
 
+        // When a page fills, old tables keep it alive and all choice points
+        // still use local ordinals.
         if (count > _reloadKeys.Length - _reloadUsed)
         {
             const int pageSize = 256;
@@ -687,6 +796,25 @@ public sealed class BytecodeProgram
         _staticIndexes.Add(new StaticClauseIndex(_reloadAddresses, _reloadKeys, _reloadUsed, count));
         _reloadUsed += count;
         return _staticIndexes.Count - 1;
+    }
+
+    private StaticClauseIndex CreateLargeReloadIndex(int[] addresses, ReadOnlySpan<Cell> keys)
+    {
+        // Bound the search even if every reload changes keys. Publicly
+        // registered tables may use caller-owned arrays and never enter it.
+        var recent = _recentReloadIndexes ??= new StaticClauseIndex?[8];
+        var i = 0;
+        while (i < recent.Length && recent[i] is { } previous && !previous.Keys.SequenceEqual(keys))
+            i++;
+
+        var table =
+            i < recent.Length && recent[i] is { } match
+                ? new StaticClauseIndex(addresses, match)
+                : new StaticClauseIndex(addresses, keys.ToArray(), 0, keys.Length, reload: true);
+        if (i > 0)
+            Array.Copy(recent, 0, recent, 1, Math.Min(i, recent.Length - 1));
+        recent[0] = table;
+        return table;
     }
 
     /// <summary>Appends an instruction with no operands and returns its address.</summary>

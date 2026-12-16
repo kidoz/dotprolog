@@ -6,9 +6,14 @@ namespace DotProlog.Compiler;
 internal sealed class ConstantPool
 {
     private readonly BytecodeProgram _program;
+    private readonly ReloadCodeCache? _published;
     private readonly Dictionary<Cell, int> _indices = [];
 
-    internal ConstantPool(BytecodeProgram program) => _program = program;
+    internal ConstantPool(BytecodeProgram program, ReloadCodeCache? published = null)
+    {
+        _program = program;
+        _published = published;
+    }
 
     // Reclaimable clauses never share their index cache with another clause or pinned code.
     internal void Reset() => _indices.Clear();
@@ -29,7 +34,9 @@ internal sealed class ConstantPool
             return index;
         }
 
-        index = _program.AddConstant(constant);
+        index = _published?.FindConstant(_program, constant) ?? -1;
+        if (index < 0)
+            index = _program.AddConstant(constant);
         _indices[constant] = index;
         return index;
     }
