@@ -1000,16 +1000,30 @@ passed the same 762 cases across 99 source groups on macOS arm64. The Release re
 matched consulted bytecode for all 802 declarations, including exclusions.
 
 The [Part 2 and Part 3 comparisons](iso-parts2-3-conformance.md#independent-comparisons)
-cover 126 upstream cases. Both managed paths agreed on 59 runtime cases. The remaining
-selection comprises 59 grammar preparation cases and eight exclusions. Another 24 module
-queries compare the two paths with SWI-Prolog.
+cover 126 upstream cases. Consulted bytecode, direct IL, generated C# and NativeAOT
+agreed on all 59 runtime cases. The test host and the managed and native builds of
+the generated runner agreed on all 59 grammar preparation cases. Eight cases remain
+excluded. Another 24 module queries compare consulted bytecode and direct IL with
+SWI-Prolog.
 
-The 2026-12-13 StrictIso rerun confirmed **93 matches, nine differences and two
+On macOS arm64, all 128 [mixed module checks](iso-parts2-3-conformance.md#mixed-module-calls)
+agreed with the consulted baseline. Each direction in both language modes and
+both builds reproduced 15 upstream matches and one known difference in nested
+qualification. The NativeAOT executable ran 64 of these checks.
+
+All 344 [mixed grammar checks](iso-parts2-3-conformance.md#mixed-grammar-calls)
+also agreed with the consulted baseline on macOS arm64. Each direction, mode and
+build reproduced 36 matches and seven documented differences across 43 executable
+cases. NativeAOT accounted for 172 checks. The 59 preparation cases remain separate.
+
+The 2026-12-15 StrictIso rerun confirmed **93 matches, nine differences and two
 exclusions** for Part 3. All 18 selected SWI-Prolog grammar cases matched.
 The nine Logtalk differences cover two rule preparation choices, four expanded
 error terms, two optional remainder checks and the meaning of empty braces.
-The stricter variable identity checks for the four error terms confirmed the
-existing classifications after GAP-95 and GAP-96. No new processor gap emerged.
+Modern reproduced those nine results and the Part 2 nested qualification result.
+Checking errors without binding variables in the observed exception preserved all
+126 classifications. The [review of the ten differences](iso-parts2-3-conformance.md#differences-from-upstream)
+identified no new processor gap.
 
 The Trealla fixture reproduced GAP-47 on both paths. A rule asserted with only its head
 qualified lost its calling module on execution and retraction. The related GAP-61 probe

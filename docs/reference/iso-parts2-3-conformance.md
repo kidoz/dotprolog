@@ -78,10 +78,11 @@ unreachable-variable branches checked through generated and consulted execution.
 
 ## Independent comparisons
 
-The Release rerun on macOS arm64 on 2026-12-13 compared 126 selected cases from
+The StrictIso Release rerun on macOS arm64 on 2026-12-15 compared 126 selected cases from
 three upstream projects. **108 matched, 10 differed and 8 were excluded.** Each case
-counts once. Both managed paths agreed on all 59 runtime cases. Another 59 cases
-only test whether the compiler accepts a grammar rule.
+counts once. Consulted bytecode, direct IL, generated C# and the NativeAOT build
+of that C# agreed on all 59 runtime cases. The test host, generated application
+and native executable also agreed on whether to accept each of 59 grammar rules.
 
 | Area | Matched upstream | Different | Excluded |
 |---|---:|---:|---:|
@@ -92,16 +93,16 @@ only test whether the compiler accepts a grammar rule.
 | Part 3 SWI-Prolog grammar execution | 18 | 0 | 0 |
 
 The **104 grammar cases** account for 93 matches, nine documented differences
-and two exclusions for Logtalk object privacy. Consulted bytecode and direct IL
-agreed on all 43 executable grammar cases. The other 59 applicable cases check
-rule preparation once each.
+and two exclusions for Logtalk object privacy. Of the 102 applicable cases,
+43 run grammar queries and 59 check rule preparation.
 
-The rerun followed the fixes for GAP-95 and GAP-96. For Logtalk
-`phrase_3_06` through `phrase_3_09`, the adapter now compares the expanded
-goal by term identity after naming its variables in order of first occurrence.
-This catches a bound remainder, a split list tail or a token shared in the wrong
-position. All four cases retained their documented outcomes. The module and
-negation examples for those fixes remain covered by repository tests.
+The adapter checks exceptions with `subsumes_term/2`. A wildcard in the expected
+error can match any culprit. A variable in the observed error cannot stand in for
+a required culprit such as `foo/2`. For Logtalk `phrase_3_06` through `phrase_3_09`,
+the adapter also compares the expanded goal by term identity after naming its
+variables in order of first occurrence. This catches a bound remainder, a split
+list tail or a token shared in the wrong position. The stricter checks preserved
+every case classification.
 
 The runner checks the SHA-256 of each file before reading any examples. The pinned sources are
 Paulo Moura's Logtalk 3.101.0 [imports](https://github.com/LogtalkDotOrg/logtalk3/blob/11dfd24eb6673250be996012489e65c0f9370a7c/tests/logtalk/directives/use_module_2/tests.lgt),
@@ -136,12 +137,56 @@ the context for both head and body. A related check reproduced GAP-61. The share
 on consulted bytecode, generated C# and direct IL. It checks variable identity,
 transparent cuts, nested control goals and redundant qualification.
 
+### Mixed module calls
+
+The runner splits each of the 16 applicable module cases into two parts. It
+installs the generated predicates and their module interfaces in a fresh engine,
+then loads the other predicates with `ConsultText`. That source runs as internal
+bytecode, including inside the NativeAOT executable. Before running the query,
+the runner checks that `check/0` and the predicate it depends on have entry points
+of the expected kinds.
+
+| Cases | Where execution crosses between generated code and bytecode |
+|---|---|
+| Two Logtalk imports | The caller invokes `p/1` or `bar/1`. The latter calls back into the client through `baz/1`. |
+| Six SWI-Prolog metapredicate cases | The client calls the provider's `m/2`, `m/3` or `m2/3` with qualified or shared arguments. |
+| One SWI-Prolog qualified control case | Two bodies of `test_module` separate the query from `t/1`. |
+| Seven Trealla database cases | Each test calls `setup/0` before inspecting or updating the predicates in `crm`. |
+
+Both build types run each case with a generated caller and a consulted provider,
+then with a consulted caller and a generated provider. StrictIso and Modern use
+the same upstream expectations. These runs repeat existing cases and leave the
+126-case inventory unchanged.
+
+### Mixed grammar calls
+
+The runner repeats all 43 executable grammar cases in both directions. It checks
+the entry points before running each query, then compares the result with the
+original expectation or the documented difference. The 59 preparation cases
+have no query to run.
+
+| Cases | What crosses the boundary |
+|---|---|
+| Nine SWI-Prolog cases with named rules | The caller runs `phrase/2` or `phrase/3` against a nonterminal on the other side. The cases cover ordinary and braced cuts, exceptions under negation, and backtracking with pushback. The two generators compare all nine and eight answers respectively, in order and with duplicates. |
+| 25 Logtalk and nine SWI-Prolog cases without named rules | The caller checks the result of a helper that runs the original goal. The helper passes each named variable once, keeping repeated occurrences shared and anonymous variables independent. The caller catches exceptions and checks their terms. |
+
+The default integration tests also exercise both directions with direct IL
+and consulted bytecode. Local examples check repeated answers, a cut that
+removes a later solution and an exception raised on backtracking. These examples
+are separate from the independent inventory.
+
 ### Differences from upstream
 
 The review of the ten differences recommends keeping seven results, including the
 rejection of a rule that would redefine unification. Two cases depend on one optional
 list check. One concerns when to diagnose an invalid source rule. The gate checks
 each observed result separately and flags changes for review.
+
+Modern reproduced all ten StrictIso results below. The eight runtime cases agreed
+across all four paths. The two preparation cases agreed across all three hosts.
+Separate consulted and direct IL runs in both modes confirmed that installing
+`(=) --> b, c.` raises `DPL1007` and that `p --> {3}.` loads before `phrase(p, [])`
+raises `type_error(callable, 3)`.
 
 | Upstream case | StrictIso result and ISO basis | Recommendation |
 |---|---|---|
@@ -204,20 +249,39 @@ flags intentional error probes such as the two in `iso_conformance.pl`.
 
 ### Reproduce the comparison
 
-Run from the repository root with network access. The report lists each identifier,
-execution path, status, difference or exclusion, and unexpected failure.
+Run from the repository root with network access and a NativeAOT toolchain.
+The report lists each identifier, execution path, status, difference or exclusion,
+and unexpected failure.
 
 ```sh
 DOTPROLOG_RUN_EXTERNAL_CONFORMANCE_TESTS=1 \
+DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 \
+DOTPROLOG_RUN_AOT_TESTS=1 \
 DOTPROLOG_PARTS_REPORT_PATH="$PWD/artifacts/iso-parts2-3.json" \
 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
   --filter-method '*IndependentModuleAndGrammarExamples'
 ```
 
-The independent comparison covers StrictIso with `double_quotes=codes` on consulted
-bytecode and managed direct IL. The ISO interface syntax itself, generated C# and NativeAOT
-still rely on repository tests here. The separate [Part 1 inventory](iso-part1-conformance.md)
-is unchanged.
+The external switch alone runs consulted bytecode and direct IL. The compiled
+switch adds generated C#. With both switches enabled, the AOT switch also builds
+and runs a standalone native executable from the same generated source. Each
+runtime case gets a fresh engine and its own statically registered predicates.
+The preparation cases include invalid rules. Each host reads those rules at
+runtime through `ConsultText`. Accepted rules compile to internal bytecode.
+
+| Report array | Runtime observations | Preparation observations | Exclusions | Total rows |
+|---|---:|---:|---:|---:|
+| `results` (StrictIso) | 59 × 4 | 59 × 3 | 8 | 421 |
+| `modernRecheck` (ten differences only) | 8 × 4 | 2 × 3 | 0 | 38 |
+| `mixedModules.strictIso` | 16 × 2 directions × 2 builds | 0 | 0 | 64 |
+| `mixedModules.modern` | 16 × 2 directions × 2 builds | 0 | 0 | 64 |
+| `mixedGrammars.strictIso` | 43 × 2 directions × 2 builds | 0 | 0 | 172 |
+| `mixedGrammars.modern` | 43 × 2 directions × 2 builds | 0 | 0 | 172 |
+
+These counts assume all three switches. Count distinct IDs in `results` for the
+upstream comparison. Both modes use `double_quotes=codes`. The ISO interface
+syntax itself still relies on repository tests. The [Part 1 inventory](iso-part1-conformance.md)
+is separate.
 
 ### Module comparisons with SWI-Prolog
 
