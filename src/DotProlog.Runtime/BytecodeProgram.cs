@@ -50,6 +50,7 @@ public sealed class BytecodeProgram
 
     private readonly Dictionary<int, DynamicPredicate> _dynamicPredicates = [];
     private readonly List<WeakReference<Machine>> _machines = [];
+    private readonly List<(int First, int Last)> _retainedGenerations = [];
     private readonly List<DynamicPredicate> _retiredPredicates = [];
     private int _retiredClauses;
     private int _reclamationDebt;
@@ -57,7 +58,7 @@ public sealed class BytecodeProgram
     internal void RegisterMachine(Machine machine)
     {
         if (_machines.Count >= 64)
-            _machines.RemoveAll(reference => !reference.TryGetTarget(out _));
+            _machines.RemoveAll(reference => !reference.TryGetTarget(out var target) || target.IsDisposed);
         _machines.Add(new WeakReference<Machine>(machine));
     }
 
@@ -69,9 +70,6 @@ public sealed class BytecodeProgram
             ReclaimDynamicClauses();
     }
 
-    internal bool HasActiveQueries =>
-        _machines.Any(reference => reference.TryGetTarget(out var machine) && machine.RetainedGeneration.HasValue);
-
     internal bool HasRetiredClauses => _retiredClauses != 0;
 
     internal void ReclaimDynamicClauses()
@@ -79,32 +77,46 @@ public sealed class BytecodeProgram
         if (_retiredClauses == 0)
             return;
         _reclamationDebt = 0;
-        var oldest = Generation;
+        _retainedGenerations.Clear();
         for (var i = _machines.Count - 1; i >= 0; i--)
         {
-            if (!_machines[i].TryGetTarget(out var machine))
+            if (!_machines[i].TryGetTarget(out var machine) || machine.IsDisposed)
                 _machines.RemoveAt(i);
-            else if (machine.RetainedGeneration is int generation)
-                oldest = Math.Min(oldest, generation);
+            else if (machine.RetainedGenerations is { } generations)
+                _retainedGenerations.Add(generations);
             else
                 machine.ReleaseDynamicCursors();
         }
         // Aliases share one list; a second visit merely finds no additional dead clauses.
         foreach (var predicate in _dynamicPredicates.Values)
-            _retiredClauses -= predicate.Reclaim(this, oldest);
+            _retiredClauses -= predicate.Reclaim(this);
         for (var i = _retiredPredicates.Count - 1; i >= 0; i--)
         {
             var predicate = _retiredPredicates[i];
-            _retiredClauses -= predicate.Reclaim(this, oldest);
+            _retiredClauses -= predicate.Reclaim(this);
             if (predicate.First is null)
                 _retiredPredicates.RemoveAt(i);
         }
+    }
+
+    // The clause lifetime excludes its death generation. Each call protects
+    // both endpoints, including code entered before an update within that call.
+    internal bool IsRetained(DynamicClause clause)
+    {
+        foreach (var (first, last) in _retainedGenerations)
+            if (clause.Birth <= last && clause.Death > first)
+                return true;
+        return false;
     }
 
     private readonly Dictionary<int, HashSet<int>> _staticAliases = [];
     private readonly Dictionary<int, int> _staticAliasTargets = [];
     private readonly List<(CompiledPredicateBlock Block, CompiledProgram Program)> _compiledBlocks = [];
     private readonly List<StaticClauseIndex> _staticIndexes = [];
+    private const int BucketThreshold = 32;
+    private int[] _reloadAddresses = [];
+    private Cell[] _reloadKeys = [];
+    private int _reloadUsed;
 
     /// <summary>
     /// The modes a program may be built in. This is an allowlist rather than an
@@ -557,50 +569,67 @@ public sealed class BytecodeProgram
     }
 
     /// <summary>The clause addresses and first-argument keys of one indexed static predicate.</summary>
-    internal sealed class StaticClauseIndex
+    internal sealed class StaticClauseIndex(int[] addresses, Cell[] keys, int start, int count)
     {
-        private readonly Dictionary<Cell, int[]>? _buckets;
-        private readonly int[] _wildcards = [];
+        private readonly StaticBuckets? _buckets = count < BucketThreshold ? null : new(keys.AsSpan(start, count));
 
-        internal StaticClauseIndex(int[] addresses, Cell[] keys)
-        {
-            Addresses = addresses;
-            Keys = keys;
-            // Keep tiny tables on the compact linear path; larger bound lookups use buckets.
-            if (keys.Length < 32)
-                return;
-
-            Dictionary<Cell, List<int>> buckets = [];
-            List<int> wildcards = [];
-            for (var i = 0; i < keys.Length; i++)
-            {
-                if (keys[i].IsReference)
-                    wildcards.Add(i);
-                else
-                {
-                    if (!buckets.TryGetValue(keys[i], out var entries))
-                    {
-                        entries = [];
-                        buckets.Add(keys[i], entries);
-                    }
-                    entries.Add(i);
-                }
-            }
-            _buckets = buckets.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
-            _wildcards = [.. wildcards];
-        }
-
-        internal int[] Addresses { get; }
-        internal Cell[] Keys { get; }
+        internal ReadOnlySpan<int> Addresses => addresses.AsSpan(start, count);
+        internal ReadOnlySpan<Cell> Keys => keys.AsSpan(start, count);
 
         internal int NextMatch(int from, Cell key)
         {
             if (key.IsReference)
-                return from < Addresses.Length ? from : -1;
-            if (_buckets is null)
-                return ClauseIndexing.NextMatch(Keys, from, key);
+                return from < count ? from : -1;
+            return _buckets is null ? ClauseIndexing.NextMatch(Keys, from, key) : _buckets.NextMatch(from, key);
+        }
+    }
 
-            var matching = _buckets.TryGetValue(key, out var entries) ? AtOrAfter(entries, from) : -1;
+    private sealed class StaticBuckets
+    {
+        // A nonnegative value is the sole matching ordinal. Only repeated
+        // keys need an array, addressed by the complement of its index.
+        private readonly Dictionary<Cell, int> _entries = [];
+        private readonly int[][] _repeated;
+        private readonly int[] _wildcards;
+
+        internal StaticBuckets(ReadOnlySpan<Cell> keys)
+        {
+            List<List<int>> repeated = [];
+            List<int> wildcards = [];
+            for (var i = 0; i < keys.Length; i++)
+            {
+                var key = keys[i];
+                if (key.IsReference)
+                    wildcards.Add(i);
+                else if (!_entries.TryGetValue(key, out var entry))
+                    _entries.Add(key, i);
+                else if (entry >= 0)
+                {
+                    _entries[key] = ~repeated.Count;
+                    repeated.Add([entry, i]);
+                }
+                else
+                    repeated[~entry].Add(i);
+            }
+            _entries.TrimExcess();
+            _repeated = new int[repeated.Count][];
+            for (var i = 0; i < repeated.Count; i++)
+                _repeated[i] = [.. repeated[i]];
+            _wildcards = [.. wildcards];
+        }
+
+        internal int NextMatch(int from, Cell key)
+        {
+            var matching = -1;
+            if (_entries.TryGetValue(key, out var entry))
+            {
+                if (entry < 0)
+                    matching = AtOrAfter(_repeated[~entry], from);
+                else if (entry >= from)
+                    matching = entry;
+            }
+            if (_wildcards.Length == 0)
+                return matching;
             var fallback = AtOrAfter(_wildcards, from);
             return matching < 0 ? fallback
                 : fallback < 0 ? matching
@@ -630,11 +659,35 @@ public sealed class BytecodeProgram
             throw new ArgumentException("Clause addresses and keys must be parallel arrays.", nameof(firstArgumentKeys));
         }
 
-        _staticIndexes.Add(new StaticClauseIndex(clauseAddresses, firstArgumentKeys));
+        _staticIndexes.Add(new StaticClauseIndex(clauseAddresses, firstArgumentKeys, 0, clauseAddresses.Length));
         return _staticIndexes.Count - 1;
     }
 
     internal StaticClauseIndex StaticIndex(int id) => _staticIndexes[id];
+
+    // Each published table owns a permanent slice. When a page fills, old
+    // tables keep it alive and all choice points still use local ordinals.
+    internal int AddReloadIndex(List<int> addresses, List<Cell> keys)
+    {
+        var count = keys.Count;
+        if (addresses.Count != count)
+            throw new ArgumentException("Clause addresses and keys must be parallel lists.", nameof(keys));
+        if (count >= BucketThreshold)
+            return AddStaticIndex([.. addresses], [.. keys]);
+
+        if (count > _reloadKeys.Length - _reloadUsed)
+        {
+            const int pageSize = 256;
+            _reloadAddresses = new int[pageSize];
+            _reloadKeys = new Cell[pageSize];
+            _reloadUsed = 0;
+        }
+        addresses.CopyTo(_reloadAddresses, _reloadUsed);
+        keys.CopyTo(_reloadKeys, _reloadUsed);
+        _staticIndexes.Add(new StaticClauseIndex(_reloadAddresses, _reloadKeys, _reloadUsed, count));
+        _reloadUsed += count;
+        return _staticIndexes.Count - 1;
+    }
 
     /// <summary>Appends an instruction with no operands and returns its address.</summary>
     public int Emit(OpCode opCode) => EmitWord((int)opCode);

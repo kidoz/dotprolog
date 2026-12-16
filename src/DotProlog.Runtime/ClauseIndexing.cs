@@ -25,7 +25,7 @@ internal static class ClauseIndexing
     /// Returns the first index at or after <paramref name="from"/> whose key can match
     /// <paramref name="callKey"/>, or -1 when none can.
     /// </summary>
-    internal static int NextMatch(Cell[] keys, int from, Cell callKey)
+    internal static int NextMatch(ReadOnlySpan<Cell> keys, int from, Cell callKey)
     {
         for (var i = from; i < keys.Length; i++)
         {

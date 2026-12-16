@@ -200,15 +200,29 @@ which Prolog `catch/3` can handle and unwind. The program itself has a longer li
 - Distinct atoms, string texts, floats, big integers, and rationals stay interned. Arithmetic can
   create these entries even when a result is discarded. `SymbolTable.AtomCount`, `FloatCount`,
   `BigIntegerCount`, and `RationalCount` expose their counts; atom and string text share a table.
-- Retraction retains clauses needed by suspended calls under logical update view. Batched collection
-  unlinks dead clause records after their last protected generation is released. A long-running
-  top-level call conservatively protects all clauses visible when it began.
+- A suspended call retains dynamic clauses that were visible from its start through its last
+  answer. Other machines can replace a clause repeatedly while that reader is paused. Batched
+  collection can reclaim intermediate versions outside every reader's protected range.
+  Resuming a call extends its range, so finish or dispose long-lived enumerations promptly.
 - The built-in compiler also recycles privately owned bytecode and constant-pool ranges for
   retracted asserted and runtime-loaded dynamic clauses. Live code stays at its original address.
   Allocated arrays retain peak capacity; an old retained call can delay reuse.
 - Static code, host-compiled goals, public `IRuntimeCompiler.CompileClause` results, and custom
   compiler output stay pinned. Build-time C#/IL methods also retain their existing lifetime.
   Repeated query compilation can therefore still grow a program.
+- On a named reload, the engine recycles the private code of an ordinary directive it executes
+  immediately, including when the directive throws or halts. Temporary heap cells used to copy
+  source clauses are released after each copy. A suspended `clause/2` call can still finish
+  reading its original static definition without retaining every intermediate replacement.
+- Replaying a fixed set of named replacements reuses identical static code and queued goals,
+  even across thousands of versions. Indexed predicates can also reuse unchanged clauses
+  when other clauses in the same file and predicate change or move. Duplicate clauses
+  still yield duplicate answers. Small clause indexes share storage across replacements.
+  The engine groups lookup records by file and block size to reduce memory use when
+  many clauses change. Each distinct block and ordered index still needs a record.
+  Published code, constants, and indexes remain available for the program's lifetime.
+  Extensions of installed compiled predicates bypass reuse. Addresses already returned
+  to the host remain valid.
 
 `BytecodeProgram.CodeLength` and `ConstantCount` expose the current code and constant append
 positions, including reusable gaps. Private ranges released from the tail can reduce these counts;

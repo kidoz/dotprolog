@@ -258,7 +258,7 @@ public sealed record ModuleReaderState(OperatorTable Operators, CharacterConvers
 /// <summary>ISO properties known for one procedure defined by a module.</summary>
 public sealed class ModulePredicateDefinition
 {
-    private readonly List<ModuleClauseDefinition> _clauses = [];
+    private List<ModuleClauseDefinition> _clauses = [];
 
     internal ModulePredicateDefinition(ModulePredicateIndicator indicator, string definingModule)
     {
@@ -298,45 +298,14 @@ public sealed class ModulePredicateDefinition
     internal void AddStaticClause(ReadOnlySpan<Cell> cells, int root, string? file) =>
         _clauses.Add(new ModuleClauseDefinition(TermBuffer.FromCells(cells), root, file));
 
-    internal int StaticClauseStart { get; private set; }
-
-    internal void BeginStaticDefinition(BytecodeProgram program, string? file)
+    // A suspended clause/2 keeps its original list and upper bound in its
+    // choice point. Replacing the list releases all intervening definitions.
+    internal void BeginStaticDefinition(string? file)
     {
-        var end = _clauses.Count;
-        if (Multifile && (file is null || !_clauses.Exists(clause => clause.File == file)))
-        {
-            return;
-        }
-
-        // A suspended clause/2 keeps its original indexes. Preserve that range
-        // until a replacement with no active readers can discard it.
-        if (program.HasActiveQueries)
-        {
-            if (Multifile)
-            {
-                for (var i = StaticClauseStart; i < end; i++)
-                {
-                    if (_clauses[i].File != file)
-                    {
-                        _clauses.Add(_clauses[i]);
-                    }
-                }
-            }
-            StaticClauseStart = end;
-        }
-        else
-        {
-            _clauses.RemoveRange(0, StaticClauseStart);
-            StaticClauseStart = 0;
-            if (Multifile)
-            {
-                _clauses.RemoveAll(clause => clause.File == file);
-            }
-            else
-            {
-                _clauses.Clear();
-            }
-        }
+        if (!Multifile)
+            _clauses = [];
+        else if (file is not null && _clauses.Exists(clause => clause.File == file))
+            _clauses = _clauses.FindAll(clause => clause.File != file);
     }
 
     /// <summary>The retained static clauses, in preparation order.</summary>

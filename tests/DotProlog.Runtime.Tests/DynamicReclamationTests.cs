@@ -59,6 +59,45 @@ public sealed class DynamicReclamationTests
     }
 
     [Fact]
+    public void ReclaimSkipsOnlyLifetimesIntersectingAnActiveCall()
+    {
+        var program = new BytecodeProgram();
+        var functor = program.Symbols.InternFunctor("item", 1);
+        var predicate = program.DeclareDynamic(functor);
+        using var older = new Machine(program);
+        using var newer = new Machine(program);
+        DynamicClause Suspend(Machine machine, int value)
+        {
+            var clause = Add(program, predicate, value);
+            machine.BeginCall();
+            Assert.Equal(RunResult.Success, machine.Call(functor, [machine.CreateVariable()]));
+            Assert.Equal(Cell.Integer60(value), machine.Argument(0));
+            clause.Death = program.NextGeneration();
+            return clause;
+        }
+
+        var first = Suspend(older, 1);
+        var unseen = Add(program, predicate, 2);
+        unseen.Death = program.NextGeneration();
+        var last = Suspend(newer, 3);
+        var live = Add(program, predicate, 4);
+        program.NoteRetraction(3);
+        program.ReclaimDynamicClauses();
+        Assert.Same(first, predicate.First);
+        Assert.Same(last, first.Next);
+        Assert.Same(live, last.Next);
+        Assert.Null(unseen.Next);
+
+        newer.Dispose();
+        Assert.Same(live, first.Next);
+        Assert.Null(last.Next);
+        Assert.Equal(RunResult.Failure, older.Redo());
+        Assert.Same(live, predicate.First);
+        Assert.Null(first.Next);
+        Assert.False(program.HasRetiredClauses);
+    }
+
+    [Fact]
     public void ReclamationKeepsSourceOrderAndRepairsPrependAndAppendAfterRemovingTheTail()
     {
         var program = new BytecodeProgram();

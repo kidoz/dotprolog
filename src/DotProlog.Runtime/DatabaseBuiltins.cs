@@ -141,12 +141,11 @@ internal static class DatabaseBuiltins
         }
     }
 
-    private static bool StaticModuleClause(Machine machine, ModulePredicateDefinition predicate, int index)
+    private static bool StaticModuleClause(Machine machine, IReadOnlyList<ModuleClauseDefinition> clauses, int index)
     {
         var pattern = machine.Argument(0);
         // The saved range belongs to this call, even if a consult adds or replaces clauses.
         var limit = checked((int)machine.Argument(1).Integer);
-        var clauses = predicate.StaticClauses;
         for (; index < limit; index++)
         {
             var clause = clauses[index];
@@ -158,7 +157,7 @@ internal static class DatabaseBuiltins
 
             if (index + 1 < limit)
             {
-                machine.PushRetry(-(index + 2L));
+                machine.PushRetry(-(index + 2L), clauses);
             }
 
             return machine.Unify(pattern, candidate);
@@ -167,11 +166,9 @@ internal static class DatabaseBuiltins
         return false;
     }
 
-    private static ModulePredicateDefinition? StaticModulePredicate(Machine machine, int functorId, bool retry = false)
+    private static ModulePredicateDefinition? StaticModulePredicate(Machine machine, int functorId)
     {
-        // A retry reads the range saved by clause/2 even if a reconsult has
-        // since removed the definition or installed a different kind of rule.
-        if (!retry && machine.Program.IsDynamic(functorId))
+        if (machine.Program.IsDynamic(functorId))
         {
             return null;
         }
@@ -183,7 +180,7 @@ internal static class DatabaseBuiltins
             && machine.Program.Modules.TryGet(module, out var definition)
             && definition!.InterfacePrepared
             && definition.TryPredicate(new ModulePredicateIndicator(name, functor.Arity), out var predicate)
-            && (retry || predicate!.Defined)
+            && predicate!.Defined
             ? predicate
             : null;
     }
@@ -424,7 +421,7 @@ internal static class DatabaseBuiltins
     }
 
     private static bool RetryRetract(Machine machine, long generation) =>
-        MatchClause(machine, machine.Argument(0), machine.BuiltinCursor, (int)generation, erase: true);
+        MatchClause(machine, machine.Argument(0), (DynamicClause?)machine.BuiltinCursor, (int)generation, erase: true);
 
     private static bool Clause(Machine machine, string context, int argument)
     {
@@ -447,7 +444,7 @@ internal static class DatabaseBuiltins
         if (predicate is not null)
         {
             machine.SetArgument(1, Cell.Integer60(predicate.StaticClauses.Count));
-            return StaticModuleClause(machine, predicate, predicate.StaticClauseStart);
+            return StaticModuleClause(machine, predicate.StaticClauses, 0);
         }
 
         return MatchClause(
@@ -461,9 +458,12 @@ internal static class DatabaseBuiltins
 
     private static bool RetryClause(Machine machine, long state) =>
         state < 0
-            ? StaticModulePredicate(machine, FunctorOf(machine, machine.Argument(0)), retry: true) is { } predicate
-                && StaticModuleClause(machine, predicate, checked((int)(-state - 1)))
-            : MatchClause(machine, machine.Argument(0), machine.BuiltinCursor, (int)state, erase: false);
+            ? StaticModuleClause(
+                machine,
+                (IReadOnlyList<ModuleClauseDefinition>)machine.BuiltinCursor!,
+                checked((int)(-state - 1))
+            )
+            : MatchClause(machine, machine.Argument(0), (DynamicClause?)machine.BuiltinCursor, (int)state, erase: false);
 
     /// <summary>
     /// Finds the first clause at or after <paramref name="from"/> visible at

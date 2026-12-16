@@ -465,6 +465,13 @@ exception in a deferred initialization goal in both modes. The new rules
 remain callable, a corrected reload succeeds and no abandoned goal adds
 output.
 
+The same test then suspends two readers on different versions of the
+provider. The host cycles through three versions, checks the complete
+answer list for each fresh call and verifies that bytecode and constant
+counts stabilize. The readers resume in reverse order. Each returns its
+own duplicate answers and then finishes. The machines share a program
+and run one at a time.
+
 The focused compiler tests also exercise files on disk, a suspended
 `clause/2` enumeration, an empty declaration and a newer definition from
 another file. To run them and the mixed direct IL tests, use

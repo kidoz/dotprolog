@@ -87,6 +87,7 @@ public sealed class Machine : IDisposable
     private bool _forceTrail;
     private bool _solutionPending;
     private int _callGeneration;
+    private int _suspendedGeneration;
     private int _currentBuiltin = -1;
     private readonly int _callFunctor;
     private readonly int _wakeupFunctor;
@@ -390,9 +391,13 @@ public sealed class Machine : IDisposable
     internal RunResult RedoHost()
     {
         EnsureNotRunning();
-        if (!_solutionPending || !Backtrack())
+        if (!_solutionPending)
+            return RunResult.Failure;
+        if (!Backtrack())
         {
             _solutionPending = false;
+            if (_program.HasRetiredClauses)
+                _program.ReclaimDynamicClauses();
             return RunResult.Failure;
         }
 
@@ -476,6 +481,8 @@ public sealed class Machine : IDisposable
                 {
                     var result = Execute();
                     _solutionPending = result == RunResult.Success;
+                    if (_solutionPending)
+                        _suspendedGeneration = _program.Generation;
                     if (result == RunResult.Halted)
                         Streams.AbortOutputScopes();
                     return result;
@@ -758,12 +765,13 @@ public sealed class Machine : IDisposable
                     var point = _choicePoints[_b - 1];
                     _b--;
                     _savedTop = _choicePoints[_b].ArgumentBase;
-                    _choicePoints[_b].NextClause = null;
+                    _choicePoints[_b].ClauseCursor = null;
 
                     _currentBuiltin = point.BuiltinId;
                     _pc = point.BuiltinResume;
-                    BuiltinCursor = point.NextClause;
+                    BuiltinCursor = point.ClauseCursor;
                     proved = _program.Builtins.Retry(point.BuiltinId)(this, point.BuiltinState);
+                    BuiltinCursor = null;
 
                     code = _program.Code;
                     constants = _program.Constants;
@@ -774,18 +782,18 @@ public sealed class Machine : IDisposable
                 {
                     // Reached through a choice point's alternative, so that choice point is still on top.
                     var point = _choicePoints[_b - 1];
-                    var clause = point.NextClause!;
+                    var clause = (DynamicClause)point.ClauseCursor!;
                     var following = DynamicPredicate.FirstVisibleMatching(clause.Next, point.ClauseGeneration, point.IndexKey);
 
                     if (following is null)
                     {
                         _b--;
                         _savedTop = _choicePoints[_b].ArgumentBase;
-                        _choicePoints[_b].NextClause = null;
+                        _choicePoints[_b].ClauseCursor = null;
                     }
                     else
                     {
-                        _choicePoints[_b - 1].NextClause = following;
+                        _choicePoints[_b - 1].ClauseCursor = following;
                     }
 
                     _pc = clause.CodeAddress;
@@ -1071,14 +1079,14 @@ public sealed class Machine : IDisposable
     /// Offers a further solution together with a clause cursor. Held as a node reference rather
     /// than a position so that <c>asserta/1</c> between solutions cannot shift the enumeration.
     /// </summary>
-    internal void PushRetry(long state, DynamicClause cursor)
+    internal void PushRetry(long state, object cursor)
     {
         PushRetry(state);
-        _choicePoints[_b - 1].NextClause = cursor;
+        _choicePoints[_b - 1].ClauseCursor = cursor;
     }
 
     /// <summary>The clause cursor saved by the choice point the current retry is resuming.</summary>
-    internal DynamicClause? BuiltinCursor { get; private set; }
+    internal object? BuiltinCursor { get; private set; }
 
     /// <summary>
     /// Low-level operations used by build-time-generated C# predicate blocks.
@@ -1758,6 +1766,15 @@ public sealed class Machine : IDisposable
         return list;
     }
 
+    // The loader builds a fresh term and copies it into a detached buffer. Only
+    // allocations belong in this scope, never execution or binding older cells.
+    internal readonly ref struct TemporaryHeap(Machine machine)
+    {
+        private readonly int _start = machine._h;
+
+        public void Dispose() => machine._h = _start;
+    }
+
     /// <summary>Reserves <paramref name="count"/> contiguous heap cells and returns the first address.</summary>
     internal int ReserveHeap(int count)
     {
@@ -1791,7 +1808,7 @@ public sealed class Machine : IDisposable
         {
             PushChoicePoint(BytecodeProgram.NextClauseAddress);
             ref var point = ref _choicePoints[_b - 1];
-            point.NextClause = following;
+            point.ClauseCursor = following;
             point.ClauseGeneration = generation;
             point.IndexKey = callKey;
         }
@@ -2305,12 +2322,19 @@ public sealed class Machine : IDisposable
         return true;
     }
 
-    internal int? RetainedGeneration => !_disposed && (IsRunning || _solutionPending) ? _callGeneration : null;
+    internal bool IsDisposed => _disposed;
+
+    // A suspended call cannot have entered clauses born after its last answer.
+    // Redo can enter new clauses while older alternatives are still reachable.
+    internal (int First, int Last)? RetainedGenerations =>
+        !_disposed && (IsRunning || _solutionPending)
+            ? (_callGeneration, IsRunning ? _program.Generation : _suspendedGeneration)
+            : null;
 
     internal void ReleaseDynamicCursors()
     {
         for (var i = 0; i < _choicePoints.Length; i++)
-            _choicePoints[i].NextClause = null;
+            _choicePoints[i].ClauseCursor = null;
         BuiltinCursor = null;
     }
 
@@ -2322,7 +2346,7 @@ public sealed class Machine : IDisposable
         UndoTrail(0);
 
         for (var i = 0; i < _b; i++)
-            _choicePoints[i].NextClause = null;
+            _choicePoints[i].ClauseCursor = null;
         BuiltinCursor = null;
 
         _h = 0;
@@ -2891,7 +2915,7 @@ public sealed class Machine : IDisposable
         point.CatchRecovery = -1;
         point.CatcherSlot = 0;
         point.CatchActive = false;
-        point.NextClause = null;
+        point.ClauseCursor = null;
         point.ClauseGeneration = 0;
 
         _savedTop += _argumentCount;

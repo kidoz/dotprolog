@@ -300,6 +300,38 @@ public sealed partial class LogtalkConformanceTests
         );
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    [InlineData(PrologLanguageMode.Modern)]
+    public void ReconsultKeepsOnlyCurrentStaticClausesWhileAnOldReaderIsSuspended(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(":- module(store). :- end_module(store).\n", "interface.pl");
+        const string file = "clauses.pl";
+        engine.ConsultOrThrow(":- body(store). p(a). p(b). p(b). :- end_body(store).\n", file);
+        var predicate = engine.Program.Modules.Declare("store").Predicate(new("p", 1));
+        using var answers = engine.Query("clause(store:p(X),_)").Solutions().GetEnumerator();
+        Assert.True(answers.MoveNext());
+        Assert.Equal("a", answers.Current["X"].ToString());
+        const string text = ":- body(store). p(c). p(d). :- end_body(store).\n";
+        engine.ConsultOrThrow(text, file);
+        var code = engine.Program.CodeLength;
+        var constants = engine.Program.ConstantCount;
+        for (var i = 0; i < 32; i++)
+            engine.ConsultOrThrow(text, file);
+        Assert.Equal(2, predicate.StaticClauses.Count);
+        Assert.Equal(code, engine.Program.CodeLength);
+        Assert.Equal(constants, engine.Program.ConstantCount);
+        Assert.True(answers.MoveNext());
+        Assert.Equal("b", answers.Current["X"].ToString());
+        Assert.True(answers.MoveNext());
+        Assert.Equal("b", answers.Current["X"].ToString());
+        Assert.False(answers.MoveNext());
+        Assert.True(engine.Query("findall(X,store:p(X),[c,d]), findall(X,clause(store:p(X),_),[c,d])").Prove());
+        engine.ConsultOrThrow(":- body(store). p(d). p(c). :- end_body(store).\n", file);
+        Assert.True(engine.Query("store:p(c), findall(X,store:p(X),[d,c])").Prove());
+    }
+
     private static Example GrammarReconsultation()
     {
         const string interfaces = """

@@ -8,6 +8,59 @@ namespace DotProlog.Runtime.Tests;
 /// </summary>
 public sealed class MachineTests
 {
+    [Fact]
+    public void ReloadIndexesKeepLocalOrdinalsAcrossPagesAndBucketThreshold()
+    {
+        var program = new BytecodeProgram();
+        int[] sizes = [3, 31, 32, 33, 64, 7];
+        List<(int Table, int First, int Count)> tables = [];
+        for (var version = 0; version < 120; version++)
+        {
+            var count = sizes[version % sizes.Length];
+            var first = version * 100;
+            var addresses = Enumerable.Range(first, count).ToList();
+            var keys = Enumerable.Range(0, count).Select(Key).ToList();
+            tables.Add((program.AddReloadIndex(addresses, keys), first, count));
+        }
+
+        foreach (var (id, first, count) in tables)
+        {
+            var table = program.StaticIndex(id);
+            Assert.Equal(Enumerable.Range(first, count), table.Addresses.ToArray());
+            Assert.Equal(Enumerable.Range(0, count).Select(Key), table.Keys.ToArray());
+            foreach (
+                var key in new[]
+                {
+                    Cell.Reference(0),
+                    Cell.Integer60(1),
+                    Cell.Integer60(2),
+                    Cell.Integer60(3),
+                    Cell.Integer60(100),
+                }
+            )
+            {
+                var from = 0;
+                for (var i = 0; i < count; i++)
+                {
+                    if (!key.IsReference && !Key(i).IsReference && Key(i) != key)
+                        continue;
+                    Assert.Equal(i, table.NextMatch(from, key));
+                    from = i + 1;
+                }
+                Assert.Equal(-1, table.NextMatch(from, key));
+            }
+        }
+
+        static Cell Key(int i) =>
+            (i % 10) switch
+            {
+                0 => Cell.Reference(0),
+                1 => Cell.Integer60(1),
+                2 => Cell.Integer60(2),
+                _ => Cell.Integer60(i),
+            };
+    }
+
     [Theory]
     [InlineData(1, false, RunResult.Success)]
     [InlineData(1, true, RunResult.Success)]

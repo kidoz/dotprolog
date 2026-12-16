@@ -13,6 +13,14 @@ internal sealed class ConstantPool
     // Reclaimable clauses never share their index cache with another clause or pinned code.
     internal void Reset() => _indices.Clear();
 
+    // Sibling clauses can still use earlier slots in this definition. Remove
+    // only the entries about to disappear with an unpublished clause.
+    internal void ForgetTail(int start)
+    {
+        for (var i = start; i < _program.ConstantCount; i++)
+            _indices.Remove(_program.Constants[i]);
+    }
+
     /// <summary>Returns the pool index of <paramref name="constant"/>, adding it if it is new.</summary>
     internal int IndexOf(Cell constant)
     {

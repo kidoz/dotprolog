@@ -58,7 +58,10 @@ internal static class IndependentPartsRunner
         }
         var result = engine.RunInitializers(initialization);
         if (mixed is { Reconsult: true } && result == RunResult.Success)
+        {
             CheckInterruptedInitialization(engine);
+            CheckAlternatingReloads(engine);
+        }
         // Preserve the complete outcome on one report line, including unexpected trailing text.
         var text = output.ToString().ReplaceLineEndings("\\n");
         return result == RunResult.Success ? text : $"Initialization returned {result}, output '{text}'.";
@@ -166,6 +169,68 @@ internal static class IndependentPartsRunner
             || !engine.Query("findall(X,client:gather(X),[base,asserted,fixed])").Prove()
         )
             throw new InvalidOperationException("Reload after interrupted initialization failed.");
+    }
+
+    private static void CheckAlternatingReloads(PrologEngine engine)
+    {
+        var program = engine.Program;
+        using var older = new Machine(program);
+        using var newer = new Machine(program);
+        var gather = program.Symbols.InternFunctor(ModuleProcedureName.For("client", "gather"), 1);
+        var fresh = engine.Query("client:gather(X)");
+        void Load(string tag)
+        {
+            engine.ConsultOrThrow(
+                $":- body(store). :- dynamic(entry//1). entry({tag}) --> [t]. entry({tag}) --> [t]. word({tag}) --> [t]. :- end_body(store).\n",
+                "rules.pl"
+            );
+        }
+        Cell Start(Machine reader, string tag)
+        {
+            Load(tag);
+            reader.BeginCall();
+            var answer = reader.CreateVariable();
+            if (
+                reader.Call(gather, [answer]) != RunResult.Success
+                || reader.Dereference(answer) != Cell.Atom(program.Symbols.InternAtom("base"))
+            )
+                throw new InvalidOperationException("The mixed reader missed the installed clause.");
+            return answer;
+        }
+        void Finish(Machine reader, Cell answer, string tag)
+        {
+            foreach (var expected in new[] { "asserted", tag, tag })
+                if (
+                    reader.Redo() != RunResult.Success
+                    || reader.Dereference(answer) != Cell.Atom(program.Symbols.InternAtom(expected))
+                )
+                    throw new InvalidOperationException($"A suspended mixed reader lost {expected}.");
+            if (reader.Redo() != RunResult.Failure)
+                throw new InvalidOperationException("A mixed reader reached a later version.");
+        }
+        void Cycle()
+        {
+            foreach (var tag in new[] { "a", "b", "c" })
+            {
+                Load(tag);
+                var answers = fresh.Solutions().Select(answer => answer["X"].ToString());
+                if (!answers.SequenceEqual(["base", "asserted", tag, tag]))
+                    throw new InvalidOperationException($"Incorrect mixed answers after loading {tag}.");
+            }
+        }
+
+        var a = Start(older, "a");
+        var b = Start(newer, "b");
+        Cycle();
+        Cycle();
+        var code = program.CodeLength;
+        var constants = program.ConstantCount;
+        for (var i = 0; i < 4; i++)
+            Cycle();
+        if (program.CodeLength > code || program.ConstantCount > constants)
+            throw new InvalidOperationException("Alternating versions kept growing while readers were suspended.");
+        Finish(newer, b, "b");
+        Finish(older, a, "a");
     }
 
     private static bool HasTarget(BytecodeProgram program, string name, int arity, bool compiled)

@@ -7,6 +7,7 @@ benchmark project directory so BenchmarkDotNet can identify the project unambigu
 cd benchmarks/DotProlog.Benchmarks
 dotnet run -c Release -- --filter '*TermOrderBenchmarks*' '*SortingBenchmarks*' '*HostCallBenchmarks*' --job Short
 dotnet run -c Release -- --filter '*LargeClauseBenchmarks*' '*EngineBenchmarks*' --job Short
+dotnet run -c Release -- --filter '*ReloadBenchmarks*' --inProcess --warmupCount 3 --iterationCount 8 --launchCount 1 --outliers DontRemove --invocationCount 1 --unrollFactor 1
 dotnet run -c Release -- --profile-churn dynamic 30 1000 --verify-storage
 dotnet run -c Release -- --profile-churn dynamic-rules 30 1000 --verify-storage
 dotnet run -c Release -- --profile-churn dynamic-held 30 1000 --verify-storage
@@ -39,6 +40,53 @@ that full-GC managed memory stays within a 64 KiB range, as well as checking cod
 It requires at least twenty batches of fact or rule churn. Round zero includes initial JIT effects; use later rounds for warmed
 lookup comparisons. Working set includes native/JIT/runtime memory and varies with the host.
 Managed allocation and retained memory measure different things.
+
+## Named source reloads
+
+`ReloadBenchmarks` measures a batch of 64 replacements of one named file and reports
+time per replacement. Each version defines 3 or 64 distinct integer facts. Growth
+starts each iteration with a fresh engine seeded with one fact. Replay starts with
+all 64 versions already published. Setup builds the strings, checks every answer in
+order and verifies that replay leaves code and constant counts unchanged. The timed
+operation includes parsing, compilation and installation.
+
+On 2026-12-16, two local Release builds compared the same reload cache with doubling
+and with 50% growth from 64 slots plus reuse of the empty slot found by a failed
+search. Runs used BenchmarkDotNet 0.15.8 on Apple M4 Max, macOS Arm64, .NET SDK
+10.0.405 and runtime 10.0.16. Separate processes ran in baseline, candidate,
+candidate, baseline order. Rates are the reciprocal of median time across 16
+measured batches per case, retaining outliers.
+
+| Facts per version | Workload | Doubling, reloads/s | Smaller increments, reloads/s |
+|---:|---|---:|---:|
+| 3 | Growth | 403.8 | 407.5 |
+| 3 | Replay | 410.1 | 427.8 |
+| 64 | Growth | 405.9 | 405.3 |
+| 64 | Replay | 401.8 | 392.1 |
+
+Run-to-run variation limits conclusions about speed. A separate memory check loaded
+4,608 disjoint three-fact versions and proved a bound query after each replacement.
+At 133 checkpoints around both policies' resize boundaries, code, constant and atom
+counts matched. Full-GC managed heap size was lower at 100 checkpoints and higher
+at 33. At 4,096 replacements the new build retained 49,552 more bytes. At 4,608 it
+retained 180,256 fewer bytes.
+
+Separate instrumented builds sampled `GC.GetAllocatedBytesForCurrentThread()`
+immediately around each slot array allocation for the same 4,608 versions.
+Each version adds three clause entries and one ordered index. The overlap figure
+sums the measured sizes of both active arrays and the incoming replacement while
+the loader copies entries. It excludes other objects and arrays awaiting collection.
+
+| Lookup storage | Doubling | Smaller increments |
+|---|---:|---:|
+| Resizes | 24 | 34 |
+| Largest replacement array | 393,240 B | 223,984 B |
+| Maximum overlap during a resize | 688,200 B | 439,696 B |
+| Total array allocation | 983,568 B | 969,872 B |
+| Final active arrays | 491,568 B | 323,552 B |
+
+These figures describe the lookup arrays only. Peak process memory depends on
+other allocations and collection timing. Distinct published code still accumulates.
 
 ## Local before/after evidence
 

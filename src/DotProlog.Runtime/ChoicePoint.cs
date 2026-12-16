@@ -54,10 +54,10 @@ internal struct ChoicePoint
     public int CollectDepth;
 
     /// <summary>
-    /// The next clause to try for a dynamic predicate. Held as a reference rather than an index
-    /// because <c>asserta/1</c> can prepend a clause while this choice point is still in flight.
+    /// A dynamic clause node for dispatch or database retry, or the original list
+    /// of static module clauses for a suspended clause/2 enumeration.
     /// </summary>
-    public DynamicClause? NextClause;
+    public object? ClauseCursor;
 
     /// <summary>Clause generation the call started at, which fixes the clauses it can see.</summary>
     public int ClauseGeneration;

@@ -87,8 +87,7 @@ internal sealed class DynamicPredicate
         return count;
     }
 
-    // No surviving call can see a clause that died at or before the oldest call generation.
-    internal int Reclaim(BytecodeProgram program, int oldestGeneration)
+    internal int Reclaim(BytecodeProgram program)
     {
         var count = 0;
         DynamicClause? previous = null;
@@ -96,7 +95,7 @@ internal sealed class DynamicPredicate
         while (clause is not null)
         {
             var next = clause.Next;
-            if (clause.Death != int.MaxValue && clause.Death <= oldestGeneration)
+            if (clause.Death != int.MaxValue && !program.IsRetained(clause))
             {
                 if (previous is null)
                     First = next;

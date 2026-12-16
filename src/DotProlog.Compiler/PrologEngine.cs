@@ -40,6 +40,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     private Machine SourceErrorMachine => _replacementCaller ?? Machine;
 
     private Dictionary<string, string>? _replacementFiles;
+    private ReloadCodeCache? _reloadCode;
     private readonly Dictionary<string, (int Address, int ArgumentCount)> _controlGoals = new(StringComparer.Ordinal);
     private bool _preparationHalted;
 
@@ -386,7 +387,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             _replacementFiles = check._replacementFiles;
             try
             {
-                return PrepareText(text, fileName, sourceDepth, implementation, allowReservedSourceNames);
+                return PrepareText(text, fileName, sourceDepth, implementation, allowReservedSourceNames, replacement: true);
             }
             finally
             {
@@ -401,7 +402,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         string? fileName,
         int sourceDepth,
         bool implementation,
-        bool allowReservedSourceNames
+        bool allowReservedSourceNames,
+        bool replacement = false
     )
     {
         var sourceSites = new SourceLoadContext();
@@ -422,6 +424,10 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         {
             SourceMap = SourceMap,
             SourceSiteOf = sourceSites.SiteOf,
+            ReloadCode =
+                replacement && Program.ReuseDynamicCode && SourceMap is null && _generatedDirectiveObserver is null
+                    ? _reloadCode ??= new ReloadCodeCache()
+                    : null,
         };
         Func<int, RunResult>? directiveExecutor =
             _replacementCaller is not null || Machine.IsRunning ? null

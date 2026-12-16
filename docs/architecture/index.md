@@ -71,17 +71,23 @@ registers in a small frame, runs the recorded goals through the library's `'$wak
 returns through a reserved instruction that runs the interrupted instruction again, on the bytecode
 and the generated-C# paths alike.
 
-Static clause indexes retain source-ordered addresses and keys. Tables with at least 32 clauses
-also build keyed ordinal buckets and a wildcard bucket. Bound entry and redo merge the next matching
-and wildcard ordinals; unbound calls advance directly. Small tables retain linear filtering.
+Static clause indexes retain source-ordered addresses and keys. Small tables use linear filtering.
+During named reloads, they share fixed-size pages. Each table owns a permanent slice with its own
+zero-based clause ordinals, so an old entry point or suspended retry still selects the original
+clauses. Tables with at least 32 clauses store a single matching ordinal directly for each unique
+key. Repeated keys and wildcards have ordered lists of ordinals. Bound entry and redo select the
+earlier of the next matching and wildcard ordinals. Unbound calls advance directly.
 
 Term comparison handles atomic terms directly. Compound comparison uses separate machine-owned
 work and cycle-detection collections, cleared on every exit. It remains iterative for deep terms.
 
-Dynamic clause records carry birth and death generations. Retraction marks death immediately;
-batched collection unlinks records invisible to every retained top-level call. Machines sharing a
-program register weakly, and suspended answers protect their generation until reset, exhaustion or
-disposal. Inactive choice-point cursor roots are cleared before collection.
+Dynamic clause records carry birth and death generations. A clause is visible from its
+birth up to, but excluding, its death. Machines sharing a program register weakly. Each
+running call protects the generations from its start through the current generation.
+For a suspended call the interval ends at its last answer. A retry can enter newer code
+and extend the interval while preserving the original lower bound. Reset, exhaustion
+and disposal release it. Batched collection clears inactive cursors and unlinks dead
+clauses whose lifetimes overlap none of the protected intervals.
 
 The built-in compiler transfers private bytecode and constant ranges to asserted and runtime-loaded
 dynamic clauses. Collection releases both ranges with the clause record. Address-ordered free lists
@@ -96,6 +102,31 @@ Build-time model extraction disables reuse to retain its linear code map and pre
 generated dynamic blocks have no reclaimable bytecode allocation. Trampolines are cached by real
 predicate functor across abolish/redeclare. See [engine lifetime](../dotnet-integration.md#engine-lifetime-and-memory)
 for the remaining pinned-code and intern-table limits.
+
+During runtime reconsultation, immediate directives use the private allocator and release
+their instructions after execution. For static predicates and queued directives,
+`ReloadCodeCache` groups blocks by source file and instruction length. Each slot
+stores the definition identifier, fingerprint and published address. Ordered indexes
+have a separate group. The loader checks the definition and compares every instruction,
+relative branch target and constant value before reuse. A failed search leaves the
+insertion cursor on an empty slot. If the insertion would exceed 75% occupancy,
+the loader rehashes every entry, including collisions, without moving published code.
+Groups double up to 64 slots and grow by half thereafter to limit spare capacity.
+Generated program extraction and predicates extending installed compiled entries bypass
+this comparison.
+
+An indexed static replacement can share individual clauses with earlier versions
+of the same predicate. Each clause includes its head checks and resolved body.
+When the loader discards a duplicate, it also removes the discarded constant slots
+from the compiler's lookup before emitting the next clause. The loader then compares
+the ordered clause addresses and first-argument keys to find a reusable entry point.
+Repeated addresses retain separate positions, so duplicate answers and their order
+survive. Inline try/retry chains still use whole-definition comparison.
+
+The loader uses temporary heap cells to build each detached clause term. A static
+`clause/2` retry keeps a reference to its original clause list and a fixed end position.
+Reconsultation replaces the list, so an older reader can finish without keeping later
+versions alive.
 
 ## Loading and rewriting
 

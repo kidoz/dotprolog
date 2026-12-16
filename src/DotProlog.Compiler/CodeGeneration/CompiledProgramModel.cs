@@ -65,12 +65,11 @@ internal sealed class CompiledProgramModel
                 {
                     var table = program.StaticIndex(instruction.First);
                     instruction.FirstReference = model.StaticIndexes.Count;
-                    model.StaticIndexes.Add(
-                        (
-                            [.. table.Addresses.Select(address => model.InstructionByAddress[address])],
-                            DescribeTerm(program, model, functors, termConstants, table.Keys)
-                        )
-                    );
+                    var addresses = table.Addresses;
+                    var entries = new int[addresses.Length];
+                    for (var i = 0; i < addresses.Length; i++)
+                        entries[i] = model.InstructionByAddress[addresses[i]];
+                    model.StaticIndexes.Add((entries, DescribeTerm(program, model, functors, termConstants, table.Keys)));
                     break;
                 }
                 case OpCode.JumpUnlessUserDefined:
@@ -230,12 +229,10 @@ internal sealed class CompiledProgramModel
                         predicate.Multifile,
                         predicate.MetapredicateTemplate,
                         [
-                            .. predicate
-                                .StaticClauses.Skip(predicate.StaticClauseStart)
-                                .Select(clause => new CompiledModuleClause(
-                                    clause.Root,
-                                    DescribeTerm(program, model, functors, termConstants, clause.Term.Cells)
-                                )),
+                            .. predicate.StaticClauses.Select(clause => new CompiledModuleClause(
+                                clause.Root,
+                                DescribeTerm(program, model, functors, termConstants, clause.Term.Cells)
+                            )),
                         ]
                     )
                 );

@@ -19,6 +19,9 @@ public sealed class ProgramLoader
 
     internal CompilationSourceMap? SourceMap { get; set; }
 
+    internal ReloadCodeCache? ReloadCode { get; init; }
+    private int _directiveOrdinal;
+
     internal Func<SyntaxTerm, (int Depth, string? FileName)>? SourceSiteOf { get; set; }
 
     internal int MainInitializationAddress { get; private set; } = -1;
@@ -176,7 +179,7 @@ public sealed class ProgramLoader
                     continue;
 
                 var metadata = _modules.Catalog.Declare(module).Predicate(new(name, functor.Arity));
-                metadata.BeginStaticDefinition(_program, source.File);
+                metadata.BeginStaticDefinition(source.File);
                 if (multifile)
                 {
                     var remaining = _modules.AppendMultifileClauses(module, indicator, [], source);
@@ -365,7 +368,10 @@ public sealed class ProgramLoader
                     Arguments = [resolver.ResolveGoal(initializationGoal.Arguments[0])],
                 }
                 : resolver.ResolveGoal(goal);
-            var address = CompileDirective(resolvedDirective, diagnostics, out var deferred, sourceFile, unitDefinitions);
+            var deferred = resolvedDirective is CompoundTerm { Name: "initialization", Arity: 1 };
+            var actual = deferred ? ((CompoundTerm)resolvedDirective).Arguments[0] : resolvedDirective;
+            var immediate = !deferred && directiveExecutor is not null && ReloadCode is not null;
+            var address = CompileDirective(actual, diagnostics, sourceFile, unitDefinitions, immediate, out var storage);
             if (address < 0)
             {
                 continue;
@@ -389,7 +395,19 @@ public sealed class ProgramLoader
                 continue;
             }
 
-            var result = directiveExecutor(address);
+            RunResult result;
+            try
+            {
+                result = directiveExecutor(address);
+                // A host-side directive commits to its first answer. Its private
+                // instructions must not be reachable by redo after release.
+                if (storage.IsAllocated && result == RunResult.Success)
+                    _machine!.DiscardCall();
+            }
+            finally
+            {
+                _program.ReleaseDynamicCode(storage);
+            }
             if (result == RunResult.Halted)
             {
                 _halted = true;
@@ -521,6 +539,7 @@ public sealed class ProgramLoader
     private void RetainIsoStaticClause(string module, SyntaxTerm head, SyntaxTerm? body, bool firstInText)
     {
         var machine = _machine!;
+        using var temporary = new Machine.TemporaryHeap(machine);
         Dictionary<string, Cell> variables = [];
         var headCell = TermReifier.ToHeap(machine, head, variables);
         var bodyCell = body is null ? Cell.Atom(machine.Symbols.True) : TermReifier.ToHeap(machine, body, variables);
@@ -546,7 +565,7 @@ public sealed class ProgramLoader
         var metadata = _modules.Catalog.Declare(module).Predicate(new ModulePredicateIndicator(name, arity));
         if (firstInText && metadata.StaticClauses.Count != 0)
         {
-            metadata.BeginStaticDefinition(_program, _clauseSource?.File);
+            metadata.BeginStaticDefinition(_clauseSource?.File);
         }
         metadata.AddStaticClause(term.Cells, root, _clauseSource?.File);
     }
@@ -2243,6 +2262,7 @@ public sealed class ProgramLoader
             try
             {
                 // retract/1 matches against the clause as a term, so keep a detached copy of it.
+                using var temporary = new Machine.TemporaryHeap(machine);
                 Dictionary<string, Cell> variables = [];
                 var headCell = TermReifier.ToHeap(machine, storedClauses[index].Head, variables);
                 var bodyCell = storedClauses[index].Body is null
@@ -2362,25 +2382,32 @@ public sealed class ProgramLoader
     private int CompileDirective(
         SyntaxTerm goal,
         List<Diagnostic> diagnostics,
-        out bool deferred,
         string? fileName,
-        IReadOnlySet<int> unitDefinitions
+        IReadOnlySet<int> unitDefinitions,
+        bool immediate,
+        out DynamicCodeBlock storage
     )
     {
-        deferred = goal is CompoundTerm { Name: "initialization", Arity: 1 };
-        var actual = deferred ? ((CompoundTerm)goal).Arguments[0] : goal;
-
+        var constantStart = _program.ConstantCount;
         var compiler = new ClauseCompiler(
             _program,
-            _constants,
+            immediate ? null
+                : ReloadCode is null ? _constants
+                : new ConstantPool(_program),
             diagnostics,
             fileName,
             unitDefinitions,
             trustedImplementation: !_userPredicates,
             allowImplementationHelpers: true,
-            sourceMap: SourceMap
+            sourceMap: SourceMap,
+            reclaimableCode: immediate
         );
-        return compiler.Compile(new AtomTerm("$directive", actual.Span), actual);
+        var start = compiler.Compile(new AtomTerm("$directive", goal.Span), goal);
+        storage = compiler.CodeStorage;
+        // Negative keys distinguish directives from predicate functor IDs.
+        return start >= 0 && !immediate && ReloadCode is not null
+            ? ReloadCode.Publish(_program, _clauseSource!.File, --_directiveOrdinal, start, constantStart)
+            : start;
     }
 
     private void EmitPredicate(
@@ -2404,10 +2431,12 @@ public sealed class ProgramLoader
             _program.Emit(OpCode.TrustMe);
         }
 
+        // A compiled prefix can branch outside this range.
+        var cache = installed is null ? ReloadCode : null;
         if (clauses.Count > 1 && _program.EmitFirstArgumentIndexing && _program.Symbols.GetFunctor(functorId).Arity >= 1)
         {
-            EmitIndexedPredicate(clauses, diagnostics, fileName, unitDefinitions);
-            _program.DefinePredicate(functorId, entry, _userPredicates);
+            var indexed = EmitIndexedPredicate(functorId, clauses, diagnostics, fileName, unitDefinitions, cache);
+            _program.DefinePredicate(functorId, installed is null ? indexed : entry, _userPredicates);
             return;
         }
 
@@ -2417,9 +2446,11 @@ public sealed class ProgramLoader
         }
 
         var pendingAlternative = -1;
+        var constantStart = _program.ConstantCount;
+        var errors = diagnostics.Count;
         var compiler = new ClauseCompiler(
             _program,
-            _constants,
+            cache is null ? _constants : new ConstantPool(_program),
             diagnostics,
             fileName,
             unitDefinitions,
@@ -2451,6 +2482,8 @@ public sealed class ProgramLoader
             compiler.Compile(clauses[i].Head, clauses[i].Body);
         }
 
+        if (cache is not null && diagnostics.Count == errors)
+            entry = cache.Publish(_program, _clauseSource!.File, functorId, entry, constantStart);
         _program.DefinePredicate(functorId, entry, _userPredicates);
     }
 
@@ -2459,19 +2492,25 @@ public sealed class ProgramLoader
     /// <see cref="OpCode.EnterStatic"/> stub, then the clause bodies without try/retry/trust
     /// headers, dispatched through the registered clause table.
     /// </summary>
-    private void EmitIndexedPredicate(
+    private int EmitIndexedPredicate(
+        int functorId,
         IReadOnlyList<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
         List<Diagnostic> diagnostics,
         string? fileName,
-        IReadOnlySet<int>? unitDefinitions
+        IReadOnlySet<int>? unitDefinitions,
+        ReloadCodeCache? cache
     )
     {
-        var stub = _program.Emit(OpCode.EnterStatic, 0);
+        // A runtime replacement can point at pinned clauses from older
+        // versions. Publish its ordered table only after resolving each body.
+        var stub = cache is null ? _program.Emit(OpCode.EnterStatic, 0) : -1;
+        var constants = cache is null ? _constants : new ConstantPool(_program);
+        var errors = diagnostics.Count;
         List<int> addresses = new(clauses.Count);
         List<Cell> keys = new(clauses.Count);
         var compiler = new ClauseCompiler(
             _program,
-            _constants,
+            constants,
             diagnostics,
             fileName,
             unitDefinitions,
@@ -2482,17 +2521,27 @@ public sealed class ProgramLoader
 
         foreach ((var head, var body) in clauses)
         {
+            var constantStart = _program.ConstantCount;
             var address = compiler.Compile(head, body);
             if (address < 0)
             {
                 continue;
             }
 
+            if (cache is not null && diagnostics.Count == errors)
+                address = cache.Publish(_program, _clauseSource!.File, functorId, address, constantStart, siblings: constants);
             addresses.Add(address);
             keys.Add(FirstArgumentSyntaxKey(head));
         }
 
+        if (cache is not null)
+        {
+            if (diagnostics.Count == errors)
+                return cache.PublishIndex(_program, _clauseSource!.File, functorId, addresses, keys);
+            return _program.Emit(OpCode.EnterStatic, _program.AddReloadIndex(addresses, keys));
+        }
         _program.Patch(stub + 1, _program.AddStaticIndex([.. addresses], [.. keys]));
+        return stub;
     }
 
     /// <summary>
