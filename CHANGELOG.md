@@ -177,6 +177,9 @@ All notable changes to DotProlog are recorded here. The format follows
   clause. Suspended readers keep their answers while the engine reclaims
   intermediate dynamic clauses that no call could have seen.
 
+- Closed streams leave the open stream table. Enumerating streams across
+  a close and reopen still follows handle order.
+
 - Reloading a source file now removes clauses it no longer supplies, including
   grammar rules reached through imports and re-exports. Active calls and
   `clause/2` enumerations keep their original answers. Runtime assertions

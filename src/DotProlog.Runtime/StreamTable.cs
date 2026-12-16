@@ -12,6 +12,7 @@ namespace DotProlog.Runtime;
 public sealed class StreamTable
 {
     private readonly List<PrologStream> _streams = [];
+    private int _nextId;
     private readonly Dictionary<string, PrologStream> _aliases = new(StringComparer.Ordinal);
     private readonly Stack<(PrologStream Previous, StringWriter? Sink)> _outputScopes = new();
 
@@ -105,6 +106,8 @@ public sealed class StreamTable
     )
     {
         ArgumentNullException.ThrowIfNull(path);
+        if (_nextId == int.MaxValue)
+            throw new IOException("Stream identifiers exhausted.");
 
         if (alias is not null && ByAlias(alias) is not null)
         {
@@ -131,7 +134,7 @@ public sealed class StreamTable
             var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var reader = new PositionedTextReader(input);
             return new PrologStream(
-                _streams.Count,
+                _nextId,
                 path,
                 mode,
                 "text",
@@ -146,7 +149,7 @@ public sealed class StreamTable
         }
 
         return new PrologStream(
-            _streams.Count,
+            _nextId,
             path,
             mode,
             "text",
@@ -176,7 +179,7 @@ public sealed class StreamTable
         };
 
         return new PrologStream(
-            _streams.Count,
+            _nextId,
             path,
             mode,
             "binary",
@@ -195,7 +198,7 @@ public sealed class StreamTable
     {
         ArgumentNullException.ThrowIfNull(stream);
 
-        if (!stream.Close(force))
+        if (!stream.IsOpen || !stream.Close(force))
         {
             return;
         }
@@ -210,6 +213,10 @@ public sealed class StreamTable
             CurrentOutput = UserOutput;
         }
 
+        var index = IndexAtOrAfter(stream.Id);
+        if (index == _streams.Count || !ReferenceEquals(_streams[index], stream))
+            return;
+        _streams.RemoveAt(index);
         if (stream.Alias is not null)
         {
             _aliases.Remove(stream.Alias);
@@ -217,9 +224,32 @@ public sealed class StreamTable
     }
 
     /// <summary>Finds an open stream by identifier.</summary>
-    public PrologStream? ById(int id) => id >= 0 && id < _streams.Count && _streams[id].IsOpen ? _streams[id] : null;
+    public PrologStream? ById(int id)
+    {
+        var index = IndexAtOrAfter(id);
+        return index < _streams.Count && _streams[index].Id == id ? _streams[index] : null;
+    }
 
-    /// <summary>Number of stream identifiers allocated so far, including closed streams.</summary>
+    // Open streams stay in increasing handle order. A redo resumes by handle
+    // even if closing streams has shifted their positions since the last answer.
+    internal int IndexAtOrAfter(int id)
+    {
+        var low = 0;
+        var high = _streams.Count;
+        while (low < high)
+        {
+            var middle = low + (high - low) / 2;
+            if (_streams[middle].Id < id)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        return low;
+    }
+
+    internal PrologStream this[int index] => _streams[index];
+
+    /// <summary>Number of open streams, including standard streams.</summary>
     internal int Count => _streams.Count;
 
     /// <summary>Finds an open stream by alias.</summary>
@@ -232,8 +262,9 @@ public sealed class StreamTable
     /// <summary>Closes every stream a program opened, leaving the standard ones.</summary>
     public void CloseAll()
     {
-        foreach (var stream in _streams)
+        for (var index = _streams.Count - 1; index >= 0; index--)
         {
+            var stream = _streams[index];
             if (!stream.IsPermanent && stream.IsOpen)
             {
                 Close(stream, force: true);
@@ -308,6 +339,7 @@ public sealed class StreamTable
     private PrologStream Add(PrologStream stream)
     {
         _streams.Add(stream);
+        _nextId++;
 
         if (stream.Alias is not null)
         {

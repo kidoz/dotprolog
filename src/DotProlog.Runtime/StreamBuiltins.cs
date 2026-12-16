@@ -638,23 +638,18 @@ internal static class StreamBuiltins
             throw PrologErrors.Domain(machine, "stream", pattern);
         }
 
-        for (var id = (int)state; id < machine.Streams.Count; id++)
+        for (var index = machine.Streams.IndexAtOrAfter((int)state); index < machine.Streams.Count; index++)
         {
-            var stream = machine.Streams.ById(id);
-            if (stream is null)
-            {
-                continue;
-            }
-
+            var stream = machine.Streams[index];
             var candidate = StreamTerm(machine, stream);
             if (!machine.CanUnify(pattern, candidate))
             {
                 continue;
             }
 
-            if (id + 1 < machine.Streams.Count)
+            if (index + 1 < machine.Streams.Count)
             {
-                machine.PushRetry(id + 1);
+                machine.PushRetry(stream.Id + 1);
             }
 
             return machine.Unify(pattern, candidate);
@@ -681,10 +676,10 @@ internal static class StreamBuiltins
 
         List<Cell> solutions = [];
         var pair = machine.Symbols.InternFunctor("-", 2);
-        for (var id = 0; id < machine.Streams.Count; id++)
+        for (var index = 0; index < machine.Streams.Count; index++)
         {
-            var stream = machine.Streams.ById(id);
-            if (stream is null || (selected is not null && !ReferenceEquals(selected, stream)))
+            var stream = machine.Streams[index];
+            if (selected is not null && !ReferenceEquals(selected, stream))
             {
                 continue;
             }

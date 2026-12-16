@@ -223,6 +223,9 @@ which Prolog `catch/3` can handle and unwind. The program itself has a longer li
   Published code, constants, and indexes remain available for the program's lifetime.
   Extensions of installed compiled predicates bypass reuse. Addresses already returned
   to the host remain valid.
+- Closing a file stream releases its table entry. Handles increase monotonically, so an old
+  handle cannot access a different stream. An interrupted directive can still leave an
+  explicitly opened stream live. Close it in the program or dispose the engine.
 
 `BytecodeProgram.CodeLength` and `ConstantCount` expose the current code and constant append
 positions, including reusable gaps. Private ranges released from the tail can reduce these counts;

@@ -26,6 +26,31 @@ public sealed class StreamTests : IDisposable
     private string Path(string name) => System.IO.Path.Combine(_directory, name).Replace("\\", "/", StringComparison.Ordinal);
 
     [Fact]
+    public void StreamEnumerationResumesByHandleAfterCloseAndReopen()
+    {
+        var path = Path("handles.txt");
+        File.WriteAllText(path, "ok.");
+        using var engine = new PrologEngine();
+        var streams = engine.Machine.Streams;
+        var first = streams.Open(path, "read", "a", "text", false);
+        var middle = streams.Open(path, "read", "b", "text", false);
+        var last = streams.Open(path, "read", "c", "text", false);
+        using var answers = engine.Query("current_stream(S), stream_property(S,alias(A))").Solutions().GetEnumerator();
+        while (answers.MoveNext() && answers.Current["A"].ToString() != "a") { }
+        Assert.Equal("a", answers.Current["A"].ToString());
+        streams.Close(first);
+        streams.Close(middle);
+        streams.Open(path, "read", "d", "text", false);
+        Assert.Null(streams.ById(first.Id));
+        Assert.Same(last, streams.ById(last.Id));
+        Assert.True(answers.MoveNext());
+        Assert.Equal("c", answers.Current["A"].ToString());
+        Assert.True(answers.MoveNext());
+        Assert.Equal("d", answers.Current["A"].ToString());
+        Assert.False(answers.MoveNext());
+    }
+
+    [Fact]
     public void DeepRuntimeInputIsCatchableAndKeepsTheFollowingTerm()
     {
         var input = new string('(', 20_000) + "a" + new string(')', 20_000) + ". ok.";

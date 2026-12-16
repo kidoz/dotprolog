@@ -6,6 +6,37 @@ namespace DotProlog.Runtime.Tests;
 public sealed class PrologStreamTests
 {
     [Fact]
+    public void RepeatedCloseReleasesStreamEntriesWithoutReusingHandles()
+    {
+        var table = new StreamTable();
+        var path = Path.GetTempFileName();
+        try
+        {
+            var first = table.Open(path, "read", "a", "text", false);
+            for (var i = 0; i < 128; i++)
+            {
+                var stream = table.Open(path, "read", "b", "binary", false);
+                table.Close(stream);
+                Assert.Null(table.ById(stream.Id));
+                Assert.Null(table.ByAlias("b"));
+            }
+            var last = table.Open(path, "read", "b", "text", false);
+            table.Close(first);
+            Assert.Null(table.ById(first.Id));
+            Assert.Same(last, table.ById(last.Id));
+            Assert.True(last.Id > first.Id + 128);
+            Assert.Equal(4, table.Count);
+            table.CloseAll();
+            Assert.Equal(3, table.Count);
+        }
+        finally
+        {
+            table.CloseAll();
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void NormalCloseRetainsTheStreamWhenFlushingFails()
     {
         var stream = StreamWith(new FailingWriter());
