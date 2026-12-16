@@ -22,7 +22,8 @@ public sealed partial class LogtalkConformanceTests
         string Source,
         string? Exclusion = null,
         bool? AcceptRule = null,
-        MixedSource? Mixed = null
+        MixedSource? Mixed = null,
+        string? ExpectedAnswers = null
     );
 
     // Keep interfaces with the generated half so imports and meta-argument templates
@@ -34,7 +35,8 @@ public sealed partial class LogtalkConformanceTests
         string CallerModule,
         string ProviderModule,
         string Predicate,
-        int Arity
+        int Arity,
+        bool Reconsult = false
     )
     {
         internal Example ToModuleExample(string id) => new(2, id, $"{Interfaces}\n{Provider}\n{Caller}\n", Mixed: this);
@@ -45,7 +47,7 @@ public sealed partial class LogtalkConformanceTests
             var consulted = (generatedCaller ? Provider : Caller) + "\n";
             var check = ModuleProcedureName.For(CallerModule, "check");
             var target = ModuleProcedureName.For(ProviderModule, Predicate);
-            return (compiled, new(consulted, check, target, Arity, generatedCaller));
+            return (compiled, new(consulted, check, target, Arity, generatedCaller, Reconsult));
         }
     }
 
@@ -214,7 +216,8 @@ public sealed partial class LogtalkConformanceTests
         Run(GrammarExample("cut", tests[1], "token", "token --> [first], !. token --> [second]."));
         Run(GrammarExample("redo", tests[2], "token", "token --> [first]. token --> {throw(on_redo)}."));
 
-        void Run(Example example) => CheckMixedDirectIl(example, mode, compiledCaller, TestContext.Current.CancellationToken);
+        void Run(Example example) =>
+            CheckOutput(example, RunMixedDirectIl(example, mode, compiledCaller, TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -253,15 +256,147 @@ public sealed partial class LogtalkConformanceTests
             "invoke",
             1
         ).ToModuleExample("callback");
-        CheckMixedDirectIl(example, mode, compiledCaller, TestContext.Current.CancellationToken);
+        CheckOutput(example, RunMixedDirectIl(example, mode, compiledCaller, TestContext.Current.CancellationToken));
     }
 
-    private static void CheckMixedDirectIl(Example example, PrologLanguageMode mode, bool compiledCaller, CancellationToken token)
+    private static string RunMixedDirectIl(Example example, PrologLanguageMode mode, bool compiledCaller, CancellationToken token)
     {
         var (compiled, call) = example.Mixed!.Split(compiledCaller);
         var model = CompileExample(example.Id, compiled, mode);
-        var output = WithDirectIl(model, install => IndependentPartsRunner.Execute(mode, install, call, token));
-        CheckOutput(example, output);
+        return WithDirectIl(model, install => IndependentPartsRunner.Execute(mode, install, call, token));
+    }
+
+    private static Example SwiModuleExample(string name, string goal, string expected)
+    {
+        var (interfaces, provider, caller) = SwiDifferentialTests.ModuleSources(goal, mixed: true);
+        var split = new MixedSource(interfaces, provider, caller, "dp_client", "dp_source", "dp_read", 1);
+        return split.ToModuleExample("swi-query/" + name) with { ExpectedAnswers = expected };
+    }
+
+    private static Example SwiGrammarExample(string name, string rules, string goal, string expected)
+    {
+        var probe = SwiDifferentialTests.GrammarProbe(goal) + "\n:- initialization(check).";
+        var split = new MixedSource("", rules, probe, "user", "user", "dp_rule", 3);
+        return new(3, "swi-grammar/" + name, $"{rules}\n{probe}\n", Mixed: split, ExpectedAnswers: expected);
+    }
+
+    private static Example SwiModuleGrammarExample(
+        string name,
+        string goal,
+        string expected,
+        string? strictExpected,
+        PrologLanguageMode mode
+    )
+    {
+        var strict = mode == PrologLanguageMode.StrictIso && strictExpected != null;
+        var (interfaces, provider, caller) = SwiDifferentialTests.ModuleGrammarSources(goal, strict);
+        var split = new MixedSource(interfaces, provider, caller, "dp_client", "dp_source", "dp_first", 3);
+        return new(
+            3,
+            "swi-module-grammar/" + name,
+            $"{interfaces}\n{provider}\n{caller}\n",
+            Mixed: split,
+            ExpectedAnswers: strict ? strictExpected : expected
+        );
+    }
+
+    private static Example GrammarReconsultation()
+    {
+        const string interfaces = """
+            :- module(store). :- export([part//1,entry//1,read_entry//1,word//1]). :- end_module(store).
+            :- module(bridge). :- reexport(store). :- end_module(bridge).
+            :- module(client). :- end_module(client).
+            """;
+        const string provider = """
+            :- body(store).
+            :- multifile(part//1).
+            :- dynamic(entry//1).
+            part(base) --> [t].
+            entry(base) --> [t].
+            read_entry(X) --> entry(X).
+            word(seed) --> [t].
+            :- end_body(store).
+            """;
+        const string caller = """
+            :- body(client).
+            :- import(bridge).
+            gather(X) :- phrase(read_entry(X),[t]).
+            check :- findall(X, (gather(X) ; phrase(part(X),[t]) ; phrase(word(X),[t])), Xs), writeq(Xs).
+            :- initialization(check).
+            :- end_body(client).
+            """;
+        var mixed = new MixedSource(interfaces, provider, caller, "client", "store", "read_entry", 3, Reconsult: true);
+        return new(
+            3,
+            "reconsult/grammar",
+            $"{interfaces}\n{provider}\n{caller}\n",
+            Mixed: mixed,
+            ExpectedAnswers: "[base,asserted,new,base,extra,replaced]"
+        );
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.StrictIso, false)]
+    [InlineData(PrologLanguageMode.StrictIso, true)]
+    [InlineData(PrologLanguageMode.Modern, false)]
+    [InlineData(PrologLanguageMode.Modern, true)]
+    public void ReconsultGrammarAcrossMixedCalls(PrologLanguageMode mode, bool compiledCaller)
+    {
+        var example = GrammarReconsultation();
+        CheckOutput(example, RunMixedDirectIl(example, mode, compiledCaller, TestContext.Current.CancellationToken));
+    }
+
+    private static Example DynamicGrammarExample(string name, string goal, string expected)
+    {
+        var (interfaces, provider, caller) = SwiDifferentialTests.DynamicGrammarSources(goal);
+        var split = new MixedSource(interfaces, provider, caller, "dp_client", "dp_source", "dp_read", 3);
+        return new(3, name, $"{interfaces}\n{provider}\n{caller}\n", Mixed: split, ExpectedAnswers: expected);
+    }
+
+    internal static void CheckDynamicGrammarAnswers(string name, string goal, string expected, CancellationToken token)
+    {
+        var example = DynamicGrammarExample(name, goal, expected);
+        foreach (var mode in new[] { PrologLanguageMode.StrictIso, PrologLanguageMode.Modern })
+            CheckGrammarAnswers(example, mode, token);
+    }
+
+    internal static void CheckSwiModuleGrammarAnswers(
+        string name,
+        string goal,
+        string expected,
+        string? strictExpected,
+        CancellationToken token
+    )
+    {
+        foreach (var mode in new[] { PrologLanguageMode.StrictIso, PrologLanguageMode.Modern })
+            CheckGrammarAnswers(SwiModuleGrammarExample(name, goal, expected, strictExpected, mode), mode, token);
+    }
+
+    internal static void CheckSwiModuleAnswers(string name, string goal, string expected, CancellationToken token)
+    {
+        var example = SwiModuleExample(name, goal, expected);
+        foreach (var mode in new[] { PrologLanguageMode.StrictIso, PrologLanguageMode.Modern })
+            CheckMixedAnswers(example, mode, token);
+    }
+
+    internal static void CheckSwiGrammarAnswers(string name, string rules, string goal, string expected, CancellationToken token)
+    {
+        var example = SwiGrammarExample(name, rules, goal, expected);
+        foreach (var mode in new[] { PrologLanguageMode.StrictIso, PrologLanguageMode.Modern })
+            CheckGrammarAnswers(example, mode, token);
+    }
+
+    private static void CheckGrammarAnswers(Example example, PrologLanguageMode mode, CancellationToken token)
+    {
+        Assert.Equal(example.ExpectedAnswers, RunExample(example.Id, example.Source, false, mode, token));
+        Assert.Equal(example.ExpectedAnswers, RunExample(example.Id, example.Source, true, mode, token));
+        CheckMixedAnswers(example, mode, token);
+    }
+
+    private static void CheckMixedAnswers(Example example, PrologLanguageMode mode, CancellationToken token)
+    {
+        Assert.Equal(example.ExpectedAnswers, RunMixedDirectIl(example, mode, true, token));
+        Assert.Equal(example.ExpectedAnswers, RunMixedDirectIl(example, mode, false, token));
     }
 
     [Fact]
@@ -282,10 +417,36 @@ public sealed partial class LogtalkConformanceTests
             cases.Count(c => c.Exclusion != null) == 8 && cases.Count(c => ExpectedDifference(c.Id) != null) == 10,
             "Review exclusions and differences."
         );
+        var updates = SwiDifferentialTests
+            .DynamicGrammarCases.Select(row =>
+            {
+                var (name, goal, expected) = row.Data;
+                return DynamicGrammarExample("swi-dynamic-grammar/" + name, goal, expected);
+            })
+            .Concat(
+                SwiDifferentialTests.ImplicitGrammarCases.Select(row =>
+                {
+                    var (name, goal, expected) = row.Data;
+                    return DynamicGrammarExample("implicit-grammar/" + name, goal, expected);
+                })
+            )
+            .Append(GrammarReconsultation())
+            .ToArray();
+        var updateIds = updates.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        Require(
+            SwiDifferentialTests.DynamicGrammarCases.Count == 24
+                && SwiDifferentialTests.ImplicitGrammarCases.Count == 5
+                && updateIds.Count == 30,
+            "Review dynamic grammar comparisons and implicit update coverage."
+        );
+
         var results = new List<object>();
         var modernRecheck = new List<object>();
         var mixedModules = new { strictIso = new List<object>(), modern = new List<object>() };
         var mixedGrammars = new { strictIso = new List<object>(), modern = new List<object>() };
+        var mixedSwiModules = new { strictIso = new List<object>(), modern = new List<object>() };
+        var mixedSwiGrammars = new { strictIso = new List<object>(), modern = new List<object>() };
+        var mixedGrammarUpdates = new { strictIso = new List<object>(), modern = new List<object>() };
         var failures = new List<string>();
         foreach (var example in cases)
         {
@@ -307,9 +468,49 @@ public sealed partial class LogtalkConformanceTests
             runtime.Count(c => c.Part == 2) == 16 && runtime.Count(c => c.Part == 3) == 43 && runtime.All(c => c.Mixed != null),
             "Review mixed module and grammar coverage."
         );
+        // These repository queries use the same fixed answer lists as the separate SWI oracle.
+        var swiQueries = SwiDifferentialTests
+            .ModuleCases.Select(row =>
+            {
+                var (name, goal, expected) = row.Data;
+                return SwiModuleExample(name, goal, expected);
+            })
+            .ToArray();
+        Require(
+            swiQueries.Length == 24 && swiQueries.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() == 24,
+            "Review SWI module query coverage."
+        );
+        var swiGrammars = SwiDifferentialTests
+            .GrammarCases.Select(row =>
+            {
+                var (name, rules, goal, expected) = row.Data;
+                return SwiGrammarExample(name, rules, goal, expected);
+            })
+            .ToArray();
+        Require(
+            swiGrammars.Length == 24 && swiGrammars.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() == 24,
+            "Review SWI grammar query coverage."
+        );
+        var moduleGrammars = SwiDifferentialTests.ModuleGrammarCases;
+        Require(
+            moduleGrammars.Count == 24
+                && moduleGrammars.Select(row => row.Data.Item1).Distinct(StringComparer.Ordinal).Count() == 24
+                && moduleGrammars.Count(row => row.Data.Item4 != null) == 6,
+            "Review SWI module grammar query coverage and StrictIso expectations."
+        );
         var mixedChecks = new List<RunnerCheck>();
-        foreach (var example in runtime)
+        foreach (var example in runtime.Concat(swiQueries).Concat(swiGrammars).Concat(updates))
         foreach (var mode in new[] { PrologLanguageMode.StrictIso, PrologLanguageMode.Modern })
+            AddMixed(example, mode);
+
+        foreach (var row in moduleGrammars)
+        {
+            var (name, goal, expected, strictExpected) = row.Data;
+            foreach (var mode in new[] { PrologLanguageMode.StrictIso, PrologLanguageMode.Modern })
+                AddMixed(SwiModuleGrammarExample(name, goal, expected, strictExpected, mode), mode);
+        }
+
+        void AddMixed(Example example, PrologLanguageMode mode)
         {
             mixedChecks.Add(new(example, mode, GeneratedCaller));
             mixedChecks.Add(new(example, mode, ConsultedCaller));
@@ -361,7 +562,15 @@ public sealed partial class LogtalkConformanceTests
             if (direction != null)
             {
                 path += "/" + direction;
-                var mixed = example.Part == 2 ? mixedModules : mixedGrammars;
+                var mixed = (example.Part, example.ExpectedAnswers != null) switch
+                {
+                    (2, false) => mixedModules,
+                    (3, false) => mixedGrammars,
+                    (2, true) => mixedSwiModules,
+                    (3, true) when updateIds.Contains(example.Id) => mixedGrammarUpdates,
+                    (3, true) => mixedSwiGrammars,
+                    _ => throw new InvalidOperationException(example.Id),
+                };
                 rows = mode == PrologLanguageMode.StrictIso ? mixed.strictIso : mixed.modern;
             }
             else if (example.AcceptRule != null && output != null)
@@ -372,18 +581,34 @@ public sealed partial class LogtalkConformanceTests
             {
                 try
                 {
-                    if (output != null)
-                        CheckOutput(example, output);
-                    else if (direction != null)
-                        CheckMixedDirectIl(example, mode, direction == GeneratedCaller, token);
-                    else
+                    if (direction != null)
+                        output ??= RunMixedDirectIl(example, mode, direction == GeneratedCaller, token);
+                    if (output == null)
                         CheckExample(example, path, mode, token);
+                    else
+                        CheckOutput(example, output);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     failure = ex.Message;
                     failures.Add($"{example.Id} ({mode}, {path}): {failure}");
                 }
+            }
+
+            if (example.ExpectedAnswers is { } expected)
+            {
+                rows.Add(
+                    new
+                    {
+                        example.Id,
+                        path,
+                        expected,
+                        actual = output,
+                        status = failure == null ? "passed" : "failed",
+                        failure,
+                    }
+                );
+                return;
             }
 
             var difference = ExpectedDifference(example.Id);
@@ -419,6 +644,9 @@ public sealed partial class LogtalkConformanceTests
                         modernRecheck,
                         mixedModules,
                         mixedGrammars,
+                        mixedSwiModules,
+                        mixedSwiGrammars,
+                        mixedGrammarUpdates,
                     },
                     JsonSerializerOptions.Web
                 ),
@@ -440,12 +668,14 @@ public sealed partial class LogtalkConformanceTests
     private static void CheckOutput(Example example, string output)
     {
         var different = ExpectedDifference(example.Id) != null;
-        var expected = example.AcceptRule switch
-        {
-            true => different ? "predefined procedure" : "accepted",
-            false => different ? "accepted" : "rejected",
-            null => different ? "different" : "passed",
-        };
+        var expected =
+            example.ExpectedAnswers
+            ?? example.AcceptRule switch
+            {
+                true => different ? "predefined procedure" : "accepted",
+                false => different ? "accepted" : "rejected",
+                null => different ? "different" : "passed",
+            };
         Require(output == expected, $"Unexpected output '{output}', expected '{expected}'.");
     }
 
@@ -487,7 +717,7 @@ public sealed partial class LogtalkConformanceTests
                     compiled = sourceText;
                     extra = string.Create(
                         CultureInfo.InvariantCulture,
-                        $", new({SyntaxFacts.Literal(mixed.Source)}, {SyntaxFacts.Literal(mixed.Caller)}, {SyntaxFacts.Literal(mixed.Provider)}, {mixed.Arity}, {(mixed.GeneratedCaller ? "true" : "false")})"
+                        $", new({SyntaxFacts.Literal(mixed.Source)}, {SyntaxFacts.Literal(mixed.Caller)}, {SyntaxFacts.Literal(mixed.Provider)}, {mixed.Arity}, {(mixed.GeneratedCaller ? "true" : "false")}, {(mixed.Reconsult ? "true" : "false")})"
                     );
                 }
                 var generated = CompiledProgramEmitter.Generate(

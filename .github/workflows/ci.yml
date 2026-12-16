@@ -243,6 +243,42 @@ jobs:
                   actual = Counter((r['path'], r['id'], r['status']) for r in parts[section][mode])
                   if actual != expected:
                       raise SystemExit(f'{section} differs from consulted results in {mode}')
+
+          # SWI checks the Modern answers for the swi-* groups.
+          # StrictIso expands M:G inside a grammar as (:)/4.
+          literal_colon = {
+              'swi-module-grammar/' + name
+              for name in ('body', 'static', 'body_facade', 'body_delayed', 'body_cut', 'body_scope')
+          }
+          for section, inventory in (
+              ('mixedSwiModules', {'swi-query': 24}),
+              ('mixedSwiGrammars', {'swi-grammar': 24, 'swi-module-grammar': 24}),
+              ('mixedGrammarUpdates', {'swi-dynamic-grammar': 24, 'implicit-grammar': 5, 'reconsult': 1}),
+          ):
+              queries = parts[section]
+              answers = {r['id']: r['expected'] for r in queries['modern']}
+              if Counter(name.partition('/')[0] for name in answers) != inventory:
+                  raise SystemExit(f'Incomplete query inventory in {section}')
+              if section == 'mixedSwiGrammars':
+                  if not literal_colon.issubset(answers) or '[literal_colon]' in answers.values():
+                      raise SystemExit('Missing or incorrect Modern qualification results')
+              if section == 'mixedGrammarUpdates':
+                  if answers.get('reconsult/grammar') != '[base,asserted,new,base,extra,replaced]':
+                      raise SystemExit('Missing or incorrect grammar reconsultation result')
+                  for operation in ('asserta', 'assertz', 'retract', 'retractall', 'abolish'):
+                      if answers.get('implicit-grammar/' + operation) != '[a,b,a]':
+                          raise SystemExit(f'Missing or incorrect result after rejected {operation}')
+              for mode in ('modern', 'strictIso'):
+                  expected = Counter()
+                  for name, answer in answers.items():
+                      if mode == 'strictIso' and name in literal_colon:
+                          answer = '[literal_colon]'
+                      for backend in ('direct-il', 'generated-csharp', 'nativeaot'):
+                          for direction in ('generated-to-consulted', 'consulted-to-generated'):
+                              expected[f'{backend}/{direction}', name, answer, answer, 'passed'] += 1
+                  actual = Counter((r['path'], r['id'], r['expected'], r['actual'], r['status']) for r in queries[mode])
+                  if actual != expected:
+                      raise SystemExit(f'{section} answers differ or are incomplete in {mode}')
           PY
 
       # Every release platform proves its NativeAOT tool subpackage. The portable package and

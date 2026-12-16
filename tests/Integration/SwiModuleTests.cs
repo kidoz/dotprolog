@@ -49,18 +49,49 @@ public sealed partial class SwiDifferentialTests
         { "whole_clause", "assertz(dp_source:(dp_copy(Y) :- dp_private(Y))), dp_source:dp_copy(X)", "[secret]" },
     };
 
-    private static string Probe(string goal) =>
-        $"""
-            dp_private(local).
-            dp_probe :- findall(X, ({goal}), Answers), writeq(Answers).
-            """;
+    private static readonly ModuleFixture Modules = new(Exports, Selected, Provider, "dp_private(local).", "dp_read(secret)");
+
+    internal static (string Interfaces, string Provider, string Caller) ModuleSources(string goal, bool mixed) =>
+        Modules.Sources(goal, mixed);
 
     [Theory]
     [MemberData(nameof(ModuleCases))]
     public void StrictModuleAnswers(string name, string goal, string expected)
     {
-        var source =
+        var (interfaces, provider, caller) = ModuleSources(goal, mixed: false);
+        var source = $"{interfaces}\n{provider}\n{caller}\n";
+        var token = TestContext.Current.CancellationToken;
+        Assert.Equal(expected, LogtalkConformanceTests.RunStrictExample(name, source, false, token));
+        Assert.Equal(expected, LogtalkConformanceTests.RunStrictExample(name, source, true, token));
+    }
+
+    [Theory]
+    [MemberData(nameof(ModuleCases))]
+    public void MixedDirectIlModuleAnswers(string name, string goal, string expected) =>
+        LogtalkConformanceTests.CheckSwiModuleAnswers(name, goal, expected, TestContext.Current.CancellationToken);
+
+    [Theory]
+    [MemberData(nameof(ModuleCases))]
+    public Task SwiModuleAnswers(string name, string goal, string expected) => Modules.VerifyAsync(name, goal, expected);
+
+    private sealed record ModuleFixture(
+        string Exports,
+        string Selected,
+        string Provider,
+        string Client,
+        string Crossing,
+        string? DirectImport = null
+    )
+    {
+        private string Probe(string goal) =>
             $"""
+                {Client}
+                dp_probe :- findall(X, ({goal}), Answers), writeq(Answers).
+                """;
+
+        internal (string Interfaces, string Provider, string Caller) Sources(string goal, bool mixed)
+        {
+            var interfaces = $"""
                 :- module(dp_source).
                 :- export({Exports}).
                 :- end_module(dp_source).
@@ -72,6 +103,8 @@ public sealed partial class SwiDifferentialTests
                 :- end_module(dp_facade).
                 :- module(dp_client).
                 :- end_module(dp_client).
+                """;
+            var provider = $"""
                 :- body(dp_source).
                 {Provider}
                 :- end_body(dp_source).
@@ -79,48 +112,54 @@ public sealed partial class SwiDifferentialTests
                 :- end_body(dp_bridge).
                 :- body(dp_facade).
                 :- end_body(dp_facade).
+                """;
+            // A visibility check or a rejected grammar can otherwise finish without calling the provider.
+            var start = mixed ? $"check :- {Crossing}, dp_probe.\n:- initialization(check)." : ":- initialization(dp_probe).";
+            var caller = $"""
                 :- body(dp_client).
                 :- import(dp_facade).
+                {(DirectImport == null ? "" : $":- import(dp_source, {DirectImport}).")}
                 {Probe(goal)}
-                :- initialization(dp_probe).
+                {start}
                 :- end_body(dp_client).
-                """ + "\n";
-        var token = TestContext.Current.CancellationToken;
-        Assert.Equal(expected, LogtalkConformanceTests.RunStrictExample(name, source, false, token));
-        Assert.Equal(expected, LogtalkConformanceTests.RunStrictExample(name, source, true, token));
-    }
-
-    [Theory]
-    [MemberData(nameof(ModuleCases))]
-    public async Task SwiModuleAnswers(string name, string goal, string expected)
-    {
-        Assert.SkipUnless(
-            Environment.GetEnvironmentVariable(OptInVariable) == "1",
-            $"Set {OptInVariable}=1 to verify module answers with SWI-Prolog."
-        );
-        var swipl = FindSwipl();
-        Assert.SkipWhen(swipl is null, "swipl was not found on PATH.");
-        var directory = Directory.CreateTempSubdirectory("dotprolog-module-");
-        try
-        {
-            void WriteModule(string module, string exports, string body) =>
-                File.WriteAllText(Path.Combine(directory.FullName, module + ".pl"), $":- module({module}, {exports}).\n{body}\n");
-
-            WriteModule("dp_source", Exports, Provider);
-            WriteModule("dp_bridge", "[]", $":- reexport(dp_source, {Selected}).");
-            WriteModule("dp_facade", "[]", ":- reexport(dp_bridge).");
-            WriteModule("dp_client", "[dp_probe/0]", ":- use_module(dp_facade).\n" + Probe(goal));
-            var (exit, log) = await ChildProcess.RunAsync(
-                swipl!,
-                ["-f", "none", "-q", "-s", "dp_client.pl", "-g", "dp_client:dp_probe,flush_output", "-t", "halt"],
-                directory.FullName
-            );
-            Assert.True(exit == 0, $"{name}: {log}");
-            Assert.Equal(expected, log.Trim());
+                """;
+            return (interfaces, provider, caller);
         }
-        finally
+
+        internal async Task VerifyAsync(string name, string goal, string expected)
         {
-            directory.Delete(recursive: true);
+            Assert.SkipUnless(
+                Environment.GetEnvironmentVariable(OptInVariable) == "1",
+                $"Set {OptInVariable}=1 to verify module answers with SWI-Prolog."
+            );
+            var swipl = FindSwipl();
+            Assert.SkipWhen(swipl is null, "swipl was not found on PATH.");
+            var directory = Directory.CreateTempSubdirectory("dotprolog-module-");
+            try
+            {
+                void WriteModule(string module, string exports, string body) =>
+                    File.WriteAllText(
+                        Path.Combine(directory.FullName, module + ".pl"),
+                        $":- module({module}, {exports}).\n{body}\n"
+                    );
+
+                WriteModule("dp_source", Exports, Provider);
+                WriteModule("dp_bridge", "[]", $":- reexport(dp_source, {Selected}).");
+                WriteModule("dp_facade", "[]", ":- reexport(dp_bridge).");
+                var direct = DirectImport == null ? "" : $":- use_module(dp_source, {DirectImport}).\n";
+                WriteModule("dp_client", "[dp_probe/0]", ":- use_module(dp_facade).\n" + direct + Probe(goal));
+                var (exit, log) = await ChildProcess.RunAsync(
+                    swipl!,
+                    ["-f", "none", "-q", "-s", "dp_client.pl", "-g", "dp_client:dp_probe,flush_output", "-t", "halt"],
+                    directory.FullName
+                );
+                Assert.True(exit == 0, $"{name}: {log}");
+                Assert.Equal(expected, log.Trim());
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
         }
     }
 }

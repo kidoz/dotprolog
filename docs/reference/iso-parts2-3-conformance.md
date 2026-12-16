@@ -11,7 +11,7 @@ The ledger uses the following evidence codes.
 - **C** — generated-C# installation and execution
 - **A** — published NativeAOT execution
 - **I** — selected [independent comparisons](#independent-comparisons) within the listed area
-- **S** — repository queries also run against [SWI-Prolog](#module-comparisons-with-swi-prolog)
+- **S** — SWI-Prolog comparisons for [modules](#module-comparisons-with-swi-prolog), [grammars](#grammar-comparisons-with-swi-prolog), [grammar calls across modules](#grammar-calls-across-modules) and [dynamic grammar updates](#dynamic-grammar-updates)
 - **P** — documentation in the [runtime configuration and implementation characteristics reference](iso-processor-characteristics.md)
 
 `P` identifies supporting documentation, not an executable test or permission to choose a different
@@ -54,13 +54,13 @@ module. Plain aliases are limited to the Modern `module/2` extension.
 |---|---|---|
 | 7.4.2, 7.13.3 indicators | `dynamic/1`, `multifile/1`, and `discontiguous/1` validate complete selections of `Name//Arity` indicators, including the two extra arguments and proper list tails (GAP-91) | G/C/A/P |
 | 7.4.4 restrictions | Grammar heads cannot be grammar controls or expand over predefined procedures. StrictIso permits literal colon and soft-cut non-terminals inside modules (GAP-92) | G/I/P |
-| 7.5.1 coexistence choice | `iso_grammar_preparation.pl` checks source order across module bodies for mixed ordinary clauses and grammar rules. The same fixture checks inspection and retraction of runtime additions (GAP-93) | G/C/A/P |
-| 7.13.1–7.13.2 rules and semicontexts | Two-token look-ahead works for parsing and generation. Empty bodies and asserted rules can push terminals back. Invalid semicontexts are rejected | G/C/A/I |
+| 7.5.1 coexistence choice | `iso_grammar_preparation.pl` checks source order across module bodies for mixed ordinary clauses and grammar rules. [Dynamic grammar updates](#dynamic-grammar-updates) also check inspection and removal of asserted rules and the visibility of updates on backtracking (GAP-93) | G/C/A/S/P |
+| 7.13.1–7.13.2 rules and semicontexts | Two-token look-ahead works for parsing and generation. Empty bodies and asserted rules can push terminals back. Invalid semicontexts are rejected | G/C/A/I/S |
 | 7.13.4 missing nonterminal | Missing calls use the expanded predicate indicator, including the lookup module where applicable. With `unknown=fail` they fail | G/C/A/P |
 | 7.13.5 logical expansion | Static, asserted, and runtime-built grammar bodies defer nested variables until execution; conditional recognition leaves variable alternatives unbound | G/C/A |
-| 7.14.1–7.14.10 required controls | Empty and non-empty terminals, conjunction, alternatives, if-then-else, braces, `call//1`, `phrase//1`, and cut are implemented. Source, asserted and runtime bodies preserve module lookup. Braced cuts commit outer alternatives and nested grammar cuts stay local (GAP-74, GAP-94) | G/C/A/I |
+| 7.14.1–7.14.10 required controls | Empty and non-empty terminals, conjunction, alternatives, if-then-else, braces, `call//1`, `phrase//1`, and cut are implemented. Source, asserted and runtime bodies preserve module lookup. Braced cuts commit outer alternatives and nested grammar cuts stay local (GAP-74, GAP-94) | G/C/A/I/S |
 | 7.14.11–7.14.12 optional controls | `\+//1` and standalone `->//2` are present. Negation defers the nested grammar until execution and isolates its cut. Standalone if-then commits to the first condition answer (GAP-75, GAP-94) | G/C/A/P |
-| 8.18.1 `phrase/2,3` | Parsing/generation, re-execution, runtime expansion, error priority, and third-argument steadfastness are covered | G/C/A/I |
+| 8.18.1 `phrase/2,3` | Parsing/generation, re-execution, runtime expansion, error priority, and third-argument steadfastness are covered | G/C/A/I/S |
 | 8.18.1.3 errors | Tests distinguish an invalid body element from an invalid expanded goal, preserve explicit qualification and shared variables, and cover partial, improper and cyclic lists (GAP-63, GAP-75, GAP-95, GAP-96) | G/C/A/I/P |
 
 DotProlog checks the input sequence in both forms. The third argument of `phrase/3`
@@ -284,6 +284,12 @@ runtime through `ConsultText`. Accepted rules compile to internal bytecode.
 | `mixedModules.modern` | 16 × 2 directions × 3 backends | 0 | 0 | 96 |
 | `mixedGrammars.strictIso` | 43 × 2 directions × 3 backends | 0 | 0 | 258 |
 | `mixedGrammars.modern` | 43 × 2 directions × 3 backends | 0 | 0 | 258 |
+| `mixedSwiModules.strictIso` | 24 × 2 directions × 3 backends | 0 | 0 | 144 |
+| `mixedSwiModules.modern` | 24 × 2 directions × 3 backends | 0 | 0 | 144 |
+| `mixedSwiGrammars.strictIso` | 48 × 2 directions × 3 backends | 0 | 0 | 288 |
+| `mixedSwiGrammars.modern` | 48 × 2 directions × 3 backends | 0 | 0 | 288 |
+| `mixedGrammarUpdates.strictIso` | (24 + 5 + 1) × 2 directions × 3 backends | 0 | 0 | 180 |
+| `mixedGrammarUpdates.modern` | (24 + 5 + 1) × 2 directions × 3 backends | 0 | 0 | 180 |
 
 These counts assume all three switches. Count distinct IDs in `results` for the
 upstream comparison. Both modes use `double_quotes=codes`. The ISO interface
@@ -302,17 +308,173 @@ empty results. The cases check visible and hidden names, explicit qualification,
 direct imports, predicate properties, clause inspection, assertion order, retraction,
 abolition and updates during enumeration.
 
-The DotProlog checks run by default. To verify the same answers with `swipl` on PATH, run
+The mixed tests split the provider and client between compiled predicates and
+consulted bytecode. The client calls `dp_read(secret)` through both re-exports
+before each query. This read-only call exercises the opposite backend even
+when the query only inspects metadata. Each run starts with a fresh engine so
+database changes cannot affect later queries.
+
+The default tests cover the original StrictIso paths and both mixed direct IL
+directions in StrictIso and Modern. The [full comparison](#reproduce-the-comparison)
+also runs the mixed cases with generated C# and NativeAOT. The `mixedSwiModules`
+report records the expected and actual answer lists for each path. The SWI-Prolog
+test independently checks the same expectations using `swipl`.
+
+To run the default module tests and verify the answers with `swipl` on PATH, run
 
 ```sh
 DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS=1 \
 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
-  --filter-method '*ModuleAnswers*'
+  --filter-method '*ModuleAnswers*' --fail-skips on
 ```
 
 This comparison covers behavior shared by the two systems. ISO-specific rejection
 of implicit database access and the distinction between `imported_from/1` and
 `defined_in/1` across a re-export chain remain covered by focused repository tests.
+
+### Grammar comparisons with SWI-Prolog
+
+The first 24 repository grammar queries run in the default module.
+SWI-Prolog and DotProlog run the same rules and collect every answer with
+`findall/3`. Each test checks the complete ordered list against a fixed expectation.
+
+| Area | Cases | What the tests check |
+|---|---:|---|
+| Backtracking | 6 | Duplicate answers, successive remainders, retry after a tail mismatch, generation, shared tokens and recursive prefixes |
+| Cuts | 6 | Ordinary and braced cuts, failure before and after the cut, and alternatives belonging to the caller or an enclosing rule |
+| Pushback | 6 | Lookahead, token order, insertion, reading a replacement token, retry and a mismatched remainder |
+| Exceptions | 6 | Thrown token values, a throw on backtracking, a throw after a cut, undone bindings, an unreachable throw and a fresh grammar call during recovery |
+
+For example, one rule succeeds with `first`, then throws when the caller asks
+for another solution. The caller catches the exception outside `phrase/2`.
+The expected list `[first,recovered]` checks both the earlier answer and the
+recovery, and rules out a later alternative.
+
+The default tests run consulted bytecode, direct IL and both mixed directions
+in StrictIso and Modern. The [full comparison](#reproduce-the-comparison) adds
+mixed generated C# and NativeAOT. Each mixed test places the query and the
+grammar rule on opposite sides and records both answer lists in
+`mixedSwiGrammars`.
+
+To check the grammar queries locally with `swipl` on PATH, run
+
+```sh
+DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS=1 \
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-method '*DotPrologGrammarAnswers' '*SwiGrammarAnswers' --fail-skips on
+```
+
+### Grammar calls across modules
+
+Another 24 queries exercise a client that imports one grammar rule directly
+and others through a selective re-export followed by a full re-export.
+The provider and client define private rules with the same name. The provider
+returns `[a,b,a]` and the client returns `[local]` for the same input.
+This makes the calling context observable when execution returns to the client.
+
+| Cases | What the tests check |
+|---:|---|
+| 6 | Direct and re-exported calls, a delayed goal, the unconsumed input, failure and an omitted export |
+| 6 | Private rules and braced goals, provider and caller cuts, pushback and recovery after a throw on backtracking |
+| 6 | Qualification of `phrase/2,3` itself through the provider, bridge and facade, including a return to the client's rule |
+| 6 | Qualification inside a grammar body, including a source rule, delayed call, cut and following unqualified call |
+
+Both modes agree with SWI-Prolog on the first 18 queries. In the last six,
+Modern and SWI-Prolog select the specified module. StrictIso instead calls
+`(:)/4` in the client. The fixture leaves that predicate undefined and records
+`[literal_colon]` only when the formal error is exactly
+`existence_error(procedure,dp_client:(':')/4)`.
+
+The `swi-module-grammar/` entries in `mixedSwiGrammars` run both call directions
+on each backend. Before collecting answers, the client calls a re-exported rule
+that commits to its first solution. This exercises the provider even for a
+visibility check or a missing predicate.
+
+To run the focused DotProlog and SWI-Prolog tests, use
+
+```sh
+DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS=1 \
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-method '*ModuleGrammarAnswers' --fail-skips on
+```
+
+### Dynamic grammar updates
+
+The provider declares `dp_item//1` dynamic and exports it alongside a static
+grammar rule that calls it. The client imports both through two re-exports.
+Each query starts with three answers in order, `[a,b,a]`. In mixed runs the
+client and the static rule run on opposite backends. The dynamic clauses
+can change during execution.
+
+The 24 `swi-dynamic-grammar/` cases compare the effects of updating the same
+expanded procedure. DotProlog [expands asserted grammar rules](iso-processor-characteristics.md#definite-clause-grammars)
+at runtime. The SWI-Prolog fixture calls `dcg_translate_rule/2` before
+`asserta/1` or `assertz/1`. Both fixtures use the expanded predicate
+`dp_source:dp_item/3` to inspect and retract clauses or abolish the procedure.
+
+| Cases | What the tests check |
+|---:|---|
+| 6 | Insertion at either end, private rule lookup, shared variables, pushback and cut scope |
+| 6 | Clause order, retraction on backtracking, selective removal, an empty dynamic definition and removal of a new clause |
+| 6 | Abolition, recreation, calls through the static rule and re-export, insertion order and removal of a replacement |
+| 6 | Appending, prepending, retracting, removing matching clauses, clearing and replacing a definition during enumeration |
+
+In the last six cases the update occurs after the second answer. The active
+call must still produce its final `a`. For example, abolishing the procedure
+and adding a replacement gives `seen([a,b,a],[new])`. The first list comes
+from the active call and the second from a fresh call through the import.
+
+Five DotProlog-only `implicit-grammar/` cases attempt unqualified updates
+through the import. Each checks the exact formal error
+`permission_error(modify,implicit,dp_item/3)` and then verifies that the
+grammar still returns `[a,b,a]`. Both groups appear in `mixedGrammarUpdates`
+separately from the upstream inventory.
+
+To run the focused comparisons and permission checks, use
+
+```sh
+DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS=1 \
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-method '*DynamicGrammarAnswers' '*ImplicitGrammarUpdates' --fail-skips on
+```
+
+### Reconsulting grammar rules
+
+The `reconsult/grammar` case in `mixedGrammarUpdates` exercises both call
+directions with a client, a re-export and a provider. The host first tries
+an unterminated quote, then a replacement with an invalid grammar rule in
+a later module body while a call is suspended. After rejection, both the
+suspended call and fresh calls still see the old rules. The test checks
+the dynamic, multifile and static answers and inspects the static clause
+through `clause/2`.
+
+The host then removes the provider's additional rules during another call.
+The active call still returns both copies of the old answer. Fresh calls
+see the base clauses and a runtime assertion. The removed static rule
+disappears from the client's visible predicates.
+
+In Modern, a directive throws after publishing an additional grammar rule
+and a temporary predicate. A fresh call sees the rule that preceded the
+throw. The next reload removes the temporary predicate.
+
+The host loads the corrected replacement twice. The final answer list
+`[base,asserted,new,base,extra,replaced]` combines the dynamic, multifile
+and static rules in that order. It checks that each source contribution
+appears once. After collecting these answers, the host exercises an
+exception in a deferred initialization goal in both modes. The new rules
+remain callable, a corrected reload succeeds and no abandoned goal adds
+output.
+
+The focused compiler tests also exercise files on disk, a suspended
+`clause/2` enumeration, an empty declaration and a newer definition from
+another file. To run them and the mixed direct IL tests, use
+
+```sh
+dotnet test --project tests/DotProlog.Compiler.Tests/DotProlog.Compiler.Tests.csproj -c Release -- \
+  --filter-method '*Reconsult*' --fail-skips on
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-method '*ReconsultGrammarAcrossMixedCalls' --fail-skips on
+```
 
 ## Continuing gate
 

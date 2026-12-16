@@ -41,8 +41,13 @@ execution results. Opt-in gates and their results must be checked for the exact 
 Parts 2 and 3 have focused managed, generated-C#, and NativeAOT tests.
 [Independent comparisons](docs/reference/iso-parts2-3-conformance.md#independent-comparisons)
 cover selected module and grammar behavior with 108 matches, 10 differences and 8 exclusions.
-Another 24 [module queries](docs/reference/iso-parts2-3-conformance.md#module-comparisons-with-swi-prolog)
-compare ordered answers with SWI-Prolog.
+The SWI-Prolog comparison checks ordered answers for 96 queries, 24 each on
+[modules](docs/reference/iso-parts2-3-conformance.md#module-comparisons-with-swi-prolog),
+[grammars](docs/reference/iso-parts2-3-conformance.md#grammar-comparisons-with-swi-prolog),
+[grammar calls across modules](docs/reference/iso-parts2-3-conformance.md#grammar-calls-across-modules)
+and [dynamic grammar updates](docs/reference/iso-parts2-3-conformance.md#dynamic-grammar-updates).
+Six queries check StrictIso's distinct treatment of qualification inside grammar bodies.
+The update comparison explicitly translates grammar rules before assertion on SWI-Prolog.
 
 The repository also carries conformance cases encoded from ISO/IEC 13211-1 and its published
 corrigenda. The 604 cases run in both modes with an explicit `double_quotes=codes` override.

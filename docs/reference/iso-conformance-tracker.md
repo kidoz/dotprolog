@@ -322,7 +322,7 @@ separates their evidence from the historical gap descriptions above.
 | GAP-31 | `PrologFlagTests` |
 | GAP-32 to GAP-39, GAP-67, GAP-68 | `ArithmeticTests` in both modes |
 | GAP-76 | `iso_module_clauses.pl` checks clause order and visibility on consulted bytecode, generated C# and direct IL. `IsoModuleClausesKeepActiveEnumerationAcrossReplacement` checks old and new inspections |
-| GAP-77 | `IsoModuleClausesExtendInstalledMultifileProcedures` exercises both compiled backends and consultation. `IsoModuleClausesReplaceTheSameFileAndKeepOtherContributions` checks source identity |
+| GAP-77 | `IsoModuleClausesExtendInstalledMultifileProcedures` exercises both compiled backends and consultation. `IsoModuleClausesReplaceTheSameFileAndKeepOtherContributions` checks source identity. [Grammar reconsultation](iso-parts2-3-conformance.md#reconsulting-grammar-rules) checks removal, active calls and re-exports |
 | GAP-78 | `IsoModuleClausesRejectPredefinedDeclarationsWithoutShadowingThem` checks diagnostics and the catalog in both modes |
 | GAP-79 | `IsoModuleContextSharesUserStateAcrossQualification` checks both directions with and without a user interface. `IsoModuleContextKeepsUserStateDuringNamedPreparation` checks Modern directives |
 | GAP-80 | `iso_module_context.pl` and `IsoModuleContextFollowsTheCallingModule` exercise consulted, generated C# and direct IL readers in both modes. The published StrictIso test checks the generated reader |
@@ -337,7 +337,7 @@ separates their evidence from the historical gap descriptions above.
 | GAP-90 | `IsoDatabaseUpdatesLeaveTheNameFreeAfterCompilationFails` imports the same indicator after a nesting error. `iso_module_updates.pl` checks a recursive first clause |
 | GAP-91 | `GrammarPreparationRejectsInvalidDeclarationsAsAWhole` checks diagnostic positions, improper lists, protected procedures, mixed selections and arities 253 and 254 |
 | GAP-92 | `GrammarPreparationRejectsControlsBeforePublishingNames` and `GrammarPreparationUsesTheSelectedControlSet` check both modes, expanded controls, oversized heads and import after a rejected rule |
-| GAP-93 | `GrammarPreparationStoresTheExpandedAssertion` checks shared variables. `iso_grammar_preparation.pl` checks source order, imports, assertions at both ends, retrieval and removal |
+| GAP-93 | `GrammarPreparationStoresTheExpandedAssertion` checks shared variables. `iso_grammar_preparation.pl` checks source order, imports, assertions at both ends, retrieval and removal. [Dynamic grammar updates](iso-parts2-3-conformance.md#dynamic-grammar-updates) check active and fresh calls across re-exports |
 | GAP-94 | `GrammarPreparationKeepsPublicGoalsInAssertedModuleClauses` checks call, inspection and retraction. `GrammarPreparationRejectsExplicitPrivateCallsInStrictAssertions` checks the reserved-name boundary. `iso_grammar_preparation.pl` exercises variable bodies, nested grammars, braced goals and negation |
 | GAP-95 | `PhraseDistinguishesFailedExpansionFromAnInvalidExpandedGoal` checks the same goal with and without a module interface. `iso_grammar_preparation.pl` checks a named module, including prevention of side effects |
 | GAP-96 | `PhraseReportsTheLogicalExpansionBeforeModuleLookup` checks the direction of unification, shared variables, fresh remainder and explicit qualification |
@@ -1003,10 +1003,9 @@ The [Part 2 and Part 3 comparisons](iso-parts2-3-conformance.md#independent-comp
 cover 126 upstream cases. Consulted bytecode, direct IL, generated C# and NativeAOT
 agreed on all 59 runtime cases. The test host and the managed and native builds of
 the generated runner agreed on all 59 grammar preparation cases. Eight cases remain
-excluded. Another 24 module queries compare consulted bytecode and direct IL with
-SWI-Prolog.
+excluded.
 
-The 2026-12-16 rerun on macOS arm64 confirmed that all 708 mixed checks agreed
+The 2026-12-16 rerun on macOS arm64 confirmed that all 708 mixed checks of upstream cases agreed
 with the consulted baseline. Direct IL, generated C# and NativeAOT each ran 236
 checks across both call directions and both language modes.
 
@@ -1016,6 +1015,33 @@ checks across both call directions and both language modes.
 | [Grammars](iso-parts2-3-conformance.md#mixed-grammar-calls) | 43 | 36 | 7 | 516 |
 
 Each run uses one backend, direction and mode. The 59 preparation cases remain separate.
+
+The repository also defines [24 module queries](iso-parts2-3-conformance.md#module-comparisons-with-swi-prolog),
+[24 grammar queries](iso-parts2-3-conformance.md#grammar-comparisons-with-swi-prolog)
+and [24 grammar queries across modules](iso-parts2-3-conformance.md#grammar-calls-across-modules)
+separately from the upstream cases. SWI-Prolog 11.0.3 confirmed the ordered
+answers on macOS arm64. Six queries use qualification inside grammar bodies.
+Modern matched SWI-Prolog and StrictIso reported the expected missing
+`dp_client:(':')/4` procedure. All 864 mixed checks for these three suites met their mode's expectations.
+Direct IL, generated C# and NativeAOT each ran 288 checks across both call
+directions and both language modes.
+
+The [dynamic grammar update suite](iso-parts2-3-conformance.md#dynamic-grammar-updates)
+adds 24 comparisons with SWI-Prolog 11.0.3, five DotProlog permission checks
+and one [reconsultation scenario](iso-parts2-3-conformance.md#reconsulting-grammar-rules).
+On 2026-12-16 all 360 mixed checks passed on macOS arm64, 120 per backend.
+An active call retained its original answers through abolition and replacement.
+A fresh call saw only the replacement. Each rejected update through an import
+left the original answers intact. A malformed provider replacement and an
+invalid grammar rule in a later body left the old rules available to fresh
+calls. The suspended call also survived the late error.
+Reloading the corrected provider removed old rules
+from fresh calls, preserved the runtime assertion and kept the original
+duplicate answers available to the suspended call.
+In both modes a deferred initialization exception left the new rules
+callable and the retry produced no stale output. The Modern check also
+verified that a corrected reload removed a predicate published before
+an ordinary directive threw.
 
 The 2026-12-15 StrictIso rerun confirmed **93 matches, nine differences and two
 exclusions** for Part 3. All 18 selected SWI-Prolog grammar cases matched.
