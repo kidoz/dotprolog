@@ -77,20 +77,23 @@ zero-based clause ordinals, so an old entry point or suspended retry still selec
 clauses. Tables with at least 32 clauses use hash buckets. Bound entry and redo select the
 earlier of the next matching and wildcard ordinals. Unbound calls advance directly.
 
-Large reload tables store clause ordinals in the buckets and check the original key
-array for equality. When keys share a bucket, a second array links their ordinals
-in source order. The loader counts bucket sizes before allocating either array.
-If any bucket would have more than eight entries, it uses the standard dictionary
-index to bound the work on retry. The dictionary stores a single ordinal directly
-for each unique key and a sorted list for each repeated key. Both representations
-keep a separate sorted list of wildcard ordinals.
+Large static tables count bucket sizes before allocating storage. With up to eight
+entries per bucket, each bucket holds a clause ordinal and lookup checks the full
+key for equality. A second array links collisions and repeats in source order.
+For public registrations, this lookup takes a private snapshot of the keys so
+later changes to the caller's array cannot affect dispatch.
+
+Longer chains use a dictionary to bound the work on retry. A key with one clause
+stores its ordinal directly. Repeated keys each have a sorted range in one shared
+array. The runtime counts matches, then fills the ranges backwards from the last
+clause. Both representations keep wildcard positions in a separate sorted array.
+A table containing only wildcards needs no bucket heads or key snapshot.
 
 For tables of 32 clauses or more, the loader can reuse immutable keys and matching
 ordinals from the eight most recently used key sequences in the program. It checks
 the entire sequence, including repeats and wildcard positions. Each distinct table
 keeps its own address array and identifier. Replacing a lookup entry leaves earlier
-tables intact. Public registrations can use caller-owned arrays and stay outside
-this lookup.
+tables intact. Public registrations stay outside this sharing mechanism.
 
 Term comparison handles atomic terms directly. Compound comparison uses separate machine-owned
 work and cycle-detection collections, cleared on every exit. It remains iterative for deep terms.

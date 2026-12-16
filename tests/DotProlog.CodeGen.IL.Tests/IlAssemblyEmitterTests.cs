@@ -681,6 +681,23 @@ public sealed class IlAssemblyEmitterTests
     }
 
     [Theory]
+    [InlineData(64)]
+    [InlineData(3)]
+    public void LargeInstalledIndexesMergeRepeatedAnswersAndWildcards(int distinct)
+    {
+        var ordinals = Enumerable.Range(0, 64);
+        var source = string.Join(" ", ordinals.Select(i => i % 17 == 0 ? $"p(_,{i})." : $"p({i % distinct},{i})."));
+        using var compiled = new LoadedProgram(source, indexFirstArgument: true, linearVariableFallback: false);
+        using var engine = new PrologEngine();
+        compiled.Install(engine);
+        foreach (var key in new[] { 0, 1, distinct })
+        {
+            var expected = string.Join(",", ordinals.Where(i => i % 17 == 0 || i % distinct == key));
+            Assert.True(engine.Query($"findall(V,p({key},V),[{expected}])").Prove());
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void IndexedDeterministicCallRunsCleanupBeforeReturning(bool fused)

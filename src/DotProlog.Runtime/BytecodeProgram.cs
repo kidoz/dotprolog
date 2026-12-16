@@ -581,17 +581,26 @@ public sealed class BytecodeProgram
         private readonly int _count;
         private readonly StaticBuckets? _buckets;
 
-        internal StaticClauseIndex(int[] addresses, Cell[] keys, int start, int count, bool reload = false)
+        internal StaticClauseIndex(int[] addresses, Cell[] keys, int start, int count)
         {
             _addresses = addresses;
             _keys = keys;
             _start = start;
             _count = count;
             if (count >= BucketThreshold)
-                _buckets = new StaticBuckets(Keys, reload);
+                _buckets = new StaticBuckets(Keys);
         }
 
-        // Only large reload indexes have private, full-length arrays. Their
+        // Public callers can reuse the key array after registration. Only
+        // ordinal buckets read it again when selecting a clause.
+        internal StaticClauseIndex(int[] addresses, Cell[] keys)
+            : this(addresses, keys, 0, keys.Length)
+        {
+            if (_buckets?.UsesKeyArray == true)
+                _keys = keys.AsSpan().ToArray();
+        }
+
+        // Large reload indexes have private, full-length arrays. Their
         // matching ordinals depend on the ordered keys alone.
         internal StaticClauseIndex(int[] addresses, StaticClauseIndex previous)
         {
@@ -615,17 +624,25 @@ public sealed class BytecodeProgram
 
     private sealed class StaticBuckets
     {
-        // A nonnegative value is the sole matching ordinal. Only repeated
-        // keys need an array, addressed by the complement of its index.
-        private readonly Dictionary<Cell, int>? _entries;
-        private readonly int[][] _repeated = [];
+        private struct MatchRange
+        {
+            // A singleton stores its clause ordinal directly. Otherwise this
+            // is the start of a sorted range in the shared ordinal array.
+            internal int Start;
+            internal int Count;
+        }
+
+        private readonly Dictionary<Cell, MatchRange>? _entries;
+        private readonly int[] _repeated = [];
         private readonly int[] _wildcards;
         private readonly int[]? _heads;
         private readonly int[]? _links;
 
-        internal StaticBuckets(ReadOnlySpan<Cell> keys, bool reload)
+        internal bool UsesKeyArray => _heads is not null;
+
+        internal StaticBuckets(ReadOnlySpan<Cell> keys)
         {
-            if (reload && CanUseOrdinals(keys, out var wildcardCount, out var collisions))
+            if (CanUseOrdinals(keys, out var wildcardCount, out var collisions))
             {
                 _heads = new int[keys.Length];
                 _links = collisions ? new int[keys.Length] : null;
@@ -648,28 +665,46 @@ public sealed class BytecodeProgram
             }
 
             _entries = [];
-            List<List<int>> repeated = [];
-            List<int> wildcards = [];
+            wildcardCount = 0;
             for (var i = 0; i < keys.Length; i++)
             {
-                var key = keys[i];
-                if (key.IsReference)
-                    wildcards.Add(i);
-                else if (!_entries.TryGetValue(key, out var entry))
-                    _entries.Add(key, i);
-                else if (entry >= 0)
+                if (keys[i].IsReference)
                 {
-                    _entries[key] = ~repeated.Count;
-                    repeated.Add([entry, i]);
+                    wildcardCount++;
+                    continue;
                 }
-                else
-                    repeated[~entry].Add(i);
+                ref var range = ref CollectionsMarshal.GetValueRefOrAddDefault(_entries, keys[i], out _);
+                range.Start = i;
+                range.Count++;
             }
             _entries.TrimExcess();
-            _repeated = new int[repeated.Count][];
-            for (var i = 0; i < repeated.Count; i++)
-                _repeated[i] = [.. repeated[i]];
-            _wildcards = [.. wildcards];
+
+            // Reserve each repeated key's range from its exclusive end.
+            // Filling backwards leaves Start at the first matching ordinal.
+            var length = 0;
+            foreach (var (key, range) in _entries)
+            {
+                if (range.Count > 1)
+                {
+                    length += range.Count;
+                    CollectionsMarshal.GetValueRefOrNullRef(_entries, key).Start = length;
+                }
+            }
+            _repeated = length == 0 ? [] : new int[length];
+            _wildcards = wildcardCount == 0 ? [] : new int[wildcardCount];
+            if (length == 0 && wildcardCount == 0)
+                return;
+            for (var i = keys.Length - 1; i >= 0; i--)
+            {
+                if (keys[i].IsReference)
+                {
+                    _wildcards[--wildcardCount] = i;
+                    continue;
+                }
+                ref var range = ref CollectionsMarshal.GetValueRefOrNullRef(_entries, keys[i]);
+                if (range.Count > 1)
+                    _repeated[--range.Start] = i;
+            }
         }
 
         private static int Bucket(Cell key, int count) => (int)((uint)key.GetHashCode() % (uint)count);
@@ -700,7 +735,8 @@ public sealed class BytecodeProgram
                         return false;
                     collisions |= length > 1;
                 }
-                return true;
+                // A wildcard-only table needs no hash heads or key snapshot.
+                return wildcardCount != keys.Length;
             }
             finally
             {
@@ -729,10 +765,10 @@ public sealed class BytecodeProgram
             }
             else if (_entries!.TryGetValue(key, out var entry))
             {
-                if (entry < 0)
-                    matching = AtOrAfter(_repeated[~entry], from);
-                else if (entry >= from)
-                    matching = entry;
+                if (entry.Count > 1)
+                    matching = AtOrAfter(_repeated.AsSpan(entry.Start, entry.Count), from);
+                else if (entry.Start >= from)
+                    matching = entry.Start;
             }
             if (_wildcards.Length == 0)
                 return matching;
@@ -742,9 +778,11 @@ public sealed class BytecodeProgram
                 : Math.Min(matching, fallback);
         }
 
-        private static int AtOrAfter(int[] entries, int from)
+        private static int AtOrAfter(ReadOnlySpan<int> entries, int from)
         {
-            var position = Array.BinarySearch(entries, from);
+            if (entries[0] >= from)
+                return entries[0];
+            var position = entries.BinarySearch(from);
             if (position < 0)
                 position = ~position;
             return position < entries.Length ? entries[position] : -1;
@@ -765,7 +803,7 @@ public sealed class BytecodeProgram
             throw new ArgumentException("Clause addresses and keys must be parallel arrays.", nameof(firstArgumentKeys));
         }
 
-        _staticIndexes.Add(new StaticClauseIndex(clauseAddresses, firstArgumentKeys, 0, clauseAddresses.Length));
+        _staticIndexes.Add(new StaticClauseIndex(clauseAddresses, firstArgumentKeys));
         return _staticIndexes.Count - 1;
     }
 
@@ -810,7 +848,7 @@ public sealed class BytecodeProgram
         var table =
             i < recent.Length && recent[i] is { } match
                 ? new StaticClauseIndex(addresses, match)
-                : new StaticClauseIndex(addresses, keys.ToArray(), 0, keys.Length, reload: true);
+                : new StaticClauseIndex(addresses, keys.ToArray(), 0, keys.Length);
         if (i > 0)
             Array.Copy(recent, 0, recent, 1, Math.Min(i, recent.Length - 1));
         recent[0] = table;

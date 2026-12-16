@@ -179,6 +179,8 @@ All notable changes to DotProlog are recorded here. The format follows
   first-argument keys and lookup buckets when the key order stays the same.
   When keys change, large reload indexes can store clause positions
   and look up the original keys without copying them into a dictionary.
+  Large public indexes can use the same lookup. Indexes with many repeated
+  keys now store matching clause positions in one array.
   Suspended readers keep their answers while the engine reclaims
   intermediate dynamic clauses that no call could have seen.
 

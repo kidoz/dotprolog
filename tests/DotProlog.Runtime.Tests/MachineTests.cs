@@ -14,7 +14,7 @@ public sealed class MachineTests
     [InlineData(64, 9)]
     [InlineData(1024, 8)]
     [InlineData(1024, 9)]
-    public void ReloadIndexesMatchLinearSearchAcrossCollisionsAndRetries(int count, int chainLength)
+    public void StaticIndexesMatchLinearSearchAcrossCollisionsAndRetries(int count, int chainLength)
     {
         var program = new BytecodeProgram();
         var addresses = Enumerable.Range(100, count).ToList();
@@ -28,6 +28,9 @@ public sealed class MachineTests
         keys[17] = ClauseIndexing.AnyKey;
         keys[19] = Cell.Atom(21);
         var first = program.StaticIndex(program.AddReloadIndex(addresses, keys));
+        var callerKeys = keys.ToArray();
+        var registered = program.StaticIndex(program.AddStaticIndex([.. addresses], callerKeys));
+        Array.Fill(callerKeys, Cell.Integer60(-1));
         addresses.Reverse();
         var second = program.StaticIndex(program.AddReloadIndex(addresses, keys));
         Assert.True(first.Keys.Overlaps(second.Keys));
@@ -49,6 +52,60 @@ public sealed class MachineTests
                 var expected = ClauseIndexing.NextMatch(first.Keys, from, key);
                 Assert.Equal(expected, first.NextMatch(from, key));
                 Assert.Equal(expected, second.NextMatch(from, key));
+                Assert.Equal(expected, registered.NextMatch(from, key));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LargeStaticIndexesHandleOnlyWildcardsOrDistinctCollidingKeys(bool wildcards)
+    {
+        var program = new BytecodeProgram();
+        const long stride = (1L << 32) + 1;
+        var addresses = Enumerable.Range(1, 64).ToArray();
+        var keys = addresses.Select(i => wildcards ? ClauseIndexing.AnyKey : Cell.Integer60(i * stride)).ToArray();
+        var registered = program.StaticIndex(program.AddStaticIndex(addresses, [.. keys]));
+        var reload = program.StaticIndex(program.AddReloadIndex([.. addresses], [.. keys]));
+        foreach (var key in new[] { Cell.Integer60(63 * stride), Cell.Integer60(0) })
+        {
+            for (var from = 0; from <= keys.Length; from++)
+            {
+                var expected = ClauseIndexing.NextMatch(keys, from, key);
+                Assert.Equal(expected, registered.NextMatch(from, key));
+                Assert.Equal(expected, reload.NextMatch(from, key));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    [InlineData(100)]
+    public void RepeatedKeysKeepSeparateRangesThroughExhaustion(int distinct)
+    {
+        var program = new BytecodeProgram();
+        const int count = 1024;
+        var addresses = Enumerable.Range(100, count).ToArray();
+        var keys = Enumerable.Range(0, count).Select(i => Cell.Integer60(i % distinct)).ToArray();
+        keys[0] = keys[37] = keys[^1] = ClauseIndexing.AnyKey;
+        keys[1] = Cell.Atom(0);
+        keys[^2] = Cell.Integer60(-1);
+        var registered = program.StaticIndex(program.AddStaticIndex(addresses, keys));
+        var reload = program.StaticIndex(program.AddReloadIndex([.. addresses], [.. keys]));
+        Cell[] calls = [Cell.Atom(0), Cell.Integer60(-1), Cell.Integer60(distinct), ClauseIndexing.AnyKey];
+        foreach (var key in calls.Concat(Enumerable.Range(0, distinct).Select(i => Cell.Integer60(i))))
+        {
+            var from = 0;
+            while (true)
+            {
+                var expected = ClauseIndexing.NextMatch(keys, from, key);
+                Assert.Equal(expected, registered.NextMatch(from, key));
+                Assert.Equal(expected, reload.NextMatch(from, key));
+                if (expected < 0)
+                    break;
+                from = expected + 1;
             }
         }
     }

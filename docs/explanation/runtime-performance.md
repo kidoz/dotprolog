@@ -9,6 +9,8 @@ dotnet run -c Release -- --filter '*TermOrderBenchmarks*' '*SortingBenchmarks*' 
 dotnet run -c Release -- --filter '*LargeClauseBenchmarks*' '*EngineBenchmarks*' --job Short
 dotnet run -c Release -- --filter '*ReloadBenchmarks*' --inProcess --warmupCount 3 --iterationCount 8 --launchCount 1 --outliers DontRemove --invocationCount 1 --unrollFactor 1
 dotnet run -c Release -- --measure-reload-indexes
+DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*StaticIndexBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --invocationCount 512 --unrollFactor 1
+DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*IndexedQueryBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --iterationTime 50
 dotnet run -c Release -- --profile-churn dynamic 30 1000 --verify-storage
 dotnet run -c Release -- --profile-churn dynamic-rules 30 1000 --verify-storage
 dotnet run -c Release -- --profile-churn dynamic-held 30 1000 --verify-storage
@@ -238,11 +240,118 @@ through. All timed batches allocated zero bytes.
 | Repeated integers and wildcards | 68.91 | 70.49 |
 | Public registration with consecutive integers | 5.45 | 5.78 |
 
-The last two cases still use dictionaries. Public registration was 6% slower
+The last two cases used dictionaries in both builds. Public registration was 6% slower
 in this test. End-to-end `ReloadBenchmarks` rates for 64 facts barely changed
 across 32 timed batches per build. Growth went from 499.9 to 499.8 reloads/s
 and replay from 503.1 to 502.3. For three facts, which use linear search,
 growth fell 2.3% and replay held at 527.4 reloads/s.
+
+### Repeated keys and public indexes
+
+The next comparison used commit `c1a099d` as the baseline on the same host.
+The dictionary fallback now counts repeated keys before filling their ranges
+in a single array. Large public tables can use ordinal buckets with a private
+copy of the keys. The fallback needs no copy.
+
+The table gives bytes allocated during registration of 2,048 tables with
+64 clauses each. The reload rows use `--measure-reload-indexes`. A separate
+public registration probe prepared the input arrays before measuring
+`AddStaticIndex`, so the figures include any copies made by the runtime.
+
+| Registration | Keys per table | Before, bytes | After, bytes |
+|---|---|---:|---:|
+| Reload | Seven new integers repeated | 7,930,152 | 3,440,936 |
+| Reload | 64 new consecutive integers | 2,490,664 | 2,490,664 |
+| Public | Seven new integers repeated | 6,258,896 | 1,769,768 |
+| Public | 64 new consecutive integers | 14,074,064 | 1,917,136 |
+| Public | 64 distinct integers with the same hash | 14,074,064 | 13,893,840 |
+| Public | Wildcards only | 2,425,040 | 983,248 |
+
+The 57% saving for repeated reload keys covers index construction. Total
+engine memory also depends on the code and constants retained by each version.
+
+`StaticIndexBenchmarks` checks each result against linear search before timing.
+Half the bound requests use absent integers. The public case has consecutive
+keys. The reload cases use seven repeated integers, with every thirteenth
+clause in the mixed case accepting any key. `FirstAndNext` asks for a second
+candidate when the first lookup succeeds. `FromVaryingPosition` makes one
+lookup from a position distributed across the table.
+
+On 2026-12-17, four processes per build ran the command above in alternating
+build order, reversing the order halfway through. Each median covers 32 timed
+batches of 524,288 requests. All timed batches allocated zero bytes.
+
+| Clauses | Workload | First and next before, ns | After, ns | Varying position before, ns | After, ns |
+|---:|---|---:|---:|---:|---:|
+| 64 | Public | 5.85 | 3.36 | 4.36 | 2.69 |
+| 64 | Repeated | 30.38 | 7.07 | 18.26 | 7.04 |
+| 64 | Mixed | 71.96 | 12.68 | 37.85 | 14.59 |
+| 4,096 | Public | 5.58 | 3.40 | 4.03 | 3.30 |
+| 4,096 | Repeated | 38.48 | 8.93 | 21.88 | 12.44 |
+| 4,096 | Mixed | 98.34 | 16.36 | 52.97 | 28.02 |
+
+These timings isolate candidate selection. They exclude unification, clause
+execution and the cost of registering a table. In a separate repeat of the
+earlier 64-clause lookup test, public registration went from 5.61 to 3.00 ns
+per request. The reload control with fresh consecutive keys went from 2.96
+to 3.00 ns.
+
+## Complete indexed queries
+
+`IndexedQueryBenchmarks` measures a warmed call to `item(Key, Row)` through
+exhaustion. Each query writes every returned row number into a reusable buffer.
+Setup checks the exact sequence against the source facts on all three paths.
+Consultation, goal compilation and predicate binding happen before timing.
+
+- `MachineCall` builds the arguments, calls the predicate and uses `Redo` until
+  failure. It reads each row from the machine before backtracking.
+- `TypedHost` enumerates `PrologHost.CallAll` with prebuilt inputs and reads
+  the detached integer from each output array.
+- `QuerySolutions` enumerates a compiled `PrologQuery` and reads the named
+  `Row` binding from each solution.
+
+Hit selects the last consecutive key. Miss looks for an absent key.
+Scan leaves both arguments unbound and bypasses key lookup. These three cases
+use a first consultation. Repeated and mixed replace a named file and query
+`item(3, Row)` over seven repeating keys. In the mixed case every thirteenth
+fact has a wildcard first argument, starting at row zero.
+
+On 2026-12-17, the same Release benchmark ran against the runtime from
+`c1a099d` and the runtime with packed ranges and public ordinal buckets.
+Only the runtime assembly differed. The host was an Apple M4 Max running
+macOS Arm64, .NET SDK 10.0.405, runtime 10.0.16 and BenchmarkDotNet 0.15.8.
+With tiered compilation disabled, the four processes ran in candidate,
+baseline, baseline, candidate order. Each median covers 16 measured batches
+per build with a 50 ms target per batch and all outliers retained.
+
+Median time per complete query in nanoseconds, before → after.
+
+| Clauses | Workload | Answers | MachineCall | TypedHost | QuerySolutions |
+|---:|---|---:|---:|---:|---:|
+| 64 | Hit | 1 | 41.7 → 40.1 | 125.4 → 123.7 | 214.9 → 211.3 |
+| 64 | Miss | 0 | 19.5 → 18.6 | 89.0 → 86.7 | 82.8 → 81.0 |
+| 64 | Repeated | 9 | 597.4 → 296.3 | 920.3 → 545.1 | 1,605 → 1,295 |
+| 64 | Mixed | 13 | 1,171 → 527 | 1,613 → 855 | 2,573 → 1,946 |
+| 64 | Scan | 64 | 2,135 → 2,160 | 3,621 → 3,683 | 8,841 → 8,643 |
+| 4,096 | Hit | 1 | 41.9 → 39.0 | 126.5 → 122.1 | 217.4 → 210.9 |
+| 4,096 | Miss | 0 | 19.3 → 18.9 | 85.8 → 85.3 | 82.1 → 79.8 |
+| 4,096 | Repeated | 585 | 45,764 → 28,687 | 62,719 → 42,817 | 103,600 → 83,780 |
+| 4,096 | Mixed | 856 | 97,481 → 58,323 | 121,970 → 77,991 | 178,779 → 138,430 |
+| 4,096 | Scan | 4,096 | 135,592 → 135,271 | 221,932 → 223,318 | 549,971 → 539,535 |
+
+Both run orders showed shorter times for repeated keys and wildcards. With
+4,096 clauses, the reduction was 37–40% for machine calls, 32–36% for the
+typed host and 19–23% for named solutions. Single hits and misses saved at
+most 3.4% on the two higher-level APIs. Full scans changed by at most 2.3%
+in either direction, so the results give little evidence of a scan benefit.
+
+A separate check measured current-thread allocation over 348,672 queries
+across both builds after 32 warmup calls per case. It ran 256 queries for
+each 4,096-clause case with multiple answers and 8,192 for each other case.
+Machine calls allocated zero bytes. In the 856-answer mixed case, the typed
+host allocated 48,152 bytes per query and named solutions allocated 226,080.
+Average allocation differed by less than 0.1 byte per query between builds
+in every case.
 
 ## Local before/after evidence
 
