@@ -49,7 +49,8 @@ All notable changes to DotProlog are recorded here. The format follows
 - Compiling a host query allocates less memory. The lexer builds a
   conversion buffer only for tokens that change. The reader stores
   binary operands together and checks long lists and goal sequences
-  without stacking every earlier element. The compiler reuses the
+  without stacking every earlier element. It also reuses temporary
+  buffers for lists and operator chains. The compiler reuses the
   variable table when assigning slots.
 
 - `PrologQuery.Solutions()` and `FirstOrDefault()` share the variable names

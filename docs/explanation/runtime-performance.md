@@ -12,6 +12,7 @@ dotnet run -c Release -- --measure-reload-indexes
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*StaticIndexBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --invocationCount 512 --unrollFactor 1
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*IndexedQueryBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --iterationTime 50
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-query-setup
+DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-reader-chains
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*QueryBindingBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --iterationTime 50
 dotnet run -c Release -- --profile-churn dynamic 30 1000 --verify-storage
 dotnet run -c Release -- --profile-churn dynamic-rules 30 1000 --verify-storage
@@ -510,6 +511,85 @@ In the ten-batch timing probe, median 64-variable setup stayed near
 37.5 µs. At two variables it increased from 1.56 to 1.59 µs. A separate
 reader probe with 20,000 copies of the atom `a` in a list reduced allocation
 from 5.57 MB to 3.89 MB. These measurements describe the tested shapes.
+
+### Temporary storage for operator chains and lists
+
+The first implementation kept four pending items locally and rented
+blocks of 16, 64, 256 and then 1,024 entries from the shared array pool.
+The reader builds the tree in reverse order. The resulting syntax tree
+owns its operands and source spans.
+
+The `--measure-reader-chains` command compares shapes using the same
+operator table, character conversions and flags. The baseline was
+`086a166`. Only the syntax assembly changed. After three warmups per
+case, the command measures current-thread allocation for
+`max(2, floor(8192 / length))` reads.
+
+| Input | Items | Bytes per read before → after |
+|---|---:|---:|
+| Conjunction of `x=1` goals | 3 | 1,848 → 1,696 |
+| Conjunction of `x=1` goals | 64 | 28,368 → 25,208 |
+| Conjunction of `x=1` goals | 1,024 | 443,184 → 393,848 |
+| Conjunction of `x=1` goals | 20,000 | 9,253,800 → 7,681,152 |
+| Alternatives of `x=1` goals | 20,000 | 9,733,776 → 8,161,128 |
+| List of `a` atoms | 3 | 1,280 → 1,192 |
+| List of `a` atoms | 64 | 12,584 → 11,528 |
+| List of `a` atoms | 1,024 | 189,320 → 172,808 |
+| List of `a` atoms | 20,000 | 3,885,312 → 3,361,296 |
+| Ordinary arguments in `f(a,...,a)` | 20,000 | 1,805,368 → 1,805,368 |
+
+These are warmed allocations. The pool can retain empty blocks for reuse.
+In fresh processes, the first 64-element list allocated 14,176 bytes,
+up from 12,608. At 20,000 elements, even the first list allocated less,
+falling from 3.89 MB to 3.53 MB.
+
+The 64-variable setup probe above measured a further decrease from
+51,264 to 48,104 bytes per query. Timing varied by input size. In ten
+batches per build with the order reversed halfway through, median list
+reading time rose about 6% at 64 elements and 4% at 1,024 elements.
+At 20,000 elements it fell about 15%, though the unchanged argument
+control also sped up by a similar amount. The allocation savings were
+more consistent than the timing changes.
+
+### First use and repeated reads
+
+The current reader still keeps four items locally. It combines the first
+two rentals into a reusable 80-entry buffer. This leaves the threshold
+for requesting 256 entries at 85 pending items. Further blocks hold
+1,024 entries each. Nested reads rent a separate buffer while an outer
+read is using the first one.
+
+Each thread can retain one cleared first buffer for lists and one for
+operator chains, allocated on demand. On success or failure, the reader
+clears these references and returns all other blocks to the pool. Reading
+a bare atom also reuses the prefix lookup when determining its priority.
+
+The following measurements compare the two buffer strategies above
+with the same benchmark, compiler and runtime assemblies. Each first-use
+case ran in a fresh process after eight reads of `f(a,3)=X` to initialize
+the reader without using sequence buffers.
+
+| Input | First read, bytes before → after | Warmed read, bytes before → after |
+|---|---:|---:|
+| 64 list elements | 14,176 → 12,136 | 11,528 → 11,440 |
+| 64 goals | 29,136 → 27,096 | 25,208 → 25,120 |
+| 1,024 list elements | 185,032 → 185,040 | 172,808 → 172,808 |
+| 20,000 list elements | 3,534,824 → 3,534,832 | 3,361,296 → 3,361,296 |
+
+The `first_read_bytes` column in `--measure-reader-chains` captures the
+first read of each case in a single process. Earlier cases may already
+have initialized the pool. For example, the first 85-element list now
+initializes pooled list storage, and that read can allocate more even
+though its warmed allocation is unchanged.
+
+A separate timing probe used four paired runs in alternating order,
+five batches per run and the median of 20 batches per build. Each batch
+read the same list of atoms `max(2, floor(16384 / length))` times.
+At 64 elements, the median fell from 12.40 to 11.78 µs. At 1,024 it fell
+from 195.6 to 182.8 µs. The 64-element result improved in three of four
+pairs, and the 1,024-element result improved in all four. These timings
+include the operator lookup change. The ordinary argument control also
+improved by about 3% at both sizes.
 
 ## Local before/after evidence
 

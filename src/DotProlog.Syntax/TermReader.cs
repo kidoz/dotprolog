@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections;
 using System.Runtime.CompilerServices;
 using DotProlog.Runtime;
@@ -502,6 +503,110 @@ public sealed class TermReader
     private static CompoundTerm BinaryOperator(string name, SourceSpan span, SyntaxTerm left, SyntaxTerm right) =>
         new(name, new BinaryArguments(left, right), left.Span.To(right.Span)) { NameSpan = span };
 
+    // Lists and right-associative operators are read forwards and built
+    // backwards. Keep full blocks in place instead of copying their terms
+    // as the input grows. Only the completed syntax leaves the reader.
+    private ref struct PendingItems<T>
+    {
+        private const int LocalCapacity = 4;
+
+        [InlineArray(LocalCapacity)]
+        private struct LocalItems
+        {
+            private T _first;
+        }
+
+        // Cover the first 16 + 64 pooled entries in one allocation.
+        private const int FirstBlockSize = 80;
+
+        // Only the first block stays with the thread. A nested sequence
+        // must not borrow a buffer still holding its parent's operands.
+        [ThreadStatic]
+        private static T[]? s_firstBlock;
+
+        [ThreadStatic]
+        private static bool s_inUse;
+
+        private LocalItems _local;
+        private Stack<T[]>? _full;
+        private T[]? _block;
+        private int _count;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void Push(T item)
+        {
+            var block = _block;
+            if (block is null && _count < LocalCapacity)
+            {
+                _local[_count++] = item;
+                return;
+            }
+
+            if (block is null || _count == block.Length)
+                block = NextBlock();
+            block[_count++] = item;
+        }
+
+        private T[] NextBlock()
+        {
+            if (_block is not null)
+            {
+                var next = ArrayPool<T>.Shared.Rent(_full is null ? 256 : 1024);
+                (_full ??= []).Push(_block);
+                _block = next;
+            }
+            else if (s_inUse)
+            {
+                _block = ArrayPool<T>.Shared.Rent(FirstBlockSize);
+            }
+            else
+            {
+                _block = s_firstBlock ??= new T[FirstBlockSize];
+                s_inUse = true;
+            }
+            _count = 0;
+            return _block;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool TryPop(out T item)
+        {
+            if (_count == 0)
+            {
+                if (_block is null)
+                {
+                    item = default!;
+                    return false;
+                }
+                ReleaseBlock(_block);
+            }
+            _count--;
+            item = _block is null ? _local[_count] : _block[_count];
+            return true;
+        }
+
+        private void ReleaseBlock(T[] block)
+        {
+            if (ReferenceEquals(block, s_firstBlock))
+            {
+                Array.Clear(block);
+                s_inUse = false;
+            }
+            else
+            {
+                ArrayPool<T>.Shared.Return(block, clearArray: true);
+            }
+            _block = _full?.TryPop(out var previous) == true ? previous : null;
+            _count = _block?.Length ?? LocalCapacity;
+        }
+
+        public void Dispose()
+        {
+            while (_block is { } block)
+                ReleaseBlock(block);
+        }
+    }
+
     private SyntaxTerm? ParseTermCore(int maxPriority, out int priority, string? stopBefore)
     {
         var left = ParsePrimary(maxPriority, out priority);
@@ -544,36 +649,15 @@ public sealed class TermReader
                     return null;
                 }
 
-                // A chain of one link is the common case and needs no lists.
-                if (!Continues(name, op, operandPriority, out var chainSpan))
+                // Keep the chain buffer off the stack for ordinary expressions.
+                if (Continues(name, op, operandPriority, out var chainSpan))
                 {
-                    left = BinaryOperator(name, operatorSpan, left, operand);
-                    priority = op.Priority;
-                    continue;
-                }
-
-                // Each pending left operand owns the operator immediately
-                // following it. The last operand starts the right-hand side.
-                List<(SyntaxTerm Left, SourceSpan Operator)> links = [(left, operatorSpan)];
-                do
-                {
-                    links.Add((operand, chainSpan));
-                    Advance();
-                    operand = ParseTerm(op.RightPriority, out operandPriority, name);
-                    if (operand is null || !FitsOperand(operand, operandPriority, op.RightPriority))
-                    {
+                    operand = ParseChain(name, op, operand, chainSpan);
+                    if (operand is null)
                         return null;
-                    }
-                } while (Continues(name, op, operandPriority, out chainSpan));
-
-                SyntaxTerm chain = operand;
-                for (var i = links.Count - 1; i >= 0; i--)
-                {
-                    var link = links[i];
-                    chain = BinaryOperator(name, link.Operator, link.Left, chain);
                 }
 
-                left = chain;
+                left = BinaryOperator(name, operatorSpan, left, operand);
                 priority = op.Priority;
                 continue;
             }
@@ -587,6 +671,26 @@ public sealed class TermReader
             left = BinaryOperator(name, operatorSpan, left, right);
             priority = op.Priority;
         }
+    }
+
+    private SyntaxTerm? ParseChain(string name, PrologOperator op, SyntaxTerm operand, SourceSpan chainSpan)
+    {
+        // Each pending left operand owns the operator immediately following it.
+        using var links = new PendingItems<(SyntaxTerm Left, SourceSpan Operator)>();
+        int priority;
+        do
+        {
+            links.Push((operand, chainSpan));
+            Advance();
+            var next = ParseTerm(op.RightPriority, out priority, name);
+            if (next is null || !FitsOperand(next, priority, op.RightPriority))
+                return null;
+            operand = next;
+        } while (Continues(name, op, priority, out chainSpan));
+
+        while (links.TryPop(out var link))
+            operand = BinaryOperator(name, link.Operator, link.Left, operand);
+        return operand;
     }
 
     /// <summary>
@@ -760,7 +864,9 @@ public sealed class TermReader
 
         // ISO gives an atom that is an operator priority 1201, so it stands bare only where a whole
         // term, an argument, or a list element does (6.3.1.3); SWI-Prolog uses its own priority.
-        priority = _operators.MaxPriority(name);
+        // Reuse the prefix lookup above. Missing definitions have priority zero.
+        _operators.TryGetInfixOrPostfix(name, out var other);
+        priority = Math.Max(prefix.Priority, other.Priority);
         if (IsoReading && priority > 0)
         {
             priority = MaxTermPriority + 1;
@@ -924,8 +1030,8 @@ public sealed class TermReader
             return new AtomTerm("[]", emptySpan);
         }
 
-        List<SyntaxTerm> elements = [];
-        SyntaxTerm tail = new AtomTerm("[]", openSpan);
+        using var elements = new PendingItems<SyntaxTerm>();
+        SyntaxTerm? tail = null;
 
         while (true)
         {
@@ -935,7 +1041,7 @@ public sealed class TermReader
                 return null;
             }
 
-            elements.Add(element);
+            elements.Push(element);
 
             if (_current.IsPunctuation(","))
             {
@@ -964,10 +1070,10 @@ public sealed class TermReader
             return null;
         }
 
-        var result = tail;
-        for (var i = elements.Count - 1; i >= 0; i--)
+        var result = tail ?? new AtomTerm("[]", openSpan);
+        while (elements.TryPop(out var head))
         {
-            result = new CompoundTerm(ListFunctor, new BinaryArguments(elements[i], result), listSpan);
+            result = new CompoundTerm(ListFunctor, new BinaryArguments(head, result), listSpan);
         }
 
         return result;

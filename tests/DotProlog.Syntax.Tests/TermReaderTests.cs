@@ -241,6 +241,126 @@ public sealed class TermReaderTests
         Assert.Equal(expected, ReadSingle(source));
     }
 
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(20)]
+    [InlineData(21)]
+    [InlineData(84)]
+    [InlineData(85)]
+    [InlineData(340)]
+    [InlineData(341)]
+    [InlineData(2049)]
+    public void LongListKeepsOrderAndExplicitTailAfterAnotherRead(int length)
+    {
+        var source = "[" + string.Join(',', Enumerable.Range(1, length)) + "|Tail]";
+        var current = Assert.Single(TermReader.ReadTerm(source).Clauses);
+        Assert.True(TermReader.ReadTerm("[" + string.Join(',', Enumerable.Repeat("x", length)) + "]").Success);
+
+        for (var i = 1; i <= length; i++)
+        {
+            var pair = Assert.IsType<CompoundTerm>(current);
+            Assert.Equal(TermReader.ListFunctor, pair.Name);
+            Assert.Equal(new SourceSpan(0, source.Length, 1, 1), pair.Span);
+            Assert.Equal(i, Assert.IsType<IntegerTerm>(pair.Arguments[0]).Value);
+            current = pair.Arguments[1];
+        }
+        Assert.Equal("Tail", Assert.IsType<VariableTerm>(current).Name);
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void NestedListsKeepOuterOperandsAcrossFailureAndReuse(PrologLanguageMode mode)
+    {
+        var flags = new BytecodeProgram(mode).Flags;
+        var outer = string.Join(',', Enumerable.Repeat("a", 64));
+        var inner = string.Join(',', Enumerable.Repeat("b", 96));
+        var source = $"[{outer},[{inner}|]].\n[{outer},[{inner}|T],last].\n[{inner}].\n";
+        var result = TermReader.ReadProgram(source, flags: flags);
+        Assert.Equal(DiagnosticIds.UnexpectedToken, Assert.Single(result.Diagnostics).Id);
+        Assert.Equal(2, result.Clauses.Count);
+        var pair = Assert.IsType<CompoundTerm>(SkipAtoms(result.Clauses[0], "a", 64));
+        Assert.Equal("T", Assert.IsType<VariableTerm>(SkipAtoms(pair.Arguments[0], "b", 96)).Name);
+        Assert.Equal(".(last,[])", Canonical(pair.Arguments[1]));
+        Assert.Equal("[]", Assert.IsType<AtomTerm>(SkipAtoms(result.Clauses[1], "b", 96)).Name);
+
+        static SyntaxTerm SkipAtoms(SyntaxTerm list, string name, int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var cell = Assert.IsType<CompoundTerm>(list);
+                Assert.Equal(TermReader.ListFunctor, cell.Name);
+                Assert.Equal(name, Assert.IsType<AtomTerm>(cell.Arguments[0]).Name);
+                list = cell.Arguments[1];
+            }
+            return list;
+        }
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void NestedLongChainsRetainOperandsAndOperatorPositions(PrologLanguageMode mode)
+    {
+        var flags = new BytecodeProgram(mode).Flags;
+        const int length = 2049;
+        var inner = string.Join(';', Enumerable.Repeat("b", length));
+        var source = string.Concat(Enumerable.Repeat("a,", length)) + $"({inner}),end";
+        var current = Assert.Single(TermReader.ReadTerm(source, flags: flags).Clauses);
+        for (var i = 0; i < length; i++)
+        {
+            var link = Assert.IsType<CompoundTerm>(current);
+            Assert.Equal(",", link.Name);
+            Assert.Equal("a", Assert.IsType<AtomTerm>(link.Arguments[0]).Name);
+            Assert.Equal(2 * i + 1, link.NameSpan?.Start);
+            current = link.Arguments[1];
+        }
+        var last = Assert.IsType<CompoundTerm>(current);
+        Assert.Equal("end", Assert.IsType<AtomTerm>(last.Arguments[1]).Name);
+        current = last.Arguments[0];
+        for (var i = 0; i < length - 1; i++)
+        {
+            var link = Assert.IsType<CompoundTerm>(current);
+            Assert.Equal(";", link.Name);
+            Assert.Equal(2 * (length + i + 1), link.NameSpan?.Start);
+            current = link.Arguments[1];
+        }
+        Assert.Equal("b", Assert.IsType<AtomTerm>(current).Name);
+    }
+
+    [Theory]
+    [InlineData("[", "|]")]
+    [InlineData("[", ",]")]
+    [InlineData("(", ",)")]
+    public void MalformedLongSequenceRecoversAtFollowingClause(string open, string ending)
+    {
+        var broken = open + string.Join(',', Enumerable.Repeat("a", 2049)) + ending;
+        var result = TermReader.ReadProgram(broken + ".\ngood([x,y|Z], a^b^c).");
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(DiagnosticIds.UnexpectedToken, diagnostic.Id);
+        Assert.Equal(broken.Length - 1, diagnostic.Span.Start);
+        Assert.Equal("good(.(x,.(y,Z)),^(a,^(b,c)))", Canonical(Assert.Single(result.Clauses)));
+    }
+
+    [Fact]
+    public void BareAtomTakesTheHigherPriorityOfItsOperatorDefinitions()
+    {
+        var operators = new OperatorTable();
+        operators.Define(600, OperatorType.Xf, "post");
+        operators.Define(700, OperatorType.Fy, "dual");
+        operators.Define(500, OperatorType.Xfy, "dual");
+        Assert.False(TermReader.ReadTerm("dual post", operators: operators).Success);
+
+        operators.Define(400, OperatorType.Fy, "dual");
+        var parsed = TermReader.ReadTerm("dual post", operators: operators);
+        Assert.True(parsed.Success);
+        Assert.Equal("post(dual)", Canonical(Assert.Single(parsed.Clauses)));
+
+        operators.Define(700, OperatorType.Xfy, "dual");
+        Assert.False(TermReader.ReadTerm("dual post", operators: operators).Success);
+    }
+
     [Fact]
     public void RejectsChainedNonAssociativeOperator()
     {

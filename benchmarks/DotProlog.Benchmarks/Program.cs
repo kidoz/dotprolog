@@ -35,6 +35,12 @@ internal static class Program
             return 0;
         }
 
+        if (args.Length == 1 && args[0] == "--measure-reader-chains")
+        {
+            ReaderBenchmarks.MeasureChains();
+            return 0;
+        }
+
         if (args.Length == 1 && args[0] == "--measure-query-setup")
         {
             QueryBindingBenchmarks.MeasureSetup();
