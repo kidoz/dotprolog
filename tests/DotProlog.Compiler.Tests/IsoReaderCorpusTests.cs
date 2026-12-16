@@ -8,7 +8,7 @@ namespace DotProlog.Compiler.Tests;
 /// <summary>Original Part 1 clause 6 cases. Expected trees never pass through the Prolog parser.</summary>
 public sealed class IsoReaderCorpusTests
 {
-    // Null means a syntax error. Keep the end token separate so the exact same suffix
+    // Null means the input is rejected. Keep the end token separate so the exact same suffix
     // can terminate either a read-term or a fact containing that term as data.
     private sealed record Case(
         string Id,
@@ -17,7 +17,8 @@ public sealed class IsoReaderCorpusTests
         PrologValue? Modern,
         DoubleQuotesMode Quotes = DoubleQuotesMode.Chars,
         string End = " .\n",
-        string Setup = ""
+        string Setup = "",
+        string Error = "syntax_error(_)"
     );
 
     private static readonly Dictionary<string, Case> Corpus = Numbers()
@@ -76,8 +77,8 @@ public sealed class IsoReaderCorpusTests
         {
             Assert.False(parsed.Success, $"Source accepted {input}");
             Assert.True(
-                engine.Query("catch((read_term(user_input, T, []), fail), error(syntax_error(_), _), true)").Prove(),
-                $"Stream did not raise syntax_error for {input}"
+                engine.Query($"catch((read_term(user_input, T, []), fail), error({item.Error}, _), true)").Prove(),
+                $"Stream did not raise {item.Error} for {input}"
             );
             return;
         }
@@ -220,10 +221,11 @@ public sealed class IsoReaderCorpusTests
         {
             yield return Both("float." + literal, literal, new PrologFloat(value));
         }
-        foreach (var spelling in new[] { ".5", "1e3", "1E+3", "1.0e", "1.0e+", "1.0E-", "1.2e 3", "1.0e400" })
+        foreach (var spelling in new[] { ".5", "1e3", "1E+3", "1.0e", "1.0e+", "1.0E-", "1.2e 3" })
         {
             yield return Both("bad-float." + spelling, spelling, null);
         }
+        yield return new("bad-float.1.0e400", "1.0e400", null, null, Error: "representation_error(max_float)");
         yield return new("float.dot-after-fraction", "1.2.3", null, Term(".", new PrologFloat(1.2), Int(3)));
         yield return new("float.dot-operator", "1.e3", null, Term(".", Int(1), Atom("e3")));
     }

@@ -34,8 +34,11 @@ internal static class NumberReader
         /// <summary>The text is not a number: <c>syntax_error</c>.</summary>
         NotANumber,
 
-        /// <summary>The text is a float beyond the finite range: <c>syntax_error(float_overflow)</c>.</summary>
-        FloatOverflow,
+        /// <summary>The literal exceeds the largest finite float.</summary>
+        PositiveFloatOverflow,
+
+        /// <summary>The literal is below the most negative finite float.</summary>
+        NegativeFloatOverflow,
     }
 
     /// <summary>Reads <paramref name="text"/> as a number with Modern syntax additions.</summary>
@@ -94,14 +97,15 @@ internal static class NumberReader
         }
 
         var outcome = ReadNumberToken(text, ref position, codePoints, rationals, digitSeparators, modernSyntax, out var value);
-        if (outcome != Outcome.Number)
-        {
-            return outcome;
-        }
-
+        // A numeric prefix followed by more text is invalid even if the prefix overflows.
         if (position != text.Length)
         {
             return Outcome.NotANumber;
+        }
+
+        if (outcome != Outcome.Number)
+        {
+            return negate && outcome == Outcome.PositiveFloatOverflow ? Outcome.NegativeFloatOverflow : outcome;
         }
 
         number = negate ? Negate(value) : value;
@@ -459,7 +463,7 @@ internal static class NumberReader
             var value = double.Parse(literal, CultureInfo.InvariantCulture);
             if (double.IsInfinity(value))
             {
-                return Outcome.FloatOverflow;
+                return Outcome.PositiveFloatOverflow;
             }
 
             number = PrologNumber.FromReal(value);

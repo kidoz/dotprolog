@@ -185,9 +185,7 @@ public sealed class TermReader
 
         if (token.FloatOverflow)
         {
-            found.Add(
-                new Diagnostic(DiagnosticIds.FloatOverflow, DiagnosticSeverity.Error, "The float exceeds the finite range.", span)
-            );
+            found.Add(FloatOverflowDiagnostic(token, negate, span, null));
             return null;
         }
 
@@ -770,15 +768,23 @@ public sealed class TermReader
         return new IntegerTerm(negate ? -token.Integer : token.Integer, span);
     }
 
+    private static Diagnostic FloatOverflowDiagnostic(Token token, bool negate, SourceSpan span, string? fileName) =>
+        new Diagnostic(
+            DiagnosticIds.FloatOverflow,
+            DiagnosticSeverity.Error,
+            $"Floating-point literal '{(negate ? "-" : string.Empty)}{token.Text}' exceeds the finite range.",
+            span,
+            fileName
+        )
+        {
+            RepresentationLimit = negate ? "min_float" : "max_float",
+        };
+
     private FloatTerm FloatLiteral(Token token, bool negate, SourceSpan span)
     {
         if (token.FloatOverflow)
         {
-            Report(
-                DiagnosticIds.FloatOverflow,
-                $"Floating-point literal '{(negate ? "-" : string.Empty)}{token.Text}' exceeds the finite range.",
-                span
-            );
+            _diagnostics.Add(FloatOverflowDiagnostic(token, negate, span, _fileName));
         }
 
         return new FloatTerm(negate ? -token.Float : token.Float, span);

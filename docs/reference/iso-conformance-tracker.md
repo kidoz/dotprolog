@@ -150,7 +150,7 @@ in the current regression index and matching checklist rows.
 | GAP-05 | Low | Cor.1 6.3.7 | With `double_quotes` set to `atom`, `"-"1` reads as `-(1)`. ISO requires a syntax error | Fixed in 0.18.0 |
 | GAP-06 | Low | 6.4.8 | An end char at the very end of the input (`a.` with nothing after it) is accepted as an end token. ISO requires layout or `%` after it | Fixed in 0.18.0 |
 | GAP-07 | Low | 6.5, 5.4 | Non-ASCII whitespace (U+00A0, U+2003, U+0085) counts as layout and non-ASCII decimal digits count as alphanumeric. Both contradict the documented `StrictIso` character classes | Fixed in 0.18.0 |
-| GAP-08 | Low | 8.16.7, 8.16.8 | For `1.0e400`, `number_chars/2` raised `representation_error(max_float)` while the reader raises `syntax_error(float_overflow)`; `max_float` is not a representation flag in 7.12.2 f, and 8.16.7.3 e defines only `syntax_error(imp_dep_atom)` for a list that is not parsable as a number. Both parsers now raise the reader's error in every mode. Every other probed text agrees between the two parsers in every mode, including the texts from issues #2, #7, #10, and #12 | Fixed in 0.15.1 |
+| GAP-08 | Low | 7.12.2 f, 8.14.1, 8.16.7, 8.16.8 | Numeric conversions and runtime term input disagreed on `1.0e400`. Version 0.16.0 aligned both on a syntax error. The unreleased version follows [draft items 73 and 74](iso-processor-characteristics.md#float-input-limits) in both modes. Positive overflow raises `representation_error(max_float)` and negative overflow raises `representation_error(min_float)`. The published core leaves the float limits unnamed. | Fixed in 0.16.0, updated in Unreleased |
 | GAP-101 | Medium | Part 1 6.4.2.1, 6.4.4, 6.4.6 | StrictIso sometimes consumed a backslash after a control letter. It rejected a valid escaped quote after a newline escape, accepted an unterminated atom and swallowed a separate token after a character code | Fixed (unreleased) |
 
 ### Strict mode and extensions
@@ -298,7 +298,7 @@ separates their evidence from the historical gap descriptions above.
 | Gap IDs | Current evidence |
 |---|---|
 | GAP-01 to GAP-07 | `TermReaderTests` and `LexerTests`, in both modes where applicable |
-| GAP-08 | `NumberCharsConformityTests` |
+| GAP-08 | `NumberCharsConformityTests`, `FloatRepresentationTests`, `AtomicTermProcessingTests`, `NumberReaderParityTests` |
 | GAP-101 | `IsoReaderCorpusTests` checks all seven control letters. `LexerTests` checks token boundaries, `NumberReaderParityTests` checks numeric conversion and `iso_reader_escapes.pl` exercises generated and consulted code |
 | GAP-09 to GAP-11 | `NativePredicateShadowingTests` and `StrictIsoTests`: same/later-unit replacement, undefined names, dynamic declarations, assertions, grammar heads, and catchable control compilation |
 | GAP-12, GAP-13 | `StrictIsoTests`: implementation-specific directives and write options |
@@ -550,7 +550,7 @@ unless a later run is identified.
 | 7.12.2 c | `domain_error`, including Cor.2 `order`; Cor.3 removes `character_code_list` | Done | No source raises the removed domain |
 | 7.12.2 d | `existence_error` | Done | |
 | 7.12.2 e | `permission_error` | Done | Ordinary undefined extension names follow the procedure rules (GAP-11) |
-| 7.12.2 f | `representation_error` | Done | |
+| 7.12.2 f | `representation_error` | Done | The additional float limits follow a draft proposal (GAP-08) |
 | 7.12.2 g | `evaluation_error` | Done | Arithmetic regressions distinguish division, undefined operations, underflow and overflow (GAP-32 to GAP-37, GAP-68) |
 | 7.12.2 h | `resource_error` | Done | |
 | 7.12.2 i | `syntax_error` | Done | |
@@ -642,8 +642,8 @@ unless a later run is identified.
 | Cor.1, Cor.2 8.16.4 | `atom_chars/2` | Done | 8/8 examples, 15/15 errors |
 | Cor.1, Cor.2 8.16.5 | `atom_codes/2` | Done | 8/8 examples, 12/12 errors |
 | 8.16.6 | `char_code/2` | Done | A bound character still requires a valid code (GAP-29) |
-| Cor.2 8.16.7 | `number_chars/2` | Done | 12/12 examples, 17/17 errors, 71 extra cases (issues #2, #7, #10, #12). GAP-08 fixed in 0.15.1 (`AnOversizedFloatLiteralRaisesTheReadersSyntaxError`) |
-| Cor.2 8.16.8 | `number_codes/2` | Done | 10/10 examples, 11/11 errors. GAP-08 fixed in 0.15.1 (`AnOversizedFloatLiteralRaisesTheReadersSyntaxError`) |
+| Cor.2 8.16.7 | `number_chars/2` | Done | 12/12 examples, 17/17 errors, 71 extra cases (issues #2, #7, #10, #12). GAP-08 (`OversizedFloatsReportTheBreachedLimit`) |
+| Cor.2 8.16.8 | `number_codes/2` | Done | 10/10 examples, 11/11 errors. GAP-08 (`OversizedFloatsReportTheBreachedLimit`) |
 | 8.17.1 | `set_prolog_flag/2` | Done | A permitted alternative value for a fixed flag raises a permission error (GAP-31) |
 | 8.17.2 | `current_prolog_flag/2` | Done | 3/3 examples, 2/2 errors |
 | 8.17.3 | `halt/0` | Done | Exit status 0 |
@@ -1039,10 +1039,10 @@ corrigenda. This suite is independent of the historical 365 inputs. Its IDs iden
 the family and example, such as `control.escaped-quote.n` or `declared.xfy`. Each
 case fixes the source text, terminator, quote flag and any operator declarations.
 
-| Mode | Expected terms | Expected syntax errors | Total |
-|---|---:|---:|---:|
-| StrictIso | 396 | 176 | 572 |
-| Modern | 428 | 144 | 572 |
+| Mode | Expected terms | Syntax errors | Representation errors | Total |
+|---|---:|---:|---:|---:|
+| StrictIso | 396 | 175 | 1 | 572 |
+| Modern | 428 | 143 | 1 | 572 |
 
 Run the suite from the repository root with the .NET SDK. The cases require no ISO
 PDFs, network access or external Prolog installation.
@@ -1052,7 +1052,8 @@ dotnet test --project tests/DotProlog.Compiler.Tests/DotProlog.Compiler.Tests.cs
 ```
 
 The test reads the exact input as source and through `read_term/3`. Rejections require
-a source diagnostic and a caught syntax error. For accepted input it checks a single
+a source diagnostic and a caught syntax error, except for `1.0e400`, which requires
+`representation_error(max_float)` on stream input. For accepted input it checks a single
 term, the subsequent end of stream and the value obtained by consulting the term
 as data inside a fact. The expected trees are built directly in C# and check numeric
 types, functors, argument order, variable sharing and distinct anonymous variables.

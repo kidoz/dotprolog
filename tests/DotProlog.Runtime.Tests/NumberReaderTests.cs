@@ -86,7 +86,7 @@ public sealed class NumberReaderTests
     [Fact]
     public void AFloatBeyondTheFiniteRangeOverflows() =>
         Assert.Equal(
-            NumberReader.Outcome.FloatOverflow,
+            NumberReader.Outcome.PositiveFloatOverflow,
             NumberReader.Read("9.9e999", codePoints: true, rationals: true, digitSeparators: false, out _)
         );
 }

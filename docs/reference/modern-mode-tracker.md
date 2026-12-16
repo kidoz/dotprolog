@@ -34,7 +34,8 @@ figures are not independently reproducible from this page:
   complete behavioral coverage of every listed predicate or requirement.
 
 The [repository reader corpus](iso-conformance-tracker.md#reader-corpus) checks 572 inputs per mode.
-Modern reads 428 as terms and reports 144 syntax errors.
+Modern reads 428 as terms. Stream input raises 143 syntax errors and one
+[float representation error](iso-processor-characteristics.md#float-input-limits).
 
 The separate historical 365-case reader report recorded 303 automatic matches to the ISO baseline, 51
 differences, and 11 manual cases in Modern, versus 337/17/11 in StrictIso. These raw differences

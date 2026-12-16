@@ -63,6 +63,9 @@ public sealed class NumberReaderParityTests
                 "+ 1",
                 "'+'1",
                 "9.9e999",
+                "-9.9e999",
+                "'-' /* comment */ 9.9e999",
+                "9.9e999x",
                 "0.1e-999",
                 // A line continuation after 0' denotes no character.
                 "0'\\\n",
@@ -176,8 +179,16 @@ public sealed class NumberReaderParityTests
 
         if (expected is null)
         {
-            var overflow = diagnostics.Any(diagnostic => diagnostic.Id == DiagnosticIds.FloatOverflow);
-            Assert.Equal(overflow ? NumberReader.Outcome.FloatOverflow : NumberReader.Outcome.NotANumber, outcome);
+            var limit = diagnostics
+                .FirstOrDefault(diagnostic => diagnostic.Id == DiagnosticIds.FloatOverflow)
+                ?.RepresentationLimit;
+            var expectedOutcome = limit switch
+            {
+                "max_float" => NumberReader.Outcome.PositiveFloatOverflow,
+                "min_float" => NumberReader.Outcome.NegativeFloatOverflow,
+                _ => NumberReader.Outcome.NotANumber,
+            };
+            Assert.Equal(expectedOutcome, outcome);
             return;
         }
 

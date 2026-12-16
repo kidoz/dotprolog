@@ -165,10 +165,11 @@ Writing them was worth it immediately: they found these real defects.
 - Runtime term input enforces the advertised `max_arity` of 255. Reading a compound with 256 or
   more arguments raises catchable `representation_error(max_arity)`, including when the compound
   is nested, without discarding the following stream term.
-- Runtime term input never turns an oversized decimal float into an incidental IEEE infinity.
-  Because the ISO core does not assign oversized float input a representation flag, it raises the
-  catchable `syntax_error(float_overflow)`. Inputs too small to round to a nonzero float read as
-  `0.0`. Rejected stream input still leaves the following term available.
+- Runtime term input and numeric conversions follow [draft items 73 and 74](https://www.complang.tuwien.ac.at/ulrich/iso-prolog/stc#73)
+  for float overflow. Both modes raise `representation_error(max_float)` for a positive
+  literal and `representation_error(min_float)` for a negative literal. The published
+  core leaves these limits unnamed. Inputs too small to round to a nonzero float read
+  as `0.0`. A rejected stream term leaves the following term available.
 - `halt/1` accepts any integer in both modes. The host receives its low 32 bits as a signed
   status. A variable raises `instantiation_error` and any non-integer status raises
   `type_error(integer, Culprit)` before termination is requested.
@@ -243,19 +244,14 @@ Writing them was worth it immediately: they found these real defects.
   unified with the first argument, with the table's
   `syntax_error`, `type_error(character, C)`, and `type_error(list, L)` answers for a bound first
   argument too. Only a partial list, or one with a variable in it, lets a bound number decide.
-  In strict ISO mode, every case of the ISO conformity table for `number_chars/2` gives one of its
-  allowed answers, except case 82: a float beyond the finite range is `syntax_error(float_overflow)`
-  — the reader's answer, and SWI-Prolog's — rather than the table's `representation_error(max_float)`,
-  since 7.12.2 f defines no such representation flag.
+  For [case 82](https://www.complang.tuwien.ac.at/ulrich/iso-prolog/number_chars_cont#82),
+  `number_chars(N, "9.9e999")` raises `representation_error(max_float)` in both modes.
   Cyclic lists now raise `type_error(list, Culprit)` with the cyclic culprit preserved through
   `catch/3`; previously, copying the exception replaced it with `representation_error(cyclic_term)`.
   Explicit thrown balls also preserve cycles. Detached copies for `copy_term/2`, `findall/3`,
   and stored clauses still reject cyclic terms.
-- `atom_number/2` and the number conversions let an oversized float literal become an unprintable
-  IEEE infinity and wrapped an oversized radix literal to an arbitrary small integer. They now
-  raise an error — `syntax_error(float_overflow)` for `atom_number/2`, `number_chars/2`, and
-  `number_codes/2`, as the reader does — and integer
-  conversions of any length answer their exact unbounded value.
+- Modern's `atom_number/2` and `number_string/2` use the same float limits as the reader.
+  Integer conversions of any length retain their exact unbounded value, including radix literals.
 - A raw control or layout character after `0'`, such as a newline, is a syntax error, as it is
   between quotes; `0'\n` is the escape to write instead. `0'` followed by a line continuation,
   which denotes no character, is no character code: `number_chars/2` rejects it rather than

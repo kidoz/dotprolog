@@ -46,6 +46,13 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- In both modes, runtime term input, `number_chars/2` and `number_codes/2` now raise
+  `representation_error(max_float)` for positive float overflow and
+  `representation_error(min_float)` for negative overflow. Modern's `atom_number/2`
+  and `number_string/2` follow the same rule. Programs catching the former
+  `syntax_error(float_overflow)` should update their handlers. Source diagnostics
+  and arithmetic overflow errors are unchanged.
+
 - Modern now starts with `char_conversion=on` and raises `domain_error(prolog_flag, Flag)`
   for unknown flag names, just like StrictIso. Programs that use `double_quotes=string`
   must opt in at startup with the Modern host, project or CLI override.

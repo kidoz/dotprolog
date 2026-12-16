@@ -45,7 +45,9 @@ public sealed class AtomicTermProcessingTests
     [InlineData("char_code(a, 1.0)", "type_error(integer,1.0)")]
     [InlineData("char_code(a, foo)", "type_error(integer,foo)")]
     [InlineData("char_code(a, -1)", "representation_error(character_code)")]
-    [InlineData("number_chars(_, ['1','.','0','e','4','0','0'])", "syntax_error(float_overflow)")]
+    [InlineData("number_chars(1, \"1.0e400\")", "representation_error(max_float)")]
+    [InlineData("number_codes(0, [45,49,46,48,101,52,48,48])", "representation_error(min_float)")]
+    [InlineData("number_chars(_, \"1.0e400x\")", "syntax_error(illegal_number)")]
     public void ReportsIsoAtomicProcessingErrors(string goal, string expected)
     {
         foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
@@ -82,12 +84,13 @@ public sealed class AtomicTermProcessingTests
         Assert.Equal("no", RunGoal(PrologLanguageMode.Modern, $"( {goal} -> write(yes) ; write(no) )"));
     }
 
-    [Fact]
-    public void AtomNumberRetainsTheSharedFloatOverflowError() =>
-        Assert.Equal(
-            "syntax_error(float_overflow)",
-            PrologTestHost.RunGoal("catch(atom_number('1.0e400', _), error(E, _), write(E))")
-        );
+    [Theory]
+    [InlineData("atom_number('1.0e400', _)", "max_float")]
+    [InlineData("atom_number('- 1.0e400', _)", "min_float")]
+    [InlineData("number_string(_, \"1.0e400\")", "max_float")]
+    [InlineData("number_string(_, \"-1.0e400\")", "min_float")]
+    public void AtomAndStringConversionReportTheBreachedFloatLimit(string goal, string limit) =>
+        Assert.Equal($"representation_error({limit})", PrologTestHost.RunGoal($"catch({goal}, error(E, _), write(E))"));
 
     [Theory]
     [InlineData("number_codes(N, [48,120,50,97])", "42")]

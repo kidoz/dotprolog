@@ -112,8 +112,7 @@ Both modes store only finite floats. In Modern, evaluating `inf` or `infinite` r
 `evaluation_error(float_overflow)`. Evaluating `nan` raises `evaluation_error(undefined)`,
 including in `nan =:= nan`. StrictIso raises `type_error(evaluable, Name/0)` for all three.
 Outside arithmetic the names are atoms. For example, Modern accepts `inf` and `infinite`
-as unbounded upper limits in `between/3`. A decimal float literal that overflows binary64
-raises `syntax_error(float_overflow)` in source, `number_chars/2` and `number_codes/2`.
+as unbounded upper limits in `between/3`.
 
 Integer-to-float conversion uses round-to-nearest, ties-to-even, with sign symmetry and consistent
 scaling. Basic binary64 arithmetic uses the host IEEE operation with one final rounding; this is
@@ -124,6 +123,28 @@ same value as `0.0`. Thus `atan2(-1.0 * 0, -1)` gives π. For extreme exact oper
 The mathematical functions whose ISO error lists
 include underflow instead raise `evaluation_error(underflow)` for a nonzero mathematical result
 too small to represent.
+
+### Float input limits
+
+Part 1 with Corrigenda 1–3 defines the syntax of decimal floats but lists no float
+limit in 7.12.2 f. Both modes follow the proposed rules for
+[term input](https://www.complang.tuwien.ac.at/ulrich/iso-prolog/stc#73) and
+[numeric conversion](https://www.complang.tuwien.ac.at/ulrich/iso-prolog/stc#74).
+These proposals are still drafts.
+
+| Operation | Result |
+|---|---|
+| `number_chars(N, "9.9e999")` | `representation_error(max_float)` |
+| `number_chars(N, "-9.9e999")` | `representation_error(min_float)` |
+| `number_chars(N, "9.9e")` | `syntax_error(illegal_number)` |
+| `number_chars(N, "0.1e-999")` | `N = 0.0` |
+| `N is 9.9*10**999` | `evaluation_error(float_overflow)` |
+
+The same input limits apply to `number_codes/2`, `read/1,2` and `read_term/2,3`,
+and to Modern's `atom_number/2`, `number_string/2` and term input from atoms.
+`min_float` identifies overflow below the most negative finite value. Both limit
+names are error arguments only. An oversized literal in source still produces
+`DPL0010` at the literal's span.
 
 ## Required division result
 

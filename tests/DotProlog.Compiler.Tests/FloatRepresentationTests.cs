@@ -1,29 +1,20 @@
+using DotProlog.Runtime;
+
 namespace DotProlog.Compiler.Tests;
 
 /// <summary>Finite floating-point limits raised while runtime terms are read.</summary>
-public sealed class FloatRepresentationTests : IDisposable
+public sealed class FloatRepresentationTests
 {
-    private readonly string _directory = Directory.CreateTempSubdirectory("dotprolog-float-limits-").FullName;
-
-    public void Dispose() => Directory.Delete(_directory, recursive: true);
-
-    private string Path(string name) => System.IO.Path.Combine(_directory, name).Replace("\\", "/", StringComparison.Ordinal);
-
     [Theory]
-    [InlineData("1.0e9999")]
-    [InlineData("-1.0e9999")]
-    [InlineData("f(1.0e9999)")]
-    public void RuntimeTermInputRaisesCatchableFloatOverflowSyntaxError(string source)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-
+    [InlineData("1.0e9999", "max_float")]
+    [InlineData("-1.0e9999", "min_float")]
+    [InlineData("f(- /* layout */ 1.0e9999)", "min_float")]
+    [InlineData("-(1.0e9999)", "max_float")]
+    public void RuntimeTermInputReportsTheLiteralLimit(string source, string limit) =>
         Assert.Equal(
-            "yes",
-            PrologTestHost.RunGoal(
-                $"catch(read_term_from_atom('{source}', _, []), " + "error(syntax_error(float_overflow), _), write(yes))"
-            )
+            $"representation_error({limit})",
+            PrologTestHost.RunGoal($"catch(read_term_from_atom('{source}', _, []), error(E, _), write(E))")
         );
-    }
 
     [Fact]
     public void MaximumFiniteFloatStillReadsSuccessfully() =>
@@ -42,19 +33,20 @@ public sealed class FloatRepresentationTests : IDisposable
         Assert.Equal("yes", PrologTestHost.RunGoal($"read_term_from_atom('{source}', Value, []), Value =:= 0.0, write(yes)"));
     }
 
-    [Fact]
-    public void FloatOverflowConsumesOnlyTheRejectedStreamTerm()
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void FloatOverflowConsumesOnlyTheRejectedStreamTerm(PrologLanguageMode mode)
     {
-        var path = Path("float-overflow.pl");
-        File.WriteAllText(path, "1.0e9999. next.");
-
-        Assert.Equal(
-            "next\n",
-            PrologTestHost.RunGoal(
-                $"open('{path}', read, S), "
-                    + "catch(read(S, _), error(syntax_error(float_overflow), _), true), "
-                    + "read(S, Next), close(S), write(Next), nl"
-            )
+        using var engine = new PrologEngine(mode) { Input = new StringReader("f('-'1.0e9999). 1.0e9999. next.\n") };
+        Assert.True(
+            engine
+                .Query(
+                    "catch(read(X), error(representation_error(min_float), _), A = yes), A == yes, var(X), "
+                        + "catch(read_term(Y, []), error(representation_error(max_float), _), B = yes), B == yes, var(Y), "
+                        + "read(next), read(end_of_file)"
+                )
+                .Prove()
         );
     }
 

@@ -504,8 +504,11 @@ leftmost applicable name without binding its terms. `read_term/2,3` rejects malf
 before consuming the next term, and integer literals of any length read to their exact unbounded
 value. It also enforces the advertised `max_arity` of
 255 while reading, raising `representation_error(max_arity)` before constructing a larger compound.
-Oversized float literals raise `syntax_error(float_overflow)` instead of becoming IEEE infinity;
-underflow rounds to signed zero.
+Runtime term input and numeric conversions raise `representation_error(max_float)` for
+positive float overflow and `representation_error(min_float)` for negative overflow.
+Inputs too small to round to a nonzero float read as `0.0`. See the
+[float input limits](docs/reference/iso-processor-characteristics.md#float-input-limits)
+for the draft rule and the distinction from arithmetic overflow.
 
 ```prolog
 main :-

@@ -33,6 +33,21 @@ public sealed class NumberCharsConformityTests
     [InlineData("number_chars(N, \"1.0e-8\"), number_chars(N, L), number_chars(N, L)")] // 78
     public void ReadsTheListAsTheReaderReadsANumber(string goal) => Assert.Equal("true", Outcome(goal));
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern, "-0.0")]
+    [InlineData(PrologLanguageMode.Modern, "0.0")]
+    [InlineData(PrologLanguageMode.StrictIso, "-0.0")]
+    [InlineData(PrologLanguageMode.StrictIso, "0.0")]
+    public void ZeroHasTheSameSpellingAcrossQueriesRegardlessOfWhichSignWasReadFirst(PrologLanguageMode mode, string first)
+    {
+        using var engine = new PrologEngine(mode) { Output = new StringWriter() };
+        Assert.True(engine.Query($"number_chars({first}, L), L == \"0.0\"").Prove());
+        Assert.True(engine.Query("number_chars(N, \"-0.0\"), writeq(N)").Prove());
+        Assert.Equal("0.0", engine.Output.ToString());
+        Assert.True(engine.Query("number_chars(-0.0, L), L == \"0.0\"").Prove());
+        Assert.False(engine.Query("number_chars(-0.0, [-|_])").Prove());
+    }
+
     // Both modes read a quoted minus and one before layout or a comment as part of the number.
     [Theory]
     [InlineData("[45,32,49]", -1)] // 21: "- 1"
@@ -98,26 +113,24 @@ public sealed class NumberCharsConformityTests
     [InlineData("number_chars(1+1, \"2\")", "type_error(number,1+1)")] // 53
     public void ReportsTheErrorsTheTableExpects(string goal, string expected) => Assert.Equal(expected, Outcome(goal));
 
-    // Case 82: the table expects representation_error(max_float) or a like flag, but 7.12.2 f defines
-    // no such flag, so an oversized float literal raises the reader's syntax_error(float_overflow)
-    // instead, as SWI-Prolog answers, in both modes.
+    // Case 82 and its negative counterpart. The sign belongs to the parsed literal.
     [Theory]
-    [InlineData(PrologLanguageMode.Modern)]
-    [InlineData(PrologLanguageMode.StrictIso)]
-    public void AnOversizedFloatLiteralRaisesTheReadersSyntaxError(PrologLanguageMode mode)
+    [InlineData("9.9e999", "max_float")]
+    [InlineData("-9.9e999", "min_float")]
+    [InlineData("'-' /* sign */ 1.7976931348623159e308", "min_float")]
+    [InlineData("/* - */ 1.7976931348623159e308", "max_float")]
+    public void OversizedFloatsReportTheBreachedLimit(string text, string limit)
     {
-        using var engine = new PrologEngine(mode) { Output = new StringWriter() };
-        Assert.True(
-            engine
-                .Query(
-                    "catch(number_codes(N, [57,46,57,101,57,57,57]), error(syntax_error(float_overflow), _), Caught_ = yes), "
-                        + "Caught_ == yes, var(N), "
-                        + "atom_codes(Atom_, [57,46,57,101,57,57,57]), atom_chars(Atom_, Chars_), "
-                        + "catch(number_chars(M, Chars_), error(syntax_error(float_overflow), _), Caught2_ = yes), "
-                        + "Caught2_ == yes, var(M)"
-                )
-                .Prove()
-        );
+        foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
+        {
+            using var engine = new PrologEngine(mode);
+            var goal =
+                $"Chars = \"{text}\", atom_chars(A, Chars), atom_codes(A, Codes), "
+                + $"catch(number_chars(N, Chars), error(representation_error({limit}), _), C = yes), "
+                + $"catch(number_codes(M, Codes), error(representation_error({limit}), _), D = yes), "
+                + "C == yes, D == yes, var(N), var(M)";
+            Assert.True(engine.Query(goal).Prove(), goal);
+        }
     }
 
     [Theory]

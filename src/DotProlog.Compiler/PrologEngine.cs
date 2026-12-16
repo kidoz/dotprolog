@@ -1900,12 +1900,10 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         var parsed = TermReader.ReadTerm(text, operators: operators, characterConversions: characterConversions, flags: flags);
         if (!parsed.Success || parsed.Clauses.Count == 0)
         {
-            var error = parsed.Diagnostics.Count > 0 ? parsed.Diagnostics[0].Id : "cannot_start_term";
-            throw error switch
-            {
-                DiagnosticIds.FloatOverflow => SyntaxError(machine, "float_overflow"),
-                _ => SyntaxError(machine, error),
-            };
+            var error = parsed.Diagnostics.Count > 0 ? parsed.Diagnostics[0] : null;
+            throw error?.RepresentationLimit is { } limit
+                ? PrologErrors.Representation(machine, limit)
+                : SyntaxError(machine, error?.Id ?? "cannot_start_term");
         }
 
         Dictionary<string, Cell> namedVariables = [];

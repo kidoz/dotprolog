@@ -621,25 +621,9 @@ internal static class TextBuiltins
 
         if (!open)
         {
-            var outcome = NumberReader.Read(
-                ReadText(machine, elements, chars),
-                machine.Symbols.CodePoints,
-                machine.Program.Flags.RationalLiterals,
-                machine.Program.Flags.DigitSeparators,
-                !machine.Program.Flags.IsoReading,
-                out var parsed
-            );
-            return outcome switch
-            {
-                NumberReader.Outcome.Number => machine.Unify(number, ArithmeticEvaluator.ToCell(machine, parsed)),
-                // The reader's answer for an oversized float literal: runtime-read floats stay
-                // finite, and max_float is no representation flag.
-                NumberReader.Outcome.FloatOverflow => throw machine.CreateBall(
-                    SyntaxErrorTerm(machine, "float_overflow"),
-                    "syntax_error(float_overflow)"
-                ),
-                _ => throw machine.CreateBall(SyntaxErrorTerm(machine, "illegal_number"), "syntax_error(illegal_number)"),
-            };
+            return TryParseNumber(machine, ReadText(machine, elements, chars), out var parsed)
+                ? machine.Unify(number, ArithmeticEvaluator.ToCell(machine, parsed))
+                : throw machine.CreateBall(SyntaxErrorTerm(machine, "illegal_number"), "syntax_error(illegal_number)");
         }
 
         if (number.Tag == CellTag.Reference)
@@ -1064,11 +1048,11 @@ internal static class TextBuiltins
             !machine.Program.Flags.IsoReading,
             out number
         );
-        if (outcome == NumberReader.Outcome.FloatOverflow)
+        return outcome switch
         {
-            throw machine.CreateBall(SyntaxErrorTerm(machine, "float_overflow"), "syntax_error(float_overflow)");
-        }
-
-        return outcome == NumberReader.Outcome.Number;
+            NumberReader.Outcome.PositiveFloatOverflow => throw PrologErrors.Representation(machine, "max_float"),
+            NumberReader.Outcome.NegativeFloatOverflow => throw PrologErrors.Representation(machine, "min_float"),
+            _ => outcome == NumberReader.Outcome.Number,
+        };
     }
 }

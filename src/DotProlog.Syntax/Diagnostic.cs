@@ -11,6 +11,9 @@ namespace DotProlog.Syntax;
 /// <param name="FileName">Source file the span belongs to, when known.</param>
 public sealed record Diagnostic(string Id, DiagnosticSeverity Severity, string Message, SourceSpan Span, string? FileName = null)
 {
+    // Runtime input needs the parsed limit even when layout or character conversion obscures the sign.
+    internal string? RepresentationLimit { get; init; }
+
     /// <inheritdoc />
     public override string ToString()
     {

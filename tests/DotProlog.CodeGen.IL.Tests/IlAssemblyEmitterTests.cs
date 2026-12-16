@@ -11,6 +11,23 @@ namespace DotProlog.CodeGen.IL.Tests;
 
 public sealed class IlAssemblyEmitterTests
 {
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void CompiledAndConsultedCallsPreserveFloatInputLimits(PrologLanguageMode mode)
+    {
+        const string program =
+            """
+                convert :- number_chars(_, "-2.0e500").
+                check :- catch(consulted, error(representation_error(min_float), _), C = yes), C == yes.
+                """ + "\n";
+        using var compiled = new LoadedProgram(program, mode);
+        using var engine = new PrologEngine(mode);
+        compiled.Install(engine);
+        engine.ConsultOrThrow("consulted :- convert.\n", "client.pl");
+        Assert.Single(engine.Query("check").Solutions());
+    }
+
     [Fact]
     public void ModernMetaReplacementsReceiveDataThroughQualifiedAndRuntimeCalls()
     {

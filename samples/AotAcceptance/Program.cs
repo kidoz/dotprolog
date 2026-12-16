@@ -468,9 +468,14 @@ internal static class Program
                 % Oversized float literals remain finite-only runtime input after trimming.
                 catch(
                     read_term_from_atom('1.0e9999', _, []),
-                    error(syntax_error(float_overflow), _),
+                    error(representation_error(max_float), _),
                     FloatOverflowCaught = true),
                 FloatOverflowCaught == true,
+                catch(
+                    number_codes(_, [45,49,46,48,101,52,48,48]),
+                    error(representation_error(min_float), _),
+                    NegativeOverflowCaught = true),
+                NegativeOverflowCaught == true,
                 read_term_from_atom('1.0e-9999', Underflow, []), Underflow =:= 0.0,
                 catch(
                     read_term_from_atom('1e2', _, []),

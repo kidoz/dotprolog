@@ -14,6 +14,25 @@ namespace DotProlog.CodeGen.CSharp.Tests;
 /// </remarks>
 public sealed class GeneratedFacadeTests
 {
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void CompiledAndConsultedCallsPreserveFloatInputLimits(Runtime.PrologLanguageMode mode)
+    {
+        const string program =
+            """
+                convert :- number_chars(_, "-2.0e500").
+                check :- catch(consulted, error(representation_error(min_float), _), C = yes), C == yes.
+                """ + "\n";
+        var source = EntryPointGenerator.GenerateTestHost("Generated.FloatInput", [("limits.pl", program)], mode);
+        var type = CompileGenerated(source).GetType("Generated.FloatInput.PrologProgram")!;
+        var factory = type.GetMethod("CreateEngine", BindingFlags.NonPublic | BindingFlags.Static, [typeof(CancellationToken)])!
+            .CreateDelegate<Func<CancellationToken, Compiler.PrologEngine>>();
+        using var engine = factory(TestContext.Current.CancellationToken);
+        engine.ConsultOrThrow("consulted :- convert.\n", "client.pl");
+        Assert.Single(engine.Query("check").Solutions());
+    }
+
     [Fact]
     public void GeneratedEnumerationRejectsNestedCallsAndPreservesRemainingAnswers()
     {

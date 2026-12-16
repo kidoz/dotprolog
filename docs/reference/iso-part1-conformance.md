@@ -173,7 +173,7 @@ These results cover the tested programs and platforms.
 | 6.4.2.1 quoted characters | The [reader corpus](iso-conformance-tracker.md#reader-corpus) checks doubled delimiters, control letters followed by escaped quotes, and delimited numeric escapes | R/D/I/C/A |
 | 6.4.3 variable tokens | Uppercase and underscore starts, anonymous variables, and subsequent alphanumeric characters are distinguished | R/D/I |
 | 6.4.4 integer tokens | Decimal, character-code, binary, octal, and hexadecimal forms enforce representation limits | R/D/I/A |
-| 6.4.5 float tokens | Decimal point and exponent grammar, finite representation, overflow, and underflow choices are enforced | R/D/I/A/P |
+| 6.4.5 float tokens | Decimal point and exponent grammar and finite representation are enforced. [Float input limits](iso-processor-characteristics.md#float-input-limits) follow draft items 73 and 74 | R/D/I/A/P |
 | 6.4.6 double-quoted tokens | Delimiters, escapes, continuations, and flag-dependent abstract values are covered | R/D/I/A |
 | 6.4.7 back quoted strings | The standard defines back quoted strings without assigning a token or term, so `StrictIso` reports a syntax error; `Modern` reads it as an atom; delimiters, escapes, and continuations are covered | R/D/I/A/P |
 | 6.4.8 other tokens | punctuation, end token, and Corrigendum 2 bar-token behavior are covered | R/D/I |
