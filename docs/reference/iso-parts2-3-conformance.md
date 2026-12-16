@@ -214,7 +214,7 @@ behavior and comparison baseline remain unchanged.
 
 Enabling 8.18.1.3 h would change all three calls below to raise `type_error(list, Rest)`
 before running the grammar.
-The [current processor choice](iso-processor-characteristics.md) lets the grammar run
+[DotProlog](iso-processor-characteristics.md#definite-clause-grammars) runs the grammar
 with a fresh remainder and unifies it with the third argument after success.
 
 | Query | Current result |

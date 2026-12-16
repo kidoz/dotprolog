@@ -1308,6 +1308,17 @@ public sealed class ToolCommandTests : IDisposable
     }
 
     [Fact]
+    public void HelpExplainsSharedDefaultsAndTheModernOnlyStringOverride()
+    {
+        (var exitCode, var output, var error) = Execute("--help");
+
+        Assert.Equal(0, exitCode);
+        Assert.Empty(error);
+        Assert.Contains("Both modes start with double_quotes=chars", output, StringComparison.Ordinal);
+        Assert.Contains("Only modern accepts an explicit double_quotes=string override", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RunDefaultsToModernMode()
     {
         var path = Source("default.pl", ":- initialization((\"ab\" == [a,b], writeln(ok))).\n");

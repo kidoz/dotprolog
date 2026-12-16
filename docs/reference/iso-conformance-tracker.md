@@ -827,7 +827,7 @@ the choice and the probes confirm it.
 | 9.1.4.1–9.1.4.3 | Float rounding, result function, approximate addition | Done | The binary64 rounding and underflow rules are documented (GAP-64) |
 | 9.4.1, 9.4.2 | Negative shift counts | Done | Negative counts reverse the shift direction (GAP-64) |
 | 5.5.11 | Reserved atoms | Done | The characteristics page reserves `$` helpers and StrictIso rejects user access (GAP-14 fixed) |
-| Clause 3 terms | The page uses the standard's terms | Done | The ledgers and characteristics page separate required behavior and processor choices (GAP-65) |
+| Clause 3 terms | The page uses the standard's terms | Done | The ledgers and characteristics page distinguish required behavior from implementation-defined behavior (GAP-65) |
 
 ### Part 2: modules
 
