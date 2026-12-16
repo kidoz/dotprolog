@@ -363,6 +363,29 @@ public sealed class EmbeddingTests
     }
 
     [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void QuerySlotsPreserveAliasesAndQuotedTextAcrossAlternatives(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode, new PrologFlagOverrides { DoubleQuotes = DoubleQuotesMode.Codes });
+        var query = engine.Query(
+            """pair(X, _) = pair(Y, ignored), (Y = 1 ; Y = 2), box(inner("ab"), X) = box(inner([A, B]), Z)"""
+        );
+        Assert.Equal(["X", "Y", "A", "B", "Z"], query.VariableNames);
+        var answers = query.Solutions().ToArray();
+        Assert.Equal(2, answers.Length);
+        for (var i = 0; i < answers.Length; i++)
+        {
+            var answer = answers[i];
+            Assert.Equal(new PrologInteger(i + 1), answer["X"]);
+            Assert.Equal(answer["X"], answer["Y"]);
+            Assert.Equal(answer["X"], answer["Z"]);
+            Assert.Equal(new PrologInteger(97), answer["A"]);
+            Assert.Equal(new PrologInteger(98), answer["B"]);
+        }
+    }
+
+    [Theory]
     [InlineData(4)]
     [InlineData(5)]
     [InlineData(64)]

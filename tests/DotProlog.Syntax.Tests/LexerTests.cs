@@ -154,6 +154,52 @@ public sealed class LexerTests
         Assert.Empty(diagnostics);
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void ConvertedRunsKeepSourceOffsetsWhenCharactersChangeWidth(PrologLanguageMode mode)
+    {
+        var conversions = new CharacterConversionTable();
+        conversions.Set('q', 0x10428);
+        conversions.Set(0x10429, 'x');
+        var flags = new BytecodeProgram(mode).Flags;
+        flags.SetCharConversion(true);
+        List<Diagnostic> diagnostics = [];
+        const string name = "preqmid\U00010429qqend";
+        var lexer = new Lexer(name + " next", null, diagnostics, conversions, flags);
+
+        var atom = lexer.Next();
+        Assert.Equal(TokenKind.Atom, atom.Kind);
+        Assert.Equal("pre\U00010428midx\U00010428\U00010428end", atom.Text);
+        Assert.Equal(new SourceSpan(0, name.Length, 1, 1), atom.Span);
+        var next = lexer.Next();
+        Assert.Equal("next", next.Text);
+        Assert.Equal(new SourceSpan(name.Length + 1, 4, 1, name.Length + 2), next.Span);
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public void ConvertedDecimalDigitsAreMappedOnceAcrossIntegerAndFloatTokens()
+    {
+        var conversions = new CharacterConversionTable();
+        conversions.Set('7', '3');
+        conversions.Set('3', '9');
+        List<Diagnostic> diagnostics = [];
+        var flags = new BytecodeProgram(PrologLanguageMode.Modern).Flags;
+        var lexer = new Lexer("172 7_37 7.7e+1", null, diagnostics, conversions, flags);
+
+        var integer = lexer.Next();
+        Assert.Equal("132", integer.Text);
+        Assert.Equal(132, integer.Integer);
+        var grouped = lexer.Next();
+        Assert.Equal("393", grouped.Text);
+        Assert.Equal(393, grouped.Integer);
+        var real = lexer.Next();
+        Assert.Equal("3.3e+1", real.Text);
+        Assert.Equal(33, real.Float);
+        Assert.Empty(diagnostics);
+    }
+
     [Fact]
     public void ReadsQuotedAtomWithEscapesAndDoubledQuote()
     {

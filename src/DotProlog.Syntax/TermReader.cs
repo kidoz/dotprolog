@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Runtime.CompilerServices;
 using DotProlog.Runtime;
 
@@ -430,30 +431,42 @@ public sealed class TermReader
     // condition nested in another.
     private bool ValidateDepth(SyntaxTerm term)
     {
+        if (term is not CompoundTerm)
+            return true;
+
+        SyntaxTerm? violation = null;
         var pending = new Stack<(SyntaxTerm Term, int Depth)>();
         pending.Push((term, 1));
         while (pending.TryPop(out var entry))
         {
             if (entry.Depth > MaxTermDepth)
             {
-                ReportDepth(entry.Term.Span, MaxTermDepth);
-                return false;
+                // Preserve the rightmost diagnostic of the old tail-first walk.
+                // A subtree contributes only its first over-budget node.
+                violation = entry.Term;
+                continue;
             }
 
             if (entry.Term is CompoundTerm compound)
             {
                 var last = compound.Arguments.Count - 1;
-                for (var i = 0; i <= last; i++)
+                // Visit the head first so the stack does not grow with the
+                // length of a list, conjunction or sequence of alternatives.
+                for (var i = last; i >= 0; i--)
                 {
-                    // The tail of a list, the rest of a sequence of goals, and the next alternative
-                    // continue this level rather than nesting.
                     var continues = i == last && compound is { Name: "." or "," or ";", Arity: 2 };
-                    pending.Push((compound.Arguments[i], continues ? entry.Depth : entry.Depth + 1));
+                    var depth = continues ? entry.Depth : entry.Depth + 1;
+                    var child = compound.Arguments[i];
+                    if (child is CompoundTerm || depth > MaxTermDepth)
+                        pending.Push((child, depth));
                 }
             }
         }
 
-        return true;
+        if (violation is null)
+            return true;
+        ReportDepth(violation.Span, MaxTermDepth);
+        return false;
     }
 
     private void ReportDepth(SourceSpan span, int limit) =>
@@ -462,6 +475,32 @@ public sealed class TermReader
             $"Source term exceeds the available reader depth budget (maximum {limit}).",
             span
         );
+
+    // Keep the two operands together without allocating both an array and
+    // a read-only wrapper for every operator or list cell.
+    private sealed class BinaryArguments(SyntaxTerm first, SyntaxTerm second) : IReadOnlyList<SyntaxTerm>
+    {
+        public int Count => 2;
+
+        public SyntaxTerm this[int index] =>
+            index switch
+            {
+                0 => first,
+                1 => second,
+                _ => throw new ArgumentOutOfRangeException(nameof(index)),
+            };
+
+        public IEnumerator<SyntaxTerm> GetEnumerator()
+        {
+            yield return first;
+            yield return second;
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private static CompoundTerm BinaryOperator(string name, SourceSpan span, SyntaxTerm left, SyntaxTerm right) =>
+        new(name, new BinaryArguments(left, right), left.Span.To(right.Span)) { NameSpan = span };
 
     private SyntaxTerm? ParseTermCore(int maxPriority, out int priority, string? stopBefore)
     {
@@ -508,34 +547,30 @@ public sealed class TermReader
                 // A chain of one link is the common case and needs no lists.
                 if (!Continues(name, op, operandPriority, out var chainSpan))
                 {
-                    left = new CompoundTerm(name, [left, operand], left.Span.To(operand.Span)) { NameSpan = operatorSpan };
+                    left = BinaryOperator(name, operatorSpan, left, operand);
                     priority = op.Priority;
                     continue;
                 }
 
-                // A longer chain is collected and built from its end.
-                List<SyntaxTerm> operands = [left, operand];
-                List<SourceSpan> operatorSpans = [operatorSpan];
+                // Each pending left operand owns the operator immediately
+                // following it. The last operand starts the right-hand side.
+                List<(SyntaxTerm Left, SourceSpan Operator)> links = [(left, operatorSpan)];
                 do
                 {
-                    operatorSpans.Add(chainSpan);
+                    links.Add((operand, chainSpan));
                     Advance();
                     operand = ParseTerm(op.RightPriority, out operandPriority, name);
                     if (operand is null || !FitsOperand(operand, operandPriority, op.RightPriority))
                     {
                         return null;
                     }
-
-                    operands.Add(operand);
                 } while (Continues(name, op, operandPriority, out chainSpan));
 
-                SyntaxTerm chain = operands[^1];
-                for (var i = operands.Count - 2; i >= 0; i--)
+                SyntaxTerm chain = operand;
+                for (var i = links.Count - 1; i >= 0; i--)
                 {
-                    chain = new CompoundTerm(name, [operands[i], chain], operands[i].Span.To(chain.Span))
-                    {
-                        NameSpan = operatorSpans[i],
-                    };
+                    var link = links[i];
+                    chain = BinaryOperator(name, link.Operator, link.Left, chain);
                 }
 
                 left = chain;
@@ -549,7 +584,7 @@ public sealed class TermReader
                 return null;
             }
 
-            left = new CompoundTerm(name, [left, right], left.Span.To(right.Span)) { NameSpan = operatorSpan };
+            left = BinaryOperator(name, operatorSpan, left, right);
             priority = op.Priority;
         }
     }
@@ -932,7 +967,7 @@ public sealed class TermReader
         var result = tail;
         for (var i = elements.Count - 1; i >= 0; i--)
         {
-            result = new CompoundTerm(ListFunctor, [elements[i], result], listSpan);
+            result = new CompoundTerm(ListFunctor, new BinaryArguments(elements[i], result), listSpan);
         }
 
         return result;

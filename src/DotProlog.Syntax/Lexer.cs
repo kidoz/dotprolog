@@ -283,24 +283,31 @@ internal sealed class Lexer
             return _text.Substring(start, length);
         }
 
-        var converted = new StringBuilder(length);
+        // Most tokens survive conversion unchanged. Copy source runs only
+        // when a mapping actually changes a character.
+        StringBuilder? converted = null;
+        var runStart = start;
         for (var index = start; index < start + length; )
         {
             var (code, width) = CharacterClass.At(_text, index, CodePoints);
             var output = code is '\'' or '"' or '`' ? code : Convert(code);
-            if (output <= char.MaxValue)
+            if (output != code)
             {
-                converted.Append((char)output);
-            }
-            else
-            {
-                converted.Append(char.ConvertFromUtf32(output));
+                converted ??= new StringBuilder(length);
+                converted.Append(_text, runStart, index - runStart);
+                if (output <= char.MaxValue)
+                    converted.Append((char)output);
+                else
+                    converted.Append(char.ConvertFromUtf32(output));
+                runStart = index + width;
             }
 
             index += width;
         }
 
-        return converted.ToString();
+        return converted is null
+            ? _text.Substring(start, length)
+            : converted.Append(_text, runStart, start + length - runStart).ToString();
     }
 
     private void Advance(int count = 1)
@@ -508,7 +515,8 @@ internal sealed class Lexer
             );
         }
 
-        var literal = separated ? digits : ConvertedText(start, _position - start);
+        // ReadDigits already converted the full decimal integer.
+        var literal = isFloat ? ConvertedText(start, _position - start) : digits;
         var span = SpanFrom(start);
 
         if (isFloat)

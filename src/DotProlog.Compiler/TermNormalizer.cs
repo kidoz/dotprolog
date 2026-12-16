@@ -42,26 +42,24 @@ internal static class TermNormalizer
 
     private static bool HoldsQuotedText(CompoundTerm root)
     {
-        Stack<SyntaxTerm> pending = [];
+        Stack<CompoundTerm> pending = [];
         pending.Push(root);
 
-        while (pending.TryPop(out var term))
+        while (pending.TryPop(out var compound))
         {
-            if (term is not CompoundTerm compound)
+            // Visit the head before the tail so a long right spine does
+            // not leave every preceding goal on the stack.
+            for (var i = compound.Arity - 1; i >= 0; i--)
             {
-                continue;
-            }
-
-            foreach (var argument in compound.Arguments)
-            {
+                var argument = compound.Arguments[i];
                 if (argument is StringTerm)
                 {
                     return true;
                 }
 
-                if (argument is CompoundTerm)
+                if (argument is CompoundTerm nested)
                 {
-                    pending.Push(argument);
+                    pending.Push(nested);
                 }
             }
         }

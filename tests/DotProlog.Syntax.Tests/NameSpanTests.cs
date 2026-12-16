@@ -2,6 +2,25 @@ namespace DotProlog.Syntax.Tests;
 
 public sealed class NameSpanTests
 {
+    [Fact]
+    public void RightAssociativeChainRetainsEachOperatorSpan()
+    {
+        const string source = "a^ b ^\n c^d";
+        var parsed = TermReader.ReadTerm(source);
+        Assert.Empty(parsed.Diagnostics);
+        var current = Assert.Single(parsed.Clauses);
+        SourceSpan[] operators = [new(1, 1, 1, 2), new(5, 1, 1, 6), new(9, 1, 2, 3)];
+        foreach (var span in operators)
+        {
+            var link = Assert.IsType<CompoundTerm>(current);
+            Assert.Equal("^", link.Name);
+            Assert.Equal(span, link.NameSpan);
+            Assert.Equal(link.Arguments[0].Span.To(link.Arguments[1].Span), link.Span);
+            current = link.Arguments[1];
+        }
+        Assert.Equal("d", Assert.IsType<AtomTerm>(current).Name);
+    }
+
     [Theory]
     [InlineData("'two words'(a).", "two words", "'two words'")]
     [InlineData("'a\\'b'(x).", "a'b", "'a\\'b'")]

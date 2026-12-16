@@ -1325,7 +1325,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         }
 
         var goal = parsed.Clauses[0];
-        var variables = CollectNamedVariables(goal);
+        Dictionary<string, int> slots = new(StringComparer.Ordinal);
+        var variables = CollectNamedVariables(goal, slots);
         var body = goal;
 
         if (variables.Count > 0)
@@ -1342,7 +1343,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             diagnostics,
             null,
             allowQueryBindings: true,
-            sourceGoals: true
+            sourceGoals: true,
+            variableSlots: slots
         );
         var address = compiler.Compile(new AtomTerm("$query", goal.Span), body);
 
@@ -1357,10 +1359,13 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     }
 
     /// <summary>Collects named variables in first-occurrence order. Only the reader needs occurrence counts.</summary>
-    private static List<VariableTerm> CollectNamedVariables(SyntaxTerm goal, Dictionary<string, int>? counts = null)
+    private static List<VariableTerm> CollectNamedVariables(
+        SyntaxTerm goal,
+        Dictionary<string, int> seen,
+        bool countOccurrences = false
+    )
     {
         List<VariableTerm> order = [];
-        var seen = counts ?? new Dictionary<string, int>(StringComparer.Ordinal);
         List<SyntaxTerm> pending = [goal];
 
         while (pending.Count > 0)
@@ -1374,8 +1379,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 case VariableTerm { IsAnonymous: false } variable:
                     if (seen.TryAdd(variable.Name, 1))
                         order.Add(variable);
-                    else if (counts is not null)
-                        counts[variable.Name]++;
+                    else if (countOccurrences)
+                        seen[variable.Name]++;
 
                     break;
 
@@ -1459,7 +1464,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
         var variables = new Dictionary<string, Cell>(StringComparer.Ordinal);
         var body = TermReifier.ToControlSyntax(machine, goal, variables);
-        var named = CollectNamedVariables(body);
+        Dictionary<string, int> slots = new(StringComparer.Ordinal);
+        var named = CollectNamedVariables(body, slots);
 
         if (named.Count >= Machine.ArgumentRegisterCount || named.Count > arguments.Length)
         {
@@ -1482,7 +1488,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             diagnostics,
             null,
             allowImplementationHelpers: allowImplementationHelpers,
-            sourceGoals: true
+            sourceGoals: true,
+            variableSlots: slots
         );
         var address = compiler.Compile(head, body);
         argumentCount = named.Count;
@@ -2026,7 +2033,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         List<Cell> singletonPairs = [];
         var equals = machine.Symbols.InternFunctor("=", 2);
         Dictionary<string, int> counts = new(StringComparer.Ordinal);
-        foreach (var named in CollectNamedVariables(parsed.Clauses[0], counts))
+        foreach (var named in CollectNamedVariables(parsed.Clauses[0], counts, countOccurrences: true))
         {
             if (namedVariables.TryGetValue(named.Name, out var variable))
             {

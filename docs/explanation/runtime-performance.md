@@ -433,6 +433,84 @@ Compilation timings varied with batch order and garbage collections. At
 with 60 batches per build interleaved with other widths showed an 11%
 speedup. Setup allocation was more consistent across runs.
 
+### Query compilation allocations
+
+The next comparison uses `83de2ab` as the baseline on the same host. The
+benchmark and runtime assemblies stayed fixed while the syntax and compiler
+assemblies changed. Run `--measure-query-setup` above to measure both the
+complete `Query` call and an independent `TermReader.ReadTerm` call with
+the same operators, character conversions and flags. The query already
+includes reading, so the two columns overlap.
+
+Each run measured 128 calls after 64 warmups at each width. Both runs
+per build produced the same rounded allocation figures, with the build
+order reversed for the second pair.
+
+| Variables | Reader bytes before → after | Complete setup bytes before → after |
+|---:|---:|---:|
+| 0 (`true`) | 800 → 688 | 1,440 → 1,248 |
+| 1 | 1,312 → 968 | 3,160 → 2,464 |
+| 2 | 2,112 → 1,424 | 6,200 → 5,096 |
+| 4 | 4,208 → 2,832 | 9,280 → 7,024 |
+| 5 | 5,096 → 3,376 | 10,480 → 7,816 |
+| 16 | 15,408 → 9,848 | 21,960 → 13,792 |
+| 64 | 60,096 → 37,640 | 92,936 → 59,584 |
+
+At 64 variables, allocation fell by 33,352 bytes (36%). A separate build
+with current-thread allocation counters around each phase identified three
+sources of the saving.
+
+- Reading saved 22,456 bytes. The lexer copies unchanged text directly
+  from the source and reuses the converted digits of decimal integers.
+- Normalization saved 6,272 bytes. The quoted-text check indexes arguments
+  directly and visits earlier goals before the rest of the conjunction.
+- Compiler construction and emission saved 4,624 bytes. After collecting
+  the names, the compiler clears that dictionary and uses its capacity
+  for variable slots. Both builds emitted 714 instruction words and 64
+  constants per query.
+
+The reader still accounts for 63% of setup allocation in this example.
+Tokenization took 7,096 bytes and term depth validation took 4,208 bytes
+of its 37,640 bytes. The workload uses unquoted names and decimal integers.
+Actual conversions, quoted text and different term shapes can change these
+costs. The setup totals also include occasional growth of the engine's
+code and constant arrays.
+
+In a separate timing probe, median setup time for 64 variables fell from
+50.5 µs to 39.3 µs. Each build ran ten batches with the same warmup and
+query counts. Only `Query` was timed. Both run pairs showed a decrease,
+though the magnitude can vary with garbage collection and machine load.
+
+### Syntax trees and depth validation
+
+The next comparison starts from the optimized compiler and lexer above.
+Only the syntax assembly changed. The same `--measure-query-setup` runs
+measured allocation, with compiler and benchmark binaries held fixed.
+
+| Variables | Reader bytes before → after | Complete setup bytes before → after |
+|---:|---:|---:|
+| 1 | 968 → 936 | 2,464 → 2,432 |
+| 2 | 1,424 → 1,328 | 5,096 → 5,000 |
+| 4 | 2,832 → 2,384 | 7,024 → 6,576 |
+| 16 | 9,848 → 7,768 | 13,792 → 11,712 |
+| 64 | 37,640 → 29,320 | 59,584 → 51,264 |
+
+At 64 variables the reader allocated 22% less and total setup allocated
+14% less. Checking earlier goals before the tail reduced the depth stack
+from 4,208 to 120 bytes. Storing each pair of operands together saved
+4,064 bytes across 127 binary operators. Collecting each left operand
+with its operator span saved another 168 bytes.
+
+The reader still reports the rightmost depth violation. It skips the
+descendants of each offending term and finishes checking the remaining
+branches. Malformed input with several deep branches can therefore require
+more work. The nesting limit remains 512.
+
+In the ten-batch timing probe, median 64-variable setup stayed near
+37.5 µs. At two variables it increased from 1.56 to 1.59 µs. A separate
+reader probe with 20,000 copies of the atom `a` in a list reduced allocation
+from 5.57 MB to 3.89 MB. These measurements describe the tested shapes.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

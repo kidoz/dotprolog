@@ -28,7 +28,7 @@ internal sealed class ClauseCompiler
     private readonly bool _sourceGoals;
     private readonly CompilationSourceMap? _sourceMap;
     private string? _sourceFileName;
-    private readonly Dictionary<string, int> _slots = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _slots;
     private int _slotCount;
     private bool _failed;
 
@@ -46,10 +46,14 @@ internal sealed class ClauseCompiler
         bool allowQueryBindings = false,
         CompilationSourceMap? sourceMap = null,
         bool reclaimableCode = false,
-        bool sourceGoals = false
+        bool sourceGoals = false,
+        Dictionary<string, int>? variableSlots = null
     )
     {
         _program = program;
+        // A query can hand over its first-occurrence table. CompileCore
+        // clears the entries before assigning any environment slots.
+        _slots = variableSlots ?? new Dictionary<string, int>(StringComparer.Ordinal);
         _sourceGoals = sourceGoals;
         _reclaimableCode = reclaimableCode;
         _constants = reclaimableCode

@@ -7,6 +7,51 @@ namespace DotProlog.Syntax.Tests;
 public sealed class TermReaderTests
 {
     [Theory]
+    [InlineData(",")]
+    [InlineData(";")]
+    public void ContinuationDepthChargesOnlyTheHead(string separator)
+    {
+        var chain = string.Join("^", Enumerable.Repeat("a", TermReader.MaxTermDepth));
+        var prefix = string.Concat(Enumerable.Repeat("a" + separator, 1024));
+        var tail = TermReader.ReadTerm(prefix + chain);
+        Assert.True(tail.Success);
+
+        var head = TermReader.ReadTerm(prefix + chain + separator + "b");
+        var diagnostic = Assert.Single(head.Diagnostics);
+        Assert.Equal(DiagnosticIds.NestingLimitExceeded, diagnostic.Id);
+        Assert.Equal(prefix.Length + chain.Length - 1, diagnostic.Span.Start);
+    }
+
+    [Fact]
+    public void DepthFailureKeepsTheRightmostOffendingSpanAndRecovers()
+    {
+        var chain = string.Join("^", Enumerable.Repeat("a", TermReader.MaxTermDepth));
+        var goal = $"f({chain},\n{chain})";
+        var result = TermReader.ReadProgram(goal + ". recovered.", "depth.pl");
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(DiagnosticIds.NestingLimitExceeded, diagnostic.Id);
+        Assert.Equal(new SourceSpan(goal.Length - 2, 1, 2, chain.Length), diagnostic.Span);
+        Assert.Equal(diagnostic, Assert.Single(TermReader.ReadTerm(goal, "depth.pl").Diagnostics));
+        Assert.Equal("recovered", Assert.IsType<AtomTerm>(Assert.Single(result.Clauses)).Name);
+    }
+
+    [Theory]
+    [InlineData("a+b", "+", "a", "b")]
+    [InlineData("a^b", "^", "a", "b")]
+    [InlineData("[a|b]", ".", "a", "b")]
+    public void BinaryArgumentsKeepIndexedAndEnumeratedOrder(string source, string name, string first, string second)
+    {
+        var term = Assert.IsType<CompoundTerm>(Assert.Single(TermReader.ReadTerm(source).Clauses));
+        Assert.Equal(name, term.Name);
+        var arguments = term.Arguments;
+        Assert.Equal(first, Assert.IsType<AtomTerm>(arguments[0]).Name);
+        Assert.Equal(second, Assert.IsType<AtomTerm>(arguments[1]).Name);
+        Assert.Equal([arguments[0], arguments[1]], arguments.ToArray());
+        Assert.Equal(arguments.ToArray(), ((System.Collections.IEnumerable)arguments).Cast<object>().ToArray());
+        Assert.False(arguments is IList<SyntaxTerm> { IsReadOnly: false });
+    }
+
+    [Theory]
     [InlineData("parentheses")]
     [InlineData("braces")]
     [InlineData("arguments")]
