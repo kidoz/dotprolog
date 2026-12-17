@@ -40,6 +40,9 @@ unsupported, disabled, and non-applicable declarations. The [generated C# report
 record each executable case on three routes per deployment. Linux CI joins these results
 with consulted bytecode and direct IL in an eight-column execution matrix. Opt-in gates
 and their results must be checked for the exact build being assessed.
+The [shared behavior fixtures](docs/reference/iso-part1-conformance.md#shared-behavior-fixtures)
+check ordered answers and malformed source in both language modes, separately from the Logtalk totals.
+
 Parts 2 and 3 have focused managed, generated-C#, and NativeAOT tests.
 [Independent comparisons](docs/reference/iso-parts2-3-conformance.md#independent-comparisons)
 cover selected module and grammar behavior with 108 matches, 10 differences and 8 exclusions.

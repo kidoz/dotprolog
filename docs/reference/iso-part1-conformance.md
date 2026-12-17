@@ -122,6 +122,39 @@ EOF after the read.
 bytes and all three outcomes separately from the independent score. Keep the pinned input
 and expectation intact. Revisit the exclusion if a future upstream revision changes the test.
 
+### Shared behavior fixtures
+
+The local programs in `tests/conformance/behavior/` run in StrictIso and Modern.
+They have separate expectations from the pinned Logtalk corpus and do not change its totals.
+`tests/Integration/BehaviorRunner.cs` specifies the ordered answers to ten queries.
+It checks each answer, including duplicates, then asks for one more to confirm exhaustion.
+
+The queries cover direct cut and `call(!)`, recovery after backtracking, a non-callable
+goal that can be reached or skipped, module lookup and repeated grammar parses.
+Two consecutive queries share a dynamic database. The running call must still return
+`old` after replacement, while the next call must return `new`. Regression tests change
+the source in memory and check that the runner identifies the first wrong, missing or
+extra answer.
+
+Consultation and both emitters must reject `malformed.pl` with `DPL0003` at line 1,
+column 8. The emitters must produce no code. The standalone compiler must report the
+same error, exit with status 65 and leave the output directory absent.
+
+Run the full group from the repository root with a NativeAOT toolchain installed.
+
+```sh
+DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 \
+DOTPROLOG_RUN_AOT_TESTS=1 \
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-class Integration.Tests.BehaviorConformanceTests
+```
+
+Omit both environment variables for the fast tests. They exercise consulted bytecode,
+managed direct IL and calls across that boundary in both directions. The full group
+also checks generated C# and its calls to and from bytecode under managed execution
+and NativeAOT. For direct IL published by `plc --aot`, the tests compare the native
+program's entire output with the expected answers and an end marker for each query.
+
 ### Focused strict-mode review
 
 The September 2026 review of the local Part 1 publication and its 2007 and 2012 corrections
