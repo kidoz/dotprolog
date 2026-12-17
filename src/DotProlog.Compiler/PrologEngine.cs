@@ -39,7 +39,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     private readonly Machine? _replacementCaller;
     private Machine SourceErrorMachine => _replacementCaller ?? Machine;
 
-    private Dictionary<string, string>? _replacementFiles;
+    private Dictionary<string, (SourceFile File, string Text)>? _replacementFiles;
     private ReloadCodeCache? _reloadCode;
     private readonly Dictionary<string, (int Address, int ArgumentCount)> _controlGoals = new(StringComparer.Ordinal);
     private bool _preparationHalted;
@@ -224,11 +224,6 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     public LoadResult ConsultFile(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        return ConsultFile(path, 0);
-    }
-
-    private LoadResult ConsultFile(string path, int sourceDepth, (SourceSpan Span, string? File)? ensureSite = null)
-    {
         string absolute;
         try
         {
@@ -241,21 +236,26 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             throw PrologErrors.Domain(caller, "source_sink", Cell.Atom(caller.Symbols.InternAtom(path)));
         }
 
+        return ConsultDependency(ResolveFile(absolute), 0);
+    }
+
+    internal LoadResult ConsultDependency(SourceFile source, int sourceDepth, (SourceSpan Span, string? File)? ensureSite = null)
+    {
         // A file further up the load chain that loads itself again, directly or through another
         // file, is satisfied by the load in progress. Loading it a second time would define its
         // clauses twice and run its directives and initialization goals twice.
-        if (!_loadingSourceFiles.Add(absolute))
+        if (!_loadingSourceFiles.Add(source))
         {
             return new LoadResult([], [], []);
         }
 
         try
         {
-            _failedSourceFiles.Remove(absolute);
+            _failedSourceFiles.Remove(source);
             string text;
             try
             {
-                text = ReadSource(absolute);
+                text = ReadSource(source);
             }
             catch (PrologException error) when (ensureSite is { } site)
             {
@@ -270,21 +270,21 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 );
                 return new LoadResult([diagnostic], [], []);
             }
-            var loaded = ConsultText(text, absolute, sourceDepth);
+            var loaded = ConsultText(text, source, sourceDepth);
             if (loaded.Success && !loaded.Halted)
             {
-                _loadedSourceFiles.Add(absolute);
+                _loadedSourceFiles.Add(source);
             }
 
             return loaded;
         }
         finally
         {
-            _loadingSourceFiles.Remove(absolute);
+            _loadingSourceFiles.Remove(source);
             // A provisional module name breaks import cycles. After an
             // interrupted first load it must not prevent a corrected retry.
-            if (!_loadedSourceFiles.Contains(absolute))
-                _failedSourceFiles.Add(absolute);
+            if (!_loadedSourceFiles.Contains(source))
+                _failedSourceFiles.Add(source);
         }
     }
 
@@ -295,11 +295,11 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// </summary>
     public IReadOnlyCollection<string> SourcesRead => _sourcesRead;
 
-    /// <summary>Whether <paramref name="path"/> is being loaded, so a cycle back to it needs no second load.</summary>
-    internal bool IsLoadingSource(string path) => _loadingSourceFiles.Contains(path);
+    /// <summary>Whether <paramref name="file"/> is being loaded, so a cycle back to it needs no second load.</summary>
+    internal bool IsLoadingSource(SourceFile file) => _loadingSourceFiles.Contains(file);
 
     /// <summary>Whether a load has expanded <paramref name="path"/> through <c>include/1</c>.</summary>
-    internal bool WasIncluded(string path) => _includedSources.Contains(path);
+    internal bool WasIncluded(string path) => _includedSources.Contains(new SourceFile(path));
 
     /// <summary>
     /// Every file a load has expanded through <c>include/1</c>, each spelled as the file system
@@ -307,26 +307,23 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// </summary>
     internal IReadOnlyCollection<string> IncludedSources => _includedSources.Files;
 
-    internal LoadResult ConsultDependency(string path, int sourceDepth, (SourceSpan Span, string? File)? ensureSite = null) =>
-        ConsultFile(path, sourceDepth, ensureSite);
-
     /// <summary>
     /// Reads a source file. A file the process cannot read becomes the error <c>consult/1</c>
     /// reports, so a program can catch it and a host sees a <see cref="PrologException"/>, rather
     /// than an exception that belongs to the operating system.
     /// </summary>
-    private string ReadSource(string absolute)
+    private string ReadSource(SourceFile file)
     {
         try
         {
-            var text = ReadSourceText(absolute);
-            _sourcesRead.Add(absolute);
+            var text = ReadSourceText(file);
+            _sourcesRead.Add(file.Name);
             return text;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             var caller = SourceErrorMachine;
-            var culprit = Cell.Atom(caller.Symbols.InternAtom(absolute));
+            var culprit = Cell.Atom(caller.Symbols.InternAtom(file.Name));
 
             throw exception switch
             {
@@ -337,34 +334,41 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         }
     }
 
-    // The checking and publication passes must read the same dependency text.
-    private string ReadSourceText(string path)
+    // A replacement publishes the dependency text it validated. If a directive changes
+    // a link in between, that text still belongs to the file it was read from.
+    internal SourceFile ResolveFile(string absolute) =>
+        _replacementFiles is not null && _replacementFiles.TryGetValue(absolute, out var saved)
+            ? saved.File
+            : new SourceFile(absolute);
+
+    private string ReadSourceText(SourceFile file)
     {
-        if (_replacementFiles is null)
-            return File.ReadAllText(path);
-        if (!_replacementFiles.TryGetValue(path, out var text))
-            _replacementFiles.Add(path, text = File.ReadAllText(path));
+        if (_replacementFiles is not null && _replacementFiles.TryGetValue(file.Name, out var saved))
+            return saved.Text;
+
+        var text = File.ReadAllText(file.Name);
+        _replacementFiles?.Add(file.Name, (file, text));
         return text;
     }
 
-    internal bool HasFailedSource(string path) => _failedSourceFiles.Contains(path);
+    internal bool HasFailedSource(SourceFile file) => _failedSourceFiles.Contains(file);
 
-    internal bool NeedsEnsureLoaded(string path) => !_loadedSourceFiles.Contains(path) && !_loadingSourceFiles.Contains(path);
+    internal bool NeedsEnsureLoaded(SourceFile file) => !_loadedSourceFiles.Contains(file) && !_loadingSourceFiles.Contains(file);
 
     /// <summary>Reads and compiles <paramref name="text"/> as a Prolog source unit.</summary>
     /// <param name="text">Prolog source.</param>
     /// <param name="fileName">File name used in diagnostics, when known.</param>
-    public LoadResult ConsultText(string text, string? fileName = null) => ConsultText(text, fileName, 0);
+    public LoadResult ConsultText(string text, string? fileName = null) => ConsultText(text, SourceFile.FromName(fileName), 0);
 
     internal LoadResult ConsultImplementationText(string text, string? fileName = null) =>
-        ConsultText(text, fileName, 0, implementation: true, allowReservedSourceNames: true);
+        ConsultText(text, SourceFile.FromName(fileName), 0, implementation: true, allowReservedSourceNames: true);
 
     internal LoadResult ConsultHarnessText(string text, string? fileName = null) =>
-        ConsultText(text, fileName, 0, allowReservedSourceNames: true);
+        ConsultText(text, SourceFile.FromName(fileName), 0, allowReservedSourceNames: true);
 
     private LoadResult ConsultText(
         string text,
-        string? fileName,
+        SourceFile? file,
         int sourceDepth,
         bool implementation = false,
         bool allowReservedSourceNames = false
@@ -372,34 +376,29 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     {
         ArgumentNullException.ThrowIfNull(text);
 
-        if (
-            _replacementCaller is null
-            && fileName is not null
-            && _modules.SourceDefinitions.Count != 0
-            && _modules.SourceDefinitions.ContainsKey(SourcePath.Canonical(fileName))
-        )
+        if (_replacementCaller is null && file is not null && _modules.SourceDefinitions.ContainsKey(file.Canonical))
         {
             using var check = new PrologEngine(this);
-            var validation = check.ConsultText(text, fileName, sourceDepth, implementation, allowReservedSourceNames);
+            var validation = check.PrepareText(text, file, sourceDepth, implementation, allowReservedSourceNames);
             if (!validation.Success)
                 return new LoadResult(validation.Diagnostics, [], []);
             var previous = _replacementFiles;
             _replacementFiles = check._replacementFiles;
             try
             {
-                return PrepareText(text, fileName, sourceDepth, implementation, allowReservedSourceNames, replacement: true);
+                return PrepareText(text, file, sourceDepth, implementation, allowReservedSourceNames, replacement: true);
             }
             finally
             {
                 _replacementFiles = previous;
             }
         }
-        return PrepareText(text, fileName, sourceDepth, implementation, allowReservedSourceNames);
+        return PrepareText(text, file, sourceDepth, implementation, allowReservedSourceNames);
     }
 
     private LoadResult PrepareText(
         string text,
-        string? fileName,
+        SourceFile? file,
         int sourceDepth,
         bool implementation,
         bool allowReservedSourceNames,
@@ -407,7 +406,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     )
     {
         var sourceSites = new SourceLoadContext();
-        var parsed = ReadProgramWithIncludes(text, fileName, sourceDepth, sourceSites);
+        var parsed = ReadProgramWithIncludes(text, file, sourceDepth, sourceSites);
         if (!parsed.Success)
         {
             return new LoadResult(parsed.Diagnostics, [], []);
@@ -433,17 +432,16 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             _replacementCaller is not null || Machine.IsRunning ? null
             : _generatedDirectiveObserver is not null ? ObserveGeneratedDirective
             : ExecutePreparationDirective;
-        var loaded = loader.Load(parsed.Clauses, fileName, directiveExecutor);
+        var loaded = loader.LoadSource(parsed.Clauses, file, directiveExecutor);
         List<Diagnostic> diagnostics = [.. parsed.Diagnostics, .. loaded.Diagnostics];
         if (loaded.Halted)
             return loaded with { Diagnostics = diagnostics };
 
         // Which module a file declared is what use_module/1 needs to know when it is imported later.
-        if (loaded.Success && fileName is not null && File.Exists(fileName))
+        if (loaded.Success && file is not null && File.Exists(file.Name))
         {
-            var absolute = Path.GetFullPath(fileName);
-            _modules.RecordLoad(absolute, loader.Module);
-            _loadedSourceFiles.Add(absolute);
+            _modules.RecordCanonicalLoad(file.Canonical, loader.Module);
+            _loadedSourceFiles.Add(file);
         }
 
         if (loaded.Success)
@@ -490,14 +488,14 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         // loaded, through ensure_loaded/1 or use_module/1,2, or taken into its own text through
         // include/1, is already in the program: compiling it again would define its clauses twice
         // and run its directives and initialization goals twice.
-        var absolute = fileName is null ? null : Path.GetFullPath(fileName);
-        if (absolute is not null && (_loadedSourceFiles.Contains(absolute) || _includedSources.Contains(absolute)))
+        var file = SourceFile.FromName(fileName);
+        if (file is not null && (_loadedSourceFiles.Contains(file) || _includedSources.Contains(file)))
         {
             return new LoadResult([], [], []);
         }
 
         var sourceSites = new SourceLoadContext();
-        var parsed = ReadProgramWithIncludes(text, fileName, 0, sourceSites);
+        var parsed = ReadProgramWithIncludes(text, file, 0, sourceSites);
         if (!parsed.Success)
         {
             return new LoadResult(parsed.Diagnostics, [], []);
@@ -512,9 +510,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
         try
         {
-            if (absolute is not null)
+            if (file is not null)
             {
-                _loadingSourceFiles.Add(absolute);
+                _loadingSourceFiles.Add(file);
             }
 
             var loader = new ProgramLoader(
@@ -529,14 +527,14 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 SourceMap = SourceMap,
                 SourceSiteOf = sourceSites.SiteOf,
             };
-            var loaded = loader.Load(parsed.Clauses, fileName, ObserveGeneratedDirective);
+            var loaded = loader.LoadSource(parsed.Clauses, file, ObserveGeneratedDirective);
             List<Diagnostic> diagnostics = [.. parsed.Diagnostics, .. loaded.Diagnostics];
             if (loaded.Success)
             {
-                if (absolute is not null)
+                if (file is not null)
                 {
-                    _modules.RecordLoad(absolute, loader.Module);
-                    _loadedSourceFiles.Add(absolute);
+                    _modules.RecordCanonicalLoad(file.Canonical, loader.Module);
+                    _loadedSourceFiles.Add(file);
                 }
 
                 CollectGeneratedInitialization(
@@ -551,9 +549,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         }
         finally
         {
-            if (absolute is not null)
+            if (file is not null)
             {
-                _loadingSourceFiles.Remove(absolute);
+                _loadingSourceFiles.Remove(file);
             }
 
             _generatedDirectiveObserver = previousObserver;
@@ -610,21 +608,20 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// Reads a source unit while expanding ISO <c>include/1</c> declarations at their source
     /// position. All nested readers share the program's reader state.
     /// </summary>
-    private ParseResult ReadProgramWithIncludes(string text, string? fileName, int sourceDepth, SourceLoadContext sourceSites)
+    private ParseResult ReadProgramWithIncludes(string text, SourceFile? root, int sourceDepth, SourceLoadContext sourceSites)
     {
         // A file met again on the way down is a cycle, however its path is spelled this time.
         SourceFileSet active = new();
         List<Diagnostic> moduleTextErrors = [];
         var moduleReaderState = new IsoModuleReaderState(Program, _modules.UserTextPrepared);
-        var rootPath = ExistingFullPath(fileName);
-        if (rootPath is not null)
+        if (root is not null && File.Exists(root.Name))
         {
-            active.Add(rootPath);
+            active.Add(root);
         }
 
         try
         {
-            var result = ReadSource(text, fileName, sourceDepth);
+            var result = ReadSource(text, root?.Name, sourceDepth);
 
             return moduleTextErrors.Count == 0
                 ? result
@@ -693,7 +690,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 );
             }
 
-            if (!active.Add(path))
+            var included = ResolveFile(path);
+            if (!active.Add(included))
             {
                 return IncludeError(
                     CompilerDiagnosticIds.IncludeCycle,
@@ -716,8 +714,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 }
 
                 _sourcesRead.Add(path);
-                _includedSources.Add(path);
-                return ReadSource(ReadSourceText(path), path, includingDepth + 1);
+                _includedSources.Add(included);
+                return ReadSource(ReadSourceText(included), path, includingDepth + 1);
             }
             catch (Exception exception)
                 when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -731,7 +729,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             }
             finally
             {
-                active.Remove(path);
+                active.Remove(included);
             }
         }
     }
@@ -1069,9 +1067,6 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
     private static ParseResult IncludeError(string id, string message, SourceSpan span, string? fileName) =>
         new([], [new Diagnostic(id, DiagnosticSeverity.Error, message, span, fileName)]);
-
-    private static string? ExistingFullPath(string? fileName) =>
-        fileName is not null && File.Exists(fileName) ? Path.GetFullPath(fileName) : null;
 
     private static string? ResolveSourcePath(string name, string? includingFile)
     {
@@ -1865,15 +1860,15 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         var resolved =
             ResolveSourcePath(path, null)
             ?? throw ExistenceError(machine, "source_sink", Cell.Atom(machine.Symbols.InternAtom(path)));
-        ConsultResolvedFile(machine, resolved);
+        ConsultResolvedFile(machine, ResolveFile(resolved));
     }
 
-    private void ConsultResolvedFile(Machine machine, string resolved)
+    private void ConsultResolvedFile(Machine machine, SourceFile source)
     {
-        var loaded = ConsultFile(resolved);
+        var loaded = ConsultDependency(source, 0);
         if (!loaded.Success)
         {
-            throw SyntaxError(machine, $"{resolved}: {string.Join("; ", loaded.Diagnostics)}");
+            throw SyntaxError(machine, $"{source.Name}: {string.Join("; ", loaded.Diagnostics)}");
         }
     }
 
@@ -1886,8 +1881,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         var resolved =
             ResolveSourcePath(path, null)
             ?? throw ExistenceError(machine, "source_sink", Cell.Atom(machine.Symbols.InternAtom(path)));
-        if (NeedsEnsureLoaded(resolved))
-            ConsultResolvedFile(machine, resolved);
+        var source = ResolveFile(resolved);
+        if (NeedsEnsureLoaded(source))
+            ConsultResolvedFile(machine, source);
     }
 
     /// <inheritdoc />

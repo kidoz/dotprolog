@@ -601,6 +601,68 @@ public sealed class SourceLoadingTests : IDisposable
         );
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RetargetingALinkDuringConsultKeepsTheOriginalLoadAndAllowsTheNewTarget(bool dependency)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating symbolic links may require privileges on Windows.");
+        using var engine = new PrologEngine();
+        var first = Write("first.pl", dependency ? "original(old).\n" : "original(old). :- redirect_link.\n");
+        var second = Write("second.pl", "replacement(ok).\n");
+        var link = Path.Combine(_directory, "alias.pl");
+        File.CreateSymbolicLink(link, first);
+        engine.Program.Builtins.Register(
+            "redirect_link",
+            0,
+            _ =>
+            {
+                File.Delete(link);
+                File.CreateSymbolicLink(link, second);
+                return true;
+            }
+        );
+
+        if (dependency)
+        {
+            // Validation reads the first target. The directive runs before publication
+            // reaches ensure_loaded/1, which must keep that text and its identity together.
+            var parent = Write("parent.pl", "parent(old).\n");
+            Assert.True(engine.ConsultFile(parent).Success);
+            Write("parent.pl", "parent(new). :- redirect_link. :- ensure_loaded(alias).\n");
+            Assert.True(engine.ConsultFile(parent).Success);
+        }
+        else
+        {
+            Assert.True(engine.ConsultFile(link).Success);
+        }
+
+        Assert.True(engine.Query("original(old), \\+ current_predicate(replacement/1)").Prove());
+        Assert.True(engine.Query($"ensure_loaded({Quote(link)}), current_predicate(replacement/1), replacement(ok)").Prove());
+        Write("first.pl", "original(new).\n");
+        Assert.True(engine.ConsultFile(first).Success);
+        Assert.True(engine.Query("findall(X, original(X), [new])").Prove());
+    }
+
+    [Fact]
+    public void ConsultingThroughALinkResolvesIncludesBesideTheLinkAndReplacesByTarget()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating symbolic links may require privileges on Windows.");
+        using var engine = new PrologEngine();
+        Directory.CreateDirectory(Path.Combine(_directory, "real"));
+        var target = Write("real/main.pl", ":- dynamic item/1. :- include(part).\n");
+        var link = Path.Combine(_directory, "alias.pl");
+        File.CreateSymbolicLink(link, target);
+        var part = Write("part.pl", "item(alias).\n");
+        Write("real/part.pl", "item(target).\n");
+
+        Assert.True(engine.ConsultFile(link).Success);
+        Assert.Equal([link, part], engine.SourcesRead);
+        Assert.True(engine.Query("findall(X, item(X), [alias])").Prove());
+        Assert.True(engine.ConsultFile(target).Success);
+        Assert.True(engine.Query("findall(X, item(X), [target])").Prove());
+    }
+
     [Fact]
     public void AFileThatImportsItsImporterIsLoadedOnce()
     {

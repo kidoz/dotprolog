@@ -435,7 +435,7 @@ public sealed class ModuleTable
     public void BeginLoad(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        _loaded[SourcePath.Canonical(path)] = UserModule;
+        RecordCanonicalLoad(SourcePath.Canonical(path), UserModule);
     }
 
     /// <summary>Records which module a loaded file declared.</summary>
@@ -443,17 +443,19 @@ public sealed class ModuleTable
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(module);
-        // Keyed by the file and not by the spelling of its path, so a module is found again
-        // under another letter case or through a symbolic link.
-        _loaded[SourcePath.Canonical(path)] = module;
+        RecordCanonicalLoad(SourcePath.Canonical(path), module);
     }
+
+    internal void RecordCanonicalLoad(string canonicalPath, string module) => _loaded[canonicalPath] = module;
 
     /// <summary>The module a file declared, or null when the file has not been loaded.</summary>
     public string? LoadedModuleOf(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        return _loaded.TryGetValue(SourcePath.Canonical(path), out var module) ? module : null;
+        return LoadedModuleOf(new SourceFile(path));
     }
+
+    internal string? LoadedModuleOf(SourceFile file) => _loaded.GetValueOrDefault(file.Canonical);
 
     /// <summary>Declares a predicate to accept static clauses from more than one source unit.</summary>
     public void DeclareMultifile(string module, PredicateIndicator predicate) => DeclareMultifile(module, predicate, null);

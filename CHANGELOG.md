@@ -46,6 +46,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Source loading now resolves a file's canonical path once per request.
+  Checking and publishing a replacement share that identity. Diagnostics
+  and relative imports still use the name supplied by the caller.
+
 - Checking a replacement source file now starts with a smaller private
   heap and allocates execution stacks only on demand. Large dynamic
   clauses can still grow the heap during validation.
@@ -187,6 +191,11 @@ All notable changes to DotProlog are recorded here. The format follows
   list before it publishes.
 
 ### Fixed
+
+- If a directive redirects a symbolic link during consultation, the
+  loader finishes recording the original file. A later `ensure_loaded/1`
+  can load the new target. This also applies to dependencies read while
+  checking a replacement.
 
 - Repeated reloads release temporary clause terms and immediately executed
   directive code. Replaying a file's versions reuses published static

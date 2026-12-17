@@ -144,11 +144,13 @@ public sealed class SourcePathTests : IDisposable
         File.CreateSymbolicLink(Path.Combine(_directory, "link"), Path.Combine(_directory, "real"));
         SourceFileSet files = new();
 
-        Assert.True(files.Add(Path.Combine(_directory, "link", "file.pl")));
-        Assert.True(files.Contains(Path.Combine(_directory, "real", "file.pl")));
-        Assert.False(files.Add(Path.Combine(_directory, "real", "file.pl")));
-        Assert.True(files.Remove(Path.Combine(_directory, "link", "file.pl")));
-        Assert.False(files.Contains(Path.Combine(_directory, "real", "file.pl")));
+        var link = new SourceFile(Path.Combine(_directory, "link", "file.pl"));
+        var target = new SourceFile(Path.Combine(_directory, "real", "file.pl"));
+        Assert.True(files.Add(link));
+        Assert.True(files.Contains(target));
+        Assert.False(files.Add(target));
+        Assert.True(files.Remove(link));
+        Assert.False(files.Contains(target));
     }
 
     private static void SkipWithoutSymbolicLinks() =>

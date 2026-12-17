@@ -665,6 +665,37 @@ The first ISO text load was 5.4% slower at the median in the full sequence. Runn
 just the ISO case in eight more pairs gave a 4.4% higher median, with four pairs
 faster and four slower. These measurements establish no consistent speedup.
 
+### Resolving source paths
+
+The loader uses the original file name for diagnostics, relative includes and
+imports. It also resolves the spelling and symbolic links to identify the file
+for cycle checks, module lookup and clause replacement. Each load now shares
+that identity across these operations. When the loader validates a replacement,
+it keeps the identity with the dependency text it read. A later independent
+request resolves the path again, so it can observe a changed symbolic link.
+
+In a separate instrumented run, reloading the pricing rules called
+`SourcePath.Canonical` once, down from 16 calls. Allocations inside that method
+fell from 796,032 to 49,752 bytes. Looking up the spelling of directory entries
+accounted for 45,904 of the remaining bytes. These figures depend on the directory
+layout and the number of entries the filesystem enumerates before finding a match.
+Greymere also checks an imported module. Its reload went from 20 calls to three.
+
+Eight paired Release runs of `--measure-consult` compared `b2690d0` with this change
+on the same machine and runtime. Each build ran first in four pairs. The table shows
+the median of eight process medians, before → after, with a warm filesystem.
+
+| Program | First file load (ms) | Reload (ms) | Allocated bytes per reload |
+|---|---:|---:|---:|
+| Pricing rules | 4.63 → 0.62 | 7.15 → 0.73 | 1,229,576 → 483,328 |
+| Text grammar | 4.24 → 0.74 | 6.40 → 0.81 | 1,233,544 → 595,224 |
+| Natural language | 4.08 → 0.88 | 7.05 → 1.23 | 1,815,808 → 1,190,904 |
+| Greymere | 13.07 → 3.03 | 12.36 → 6.06 | 4,512,192 → 3,689,312 |
+| ISO conformance | 6.74 → 3.10 | 11.86 → 5.52 | 5,095,320 → 4,401,672 |
+
+Every pair recorded less time and fewer allocated bytes for all five programs
+across the named text, file and reload operations.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

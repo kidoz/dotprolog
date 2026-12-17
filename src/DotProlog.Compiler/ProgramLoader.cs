@@ -79,13 +79,16 @@ public sealed class ProgramLoader
         IReadOnlyList<SyntaxTerm> clauses,
         string? fileName = null,
         Func<int, RunResult>? directiveExecutor = null
-    )
+    ) => LoadSource(clauses, SourceFile.FromName(fileName), directiveExecutor);
+
+    internal LoadResult LoadSource(IReadOnlyList<SyntaxTerm> clauses, SourceFile? file, Func<int, RunResult>? directiveExecutor)
     {
         ArgumentNullException.ThrowIfNull(clauses);
+        var fileName = file?.Name;
         MainInitializationAddress = -1;
         _halted = false;
         // The file is spelled as the file system spells it, so a second load under another spelling replaces.
-        _clauseSource = fileName is null ? null : new DynamicClauseSource(SourcePath.Canonical(fileName));
+        _clauseSource = file is null ? null : new DynamicClauseSource(file.Canonical);
         _sourceDefinitions = _userPredicates && fileName is not null ? [] : null;
         _emptyDeclarations = null;
 
@@ -1660,7 +1663,8 @@ public sealed class ProgramLoader
         }
 
         var engine = _program.RuntimeCompiler as PrologEngine;
-        if (engine is not null && !engine.NeedsEnsureLoaded(path))
+        var source = engine?.ResolveFile(path) ?? new SourceFile(path);
+        if (engine is not null && !engine.NeedsEnsureLoaded(source))
             return;
         if (sourceDepth >= PrologEngine.MaxSourceChainDepth)
         {
@@ -1670,7 +1674,7 @@ public sealed class ProgramLoader
 
         if (engine is not null)
         {
-            var dependency = engine.ConsultDependency(path, sourceDepth + 1, (file.Span, fileName));
+            var dependency = engine.ConsultDependency(source, sourceDepth + 1, (file.Span, fileName));
             _halted = dependency.Halted;
             if (!dependency.Success)
                 diagnostics.AddRange(dependency.Diagnostics);
@@ -1776,9 +1780,9 @@ public sealed class ProgramLoader
 
         // A file that is being loaded and is imported again from further down the chain must
         // already be known as the module it declared.
-        if (fileName is not null)
+        if (_clauseSource is { } source)
         {
-            _modules.RecordLoad(Path.GetFullPath(fileName), name.Name);
+            _modules.RecordCanonicalLoad(source.File, name.Name);
         }
     }
 
@@ -1823,17 +1827,19 @@ public sealed class ProgramLoader
             return;
         }
 
-        var loaded = _modules.LoadedModuleOf(path);
-        if (_program.RuntimeCompiler is PrologEngine prologEngine && prologEngine.HasFailedSource(path))
+        var engine = _program.RuntimeCompiler as PrologEngine;
+        var source = engine?.ResolveFile(path) ?? new SourceFile(path);
+        var loaded = _modules.LoadedModuleOf(source);
+        if (engine is not null && engine.HasFailedSource(source))
         {
             loaded = null;
         }
 
         // A file further up the load chain that imports its importer is already being read. Loading
         // it again would define its clauses twice and run its directives twice.
-        if (loaded is null && _program.RuntimeCompiler is PrologEngine { } loading && loading.IsLoadingSource(path))
+        if (loaded is null && engine is not null && engine.IsLoadingSource(source))
         {
-            loaded = _modules.LoadedModuleOf(path) ?? ModuleTable.UserModule;
+            loaded = _modules.LoadedModuleOf(source) ?? ModuleTable.UserModule;
         }
 
         if (loaded is null)
@@ -1856,10 +1862,10 @@ public sealed class ProgramLoader
                 return;
             }
 
-            _modules.BeginLoad(path);
-            if (_program.RuntimeCompiler is PrologEngine engine)
+            _modules.RecordCanonicalLoad(source.Canonical, ModuleTable.UserModule);
+            if (engine is not null)
             {
-                var dependency = engine.ConsultDependency(path, sourceDepth + 1);
+                var dependency = engine.ConsultDependency(source, sourceDepth + 1);
                 if (dependency.Halted)
                 {
                     _halted = true;
@@ -1876,7 +1882,7 @@ public sealed class ProgramLoader
                 _program.RuntimeCompiler.ConsultFile(_machine, path);
             }
 
-            loaded = _modules.LoadedModuleOf(path) ?? ModuleTable.UserModule;
+            loaded = _modules.LoadedModuleOf(source) ?? ModuleTable.UserModule;
         }
 
         // An explicit import list narrows what is taken; without one, everything the module exports

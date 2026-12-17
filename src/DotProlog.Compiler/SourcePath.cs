@@ -141,9 +141,18 @@ internal static class SourcePath
 }
 
 /// <summary>
-/// A set of source files that holds a file once however its path is spelled. Callers pass names
-/// as they were given; the file each names is what is stored.
+/// A name as supplied for diagnostics and relative paths, and its identity for this load.
+/// A later request resolves the name again because a symbolic link may have changed.
 /// </summary>
+internal sealed class SourceFile(string name)
+{
+    internal string Name { get; } = name;
+    internal string Canonical { get; } = SourcePath.Canonical(name);
+
+    internal static SourceFile? FromName(string? name) => name is null ? null : new SourceFile(name);
+}
+
+/// <summary>A set of source files keyed by their identity at the start of each load.</summary>
 internal sealed class SourceFileSet
 {
     private readonly HashSet<string> _files = new(StringComparer.Ordinal);
@@ -153,9 +162,9 @@ internal sealed class SourceFileSet
 
     internal void CopyFrom(SourceFileSet source) => _files.UnionWith(source._files);
 
-    internal bool Add(string path) => _files.Add(SourcePath.Canonical(path));
+    internal bool Add(SourceFile file) => _files.Add(file.Canonical);
 
-    internal bool Remove(string path) => _files.Remove(SourcePath.Canonical(path));
+    internal bool Remove(SourceFile file) => _files.Remove(file.Canonical);
 
-    internal bool Contains(string path) => _files.Contains(SourcePath.Canonical(path));
+    internal bool Contains(SourceFile file) => _files.Contains(file.Canonical);
 }
