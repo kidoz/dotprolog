@@ -1,0 +1,508 @@
+area	ref	requirement	suite	cases
+Part 1 clause 7	7.1.6.1	Variants	index	index_0 index_1 index_2 index_31337 index_65536 index_20261218
+Part 1 clause 7	7.7.1–7.7.3	Execution model, answers, goal delivery	index	index_0 index_1 index_2 index_31337 index_65536 index_20261218
+Part 1 clause 7	7.7.4–7.7.6	Success, failure, re-execution	index	index_0 index_1 index_2 index_31337 index_65536 index_20261218
+Part 1 clause 7	7.7.7	Clause selection; the `unknown` flag	index	index_0 index_1 index_2 index_31337 index_65536 index_20261218
+Part 1 clause 5	5.1 c	Reject text and read-terms whose syntax does not conform	behavior	malformed
+Part 1 clause 7	7.8.4	`!/0`	behavior	direct_cut opaque_cut
+Part 1 clause 7	7.8.3	`call/1`	behavior	opaque_cut
+Part 1 clause 7	7.8.9	`catch/3`	behavior	redo_throw
+Part 1 clause 7	7.8.10	`throw/1`	behavior	redo_throw
+Part 1 clause 7	7.7.4–7.7.6	Success, failure, re-execution	behavior	redo_throw unreachable
+Part 1 clause 7	7.12.2 b	`type_error` for each valid type, with the Cor.2 changes and the Cor.3 `float` type	behavior	deferred_error
+Part 1 clause 7	7.8.5	`(',')/2`	behavior	unreachable
+Part 1 clause 7	7.5.4	Logical update view	behavior	snapshot fresh
+Part 1 clause 7	7.7.8, 7.7.9	Backtracking; side effects survive it	behavior	snapshot fresh
+Part 1 clause 8	8.15.1	`(\+)/1`	behavior	negation
+Part 1 clause 8	8.2.3	`(\=)/2`	behavior	failed_unification
+Part 1 clause 7	7.8.8	if-then-else	behavior	conditional
+Part 2	6.6.5, 6.6.6	Backtracking and defining-module execution	behavior	module_lookup
+Part 2	6.2.5.3	`import/1`	behavior	module_lookup
+Part 3	8.18.1.1	`phrase/2,3`	behavior	grammar mismatch
+Part 3	7.13.2	Terminals, non-terminals, and pushback	behavior	grammar mismatch
+Part 1 clause 8	Cor.1, Cor.2 8.16.4	`atom_chars/2`	review	atom_chars_partial atom_chars_variables atom_chars_mismatch atom_chars_length atom_chars_nonlist atom_chars_improper atom_chars_bad_character atom_chars_bad_after_mismatch atom_chars_bad_after_variable atom_chars_empty_bad_output atom_chars_unbound_partial atom_chars_rollback
+Part 1 clause 8	Cor.1, Cor.2 8.16.5	`atom_codes/2`	review	atom_codes_partial atom_codes_variables atom_codes_mismatch atom_codes_length atom_codes_nonlist atom_codes_improper atom_codes_bad_integer atom_codes_negative atom_codes_bad_after_mismatch atom_codes_bad_after_variable atom_codes_empty_bad_output atom_codes_unbound_partial atom_codes_rollback
+Part 1 clause 8	Cor.2 8.16.7	`number_chars/2`	review	number_chars_alternate number_chars_float number_chars_type_mismatch number_chars_partial number_chars_bad_element number_chars_bad_tail
+Part 1 clause 8	Cor.2 8.16.8	`number_codes/2`	review	number_codes_alternate number_codes_float number_codes_type_mismatch number_codes_partial number_codes_bad_element number_codes_bad_code number_codes_bad_tail
+Part 1 clause 8	Cor.2 8.2.4	`subsumes_term/2`	review	subsumes_no_binding subsumes_specific_rigid subsumes_shared_rigid subsumes_aliases
+Part 1 clause 8	Cor.2 8.5.5	`term_variables/2`	review	term_variables_order term_variables_output_alias term_variables_repeat term_variables_bad_tail
+Part 1 clause 8	8.8.1	`clause/2`	review	clause_fresh_variables clause_order
+Part 1 clause 8	Cor.1 8.14.4	`current_op/3`	review	current_op_bindings
+Part 1 clause 8	Cor.2 8.4.2	`compare/3`	review	compare_output_alias
+Part 1 clause 8	Cor.2 8.4.3	`sort/2`	review	sort_output_unification sort_types
+Part 1 clause 8	Cor.2 8.4.4	`keysort/2`	review	keysort_stability keysort_output_alias keysort_bad_output keysort_output_variables
+Part 1 clause 7	7.8.9	`catch/3`	review	catch_variable_goal catch_noncallable_goal catch_continuation_scope catch_redo_scope
+Part 1 clause 8	Cor.2 8.15.4	`call/2..8`	review	call_append_seven call_compound_closure call_nested call_disjunction_order call_condition_commit call_bad_closure
+Part 1 clause 8	Cor.2 8.15.5	`false/0`	review	false_fails
+Part 1 clause 8	8.9.3	`retract/1`	review	retract_static
+Part 1 clause 8	Cor.2 8.9.5	`retractall/1`	review	retractall_static retractall_preserves_dynamic
+Part 1 clause 8	Cor.2 8.14.3	`op/3`	review	op_empty_curly op_empty_list op_bar_low op_bar_prefix op_bar_boundary
+Part 1 clause 9	9.3.7	`sqrt/1`	review	sqrt_zero
+Part 1 clause 9	Cor.2 9.4.6	`xor/2`	review	xor_value xor_float_error
+Part 1 clause 7	7.9.2 c	`type_error(evaluable, F/N)`	review	bitwise_unevaluable
+Part 1 clause 9	Cor.2, Cor.3 9.3.10	`(^)/2`	review	power_zero_zero power_integer power_float
+Part 1 clause 9	Cor.2 9.3.11	`asin/1`	review	asin_domain
+Part 1 clause 9	Cor.2 9.3.12	`acos/1`	review	acos_domain
+Part 1 clause 9	Cor.2 9.3.13	`atan2/2`	review	atan2_origin atan2_quadrants
+Part 1 clause 9	Cor.2 9.3.14	`tan/1`	review	trig_endpoints
+Part 1 clause 6	Cor.1 6.3.7	Under `atom`, the atom keeps its operator priority	review	double_quoted_infix double_quoted_prefix double_quoted_functor double_quoted_operator_functor
+Part 1 clause 7	7.8.10	`throw/1`	review	throw_copies_variables
+Part 1 clause 8	8.5.4	`copy_term/2`	review	copy_term_aliases
+Part 1 clause 8	8.10.1	`findall/3`	review	findall_fresh_answers
+Part 1 clause 8	8.10.2	`bagof/3`	review	bagof_witness_alias
+Part 1 clause 8	8.17.2	`current_prolog_flag/2`	review	flag_snapshot
+Part 1 clause 9	Cor.2 9.1.1	`(+)/1`	review	unary_plus_integer unary_plus_float
+Part 1 clause 9	Cor.2 9.1.1	`(div)/2`	review	div_signs div_truncate_difference div_zero div_float_error
+Part 1 clause 9	9.1.1	`floor/1`	review	floor_integer_error
+Part 3	7.13.5	Logical expansion	review	phrase_delayed_variable phrase_delayed_static phrase_unreachable_variable phrase_unreachable_static phrase_delayed_exception
+Part 3	7.14.4	`(;)//2`	review	phrase_variable_disjunction phrase_variable_answers phrase_variable_static_answers phrase_variable_rollback
+Part 3	7.14.5	if-then-else	review	phrase_unreachable_else phrase_variable_condition phrase_variable_then phrase_variable_else
+Part 3	7.14.6	<code>'&#124;'//2</code>	review	phrase_variable_bar
+Part 3	7.14.11	`(\+)//1`	review	phrase_variable_negation
+Part 3	8.18.1.1	`phrase/2,3`	review	phrase_variable_rest
+Part 3	8.18.1.3	`phrase` errors a–h	review	phrase_variable_error phrase_top_variable_error phrase_variable_callable_error
+Part 3	7.14.10	`!//0`	review	phrase_cut_answers phrase_cut_static_answers phrase_nested_cut_opaque
+Corrigenda 1, 2, and 3	Cor.1 4.1.3.5	Square root is defined for zero	review	sqrt_zero
+Corrigenda 1, 2, and 3	Cor.1 6.3.7	Double-quoted atoms and operator priority	review	double_quoted_infix double_quoted_prefix double_quoted_functor double_quoted_operator_functor
+Corrigenda 1, 2, and 3	Cor.1 8.8.1.1	`clause/2` unifies with `clause(H, B)`	review	clause_fresh_variables clause_order
+Corrigenda 1, 2, and 3	Cor.1 8.14.4.1	`current_op/3` unifies all three arguments	review	current_op_bindings
+Corrigenda 1, 2, and 3	Cor.1 8.16.4.1, 8.16.5.1	`atom_chars/2` and `atom_codes/2` with a partial list	review	atom_chars_partial atom_codes_partial
+Corrigenda 1, 2, and 3	Cor.2 6.3.4.3	The bar as an operator, and restrictions on `[]`, `{}`, and <code>'&#124;'</code>	review	op_empty_curly op_empty_list op_bar_low op_bar_prefix op_bar_boundary
+Corrigenda 1, 2, and 3	Cor.2 8.2.4	`subsumes_term/2`	review	subsumes_no_binding subsumes_specific_rigid subsumes_shared_rigid subsumes_aliases
+Corrigenda 1, 2, and 3	Cor.2 8.4.2–8.4.4	`compare/3`, `sort/2`, `keysort/2`	review	compare_output_alias sort_output_unification sort_types keysort_stability keysort_output_alias keysort_bad_output keysort_output_variables
+Corrigenda 1, 2, and 3	Cor.2 8.5.5	`term_variables/2`	review	term_variables_order term_variables_output_alias term_variables_repeat term_variables_bad_tail
+Corrigenda 1, 2, and 3	Cor.2 8.9.3.3	`retract/1` on a static procedure is a `modify` error	review	retract_static
+Corrigenda 1, 2, and 3	Cor.2 8.9.5	`retractall/1`	review	retractall_static retractall_preserves_dynamic
+Corrigenda 1, 2, and 3	Cor.2 8.14.3	`op/3` errors l and m, and seven new examples	review	op_empty_curly op_empty_list op_bar_low op_bar_prefix op_bar_boundary
+Corrigenda 1, 2, and 3	Cor.2 8.15.4	`call/2..8`	review	call_append_seven call_compound_closure call_nested call_disjunction_order call_condition_commit call_bad_closure
+Corrigenda 1, 2, and 3	Cor.2 8.15.5	`false/0`	review	false_fails
+Corrigenda 1, 2, and 3	Cor.2 9.1.1, 9.1.3, 9.1.4	`(div)/2` and `(+)/1`	review	unary_plus_integer unary_plus_float div_signs div_truncate_difference div_zero div_float_error
+Corrigenda 1, 2, and 3	Cor.2 9.4.6	`xor/2`	review	xor_value xor_float_error
+Corrigenda 1, 2, and 3	Cor.2 9.3.10	`(^)/2`	review	power_zero_zero power_integer power_float
+Corrigenda 1, 2, and 3	Cor.2 9.3.11	`asin/1`	review	asin_domain
+Corrigenda 1, 2, and 3	Cor.2 9.3.12	`acos/1`	review	acos_domain
+Corrigenda 1, 2, and 3	Cor.2 9.3.13	`atan2/2`	review	atan2_origin atan2_quadrants
+Corrigenda 1, 2, and 3	Cor.2 9.3.14	`tan/1`	review	trig_endpoints
+Part 2	6.6.1–6.6.3	Execution with a context module and import search	mixedSwiModules	swi-query/chain swi-query/direct_import swi-query/private_dependency
+Part 2	6.2.5.2	`import/2`	mixedSwiModules	swi-query/selective swi-query/omitted
+Part 2	6.2.2	Accessibility and unique visible procedures	mixedSwiModules	swi-query/private_hidden swi-query/visible
+Part 2	6.4	`:` sets the calling context	mixedSwiModules	swi-query/qualified_private swi-query/qualified
+Part 2	7.3.1	`clause/2`	mixedSwiModules	swi-query/inspect
+Part 2	7.2.2	`predicate_property/2`	mixedSwiModules	swi-query/dynamic swi-query/exported swi-query/private swi-query/direct_import
+Part 2	7.3.2	`current_predicate/1`	mixedSwiModules	swi-query/visible swi-query/private_hidden
+Part 2	7.4.1	`asserta/1`	mixedSwiModules	swi-query/prepend
+Part 2	7.4.2	`assertz/1`	mixedSwiModules	swi-query/append swi-query/assert_context swi-query/whole_clause
+Part 2	7.4.3	`retract/1`	mixedSwiModules	swi-query/retract swi-query/after_cut
+Part 2	7.4.4	`abolish/1`	mixedSwiModules	swi-query/abolish
+Part 2	7.2.1	`current_module/1`	mixedSwiModules	swi-query/module
+Part 2	6.6.5, 6.6.6	Backtracking and defining-module execution	mixedSwiModules	swi-query/local_isolation
+Part 2	6.7.1	`call/1`	mixedSwiModules	swi-query/late_call
+Part 3	7.13.2	Terminals, non-terminals, and pushback	mixedSwiGrammars	swi-grammar/lookahead swi-grammar/push_pair swi-grammar/insert swi-grammar/reread swi-grammar/push_redo swi-grammar/push_mismatch
+Part 3	8.18.1.1	`phrase/2,3`	mixedSwiGrammars	swi-grammar/duplicates swi-grammar/generate swi-grammar/recursive swi-grammar/prefixes swi-grammar/retry_tail swi-grammar/shared_token
+Part 3	7.14.10	`!//0`	mixedSwiGrammars	swi-grammar/cut_clauses swi-grammar/cut_fail swi-grammar/before_cut swi-grammar/cut_scope swi-grammar/nested_cut
+Part 3	7.14.7	`{}//1`	mixedSwiGrammars	swi-grammar/braced_cut swi-grammar/throw_token swi-grammar/throw_unreached
+Part 1 clause 7	7.8.9	`catch/3`	mixedSwiGrammars	swi-grammar/throw_redo swi-grammar/throw_unwind swi-grammar/throw_recover swi-grammar/throw_after_cut
+Part 3	7.13.5	Logical expansion	mixedSwiGrammars	swi-module-grammar/body swi-module-grammar/static swi-module-grammar/body_facade swi-module-grammar/body_delayed swi-module-grammar/body_cut swi-module-grammar/body_scope
+Part 3	8.18.1.1	`phrase/2,3`	mixedSwiGrammars	swi-module-grammar/remainder swi-module-grammar/mismatch swi-module-grammar/delayed
+Part 3	7.14.10	`!//0`	mixedSwiGrammars	swi-module-grammar/provider_cut swi-module-grammar/client_cut
+Part 3	7.13.2	Terminals, non-terminals, and pushback	mixedSwiGrammars	swi-module-grammar/pushback
+Part 2	6.6.5, 6.6.6	Backtracking and defining-module execution	mixedSwiGrammars	swi-module-grammar/direct swi-module-grammar/reexport swi-module-grammar/client_rule swi-module-grammar/client_goal swi-module-grammar/recover swi-module-grammar/bridge swi-module-grammar/facade swi-module-grammar/private swi-module-grammar/qualified_omitted swi-module-grammar/qualified_delayed swi-module-grammar/restore swi-module-grammar/omitted
+Part 1 clause 7	7.5.4	Logical update view	mixedSwiModules	swi-query/snapshot
+Part 1 clause 7	7.5.4	Logical update view	mixedGrammarUpdates	swi-dynamic-grammar/active_prepend swi-dynamic-grammar/active_append swi-dynamic-grammar/active_clear swi-dynamic-grammar/active_remove_all swi-dynamic-grammar/active_replace swi-dynamic-grammar/active_retract
+Part 3	7.5.1	Rules for `NT//N` combined with clauses for `NT/(N+2)`	mixedGrammarUpdates	swi-dynamic-grammar/prepend swi-dynamic-grammar/append swi-dynamic-grammar/inspect swi-dynamic-grammar/retract swi-dynamic-grammar/remove_one swi-dynamic-grammar/remove_all swi-dynamic-grammar/empty swi-dynamic-grammar/remove_added swi-dynamic-grammar/recreate swi-dynamic-grammar/reader swi-dynamic-grammar/facade swi-dynamic-grammar/reorder swi-dynamic-grammar/retract_replacement swi-dynamic-grammar/shared
+Part 3	7.14.10	`!//0`	mixedGrammarUpdates	swi-dynamic-grammar/cut
+Part 3	7.13.2	Terminals, non-terminals, and pushback	mixedGrammarUpdates	swi-dynamic-grammar/pushback
+Part 2	6.6.5, 6.6.6	Backtracking and defining-module execution	mixedGrammarUpdates	swi-dynamic-grammar/private
+Part 1 clause 8	8.9.4	`abolish/1`	mixedGrammarUpdates	swi-dynamic-grammar/abolish
+Part 1 clause 7	7.5.2	Built-ins and control constructs are static	mixedGrammarUpdates	implicit-grammar/asserta implicit-grammar/assertz implicit-grammar/retract implicit-grammar/retractall implicit-grammar/abolish
+Part 3	7.5.1	Rules for `NT//N` combined with clauses for `NT/(N+2)`	mixedGrammarUpdates	reconsult/grammar
+Part 1 clause 7	7.8.3	`call/1`	logtalk/control/call_1	iso_call_1_01 iso_call_1_02 iso_call_1_03 iso_call_1_04 iso_call_1_05 iso_call_1_06 iso_call_1_07 iso_call_1_08 iso_call_1_09 iso_call_1_10 iso_call_1_11 iso_call_1_12 iso_call_1_13 iso_call_1_14 iso_call_1_15
+Part 1 clause 7	7.8.9	`catch/3`	logtalk/control/catch_3	iso_catch_3_01 iso_catch_3_02 iso_catch_3_03 iso_catch_3_04 iso_catch_3_05 iso_catch_3_06 iso_catch_3_07 iso_catch_3_08
+Part 1 clause 7	7.8.5	`(',')/2`	logtalk/control/conjunction_2	iso_conjunction_2_01 iso_conjunction_2_02 iso_conjunction_2_03
+Part 1 clause 7	7.8.4	`!/0`	logtalk/control/cut_0	iso_cut_0_01 iso_cut_0_02 iso_cut_0_03 iso_cut_0_04 iso_cut_0_05 iso_cut_0_06 iso_cut_0_07 iso_cut_0_08 iso_cut_0_09 iso_cut_0_10 iso_cut_0_11 iso_cut_0_12
+Part 1 clause 7	7.8.6	`(;)/2`	logtalk/control/disjunction_2	iso_disjunction_2_01 iso_disjunction_2_02 iso_disjunction_2_03 iso_disjunction_2_04 iso_disjunction_2_05
+Part 1 clause 7	7.8.7	`(->)/2`	logtalk/control/if_then_2	iso_if_then_2_01 iso_if_then_2_02 iso_if_then_2_03 iso_if_then_2_04 iso_if_then_2_05 iso_if_then_2_06
+Part 1 clause 7	7.8.8	if-then-else	logtalk/control/if_then_else_3	iso_if_then_else_3_01 iso_if_then_else_3_02 iso_if_then_else_3_03 iso_if_then_else_3_04 iso_if_then_else_3_05 iso_if_then_else_3_06 iso_if_then_else_3_07 iso_if_then_else_3_08 iso_if_then_else_3_09
+Part 1 clause 7	7.4.2.3	`discontiguous/1`	logtalk/directives/discontiguous_1	discontiguous_1_01 discontiguous_1_02 discontiguous_1_03
+Part 1 clause 7	7.4.2.8	`ensure_loaded/1`	logtalk/directives/ensure_loaded_1	ensure_loaded_1_01 ensure_loaded_1_02 ensure_loaded_1_03
+Part 1 clause 7	7.4.2.7	`include/1`	logtalk/directives/include_1	include_1_01
+Part 1 clause 7	7.4.2.6	`initialization/1`	logtalk/directives/initialization_1	ensure_loaded_1_01 ensure_loaded_1_02 ensure_loaded_1_03
+Part 1 clause 7	7.4.2.2	`multifile/1`	logtalk/directives/multifile_1	multifile_1_01 multifile_1_02
+Part 1 clause 7	7.4.2.4	`op/3` directive	logtalk/directives/op_3	op_3_01 op_3_02
+Part 1 clause 9	9.1.1	`abs/1`	logtalk/functions/abs_1	iso_abs_1_01 iso_abs_1_02 iso_abs_1_03 iso_abs_1_04 iso_abs_1_05
+Part 1 clause 9	Cor.2 9.3.12	`acos/1`	logtalk/functions/acos_1	iso_acos_1_01 iso_acos_1_02 iso_acos_1_03
+Part 1 clause 9	Cor.2 9.3.11	`asin/1`	logtalk/functions/asin_1	iso_asin_1_01 iso_asin_1_02 iso_asin_1_03
+Part 1 clause 9	Cor.2 9.3.13	`atan2/2`	logtalk/functions/atan2_2	iso_atan2_2_01 iso_atan2_2_02 iso_atan2_2_03
+Part 1 clause 9	9.3.4	`atan/1`	logtalk/functions/atan_1	iso_atan_1_01 iso_atan_1_02 iso_atan_1_03 iso_atan_1_04 iso_atan_1_05
+Part 1 clause 9	9.4.3	`(/\)/2`	logtalk/functions/bitwise_and_2	iso_bitwise_and_2_01 iso_bitwise_and_2_02 iso_bitwise_and_2_03 iso_bitwise_and_2_05 iso_bitwise_and_2_06
+Part 1 clause 9	9.4.5	`(\)/1`	logtalk/functions/bitwise_complement_1	iso_bitwise_complement_1_01 iso_bitwise_complement_1_02 iso_bitwise_complement_1_04
+Part 1 clause 9	9.4.2	`(<<)/2`	logtalk/functions/bitwise_left_shift_2	iso_bitwise_left_shift_1_04 iso_bitwise_left_shift_2_01 iso_bitwise_left_shift_2_02 iso_bitwise_left_shift_2_05 iso_bitwise_left_shift_2_06
+Part 1 clause 9	9.4.4	`(\/)/2`	logtalk/functions/bitwise_or_2	iso_bitwise_or_2_01 iso_bitwise_or_2_02 iso_bitwise_or_2_03 iso_bitwise_or_2_05 iso_bitwise_or_2_06
+Part 1 clause 9	9.4.1	`(>>)/2`	logtalk/functions/bitwise_right_shift_2	iso_bitwise_right_shift_1_04 iso_bitwise_right_shift_2_01 iso_bitwise_right_shift_2_02 iso_bitwise_right_shift_2_05
+Part 1 clause 9	9.1.1	`ceiling/1`	logtalk/functions/ceiling_1	iso_ceiling_1_01
+Part 1 clause 9	9.3.3	`cos/1`	logtalk/functions/cos_1	iso_cos_1_01 iso_cos_1_02 iso_cos_1_03 iso_cos_1_04 iso_cos_1_05
+Part 1 clause 9	9.3.5	`exp/1`	logtalk/functions/exp_1	iso_exp_1_01 iso_exp_1_02 iso_exp_1_03 iso_exp_1_04 iso_exp_1_05
+Part 1 clause 9	9.1.1	`float/1`	logtalk/functions/float_1	iso_float_1_function_01 iso_float_1_function_02 iso_float_1_function_03 iso_float_1_function_04 iso_float_1_function_05 iso_float_1_function_06
+Part 1 clause 9	9.1.1	`floor/1`	logtalk/functions/floor_1	iso_floor_1_01 iso_floor_1_02
+Part 1 clause 9	Cor.2, Cor.3 9.3.10	`(^)/2`	logtalk/functions/integer_power_2	iso_integer_power_2_01 iso_integer_power_2_02 iso_integer_power_2_03 iso_integer_power_2_04 iso_integer_power_2_05 iso_integer_power_2_06 iso_integer_power_2_07 iso_integer_power_2_08 iso_integer_power_2_09
+Part 1 clause 9	9.3.6	`log/1`	logtalk/functions/log_1	iso_log_1_01 iso_log_1_02 iso_log_1_03 iso_log_1_04 iso_log_1_05 iso_log_1_06
+Part 1 clause 9	Cor.2 9.3.8	`max/2`	logtalk/functions/max_2	iso_max_2_01 iso_max_2_02 iso_max_2_03 iso_max_2_04
+Part 1 clause 9	Cor.2 9.3.9	`min/2`	logtalk/functions/min_2	iso_min_2_01 iso_min_2_02 iso_min_2_03 iso_min_2_04
+Part 1 clause 9	9.1.1	`mod/2`	logtalk/functions/mod_2	iso_mod_2_01 iso_mod_2_02 iso_mod_2_03 iso_mod_2_04 iso_mod_2_05 iso_mod_2_06 iso_mod_2_07
+Part 1 clause 9	Cor.2 9.3.15	`pi/0`	logtalk/functions/pi_0	iso_pi_0_01
+Part 1 clause 9	9.3.1	`(**)/2`: the result is always a float	logtalk/functions/power_2	iso_power_2_01 iso_power_2_02 iso_power_2_03 iso_power_2_04 iso_power_2_05 iso_power_2_06 iso_power_2_07 iso_power_2_09 iso_power_2_10 iso_power_2_11 iso_power_2_12 iso_power_2_13
+Part 1 clause 9	9.1.1	`round/1`	logtalk/functions/round_1	iso_round_1_01 iso_round_1_02 iso_round_1_03 iso_round_1_04
+Part 1 clause 9	9.3.2	`sin/1`	logtalk/functions/sin_1	iso_sin_1_01 iso_sin_1_02 iso_sin_1_03 iso_sin_1_04 iso_sin_1_05
+Part 1 clause 9	9.3.7	`sqrt/1`	logtalk/functions/sqrt_1	iso_sqrt_1_01 iso_sqrt_1_02 iso_sqrt_1_03 iso_sqrt_1_04 iso_sqrt_1_05 iso_sqrt_1_06
+Part 1 clause 9	Cor.2 9.3.14	`tan/1`	logtalk/functions/tan_1	iso_tan_1_01
+Part 1 clause 9	9.1.1	`truncate/1`	logtalk/functions/truncate_1	iso_truncate_1_01 iso_truncate_1_02
+Part 1 clause 9	Cor.2 9.4.6	`xor/2`	logtalk/functions/xor_2	iso_xor_2_01 iso_xor_2_02
+Part 1 clause 8	8.9.4	`abolish/1`	logtalk/predicates/abolish_1	iso_abolish_1_01 iso_abolish_1_02 iso_abolish_1_03 iso_abolish_1_04 iso_abolish_1_05
+Part 1 clause 8	Cor.2 8.3.11	`acyclic_term/1`	logtalk/predicates/acyclic_term_1	iso_acyclic_term_1_02
+Part 1 clause 8	8.5.2	`arg/3`	logtalk/predicates/arg_3	iso_arg_3_01 iso_arg_3_02 iso_arg_3_03 iso_arg_3_04 iso_arg_3_05 iso_arg_3_06 iso_arg_3_07 iso_arg_3_08 iso_arg_3_09 iso_arg_3_10 iso_arg_3_11 iso_arg_3_12
+Part 1 clause 8	8.9.1	`asserta/1`	logtalk/predicates/asserta_1	iso_asserta_1_01 iso_asserta_1_02 iso_asserta_1_03 iso_asserta_1_04 iso_asserta_1_05 iso_asserta_1_06 iso_asserta_1_07
+Part 1 clause 8	8.9.2	`assertz/1`	logtalk/predicates/assertz_1	iso_assertz_1_01 iso_assertz_1_02 iso_assertz_1_03 iso_assertz_1_04 iso_assertz_1_05 iso_assertz_1_06 iso_assertz_1_07
+Part 1 clause 8	Cor.1, Cor.2 8.16.4	`atom_chars/2`	logtalk/predicates/atom_chars_2	iso_atom_chars_2_01 iso_atom_chars_2_02 iso_atom_chars_2_03 iso_atom_chars_2_04 iso_atom_chars_2_05 iso_atom_chars_2_06 iso_atom_chars_2_07 iso_atom_chars_2_08
+Part 1 clause 8	Cor.1, Cor.2 8.16.5	`atom_codes/2`	logtalk/predicates/atom_codes_2	iso_atom_codes_2_01 iso_atom_codes_2_02 iso_atom_codes_2_03 iso_atom_codes_2_04 iso_atom_codes_2_05 iso_atom_codes_2_06 iso_atom_codes_2_07 iso_atom_codes_2_08
+Part 1 clause 8	8.16.2	`atom_concat/3`	logtalk/predicates/atom_concat_3	iso_atom_concat_3_01 iso_atom_concat_3_02 iso_atom_concat_3_03 iso_atom_concat_3_04 iso_atom_concat_3_05
+Part 1 clause 8	8.16.1	`atom_length/2`	logtalk/predicates/atom_length_2	iso_atom_length_2_01 iso_atom_length_2_02 iso_atom_length_2_03 iso_atom_length_2_04 iso_atom_length_2_05 iso_atom_length_2_06 iso_atom_length_2_07
+Part 1 clause 8	8.10.2	`bagof/3`	logtalk/predicates/bagof_3	iso_bagof_3_01 iso_bagof_3_02 iso_bagof_3_03 iso_bagof_3_04 iso_bagof_3_05 iso_bagof_3_06 iso_bagof_3_07 iso_bagof_3_08 iso_bagof_3_09 iso_bagof_3_10 iso_bagof_3_11 iso_bagof_3_12 iso_bagof_3_13 iso_bagof_3_14 iso_bagof_3_15 iso_bagof_3_16 iso_bagof_3_17
+Part 1 clause 8	Cor.2 8.15.4	`call/2..8`	logtalk/predicates/call_N	iso_call_N_01 iso_call_N_02 iso_call_N_03 iso_call_N_04 iso_call_N_05 iso_call_N_06 iso_call_N_07 iso_call_N_08
+Part 1 clause 8	8.16.6	`char_code/2`	logtalk/predicates/char_code_2	iso_char_code_2_01 iso_char_code_2_02 iso_char_code_2_03 iso_char_code_2_04 iso_char_code_2_05 iso_char_code_2_06 iso_char_code_2_07
+Part 1 clause 8	8.8.1	`clause/2`	logtalk/predicates/clause_2	iso_clause_2_01 iso_clause_2_02 iso_clause_2_03 iso_clause_2_04 iso_clause_2_05 iso_clause_2_06 iso_clause_2_07 iso_clause_2_08 iso_clause_2_09 iso_clause_2_10 iso_clause_2_11
+Part 1 clause 8	Cor.2 8.4.2	`compare/3`	logtalk/predicates/compare_3	iso_compare_3_01 iso_compare_3_02 iso_compare_3_03 iso_compare_3_04 iso_compare_3_05 iso_compare_3_06
+Part 1 clause 8	8.5.4	`copy_term/2`	logtalk/predicates/copy_term_2	iso_copy_term_2_01 iso_copy_term_2_02 iso_copy_term_2_03 iso_copy_term_2_04 iso_copy_term_2_05 iso_copy_term_2_06 iso_copy_term_2_07 iso_copy_term_2_08 iso_copy_term_2_09 iso_copy_term_2_10 iso_copy_term_2_11
+Part 1 clause 8	Cor.1 8.14.4	`current_op/3`	logtalk/predicates/current_op_3	iso_current_op_3_01 iso_current_op_3_02 iso_current_op_3_03 iso_current_op_3_04 iso_current_op_3_05 iso_current_op_3_06 iso_current_op_3_07 iso_current_op_3_08 iso_current_op_3_09 iso_current_op_3_10 iso_current_op_3_11 iso_current_op_3_12 iso_current_op_3_13 iso_current_op_3_14 iso_current_op_3_15 iso_current_op_3_16 iso_current_op_3_17 iso_current_op_3_18 iso_current_op_3_19 iso_current_op_3_20 iso_current_op_3_21 iso_current_op_3_22 iso_current_op_3_23 iso_current_op_3_24 iso_current_op_3_25 iso_current_op_3_26 iso_current_op_3_27 iso_current_op_3_28 iso_current_op_3_29 iso_current_op_3_30 iso_current_op_3_31 iso_current_op_3_32 iso_current_op_3_33 iso_current_op_3_34 iso_current_op_3_35 iso_current_op_3_36 iso_current_op_3_37 iso_current_op_3_38 iso_current_op_3_39 iso_current_op_3_40 iso_current_op_3_45 iso_current_op_3_46 iso_current_op_3_47
+Part 1 clause 8	8.17.2	`current_prolog_flag/2`	logtalk/predicates/current_prolog_flag_2	iso_current_prolog_flag_2_01 iso_current_prolog_flag_2_02 iso_current_prolog_flag_2_03 iso_current_prolog_flag_2_04 iso_current_prolog_flag_2_05 iso_current_prolog_flag_2_06 iso_current_prolog_flag_2_07 iso_current_prolog_flag_2_08 iso_current_prolog_flag_2_09 iso_current_prolog_flag_2_10 iso_current_prolog_flag_2_11
+Part 1 clause 8	8.10.1	`findall/3`	logtalk/predicates/findall_3	iso_findall_3_01 iso_findall_3_02 iso_findall_3_03 iso_findall_3_04 iso_findall_3_05 iso_findall_3_06 iso_findall_3_07 iso_findall_3_08
+Part 1 clause 8	8.3.4	`float/1`	logtalk/predicates/float_1	iso_float_1_predicate_01 iso_float_1_predicate_02 iso_float_1_predicate_03 iso_float_1_predicate_04 iso_float_1_predicate_05 iso_float_1_predicate_06
+Part 1 clause 8	8.5.1	`functor/3`	logtalk/predicates/functor_3	iso_functor_3_01 iso_functor_3_02 iso_functor_3_03 iso_functor_3_04 iso_functor_3_05 iso_functor_3_06 iso_functor_3_07 iso_functor_3_08 iso_functor_3_09 iso_functor_3_10 iso_functor_3_11 iso_functor_3_12 iso_functor_3_13 iso_functor_3_14 iso_functor_3_15 iso_functor_3_16 iso_functor_3_17 iso_functor_3_18
+Part 1 clause 8	Cor.2 8.3.10	`ground/1`	logtalk/predicates/ground_1	iso_ground_1_01 iso_ground_1_02
+Part 1 clause 8	8.17.4	`halt/1`	logtalk/predicates/halt_1	iso_halt_1_01
+Part 1 clause 8	8.6.1	`is/2`	logtalk/predicates/is_2	iso_is_2_01 iso_is_2_02 iso_is_2_03 iso_is_2_04 iso_is_2_05 iso_is_2_06 iso_is_2_07 iso_is_2_08 iso_is_2_09 iso_is_2_10 iso_is_2_11 iso_is_2_12 iso_is_2_13 iso_is_2_14 iso_is_2_15 iso_is_2_16 iso_is_2_17 iso_is_2_18 iso_is_2_19 iso_is_2_20 iso_is_2_21 iso_is_2_22 iso_is_2_23 iso_is_2_24 iso_is_2_25 iso_is_2_26 iso_is_2_27 iso_is_2_28 iso_is_2_29 iso_is_2_30
+Part 1 clause 8	Cor.2 8.4.4	`keysort/2`	logtalk/predicates/keysort_2	iso_keysort_2_01 iso_keysort_2_02 iso_keysort_2_03 iso_keysort_2_05
+Part 1 clause 8	8.12.3	`nl/0,1`	logtalk/predicates/nl_1	iso_nl_1_01 iso_nl_1_03
+Part 1 clause 8	8.15.1	`(\+)/1`	logtalk/predicates/not_1	iso_not_1_01 iso_not_1_02 iso_not_1_03 iso_not_1_04 iso_not_1_05 iso_not_1_06 iso_not_1_07 iso_not_1_08
+Part 1 clause 8	8.2.3	`(\=)/2`	logtalk/predicates/not_unifiable_2	iso_not_unifiable_2_01 iso_not_unifiable_2_02 iso_not_unifiable_2_03 iso_not_unifiable_2_04 iso_not_unifiable_2_05 iso_not_unifiable_2_06 iso_not_unifiable_2_07 iso_not_unifiable_2_08 iso_not_unifiable_2_09 iso_not_unifiable_2_10 iso_not_unifiable_2_11 iso_not_unifiable_2_12 iso_not_unifiable_2_13 iso_not_unifiable_2_14 iso_not_unifiable_2_15
+Part 1 clause 8	Cor.2 8.16.7	`number_chars/2`	logtalk/predicates/number_chars_2	iso_number_chars_2_01 iso_number_chars_2_02 iso_number_chars_2_03 iso_number_chars_2_04 iso_number_chars_2_05 iso_number_chars_2_06 iso_number_chars_2_07 iso_number_chars_2_08 iso_number_chars_2_09 iso_number_chars_2_10 iso_number_chars_2_11 iso_number_chars_2_12 iso_number_chars_2_13 iso_number_chars_2_14 iso_number_chars_2_15
+Part 1 clause 8	Cor.2 8.16.8	`number_codes/2`	logtalk/predicates/number_codes_2	iso_number_codes_2_01 iso_number_codes_2_02 iso_number_codes_2_03 iso_number_codes_2_04 iso_number_codes_2_05 iso_number_codes_2_06 iso_number_codes_2_07 iso_number_codes_2_08 iso_number_codes_2_09 iso_number_codes_2_10 iso_number_codes_2_11 iso_number_codes_2_12 iso_number_codes_2_13
+Part 1 clause 8	8.15.2	`once/1`	logtalk/predicates/once_1	iso_once_1_01 iso_once_1_02 iso_once_1_03 iso_once_1_04 iso_once_1_05
+Part 1 clause 8	Cor.2 8.14.3	`op/3`	logtalk/predicates/op_3	iso_op_3_01 iso_op_3_02 iso_op_3_03 iso_op_3_04 iso_op_3_05 iso_op_3_06 iso_op_3_07 iso_op_3_08 iso_op_3_09 iso_op_3_10 iso_op_3_11 iso_op_3_12 iso_op_3_13 iso_op_3_14 iso_op_3_15 iso_op_3_16 iso_op_3_17 iso_op_3_18 iso_op_3_19 iso_op_3_20 iso_op_3_21 iso_op_3_22
+Part 1 clause 8	8.11.5	`open/4`	logtalk/predicates/open_4	iso_open_4_01 iso_open_4_02
+Part 1 clause 8	Cor.1 8.13.3	`put_byte/1,2`	logtalk/predicates/put_byte_2	iso_put_byte_2_01 iso_put_byte_2_02 iso_put_byte_2_03 iso_put_byte_2_04
+Part 1 clause 8	8.12.3	`put_char/1,2`	logtalk/predicates/put_char_2	iso_put_char_2_01 iso_put_char_2_02 iso_put_char_2_03 iso_put_char_2_04 iso_put_char_2_05 iso_put_char_2_06
+Part 1 clause 8	8.12.3	`put_code/1,2`	logtalk/predicates/put_code_2	iso_put_code_2_01 iso_put_code_2_02 iso_put_code_2_03 iso_put_code_2_04 iso_put_code_2_07 iso_put_code_2_08 iso_put_code_2_09 iso_put_code_2_10
+Part 1 clause 8	8.14.1	`read_term/2,3`	logtalk/predicates/read_term_3	iso_read_term_3_01 iso_read_term_3_02 iso_read_term_3_03 iso_read_term_3_04 iso_read_term_3_05 iso_read_term_3_06
+Part 1 clause 8	8.9.3	`retract/1`	logtalk/predicates/retract_1	iso_retract_1_01 iso_retract_1_02 iso_retract_1_03 iso_retract_1_04 iso_retract_1_05 iso_retract_1_06 iso_retract_1_07 iso_retract_1_08 iso_retract_1_09 iso_retract_1_10 iso_retract_1_11
+Part 1 clause 8	Cor.2 8.9.5	`retractall/1`	logtalk/predicates/retractall_1	iso_retractall_1_01 iso_retractall_1_02 iso_retractall_1_03 iso_retractall_1_04 iso_retractall_1_05 iso_retractall_1_06
+Part 1 clause 8	8.17.1	`set_prolog_flag/2`	logtalk/predicates/set_prolog_flag_2	iso_set_prolog_flag_2_01 iso_set_prolog_flag_2_02 iso_set_prolog_flag_2_03 iso_set_prolog_flag_2_04 iso_set_prolog_flag_2_05
+Part 1 clause 8	8.10.3	`setof/3`	logtalk/predicates/setof_3	iso_setof_3_01 iso_setof_3_02 iso_setof_3_03 iso_setof_3_04 iso_setof_3_05 iso_setof_3_06 iso_setof_3_07 iso_setof_3_08 iso_setof_3_09 iso_setof_3_10 iso_setof_3_11 iso_setof_3_12 iso_setof_3_13 iso_setof_3_14 iso_setof_3_15 iso_setof_3_16 iso_setof_3_17 iso_setof_3_18 iso_setof_3_19 iso_setof_3_20 iso_setof_3_21 iso_setof_3_22 iso_setof_3_23 iso_setof_3_24
+Part 1 clause 8	Cor.2 8.4.3	`sort/2`	logtalk/predicates/sort_2	iso_sort_2_01 iso_sort_2_02 iso_sort_2_03 iso_sort_2_04 iso_sort_2_05
+Part 1 clause 8	8.11.8	`stream_property/2`	logtalk/predicates/stream_property_2	iso_stream_property_2_01 iso_stream_property_2_02
+Part 1 clause 8	8.16.3	`sub_atom/5`	logtalk/predicates/sub_atom_5	iso_sub_atom_5_01 iso_sub_atom_5_02 iso_sub_atom_5_03 iso_sub_atom_5_04 iso_sub_atom_5_05 iso_sub_atom_5_06 iso_sub_atom_5_07
+Part 1 clause 8	Cor.2 8.2.4	`subsumes_term/2`	logtalk/predicates/subsumes_term_2	iso_subsumes_term_2_01 iso_subsumes_term_2_02 iso_subsumes_term_2_03 iso_subsumes_term_2_04 iso_subsumes_term_2_05 iso_subsumes_term_2_06
+Part 1 clause 8	8.4.1	`(@<)/2`, `(@=<)/2`, `(@>)/2`, `(@>=)/2`	logtalk/predicates/term_comparison	iso_term_comparison_01 iso_term_comparison_02 iso_term_comparison_04 iso_term_comparison_05 iso_term_comparison_06 iso_term_comparison_07 iso_term_comparison_08 iso_term_comparison_09 iso_term_comparison_10 iso_term_comparison_11 iso_term_comparison_12 iso_term_comparison_14 iso_term_comparison_18 iso_term_comparison_19
+Part 1 clause 8	8.4.1	`(==)/2`, `(\==)/2`	logtalk/predicates/term_comparison	iso_term_comparison_03 iso_term_comparison_13 iso_term_comparison_15 iso_term_comparison_16 iso_term_comparison_17
+Part 1 clause 8	Cor.2 8.5.5	`term_variables/2`	logtalk/predicates/term_variables_2	iso_term_variables_2_01 iso_term_variables_2_02 iso_term_variables_2_03 iso_term_variables_2_04 iso_term_variables_2_05 iso_term_variables_2_06 iso_term_variables_2_07 iso_term_variables_2_08 iso_term_variables_2_09
+Part 1 clause 8	8.2.1	`(=)/2`	logtalk/predicates/unify_2	iso_unify_2_01 iso_unify_2_02 iso_unify_2_03 iso_unify_2_04 iso_unify_2_05 iso_unify_2_06 iso_unify_2_07 iso_unify_2_08 iso_unify_2_09 iso_unify_2_10 iso_unify_2_11 iso_unify_2_12 iso_unify_2_13 iso_unify_2_14 iso_unify_2_15 iso_unify_2_16 iso_unify_2_17
+Part 1 clause 8	8.2.2	`unify_with_occurs_check/2`	logtalk/predicates/unify_with_occurs_check_2	iso_unify_with_occurs_check_2_01 iso_unify_with_occurs_check_2_02 iso_unify_with_occurs_check_2_03 iso_unify_with_occurs_check_2_04 iso_unify_with_occurs_check_2_05 iso_unify_with_occurs_check_2_06 iso_unify_with_occurs_check_2_07 iso_unify_with_occurs_check_2_08 iso_unify_with_occurs_check_2_09 iso_unify_with_occurs_check_2_10 iso_unify_with_occurs_check_2_11 iso_unify_with_occurs_check_2_12 iso_unify_with_occurs_check_2_13 iso_unify_with_occurs_check_2_14 iso_unify_with_occurs_check_2_15 iso_unify_with_occurs_check_2_16
+Part 1 clause 8	8.5.3	`(=..)/2`	logtalk/predicates/univ_2	iso_univ_2_01 iso_univ_2_02 iso_univ_2_03 iso_univ_2_04 iso_univ_2_05 iso_univ_2_06 iso_univ_2_07 iso_univ_2_08 iso_univ_2_09 iso_univ_2_10 iso_univ_2_11 iso_univ_2_12 iso_univ_2_13 iso_univ_2_14 iso_univ_2_15
+Part 1 clause 8	8.14.2	`write_term/2,3`	logtalk/predicates/write_term_3	iso_write_term_3_001 iso_write_term_3_002 iso_write_term_3_003 iso_write_term_3_004 iso_write_term_3_005 iso_write_term_3_006 iso_write_term_3_007
+Part 1 clause 6	6.4.2	Name tokens	logtalk/syntax/atoms	iso_atom_01 iso_atom_02 iso_atom_03 iso_atom_04 iso_atom_05 iso_atom_06 iso_atom_07 iso_atom_08
+Part 1 clause 6	6.4.1	Layout text and comments; `/* */` does not nest	logtalk/syntax/comments	iso_block_comment_01 iso_block_comment_02 iso_block_comment_03 iso_block_comment_04 iso_block_comment_05 iso_line_comment_01 iso_line_comment_02
+Part 1 clause 6	6.3.6	Curly bracketed terms	logtalk/syntax/curly_terms	iso_curly_bracketed_term_01 iso_curly_bracketed_term_02
+Part 1 clause 6	6.3.7	Double-quoted lists under `codes`, `chars`, and `atom`	logtalk/syntax/double_quoted_terms	iso_double_quoted_term_01 iso_double_quoted_term_02 iso_double_quoted_term_03 iso_double_quoted_term_04 iso_double_quoted_term_05 iso_double_quoted_term_06 iso_double_quoted_term_07 iso_double_quoted_term_08 iso_double_quoted_term_09 iso_double_quoted_term_10 iso_double_quoted_term_11 iso_double_quoted_term_12
+Part 1 clause 6	6.3.5, 6.3.5.1	List notation	logtalk/syntax/lists	iso_list_01 iso_list_02 iso_list_03
+Part 1 clause 6	6.4.4	Integer tokens, including `0'` character codes	logtalk/syntax/numbers	iso_number_01 iso_number_02 iso_number_05 iso_number_06 iso_number_07 iso_number_08 iso_number_09
+Part 1 clause 6	6.4.5	Float tokens	logtalk/syntax/numbers	iso_number_03 iso_number_04 iso_number_10 iso_number_11 iso_number_12 iso_number_13 iso_number_14
+Part 1 clause 6	6.3.4, tables 5 and 6	Operator notation, associativity, and brackets	logtalk/syntax/operators	iso_operators_01 iso_operators_02 iso_operators_03 iso_operators_04 iso_operators_05 iso_operators_06 iso_operators_07 iso_operators_08 iso_operators_09 iso_operators_10 iso_operators_11 iso_operators_12 iso_operators_13 iso_operators_14 iso_operators_15
+Part 1 clause 6	6.3.3	Functional notation needs `(` immediately after the name	logtalk/syntax/terms	iso_term_01 iso_term_02 iso_term_03 iso_term_04 iso_term_05 iso_term_06 iso_term_07 iso_term_08
+Part 1 clause 8	8.3.1	`var/1`	core	8.3.1/free 8.3.1/atom
+Part 1 clause 8	8.3.2	`atom/1`	core	8.3.2/atom 8.3.2/nil 8.3.2/integer 8.3.2/compound
+Part 1 clause 8	8.3.3	`integer/1`	core	8.3.3/integer 8.3.3/float
+Part 1 clause 8	8.3.4	`float/1`	core	8.3.4/float 8.3.4/integer
+Part 1 clause 8	8.3.5	`atomic/1`	core	8.3.5/atom 8.3.5/integer 8.3.5/compound 8.3.5/free
+Part 1 clause 8	8.3.6	`compound/1`	core	8.3.6/structure 8.3.6/list 8.3.6/atom
+Part 1 clause 8	8.3.7	`nonvar/1`	core	8.3.7/float 8.3.7/free
+Part 1 clause 8	8.3.8	`number/1`	core	8.3.8/integer 8.3.8/float 8.3.8/atom
+Part 1 clause 8	Cor.2 8.3.9	`callable/1`	core	8.3.9/atom 8.3.9/compound 8.3.9/integer 8.3.9/conjunction
+Part 1 clause 8	Cor.2 8.3.10	`ground/1`	core	8.3.10/integer 8.3.10/nested_variable
+Part 1 clause 8	Cor.2 8.3.11	`acyclic_term/1`	core	8.3.11/nested_variable
+Part 1 clause 7	7.8.1	`true/0`	core	7.8.1/succeed
+Part 1 clause 7	7.8.2	`fail/0`	core	7.8.2/fail
+Part 1 clause 8	8.7.1	`(=:=)/2`, `(=\=)/2`, `(<)/2`, `(=<)/2`, `(>)/2`, `(>=)/2`	core	8.7.1/mixed_equal 8.7.1/unequal 8.7.1/less 8.7.1/less_equal 8.7.1/greater 8.7.1/greater_equal 8.7.1/unbound 8.7.1/unevaluable
+Part 1 clause 8	8.8.2	`current_predicate/1`	core	8.8.2/defined 8.8.2/builtin 8.8.2/bad_indicator 8.8.2/bad_arity 8.8.2/bad_name 8.8.2/negative_arity 8.8.2/unknown_arity
+Part 1 clause 8	8.15.3	`repeat/0`	core	8.15.3/cut
+Part 1 clause 8	8.11.1	`current_input/1`	core	8.11.1/bad_stream
+Part 1 clause 8	8.11.2	`current_output/1`	core	8.11.2/bad_stream
+Part 1 clause 8	8.11.3	`set_input/1`	core	8.11.3/missing 8.11.3/output_stream
+Part 1 clause 8	8.11.4	`set_output/1`	core	8.11.4/missing 8.11.4/input_stream
+Part 1 clause 8	8.11.6	`close/2`, `close/1`	core	8.11.6/free 8.11.6/missing
+Part 1 clause 8	8.14.5	`char_conversion/2`	core	8.14.5/free_source 8.14.5/free_target
+Part 1 clause 8	8.14.6	`current_char_conversion/2`	core	8.14.6/mismatch
+Part 1 clause 8	8.11.5.5	`open/3`	core	8.11.5.5/unbound_source
+Part 1 clause 8	8.12.1	`get_char/1,2`	core	8.12.1/get_char_character_before_existence
+Part 1 clause 8	8.12.1	`get_code/1,2`	core	8.12.1/get_code_integer_before_existence
+Part 1 clause 8	8.12.2	`peek_code/1,2`	core	8.12.2/peek_code_invalid_code
+Part 1 clause 8	8.12.2	`peek_char/1,2`	core	8.12.2/peek_char_invalid_character
+Part 1 clause 8	8.13.1	`get_byte/1,2`	core	8.13.1/get_byte_text_stream
+Part 1 clause 8	8.13.2	`peek_byte/1,2`	core	8.13.2/peek_byte_text_stream
+Part 1 clause 8	8.14.2.5	`writeq/1,2`	core	8.14.2.5/writeq_associativity
+Part 1 clause 8	8.14.2.5	`write/1,2`	core	8.14.2.5/write_unquoted
+Part 1 clause 8	8.14.2.5	`write_canonical/1,2`	core	8.14.2.5/write_canonical_list
+Part 1 clause 6	6.1.2 a	Same-named variables in a read-term are one variable, and each `_` is distinct	host	read_variables
+Part 1 clause 6	6.1.2 c	Integer value of decimal, binary, octal, hex, and character code constants	core	6.4.4/negative 6.4.4/character 6.4.4/hex 6.4.4/octal 6.4.4/binary
+Part 1 clause 6	6.1.2 d	Float value by rounding	core	6.4.5/decimal 6.4.5/exponent
+Part 1 clause 6	6.1.2 e	Compound terms: functor, arity, arguments	core	6.3.3/functional
+Part 1 clause 6	6.2, 6.2.1	Prolog text is a sequence of directives and clauses	host	prepare_files reader_directives
+Part 1 clause 6	6.2.1.1, 6.2.1.2	Directives and clauses	host	prepare_files
+Part 1 clause 6	Cor.3 6.2.1	Prolog text may end with layout text	host	reader_directives
+Part 1 clause 6	6.2.2	A data read-term ends with an end token and may have priority 1201	host	text_position syntax_error
+Part 1 clause 6	6.3.1.2	`-` followed by a numeric literal is a negative number, including after layout, a comment, or with `-` quoted	core	6.4.4/negative
+Part 1 clause 6	6.3.3	Functional notation needs `(` immediately after the name	core	6.3.3/functional
+Part 1 clause 6	6.3.4, tables 5 and 6	Operator notation, associativity, and brackets	core	6.3.4/precedence 6.3.4/parentheses 6.3.4/left 6.3.4/right
+Part 1 clause 6	6.3.4.4, table 7	Initial operator table	boundary	builtin_operators
+Part 1 clause 6	6.3.5, 6.3.5.1	List notation	core	6.3.5/list 6.3.5/tail
+Part 1 clause 6	6.3.6	Curly bracketed terms	core	6.3.6/curly
+Part 1 clause 6	6.3.7	Double-quoted lists under `codes`, `chars`, and `atom`	host	reader_directives
+Part 1 clause 6	6.4.3	Variable tokens	host	read_variables
+Part 1 clause 6	6.4.4	Integer tokens, including `0'` character codes	core	6.4.4/negative 6.4.4/character 6.4.4/hex 6.4.4/octal 6.4.4/binary
+Part 1 clause 6	6.4.5	Float tokens	core	6.4.5/decimal 6.4.5/exponent
+Part 1 clause 6	6.4.6	Double-quoted list tokens	host	reader_directives
+Part 1 clause 6	Cor.2 6.4, 6.4.8	Bar token	core	6.3.5/tail
+Part 1 clause 6	6.6	Collating sequence	boundary	term_order
+Part 1 clause 7	7.1	Every term has exactly one type	core	8.3.1/free 8.3.1/atom 8.3.2/atom 8.3.2/compound 8.3.3/integer 8.3.3/float 8.3.4/float 8.3.4/integer 8.3.6/structure 8.3.6/atom
+Part 1 clause 7	7.1.1	Variables	core	8.3.1/free 8.3.1/atom
+Part 1 clause 7	7.1.1.1–7.1.1.4	Variable sets, existential variables, free variables	boundary	witness_groups existential_bag existential_set
+Part 1 clause 7	Cor.2 7.1.1.5	Witness variable list	boundary	witness_groups
+Part 1 clause 7	7.1.2	Integers	core	8.3.3/integer 6.4.4/negative 6.4.4/hex
+Part 1 clause 7	7.1.2.1	Bytes	host	binary_bytes
+Part 1 clause 7	7.1.2.2	Character codes and their byte mapping	boundary	character_round_trip
+Part 1 clause 7	7.1.3	Floats	core	8.3.4/float 6.4.5/decimal 6.4.5/exponent
+Part 1 clause 7	7.1.4, 7.1.4.1	Atoms and the character set	boundary	character_round_trip
+Part 1 clause 7	7.1.4.2	Boolean option values	core	8.11.6/force_false 8.11.6/force_true 8.11.6/bad_force
+Part 1 clause 7	7.1.5	Compound terms	core	8.5.1/compound 8.5.3/compound 8.5.3/list
+Part 1 clause 7	7.1.6.2	Renamed copies	review	copy_term_aliases clause_fresh_variables
+Part 1 clause 7	7.1.6.3	Iterated-goal term; Cor.3 applies it only to a term of the form `^(_, G)`	boundary	existential_bag existential_set
+Part 1 clause 7	7.1.6.4	Proper sublists	boundary	witness_groups
+Part 1 clause 7	7.1.6.5	Sorted lists	boundary	term_order set_order
+Part 1 clause 7	7.1.6.6–7.1.6.8	Predicate indicators and their sequences and lists	host	prepare_files
+Part 1 clause 7	Cor.2 7.1.6.9	List prefix	review	atom_chars_partial atom_codes_partial atom_chars_bad_after_variable
+Part 1 clause 7	7.2	Term order: variable, float, integer, atom, compound	boundary	term_order
+Part 1 clause 7	7.2.1	Variable order is implementation dependent and stable while sorting	boundary	variable_order
+Part 1 clause 7	7.2.2, 7.2.3	Floats and integers by value	boundary	term_order
+Part 1 clause 7	7.2.4	Atoms by collating sequence	boundary	term_order
+Part 1 clause 7	7.2.5	Compounds by arity, name, then arguments	boundary	term_order
+Part 1 clause 7	7.3.1, 7.3.2	Most general unifier; the Herbrand algorithm	core	8.2.1/compound 8.2.1/clash
+Part 1 clause 7	7.3.1, 7.3.2	Most general unifier; the Herbrand algorithm	boundary	binding_rollback
+Part 1 clause 7	7.3.3, 7.3.4	STO and NSTO; `unify_with_occurs_check/2`	core	8.2.2/cycle 8.2.2/binding 8.2.2/rollback
+Part 1 clause 7	7.4.1	Undefined features of Prolog text	host	prepare_files
+Part 1 clause 7	7.4.2	Directives	host	prepare_files reader_directives
+Part 1 clause 7	7.4.2.1	`dynamic/1`	host	prepare_files
+Part 1 clause 7	7.4.2.2	`multifile/1`	host	prepare_files
+Part 1 clause 7	7.4.2.3	`discontiguous/1`	host	prepare_files
+Part 1 clause 7	7.4.2.4	`op/3` directive	host	reader_directives
+Part 1 clause 7	7.4.2.5	`char_conversion/2` directive	host	reader_directives
+Part 1 clause 7	7.4.2.6	`initialization/1`	host	prepare_files
+Part 1 clause 7	7.4.2.7	`include/1`	host	reader_directives
+Part 1 clause 7	7.4.2.8	`ensure_loaded/1`	host	prepare_files
+Part 1 clause 7	7.4.2.9	`set_prolog_flag/2` directive	host	reader_directives
+Part 1 clause 7	7.4.3	Clauses; declared procedures without clauses exist	host	prepare_files
+Part 1 clause 7	7.5	The database	boundary	database_order rule_round_trip
+Part 1 clause 7	7.5.1	Preparation gives the initial database	host	prepare_files
+Part 1 clause 7	7.5.2	Built-ins and control constructs are static	boundary	static_control
+Part 1 clause 7	7.5.3	Private and public procedures	core	8.8.1/private
+Part 1 clause 7	7.6.1	Converting a term to a clause head	boundary	rule_round_trip
+Part 1 clause 7	7.6.2	Converting a term to a clause body	core	8.9.2/bad_body
+Part 1 clause 7	7.6.2	Converting a term to a clause body	boundary	rule_round_trip
+Part 1 clause 7	7.6.3, 7.6.4	Converting a clause back to a term	boundary	rule_round_trip
+Part 1 clause 7	7.7.10–7.7.12	User-defined procedures and built-in execution	boundary	once_commits witness_groups
+Part 1 clause 7	7.8.6	`(;)/2`	boundary	conditional_cut if_then
+Part 1 clause 7	7.8.6	`(;)/2`	review	call_disjunction_order
+Part 1 clause 7	7.8.7	`(->)/2`	boundary	if_then
+Part 1 clause 7	7.8	Control constructs are static	boundary	static_control
+Part 1 clause 7	7.9.1	Evaluating an expression	boundary	integer_product signed_division
+Part 1 clause 7	7.9.2 a, b	Instantiation errors	core	8.6.1/unbound
+Part 1 clause 7	7.9.2 d	`float_overflow`	boundary	mixed_overflow
+Part 1 clause 7	7.9.2 f	`underflow`	boundary	exp_underflow
+Part 1 clause 7	7.9.2 g, h	`zero_divisor` and `undefined`	core	8.6.1/integer_zero 8.6.1/float_zero 8.6.1/log_zero
+Part 1 clause 7	Cor.2 7.9.2 i	`type_error(integer, C)` and `type_error(float, C)`	core	8.6.1/wrong_integer 8.6.1/wrong_float
+Part 1 clause 7	7.10.1, 7.10.1.1	Sources, sinks, and I/O modes	host	binary_bytes text_position
+Part 1 clause 7	7.10.2.1	Stream-terms	host	text_position
+Part 1 clause 7	7.10.2.2	Stream aliases	host	text_position
+Part 1 clause 7	7.10.2.3	Standard streams (table 40)	host	flush write_variables
+Part 1 clause 7	7.10.2.4	Current streams	host	text_position binary_bytes
+Part 1 clause 7	7.10.2.5	Target streams	host	text_position binary_bytes
+Part 1 clause 7	7.10.2.6	Text streams	host	text_position
+Part 1 clause 7	7.10.2.7	Binary streams	host	binary_bytes
+Part 1 clause 7	7.10.2.8	Stream positions	host	text_position
+Part 1 clause 7	7.10.2.9	End of stream	host	text_position
+Part 1 clause 7	7.10.2.10	Flushing	host	flush
+Part 1 clause 7	7.10.2.11	Open options	host	text_position binary_bytes
+Part 1 clause 7	7.10.2.12	Close options	core	8.11.6/force_false 8.11.6/force_true 8.11.6/bad_force
+Part 1 clause 7	7.10.2.13	Stream properties	host	text_position
+Part 1 clause 7	7.10.3	Read options; Cor.3 fixes left-to-right order	host	read_variables
+Part 1 clause 7	7.10.4	Write options, including the Cor.3 `variable_names/1`	host	write_variables
+Part 1 clause 7	7.10.5 a–e	Writing variables, numbers, atoms, and `'$VAR'(N)`; Cor.3 a1 writes a named variable unquoted	host	write_variables
+Part 1 clause 7	7.10.5 f, g, Cor.3 e2, e3	Functional notation; list and curly notation only with `ignore_ops(false)`	core	7.10.5/list 7.10.5/tail 7.10.5/curly 8.14.2/ignore_ops
+Part 1 clause 7	7.10.5 h	Operator form, brackets, and spacing, with the Cor.3 bracket rules	core	7.10.5/parentheses 7.10.5/prefix_minus 8.14.2.5/writeq_associativity
+Part 1 clause 7	7.11	Flag values and changeability	core	8.17.1/readonly 8.17.1/toggle_debug
+Part 1 clause 7	7.11.1.1	`bounded`	core	8.17.2/bounded 8.17.1/readonly
+Part 1 clause 7	7.11.1.2, 7.11.1.3	`max_integer` and `min_integer`	core	8.17.2/max_integer 8.17.2/min_integer
+Part 1 clause 7	7.11.1.4	`integer_rounding_function`	core	8.17.2/integer_rounding
+Part 1 clause 7	7.11.2.1	`char_conversion`	core	8.17.2/char_conversion
+Part 1 clause 7	7.11.2.2	`debug`	core	8.17.2/debug 8.17.1/toggle_debug
+Part 1 clause 7	7.11.2.3	`max_arity`	core	8.17.2/max_arity 8.5.1/max_arity
+Part 1 clause 7	7.11.2.4	`unknown`	core	8.17.2/unknown
+Part 1 clause 7	7.11.2.5	`double_quotes`	core	8.17.2/double_quotes
+Part 1 clause 7	7.11.2.5	`double_quotes`	boundary	builtin_operators
+Part 1 clause 7	7.12, 7.12.1	Errors and their effect	host	memory_limit call_conversion
+Part 1 clause 7	7.12.2 a	`instantiation_error`	core	8.6.1/unbound 8.11.9/unbound
+Part 1 clause 7	7.12.2 c	`domain_error`, including Cor.2 `order`; Cor.3 removes `character_code_list`	core	8.4.2/bad_order 8.11.9/bad_position
+Part 1 clause 7	7.12.2 d	`existence_error`	core	8.11.6/missing 8.11.4/missing
+Part 1 clause 7	7.12.2 e	`permission_error`	core	8.8.1/private 8.17.1/readonly
+Part 1 clause 7	7.12.2 f	`representation_error`	core	8.5.1/max_arity
+Part 1 clause 7	7.12.2 g	`evaluation_error`	core	8.6.1/integer_zero 8.6.1/log_zero
+Part 1 clause 7	7.12.2 h	`resource_error`	host	memory_limit
+Part 1 clause 7	7.12.2 i	`syntax_error`	host	syntax_error
+Part 1 clause 7	7.12.2 j	`system_error`	host	flush
+Part 1 clause 7	Cor.2 7.12.2 k	`uninstantiation_error`	core	8.11.5/bound_stream
+Part 1 clause 8	8.2.1	`(=)/2`	core	8.2.1/bind 8.2.1/compound 8.2.1/clash
+Part 1 clause 8	8.2.2	`unify_with_occurs_check/2`	core	8.2.2/cycle 8.2.2/binding 8.2.2/rollback
+Part 1 clause 8	8.4.1	`(==)/2`, `(\==)/2`	core	8.4.1/identical 8.4.1/not_distinct
+Part 1 clause 8	8.4.1	`(@<)/2`, `(@=<)/2`, `(@>)/2`, `(@>=)/2`	core	8.4.1/atoms 8.4.1/arity 8.4.1/numeric_types
+Part 1 clause 8	Cor.2 8.4.2	`compare/3`	core	8.4.2/bad_order
+Part 1 clause 8	Cor.2 8.4.4	`keysort/2`	core	8.4.4/bad_pair
+Part 1 clause 8	8.5.1	`functor/3`	core	8.5.1/compound 8.5.1/atom 8.5.1/max_arity
+Part 1 clause 8	8.5.2	`arg/3`	core	8.5.2/first 8.5.2/out_of_range
+Part 1 clause 8	8.5.3	`(=..)/2`	core	8.5.3/compound 8.5.3/list
+Part 1 clause 8	8.6.1	`is/2`	core	8.6.1/integer_add 8.6.1/float_sub 8.6.1/not_evaluable 8.6.1/unbound 8.6.1/integer_zero 8.6.1/divide_zero 8.6.1/float_quotient 8.6.1/float_zero 8.6.1/zero_over_zero 8.6.1/wrong_integer 8.6.1/power_float 8.6.1/min 8.6.1/max 8.6.1/complement 8.6.1/shift_left 8.6.1/shift_right 8.6.1/pi 8.6.1/sin 8.6.1/cos 8.6.1/atan 8.6.1/exp 8.6.1/log 8.6.1/log_zero 8.6.1/float 8.6.1/round_positive 8.6.1/round_negative 8.6.1/truncate 8.6.1/ceiling 8.6.1/wrong_float
+Part 1 clause 8	8.8.1	`clause/2`	core	8.8.1/private
+Part 1 clause 8	8.9.1	`asserta/1`	boundary	database_order static_control
+Part 1 clause 8	8.9.2	`assertz/1`	core	8.9.2/bad_body
+Part 1 clause 8	8.9.2	`assertz/1`	boundary	database_order rule_round_trip
+Part 1 clause 8	8.10.2	`bagof/3`	boundary	witness_groups existential_bag
+Part 1 clause 8	8.10.3	`setof/3`	core	8.10.3/sorted_unique
+Part 1 clause 8	8.10.3	`setof/3`	boundary	existential_set
+Part 1 clause 8	8.10.2, 8.10.3	`^` makes variables existential	boundary	existential_bag existential_set
+Part 1 clause 8	8.11.5	`open/4`	core	8.11.5/bad_type 8.11.5/unbound_type 8.11.5/bound_stream
+Part 1 clause 8	8.11.5	`open/4`	host	text_position binary_bytes
+Part 1 clause 8	8.11.6	`close/2`, `close/1`	core	8.11.6/force_false 8.11.6/force_true 8.11.6/unbound_force 8.11.6/bad_force
+Part 1 clause 8	8.11.7	`flush_output/1`, `flush_output/0`	host	flush
+Part 1 clause 8	8.11.8	`stream_property/2`	core	8.11.8/input
+Part 1 clause 8	8.11.8	`stream_property/2`	host	text_position
+Part 1 clause 8	8.11.8.5	`at_end_of_stream/0`	host	text_position
+Part 1 clause 8	8.11.8.5	`at_end_of_stream/1`	host	text_position
+Part 1 clause 8	8.11.9	`set_stream_position/2`	core	8.11.9/unbound 8.11.9/bad_position
+Part 1 clause 8	8.11.9	`set_stream_position/2`	host	text_position
+Part 1 clause 8	8.12.3	`put_char/1,2`	host	write_variables
+Part 1 clause 8	8.12.3	`put_code/1,2`	core	8.12.3/put_code
+Part 1 clause 8	8.12.3	`put_code/1,2`	host	write_variables
+Part 1 clause 8	8.12.3	`nl/0,1`	host	write_variables
+Part 1 clause 8	Cor.1 8.13.3	`put_byte/1,2`	host	binary_bytes
+Part 1 clause 8	8.14.1	`read_term/2,3`	core	8.14.1/unbound_option 8.14.1/bad_option
+Part 1 clause 8	8.14.1	`read_term/2,3`	host	read_variables
+Part 1 clause 8	Cor.1 8.14.1	`read/1,2`	host	text_position syntax_error
+Part 1 clause 8	8.14.2	`write_term/2,3`	core	8.14.2/bad_option 8.14.2/unbound_quoted 8.14.2/bad_quoted 8.14.2/ignore_ops
+Part 1 clause 8	8.14.2	`write_term/2,3`	host	write_variables
+Part 1 clause 8	8.15.2	`once/1`	boundary	once_commits
+Part 1 clause 8	8.16.1	`atom_length/2`	core	8.16.1/letters 8.16.1/empty
+Part 1 clause 8	8.16.2	`atom_concat/3`	core	8.16.2/splits
+Part 1 clause 8	8.16.3	`sub_atom/5`	core	8.16.3/positions
+Part 1 clause 8	8.16.6	`char_code/2`	core	8.16.6/code 8.16.6/character
+Part 1 clause 8	8.17.1	`set_prolog_flag/2`	core	8.17.1/readonly 8.17.1/toggle_debug
+Part 1 clause 8	8.17.2	`current_prolog_flag/2`	core	8.17.2/bounded 8.17.2/max_integer 8.17.2/min_integer 8.17.2/integer_rounding 8.17.2/max_arity 8.17.2/char_conversion 8.17.2/debug 8.17.2/double_quotes 8.17.2/unknown
+Part 1 clause 8	8.17.3	`halt/0`	host	halt_zero
+Part 1 clause 8	8.17.4	`halt/1`	host	halt_status
+Part 1 clause 9	9.1.1, Cor.2 7.9.2 i	The operation is chosen by operand types, and a wrong type gives `type_error(Type, Culprit)`	core	8.6.1/wrong_integer 8.6.1/wrong_float
+Part 1 clause 9	9.1.2	Exceptional values surface as `evaluation_error(E)`	boundary	mixed_overflow exp_underflow
+Part 1 clause 9	9.1.3	Integer operations and axioms	boundary	integer_product signed_division
+Part 1 clause 9	9.1.3.1	Integer division rounding	boundary	signed_division
+Part 1 clause 9	9.1.4	Float operations; division by zero is `zero_divisor`	core	8.6.1/float_zero 8.6.1/zero_over_zero
+Part 1 clause 9	9.1.4.1	Float rounding function	boundary	convert_ties
+Part 1 clause 9	9.1.4.2	Float result function and underflow	boundary	exp_underflow
+Part 1 clause 9	9.1.4.3	Approximate addition	boundary	add_ties
+Part 1 clause 9	9.1.5	Mixed-mode operations; conversion overflow	boundary	mixed_overflow
+Part 1 clause 9	9.1.6	Type conversion functions	boundary	convert_ties
+Part 1 clause 9	9.1.6.1	Rounding axioms	boundary	round_neighbors
+Part 1 clause 9	9.1.7	Examples of simple arithmetic	boundary	corrected_division
+Part 1 clause 9	9.1.1	`(+)/2`	boundary	integer_product
+Part 1 clause 9	9.1.1	`(-)/2`	boundary	integer_product
+Part 1 clause 9	9.1.1	`(*)/2`	boundary	integer_product
+Part 1 clause 9	9.1.1	`(//)/2`	boundary	signed_division
+Part 1 clause 9	9.1.1, 9.1.5	`(/)/2`: two integers give a float	core	8.6.1/float_quotient 8.6.1/divide_zero
+Part 1 clause 9	9.1.1	`rem/2`	boundary	signed_division
+Part 1 clause 9	9.1.1	`mod/2`	boundary	signed_division
+Part 1 clause 9	9.1.1	`(-)/1`	boundary	sign_and_magnitude
+Part 1 clause 9	9.1.1	`abs/1`	boundary	sign_and_magnitude
+Part 1 clause 9	9.1.1	`sign/1`	boundary	sign_and_magnitude
+Part 1 clause 9	9.1.1	`float_integer_part/1`	boundary	float_parts
+Part 1 clause 9	9.1.1	`float_fractional_part/1`	boundary	float_parts
+Part 1 clause 9	9.1.1	`float/1`	core	8.6.1/float
+Part 1 clause 9	9.1.1	`truncate/1`	core	8.6.1/truncate
+Part 1 clause 9	9.1.1	`round/1`	core	8.6.1/round_positive 8.6.1/round_negative
+Part 1 clause 9	9.1.1	`ceiling/1`	core	8.6.1/ceiling
+Part 1 clause 9	9.2	Result types follow the templates	boundary	sign_and_magnitude float_parts
+Part 1 clause 9	9.3.1	`(**)/2`: the result is always a float	core	8.6.1/power_float
+Part 1 clause 9	9.3.2	`sin/1`	core	8.6.1/sin
+Part 1 clause 9	9.3.3	`cos/1`	core	8.6.1/cos
+Part 1 clause 9	9.3.4	`atan/1`	core	8.6.1/atan
+Part 1 clause 9	9.3.5	`exp/1`	core	8.6.1/exp
+Part 1 clause 9	9.3.6	`log/1`	core	8.6.1/log 8.6.1/log_zero
+Part 1 clause 9	Cor.2 9.3.8	`max/2`	core	8.6.1/max
+Part 1 clause 9	Cor.2 9.3.9	`min/2`	core	8.6.1/min
+Part 1 clause 9	Cor.2 9.3.15	`pi/0`	core	8.6.1/pi
+Part 1 clause 9	9.4	Bitwise functors on integers; negative operands	boundary	signed_bits
+Part 1 clause 9	9.4.1	`(>>)/2`	core	8.6.1/shift_right
+Part 1 clause 9	9.4.1	`(>>)/2`	boundary	signed_bits
+Part 1 clause 9	9.4.2	`(<<)/2`	core	8.6.1/shift_left
+Part 1 clause 9	9.4.2	`(<<)/2`	boundary	signed_bits
+Part 1 clause 9	9.4.3	`(/\)/2`	boundary	signed_bits
+Part 1 clause 9	9.4.4	`(\/)/2`	boundary	signed_bits
+Part 1 clause 9	9.4.5	`(\)/1`	core	8.6.1/complement
+Part 1 clause 9	9.4.5	`(\)/1`	boundary	signed_bits
+Corrigenda 1, 2, and 3	Cor.1 7.8.8.4	Corrected if-then-else example	boundary	conditional_cut
+Corrigenda 1, 2, and 3	Cor.1 8.13.3.4	Corrected `put_byte` examples	host	binary_bytes
+Corrigenda 1, 2, and 3	Cor.1 8.14.1.4	Read examples; stream state after an incomplete term is undefined	host	syntax_error text_position
+Corrigenda 1, 2, and 3	Cor.1 9.1.7	Corrected examples 21, 23, 24, 48	boundary	corrected_division
+Corrigenda 1, 2, and 3	Cor.1 9.3.5.4, 9.3.6.4	Corrected `exp` and `log` examples	boundary	corrected_exp_log
+Corrigenda 1, 2, and 3	Cor.1 9.4.1.4–9.4.4.4	Bitwise examples give `type_error(evaluable, foo/0)`	boundary	evaluable_error
+Corrigenda 1, 2, and 3	Cor.2 6.3.4.4	`div` and prefix `+` added to table 7	boundary	builtin_operators
+Corrigenda 1, 2, and 3	Cor.2 6.4, 6.4.8, 6.5.3	The bar token and bar char	core	6.3.5/tail
+Corrigenda 1, 2, and 3	Cor.2 7.1.1.5	Witness variable list	boundary	witness_groups
+Corrigenda 1, 2, and 3	Cor.2 7.1.6.9	List prefix	review	atom_chars_partial atom_codes_bad_after_variable
+Corrigenda 1, 2, and 3	Cor.2 7.8.3.4	`call/1` example 6	host	call_conversion
+Corrigenda 1, 2, and 3	Cor.2 7.8.9	`catch/3` template	review	catch_variable_goal catch_noncallable_goal
+Corrigenda 1, 2, and 3	Cor.2 7.9.1	Error when no operation applies	core	8.6.1/not_evaluable
+Corrigenda 1, 2, and 3	Cor.2 7.9.2 i	Type error names the expected type	core	8.6.1/wrong_integer 8.6.1/wrong_float
+Corrigenda 1, 2, and 3	Cor.2 7.12.2 b	`pair` added and `variable` removed as types	core	8.4.4/bad_pair
+Corrigenda 1, 2, and 3	Cor.2 7.12.2 c	`order` domain	core	8.4.2/bad_order
+Corrigenda 1, 2, and 3	Cor.2 7.12.2 k	`uninstantiation_error`	core	8.11.5/bound_stream
+Corrigenda 1, 2, and 3	Cor.2 8.3.9–8.3.11	`callable/1`, `ground/1`, `acyclic_term/1`	core	8.3.9/integer 8.3.9/compound 8.3.10/nested_variable 8.3.11/nested_variable
+Corrigenda 1, 2, and 3	Cor.2 8.11.5.3 f	`open/4` with a bound stream argument	core	8.11.5/bound_stream
+Corrigenda 1, 2, and 3	Cor.2 8.16.4.3	`atom_chars/2` errors	review	atom_chars_bad_after_variable atom_chars_improper
+Corrigenda 1, 2, and 3	Cor.2 8.16.5.3	`atom_codes/2` errors	review	atom_codes_bad_after_variable atom_codes_bad_integer
+Corrigenda 1, 2, and 3	Cor.2 8.16.7.3	`number_chars/2` errors	review	number_chars_bad_element number_chars_bad_tail
+Corrigenda 1, 2, and 3	Cor.2 8.16.8.3	`number_codes/2` errors	review	number_codes_bad_element number_codes_bad_tail
+Corrigenda 1, 2, and 3	Cor.2 9.3.8	`max/2`	core	8.6.1/max
+Corrigenda 1, 2, and 3	Cor.2 9.3.9	`min/2`	core	8.6.1/min
+Corrigenda 1, 2, and 3	Cor.2 9.3.15	`pi/0`	core	8.6.1/pi
+Corrigenda 1, 2, and 3	Cor.3 5.5.12	Extra options and errors for invalid options	core	8.14.2/bad_option
+Corrigenda 1, 2, and 3	Cor.3 6.2.1	Prolog text may end with layout text	host	reader_directives
+Corrigenda 1, 2, and 3	Cor.3 7.1.6.3 a	Iterated-goal term only for `^(_, G)`	boundary	existential_bag existential_set
+Corrigenda 1, 2, and 3	Cor.3 7.8.3.4	`call/1` examples use term-to-body conversion	host	call_conversion
+Corrigenda 1, 2, and 3	Cor.3 7.10.3	Left-to-right order for `variables/1`, `variable_names/1`, `singletons/1`	host	read_variables
+Corrigenda 1, 2, and 3	Cor.3 3.206, 7.10.4	Write option `variable_names/1`; the leftmost element applies	host	write_variables
+Corrigenda 1, 2, and 3	Cor.3 7.10.5 a1, a2	Writing a variable named in `variable_names/1` unquoted	host	write_variables
+Corrigenda 1, 2, and 3	Cor.3 7.10.5 e1–e3	`'$VAR'(N)` uses variable notation with `numbervars(true)`, independently of `ignore_ops`; list and curly notation require `ignore_ops(false)`	host	write_variables
+Corrigenda 1, 2, and 3	Cor.3 7.10.5 f, h	Brackets for operator atoms, after prefix `-`, and around infix arguments of prefix `-`; `','` and <code>'&#124;'</code> written as punctuation	core	7.10.5/parentheses 7.10.5/prefix_minus
+Corrigenda 1, 2, and 3	Cor.3 7.12.2	`float` type added; `character_code_list` domain removed	core	8.6.1/wrong_float
+Corrigenda 1, 2, and 3	Cor.3 8.1.3 note 7	Errors for options lists	core	8.11.5/unbound_type 8.11.6/unbound_force 8.14.1/unbound_option 8.14.2/unbound_quoted
+Corrigenda 1, 2, and 3	Cor.3 8.11.5.3, 8.11.6.3, 8.14.1.3, 8.14.2.3	Instantiation and domain errors for option elements	core	8.11.5/bad_type 8.11.5/unbound_type 8.11.6/unbound_force 8.11.6/bad_force 8.14.1/unbound_option 8.14.1/bad_option 8.14.2/bad_option 8.14.2/unbound_quoted
+Corrigenda 1, 2, and 3	Cor.3 8.5.1.4	`functor/3` beyond `max_arity`	core	8.5.1/max_arity
+Corrigenda 1, 2, and 3	Cor.3 8.10.3.4	`setof/3` example 20 restores the 1995 list and must succeed with the existential qualifier retained	boundary	set_order
+Corrigenda 1, 2, and 3	Cor.3 8.11.4.1 b	`set_output/1` succeeds	host	binary_bytes
+Corrigenda 1, 2, and 3	Cor.3 8.14.2.4	New `write_canonical/1` and `write_term/2` examples	core	8.14.2/unbound_quoted 8.14.2/bad_quoted
+Corrigenda 1, 2, and 3	Cor.3 8.14.2.4	New `write_canonical/1` and `write_term/2` examples	host	write_variables
+Corrigenda 1, 2, and 3	Cor.3 8.17.1.4	`set_prolog_flag(date, 'July 1988')` gives `domain_error(prolog_flag, date)`	boundary	flag_domain
+Corrigenda 1, 2, and 3	Cor.3 9.3.10.3 e, 9.3.10.4	`(^)/2` with integers and a negative exponent gives `type_error(float, VX)` unless the base is 1, 0, or −1	boundary	negative_power

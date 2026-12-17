@@ -8,6 +8,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <None
+            Include="..\conformance\iso_builtin_boundaries.pl"
+            Link="iso_builtin_boundaries.pl"
+            CopyToOutputDirectory="PreserveNewest"
+        />
         <None Include="..\conformance\strict_iso_review.pl" Link="strict_iso_review.pl" CopyToOutputDirectory="PreserveNewest" />
         <None
             Include="..\conformance\iso_module_assertions.pl"

@@ -10,6 +10,22 @@ namespace Integration.Tests;
 /// <summary>Local, network-independent fixtures for complete solution streams.</summary>
 public sealed class BehaviorConformanceTests
 {
+    // Each successful assertion group owns its file. A skipped or interrupted group
+    // cannot supply evidence for another route or language mode.
+    private static void Record(PrologLanguageMode mode, string route, bool malformed = false)
+    {
+        if (Environment.GetEnvironmentVariable("DOTPROLOG_EVIDENCE_DIRECTORY") is not { Length: > 0 } directory)
+            return;
+        Directory.CreateDirectory(directory);
+        File.WriteAllLines(
+            Path.Combine(directory, $"behavior-{mode}-{route}.txt"),
+            malformed ? ["malformed"] : BehaviorRunner.Cases.Select(item => item.Predicate)
+        );
+    }
+
+    private static string Route(bool caller, bool provider, string backend) =>
+        $"{(caller ? backend : "vm")}-to-{(provider ? backend : "vm")}";
+
     private static string Fixture(string file) =>
         File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "behavior", file));
 
@@ -48,6 +64,7 @@ public sealed class BehaviorConformanceTests
         if (compiled.Length == 0)
         {
             BehaviorRunner.Verify(mode, false, false, null, consulted, token);
+            Record(mode, "managed-vm-to-vm");
             return;
         }
 
@@ -69,6 +86,7 @@ public sealed class BehaviorConformanceTests
                 return true;
             }
         );
+        Record(mode, "managed-" + Route(compiledCaller, compiledProvider, "il"));
     }
 
     [Theory]
@@ -139,6 +157,13 @@ public sealed class BehaviorConformanceTests
                 .Split('\n')
                 .Where(line => line.StartsWith("behavior/", StringComparison.Ordinal));
             Assert.Equal(expected, markers);
+            foreach (var row in Routes)
+            {
+                var (mode, caller, provider) = row.Data;
+                var host = nativeAot ? "nativeaot" : "managed";
+                // The managed VM-only route is also run directly by the test host.
+                Record(mode, $"{host}-runner-" + Route(caller, provider, "csharp"));
+            }
         }
         finally
         {
@@ -172,6 +197,8 @@ public sealed class BehaviorConformanceTests
             Assert.Equal(65, exit);
             Assert.Contains("malformed.pl(1,8): error DPL0003:", log, StringComparison.Ordinal);
             Assert.False(Directory.Exists(output));
+            var language = mode == "strict-iso" ? PrologLanguageMode.StrictIso : PrologLanguageMode.Modern;
+            Record(language, "reject-plc", malformed: true);
 
             var program = new StringBuilder(Sources(true, true).Compiled);
             program.AppendLine(":- initialization(main).").AppendLine("main :-");
@@ -199,6 +226,7 @@ public sealed class BehaviorConformanceTests
             var (runExit, trace) = await ChildProcess.RunAsync(executable, [], publish);
             Assert.True(runExit == 0, trace);
             Assert.Equal(expected.ToString(), trace.ReplaceLineEndings());
+            Record(language, "nativeaot-il");
         }
         finally
         {
@@ -217,12 +245,15 @@ public sealed class BehaviorConformanceTests
         var loaded = engine.ConsultText(text, file);
         Assert.False(loaded.Success);
         Check(loaded.Diagnostics);
+        Record(mode, "reject-consult", malformed: true);
         var generated = CompiledProgramEmitter.Generate([(file, text)], "Invalid", [], mode, out var diagnostics);
         Check(diagnostics);
         Assert.Empty(generated);
+        Record(mode, "reject-csharp", malformed: true);
         using var image = new MemoryStream();
         Check(IlAssemblyEmitter.Emit([(file, text)], "Invalid", image, mode));
         Assert.Equal(0, image.Length);
+        Record(mode, "reject-il", malformed: true);
 
         static void Check(IReadOnlyList<Diagnostic> diagnostics)
         {

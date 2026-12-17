@@ -56,13 +56,18 @@ def check():
             raise SystemExit(f"{name}: missing {sorted(missing)}, unknown {sorted(unknown)}")
 
     statuses = {}
+    requirements = {}
     outstanding = set()
     strict = Counter()
     for line in checklist.splitlines():
         if line.startswith("### "):
             area = line[4:]
         elif line.startswith("| ") and not line.startswith("| Ref |"):
-            ref, _, status, notes = fields(line)
+            ref, title, status, notes = fields(line)
+            key = area, ref, title
+            if key in requirements:
+                raise SystemExit(f"Duplicate tracker requirement: {key}")
+            requirements[key] = status, notes
             if status in {"Partial", "Missing"}:
                 active = gaps(notes) & unresolved
                 if not active:
@@ -87,15 +92,17 @@ def check():
 
     default = strict.copy()
     seen = set()
+    comparisons = {}
     for line in overrides.splitlines():
         if line.startswith("**"):
             area = line.strip("*")
         elif line.startswith("| ") and not line.startswith("| Ref |"):
-            ref, _, original, status, _ = fields(line)
+            ref, _, original, status, notes = fields(line)
             key = area, ref
             if key in seen or statuses.get(key) != [original]:
                 raise SystemExit(f"Duplicate, ambiguous or stale Modern comparison for {area}, {ref}")
             seen.add(key)
+            comparisons[key] = status, notes
             default[original] -= 1
             default[status] += 1
 
@@ -110,6 +117,10 @@ def check():
     if rows != expected:
         raise SystemExit(f"Current checklist totals differ. Expected {expected}")
     print(f"{len(ids)} findings indexed, {sum(strict.values())} requirements, {len(seen)} Modern comparisons")
+    return {
+        key: (strict_row, comparisons.get(key[:2], strict_row))
+        for key, strict_row in requirements.items()
+    }
 
 
 if __name__ == "__main__":

@@ -37,6 +37,90 @@ The inventory gate rejects count drift, unsupported executable declarations, and
 sources. `IsoPartOneInventoryTests` separately pins the predefined-predicate and evaluable-functor
 inventory.
 
+### Requirement and execution coverage
+
+Linux CI publishes four CSV files under `conformance-linux-x64`. Start with
+`unmapped.csv` to find required rows that still need a case link. Use
+`execution-gaps.csv` to find missing, duplicate, unexpected or unsuccessful results.
+Execution gaps fail CI. The offline inventory check also fails if a required
+executable row in Part 1 clauses 7–9 or the corrigenda loses its last case in
+either mode. Other unmapped requirements remain visible for follow-up.
+
+`requirements.csv` lists all 511 [tracker rows](iso-conformance-tracker.md) per mode,
+including the [Modern changes](modern-mode-tracker.md). It keeps the tracker assessment
+and review notes separate from test links. Documentation, editorial changes, superseded
+text, unreachable integer overflow, optional features and inapplicable rows are outside
+the required executable count. Optional cases with planned routes still run.
+
+A row counts as mapped when at least one named case exercises part of it in that mode.
+Several rows can cite the same case. A link does not establish that every argument mode,
+error or combination has been checked. An unmapped row may already have regression tests
+outside this inventory. The totals measure traceability and cannot certify ISO compliance.
+
+`executions.csv` lists each distinct planned case, mode and route once. The plan comes
+from `tests/conformance/evidence.tsv` and `coverage_report.py` before reading any results.
+
+| Evidence | Profile | Planned executions |
+|---|---|---:|
+| 174 named scenarios from the 604 local cases | Both modes on bytecode with `double_quotes=codes` | 348 |
+| 125 named review cases | Both modes on bytecode | 250 |
+| 30 built-in and arithmetic checks and 12 host checks | Both modes on bytecode | 84 |
+| 13 ordered queries and one malformed file | Both modes on 13 query routes and four rejection paths | 346 |
+| 762 pinned Logtalk cases | StrictIso with `double_quotes=codes` on eight paths | 6,096 |
+| 102 focused module, grammar and update queries | Both modes across six mixed paths | 1,224 |
+| Six [generated programs](#generated-indexing-checks) | Both modes, two variable spellings and eight execution paths | 192 |
+| Total | One platform | 8,540 |
+
+`BuiltinBoundaryTests` runs each named goal in `iso_builtin_boundaries.pl` and
+requires exactly one answer followed by exhaustion. For example, the `bagof/3`
+checks collect all groups before comparing their contents and order. The host
+checks use separate engines to observe exit status, stream contents, injected
+I/O errors, memory limits and initialization order. The engines start with
+`double_quotes=chars`. One fixture switches to `codes` in an included file and
+checks that the new setting applies to the next clause.
+
+Some checks pin DotProlog choices, including how it combines source files
+(7.4.1) and rounds halfway values when converting integers to floats. Other
+implementations can make different choices.
+
+The managed VM-only query runs in the test host and again inside the generated runner.
+Each host has a separate route. Local test hosts record names after a group passes.
+A crash or skipped group leaves its cases missing. Use the test log for the underlying
+failure. The independent reports retain their individual statuses.
+
+To reproduce the gate, use a fresh directory for each run. These commands need Git,
+network access, .NET 10 and a NativeAOT toolchain. Leave `DOTPROLOG_LOGTALK_CASE_ID`
+and `DOTPROLOG_PROGRAM_SEED` unset.
+
+```sh
+reports=$(mktemp -d)
+export DOTPROLOG_EVIDENCE_DIRECTORY="$reports/evidence"
+export DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 DOTPROLOG_RUN_AOT_TESTS=1
+export DOTPROLOG_RUN_EXTERNAL_CONFORMANCE_TESTS=1 MSBUILDDISABLENODEREUSE=1
+export DOTPROLOG_LOGTALK_REPORT_PATH="$reports/logtalk-iso-conformance.json"
+export DOTPROLOG_LOGTALK_IL_REPORT_PATH="$reports/logtalk-iso-direct-il.json"
+export DOTPROLOG_LOGTALK_GENERATED_REPORT_PATH="$reports/logtalk-iso-generated.json"
+export DOTPROLOG_LOGTALK_GENERATED_AOT_REPORT_PATH="$reports/logtalk-iso-generated-aot.json"
+export DOTPROLOG_PARTS_REPORT_PATH="$reports/iso-parts2-3.json"
+dotnet test --project tests/DotProlog.Compiler.Tests/DotProlog.Compiler.Tests.csproj -c Release -- \
+  --filter-class DotProlog.Compiler.Tests.ConformanceTests DotProlog.Compiler.Tests.StrictIsoReviewTests \
+    DotProlog.Compiler.Tests.BuiltinBoundaryTests
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-class Integration.Tests.BehaviorConformanceTests Integration.Tests.IndexConformanceTests
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-method '*PinnedIsoCorpusIsCompleteAndDirectCasesExecute' '*PinnedIsoCorpusExecutesThroughDirectIl' \
+  '*PinnedIsoCorpusExecutesThroughGeneratedCSharpAndBothBoundaries' \
+  '*PinnedGeneratedCSharpMatrixExecutesUnderNativeAot' '*IndependentModuleAndGrammarExamples'
+python3 tests/conformance/coverage_report.py "$reports"
+```
+
+To extend the map, copy the tracker area before the colon, the exact reference and
+requirement, then add the suite and space-separated case IDs. Logtalk suite names
+include the upstream fixture directory. Select cases by their assertions. A shared
+clause number or topic alone can refer to several different predicates. Give legacy
+`iso_case/3` labels a unique `/scenario` suffix before mapping them. Update the inventory
+test and table when the planned counts change.
+
 ### Managed direct IL
 
 Run the two managed backends from the repository root with Git and network access.

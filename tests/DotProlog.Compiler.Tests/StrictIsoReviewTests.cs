@@ -140,5 +140,10 @@ public sealed class StrictIsoReviewTests
         }
 
         Assert.True(failures.Count == 0, string.Join("\n", failures));
+        if (Environment.GetEnvironmentVariable("DOTPROLOG_EVIDENCE_DIRECTORY") is { Length: > 0 } directory)
+        {
+            Directory.CreateDirectory(directory);
+            File.WriteAllLines(Path.Combine(directory, $"review-{mode}-managed-vm.txt"), names);
+        }
     }
 }

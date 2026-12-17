@@ -44,6 +44,9 @@ jobs:
       - name: Build documentation
         run: uv run --locked --only-group docs mkdocs build --strict
 
+      - name: Validate conformance mapping and report checks
+        run: uv run --locked --only-group docs python -m unittest discover -s tests/conformance -p test_coverage_report.py
+
   swi:
     name: SWI-Prolog (${{ matrix.swi }})
     runs-on: ubuntu-latest
@@ -181,6 +184,7 @@ jobs:
           DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS: '1'
           DOTPROLOG_LOGTALK_GENERATED_REPORT_PATH: '${{ github.workspace }}/artifacts/logtalk-iso-generated.json'
           DOTPROLOG_LOGTALK_GENERATED_AOT_REPORT_PATH: '${{ github.workspace }}/artifacts/logtalk-iso-generated-aot.json'
+          DOTPROLOG_EVIDENCE_DIRECTORY: '${{ github.workspace }}/artifacts/evidence'
 
       # The full test step already ran the Part 1 generated matrices. Select only
       # the two Part 1 reports and the independent Parts 2 and 3 comparison here.
@@ -202,7 +206,6 @@ jobs:
       - name: Compare independent ISO reports
         if: matrix.os == 'ubuntu-latest'
         run: |
-          python3 tests/conformance/logtalk_matrix.py
           python3 - <<'PY'
           import json
           from collections import Counter
@@ -272,6 +275,20 @@ jobs:
                   if actual != expected:
                       raise SystemExit(f'{section} answers differ or are incomplete in {mode}')
           PY
+
+      # Preserve the missing case and route list even when the test step failed.
+      # The report also runs the existing Logtalk matrix validation on complete inputs.
+      - name: Check mapped conformance executions
+        if: "!cancelled() && matrix.os == 'ubuntu-latest'"
+        run: python3 tests/conformance/coverage_report.py
+
+      - name: Upload conformance coverage
+        if: "!cancelled() && matrix.os == 'ubuntu-latest'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: conformance-${{ matrix.rid }}
+          path: artifacts/coverage/
+          if-no-files-found: error
 
       - name: Preserve Logtalk reports on failure
         if: failure()

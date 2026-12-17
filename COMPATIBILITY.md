@@ -42,6 +42,8 @@ with consulted bytecode and direct IL in an eight-column execution matrix. Opt-i
 and their results must be checked for the exact build being assessed.
 The [shared behavior fixtures](docs/reference/iso-part1-conformance.md#shared-behavior-fixtures)
 check ordered answers and malformed source in both language modes, separately from the Logtalk totals.
+The [coverage report](docs/reference/iso-part1-conformance.md#requirement-and-execution-coverage)
+lists tracker rows without a case link and planned executions without a passing result.
 [Generated programs](docs/reference/iso-part1-conformance.md#generated-indexing-checks)
 check clause order and variable sharing with first-argument indexing enabled and disabled
 on bytecode and direct IL. Generated C# runs the same programs with indexing enabled.

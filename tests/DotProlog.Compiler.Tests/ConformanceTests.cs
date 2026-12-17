@@ -50,6 +50,16 @@ public sealed class ConformanceTests
             Assert.Equal(604, cases);
             Assert.Equal(cases, lines.Count(line => line.StartsWith("PASS ", StringComparison.Ordinal)) + failures.Length);
             Assert.True(failures.Length == 0, $"Conformance regressed:\n{string.Join("\n", failures)}");
+            if (Environment.GetEnvironmentVariable("DOTPROLOG_EVIDENCE_DIRECTORY") is { Length: > 0 } directory)
+            {
+                // Only names with a scenario suffix identify one case unambiguously.
+                var ids = lines
+                    .Where(line => line.StartsWith("PASS ", StringComparison.Ordinal))
+                    .Select(line => line["PASS ".Length..].Trim('\''))
+                    .Where(id => id.Contains('/'));
+                Directory.CreateDirectory(directory);
+                File.WriteAllLines(Path.Combine(directory, $"core-{mode}-managed-vm-codes.txt"), ids);
+            }
         }
         finally
         {
