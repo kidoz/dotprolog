@@ -394,6 +394,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 {
                     using var check = new PrologEngine(this, code);
                     parsed = check.ReadProgramWithIncludes(text, file, sourceDepth, sites);
+                    sites.RequiresLiveRead |= SourceMap is not null || _generatedDirectiveObserver is not null;
+                    if (!sites.RequiresLiveRead)
+                        sites.BeginValidation();
                     var validation = check.PrepareText(parsed, sites, file, implementation, allowReservedSourceNames);
                     if (!validation.Success)
                         return new LoadResult(validation.Diagnostics, [], []);
@@ -407,13 +410,14 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 // The validator started with a copy of this reader. Ordinary syntax
                 // and source sites can cross the boundary, but module declarations,
                 // include tracking and source maps need their live reader callbacks.
-                if (sites.RequiresLiveRead || SourceMap is not null || _generatedDirectiveObserver is not null)
+                if (sites.RequiresLiveRead)
                 {
                     sites = new SourceLoadContext();
                     parsed = ReadProgramWithIncludes(text, file, sourceDepth, sites);
                 }
                 else
                 {
+                    sites.UseValidatedClauses();
                     // Finish the same reader scope as a full read, including the
                     // reset of operator and character-conversion enumeration tokens.
                     new IsoModuleReaderState(Program, _modules.UserTextPrepared).Complete();
@@ -454,7 +458,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         )
         {
             SourceMap = SourceMap,
-            SourceSiteOf = sourceSites.SiteOf,
+            SourceContext = sourceSites,
             ReloadCode =
                 replacement && Program.ReuseDynamicCode && SourceMap is null && _generatedDirectiveObserver is null
                     ? _reloadCode ??= new ReloadCodeCache()
@@ -557,7 +561,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             )
             {
                 SourceMap = SourceMap,
-                SourceSiteOf = sourceSites.SiteOf,
+                SourceContext = sourceSites,
             };
             var loaded = loader.LoadSource(parsed.Clauses, file, ObserveGeneratedDirective);
             List<Diagnostic> diagnostics = [.. parsed.Diagnostics, .. loaded.Diagnostics];
@@ -768,19 +772,6 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 active.Remove(included);
             }
         }
-    }
-
-    private sealed class SourceLoadContext
-    {
-        private Dictionary<SyntaxTerm, (int Depth, string? FileName)>? _sites;
-
-        internal bool RequiresLiveRead { get; set; }
-
-        internal void Register(SyntaxTerm clause, int depth, string? fileName) =>
-            (_sites ??= new(ReferenceEqualityComparer.Instance))[clause] = (depth, fileName);
-
-        internal (int Depth, string? FileName) SiteOf(SyntaxTerm clause) =>
-            _sites is not null && _sites.TryGetValue(clause, out var site) ? site : (0, null);
     }
 
     /// <summary>Switches the shared lexer state at ISO interface and body boundaries.</summary>

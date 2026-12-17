@@ -5,6 +5,23 @@ namespace DotProlog.Compiler.Tests;
 
 public sealed class TermNormalizerTests
 {
+    [Fact]
+    public void PublicationReusesRewrittenSyntaxOnlyForMatchingReaderSettings()
+    {
+        var context = new SourceLoadContext();
+        var raw = new CompoundTerm("p", [new StringTerm("😀", default)], default);
+        context.BeginValidation();
+        var validated = context.Normalize(raw, DoubleQuotesMode.Codes, codePoints: true);
+        context.UseValidatedClauses();
+
+        Assert.Same(validated, context.Normalize(raw, DoubleQuotesMode.Codes, codePoints: true));
+        var atom = Assert.IsType<CompoundTerm>(context.Normalize(raw, DoubleQuotesMode.Atom, codePoints: true));
+        Assert.Equal(new AtomTerm("😀", default), Assert.Single(atom.Arguments));
+        var units = Assert.IsType<CompoundTerm>(context.Normalize(raw, DoubleQuotesMode.Codes, codePoints: false));
+        var list = Assert.IsType<CompoundTerm>(Assert.Single(units.Arguments));
+        Assert.Equal(0xD83D, Assert.IsType<IntegerTerm>(list.Arguments[0]).Value);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(23)]

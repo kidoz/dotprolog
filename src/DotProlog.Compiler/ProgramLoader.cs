@@ -22,7 +22,7 @@ public sealed class ProgramLoader
     internal ReloadCodeCache? ReloadCode { get; init; }
     private int _directiveOrdinal;
 
-    internal Func<SyntaxTerm, (int Depth, string? FileName)>? SourceSiteOf { get; set; }
+    internal SourceLoadContext? SourceContext { get; init; }
 
     internal int MainInitializationAddress { get; private set; } = -1;
 
@@ -1412,9 +1412,11 @@ public sealed class ProgramLoader
 
         foreach (var rawClause in clauses)
         {
-            (var sourceDepth, var sourceFile) = SourceSiteOf?.Invoke(rawClause) ?? (0, fileName);
+            (var sourceDepth, var sourceFile) = SourceContext?.SiteOf(rawClause) ?? (0, fileName);
             sourceFile ??= fileName;
-            var clause = TermNormalizer.Normalize(rawClause, doubleQuotes, _program.Flags.CodePointCharacters);
+            var clause = SourceContext is { } context
+                ? context.Normalize(rawClause, doubleQuotes, _program.Flags.CodePointCharacters)
+                : TermNormalizer.Normalize(rawClause, doubleQuotes, _program.Flags.CodePointCharacters);
             var isFirstTerm = firstTerm;
             firstTerm = false;
 

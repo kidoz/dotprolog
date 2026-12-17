@@ -1015,6 +1015,45 @@ after. Alternating individual reloads instead, with six process pairs and
 80 measured reloads per process after ten warmups, gave 3.59 and 3.52 ms.
 These results do not establish a consistent change in reload time.
 
+### Sharing quoted-text conversions during replacement
+
+When validation and the live loader share a parse, validation records
+only the clauses that changed during normalization. The live loader uses
+the original clause for its source location. It reuses the converted
+syntax if the quote mode and character settings match at that point in
+the file. An unchanged clause contained no quoted literals and needs no
+second scan. The loader still processes directives in order.
+
+The saved conversions belong to one parse. A failed validation discards
+them. Includes, ISO module text, source mapping and generated directive
+observation still require a fresh live read with its own source context.
+
+On 2026-12-18, instrumented Release builds compared `7e6fc67` with this
+change on the same machine and runtime as above. Reloading the ISO
+fixture (Git blob `9d8b69f`) went from 1,268 scans to 634, eliminating
+2,843 repeated compound visits. Across eight alternating pairs of
+`--measure-consult` runs, median reload allocations fell from 494,824 to
+481,080 bytes for text grammar and from 700,448 to 670,624 bytes for
+natural language. The ISO fixture contained no quoted literals and its
+allocations changed by less than 0.1%.
+
+To isolate the conversion cost, a separate probe reloaded a named text
+of 256 indexed facts using `double_quotes=codes`. Each second argument
+was either a plain atom or a 16-character quoted literal. These are
+median allocated bytes for 11 reloads after four warmups.
+
+| Quoted arguments | Before | After |
+| ---: | ---: | ---: |
+| 0 | 635,248 | 635,128 |
+| 1 | 641,856 | 638,880 |
+| 16 | 1,024,584 | 976,136 |
+| 256 | 2,400,720 | 1,636,584 |
+
+Elapsed times varied under load. Alternating whole benchmark processes
+gave an ISO reload median of 4.56 ms before and 4.12 ms after. Alternating
+160 individual reloads per build gave 6.50 and 6.70 ms. These measurements
+show no consistent timing improvement.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

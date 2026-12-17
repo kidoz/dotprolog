@@ -480,6 +480,53 @@ public sealed class SourceLoadingTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultKeepsQuotedHeadsAndBodiesScopedToOneReplacement(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        const string file = "quotes.pl";
+        const string replacement = """
+            item("a", X) :- X = "b".
+            :- set_prolog_flag(double_quotes, atom).
+            item("a", X) :- X = "b".
+            :- set_prolog_flag(double_quotes, codes).
+            item("a", X) :- X = "b".
+
+            """;
+
+        engine.ConsultOrThrow("item(old, value).\n", file);
+        Assert.False(engine.ConsultText(replacement + "bad --> 42.\n", file).Success);
+        Assert.True(engine.Query("item(old, value), current_prolog_flag(double_quotes, chars)").Prove());
+
+        engine.ConsultOrThrow(replacement, file);
+        Assert.True(engine.Query("findall(K-V,item(K,V),[[a]-[b],a-b,[97]-[98]])").Prove());
+
+        Assert.True(engine.Query("set_prolog_flag(double_quotes, codes)").Prove());
+        engine.ConsultOrThrow(replacement, file);
+        Assert.True(engine.Query("findall(K-V,item(K,V),[[97]-[98],a-b,[97]-[98]])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultReadsQuotedTextAcrossIncludeBoundaries(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        var parent = Write("parent.pl", "item(old).\n");
+        Assert.True(engine.ConsultFile(parent).Success);
+
+        Write("parent.pl", ":- set_prolog_flag(double_quotes, atom).\n:- include(part).\nitem(\"b\").\n");
+        Write("part.pl", "item(\"a\").\n:- set_prolog_flag(double_quotes, codes).\n");
+        Assert.True(engine.ConsultFile(parent).Success);
+        Assert.True(engine.Query("findall(X,item(X),[a,[98]])").Prove());
+
+        Write("part.pl", "item(\"c\").\n");
+        Assert.True(engine.ConsultFile(parent).Success);
+        Assert.True(engine.Query("findall(X,item(X),[c,b]), current_prolog_flag(double_quotes, chars)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void SuccessfulReconsultEndsOldReaderEnumerations(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);

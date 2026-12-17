@@ -46,6 +46,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Reloading a named source now reuses the quoted-text conversions made
+  during validation when both passes share the same parse and reader
+  settings. A later reload uses the settings then in force.
+
 - Compiling ordinary source clauses and directives now skips a second
   scan for double-quoted text. Runtime compilation and multifile predicates
   still accept raw syntax from the host.
