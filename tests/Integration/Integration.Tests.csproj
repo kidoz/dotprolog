@@ -44,11 +44,16 @@
 
     <!-- Only the managed test host loads freshly emitted assemblies. -->
     <ItemGroup Condition="'$(PublishAot)' == 'true' Or '$(PublishTrimmed)' == 'true'">
-        <Compile Remove="BehaviorConformanceTests.cs;DirectIlConformance.cs;IndependentPartsTests.cs;SwiModuleTests.cs;SwiGrammarTests.cs;SwiModuleGrammarTests.cs;SwiDynamicGrammarTests.cs" />
+        <Compile Remove="BehaviorConformanceTests.cs;IndexConformanceTests.cs;DirectIlConformance.cs;IndependentPartsTests.cs;SwiModuleTests.cs;SwiGrammarTests.cs;SwiModuleGrammarTests.cs;SwiDynamicGrammarTests.cs" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(CompiledConformanceSource)' != ''">
         <Compile Include="$(CompiledConformanceSource)" Link="CompiledConformance.g.cs" />
+    </ItemGroup>
+
+    <!-- Supply the same static NativeAOT project as plc for both IL indexing settings. -->
+    <ItemGroup Condition="'$(PublishAot)' != 'true' And '$(PublishTrimmed)' != 'true'">
+        <Compile Include="../../src/DotProlog.Compiler.Cli/PublishingProject.cs" Link="PublishingProject.cs" />
     </ItemGroup>
 
     <ItemGroup>

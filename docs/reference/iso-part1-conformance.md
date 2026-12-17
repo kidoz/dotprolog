@@ -158,6 +158,46 @@ also checks generated C# and its calls to and from bytecode under managed execut
 and NativeAOT. For direct IL published by `plc --aot`, the tests compare the native
 program's entire output with the expected answers and an end marker for each query.
 
+### Generated indexing checks
+
+`IndexConformanceTests` checks whether first-argument indexing or a consistent renaming
+of variables changes a program's answers. Each seed generates a terminating program
+with 31, 32 or 33 clauses around the 32-clause index threshold. The default seeds are
+`0`, `1`, `2`, `31337`, `65536` and `20261218`.
+
+Each program has duplicate clauses, disjunctions and both shared and distinct variables
+in the result. Odd seeds add a wildcard head. The 12 queries cover ten ground keys,
+an absent key and an unbound key. They distinguish `7` from `7.0` and `f(a)` from `f(b)`.
+The C# model scans the generated clauses in source order. It predicts each tag and
+whether the two output variables should be identical. Every route must match those
+answers in order, including duplicates, and stop at the expected point.
+
+| Backend | Index settings | How the test observes answers |
+|---|---|---|
+| Managed bytecode | On and off | Check the entry instruction, then enumerate solutions |
+| Managed direct IL | On and off | Check index tables before emission and run installed predicates |
+| NativeAOT direct IL | On and off | Publish a standalone IL program using the compiler's publishing project and compare the entire trace |
+| Generated C# on .NET and NativeAOT | On | Build and run the generated predicates in both hosts |
+
+This gives 192 program executions and 2,304 query checks. Each coverage record represents
+one program with all 12 queries. The generated C# emitter always enables indexing.
+The native IL tests publish eight executables, one for each mode, setting and renaming.
+
+Replay a single unsigned 32-bit seed from the repository root. Omit the two opt-in
+switches for just the managed bytecode and direct IL checks.
+
+```sh
+DOTPROLOG_PROGRAM_SEED=31337 \
+DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 DOTPROLOG_RUN_AOT_TESTS=1 \
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-class Integration.Tests.IndexConformanceTests
+```
+
+Keep replay output separate from a complete run. The predicate name contains the seed.
+On an answer mismatch, use the failing goal and index setting to reproduce it. Remove
+unrelated clauses while retaining the same discrepancy, then keep the reduced source
+and explicit expected answers as a regression fixture.
+
 ### Focused strict-mode review
 
 The September 2026 review of the local Part 1 publication and its 2007 and 2012 corrections
