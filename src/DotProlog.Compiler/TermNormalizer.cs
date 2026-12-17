@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DotProlog.Runtime;
 using DotProlog.Syntax;
 
@@ -40,13 +41,25 @@ internal static class TermNormalizer
         return Rewrite(compound, doubleQuotes, codePoints);
     }
 
+    [InlineArray(8)]
+    private struct LocalTerms
+    {
+        private CompoundTerm _first;
+    }
+
     private static bool HoldsQuotedText(CompoundTerm root)
     {
-        Stack<CompoundTerm> pending = [];
-        pending.Push(root);
-
-        while (pending.TryPop(out var compound))
+        // Overflow is only populated while the local buffer is full,
+        // so an empty buffer always ends the walk.
+        LocalTerms buffer = default;
+        Span<CompoundTerm> local = buffer;
+        local[0] = root;
+        var count = 1;
+        Stack<CompoundTerm>? overflow = null;
+        while (count > 0)
         {
+            var compound = overflow is { Count: > 0 } ? overflow.Pop() : local[--count];
+
             // Visit the head before the tail so a long right spine does
             // not leave every preceding goal on the stack.
             for (var i = compound.Arity - 1; i >= 0; i--)
@@ -59,7 +72,14 @@ internal static class TermNormalizer
 
                 if (argument is CompoundTerm nested)
                 {
-                    pending.Push(nested);
+                    if (count < local.Length)
+                    {
+                        local[count++] = nested;
+                    }
+                    else
+                    {
+                        (overflow ??= []).Push(nested);
+                    }
                 }
             }
         }

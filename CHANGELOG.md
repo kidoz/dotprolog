@@ -46,6 +46,9 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Scanning a term for double-quoted text now keeps up to eight pending
+  compounds in a local buffer. Larger traversals still grow as needed.
+
 - Reloading a named source now reuses the clauses parsed during validation
   when the live reader has no module or include state to rebuild. The
   engine still compiles against the live program and runs directives once.

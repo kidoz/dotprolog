@@ -919,6 +919,40 @@ An instrumented ISO reload still made 3,818 scans for quoted text during
 normalization. These scans allocated 336,336 bytes and found no string terms
 in this workload.
 
+### Scanning for double-quoted text
+
+The normalizer checks a compound for quoted text before it builds any
+rewrite frames. In five instrumented reloads, one per file below, at most
+five compounds waited on the traversal stack at once. The scan now keeps
+eight references in a local buffer. It allocates a stack for extra entries
+only when the buffer fills. This preserves the iterative walk for wide and
+deep terms without imposing a limit on their size.
+
+The scan itself allocated zero bytes on all five reloads, including the
+text grammar and natural language examples where it found quoted text.
+Converting that text still allocates the requested representation.
+
+Eight alternating pairs of `--measure-consult` on 2026-12-18 compared the
+previous parser change with and without the local buffer. Both Release
+builds used the same machine and settings as above. The ISO fixture now
+includes longer case identifiers (Git blob `a877eda`), so both sides were
+measured again. The table shows median allocated bytes per operation.
+
+| File | First load before | First load after | Reload before | Reload after |
+| --- | ---: | ---: | ---: | ---: |
+| Pricing rules | 84,312 | 80,488 | 415,248 | 407,152 |
+| Text grammar | 126,680 | 120,960 | 506,264 | 494,824 |
+| Natural language | 273,808 | 255,768 | 736,528 | 700,448 |
+| Greymere | 2,193,528 | 2,089,336 | 2,831,608 | 2,649,272 |
+| ISO conformance | 1,699,336 | 1,530,944 | 2,120,544 | 1,784,208 |
+
+Allocations fell in every pair. A separate timing run on a copy of the ISO
+fixture used ten alternating process pairs with six warmups and 31 timed
+reloads per process. Median reload time fell from 3.35 to 3.21 ms, with a
+shorter time in all ten pairs. The compiled bytecode and constants matched
+across all five inputs for first loads and reloads from both text and files.
+All 604 ISO cases passed in each mode after two reloads.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,
