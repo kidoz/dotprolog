@@ -16,6 +16,7 @@ public sealed class Machine : IDisposable
     /// <summary>Number of argument registers, which also bounds predicate arity.</summary>
     public const int ArgumentRegisterCount = 256;
 
+    private const int DefaultHeapCells = 1 << 16;
     private const int FrameHeaderSize = 4;
     private const int FrameContinuation = 0;
     private const int FrameEnvironment = 1;
@@ -26,10 +27,10 @@ public sealed class Machine : IDisposable
     private readonly SymbolTable _symbols;
     private readonly Cell[] _x = new Cell[ArgumentRegisterCount];
 
-    private Cell[] _heap = new Cell[1 << 16];
+    private Cell[] _heap;
     private int _h;
 
-    private int[] _trail = new int[1 << 12];
+    private int[] _trail;
     private int _tr;
 
     private readonly Dictionary<int, GlobalVariable> _globals = [];
@@ -51,15 +52,15 @@ public sealed class Machine : IDisposable
     private readonly HashSet<int> _wakeSeen = [];
     private readonly List<int> _wakeAddresses = [];
 
-    private Cell[] _stack = new Cell[1 << 14];
+    private Cell[] _stack;
     private int _stackTop;
     private int _e = -1;
 
-    private ChoicePoint[] _choicePoints = new ChoicePoint[1 << 10];
+    private ChoicePoint[] _choicePoints;
     private int _b;
     private int _b0;
 
-    private Cell[] _savedArguments = new Cell[1 << 12];
+    private Cell[] _savedArguments;
     private int _savedTop;
 
     internal List<(Cell Left, Cell Right)> ComparisonWork { get; } = [];
@@ -74,7 +75,7 @@ public sealed class Machine : IDisposable
 
     private Cell[] _occursCheckStack = new Cell[256];
     private int _occursCheckTop;
-    private int[] _occursCheckVisited = new int[1 << 16];
+    private int[] _occursCheckVisited;
     private int _occursCheckEpoch;
 
     private int _pc;
@@ -111,8 +112,20 @@ public sealed class Machine : IDisposable
 
     /// <summary>Creates a machine that executes <paramref name="program"/>.</summary>
     public Machine(BytecodeProgram program)
+        : this(program, forSourceValidation: false) { }
+
+    internal Machine(BytecodeProgram program, bool forSourceValidation)
     {
         ArgumentNullException.ThrowIfNull(program);
+        // Replacement validation builds temporary clause terms but never executes goals.
+        // Keep the heap and its visit marks paired as they grow for larger clauses.
+        _heap = new Cell[forSourceValidation ? 256 : DefaultHeapCells];
+        _occursCheckVisited = new int[_heap.Length];
+        _trail = forSourceValidation ? [] : new int[1 << 12];
+        _stack = forSourceValidation ? [] : new Cell[1 << 14];
+        _choicePoints = forSourceValidation ? [] : new ChoicePoint[1 << 10];
+        _savedArguments = forSourceValidation ? [] : new Cell[1 << 12];
+
         _program = program;
         _symbols = program.Symbols;
         program.RegisterMachine(this);
@@ -3097,7 +3110,15 @@ public sealed class Machine : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void GrowHeap(int required)
     {
-        var capacity = MachineLimits.NextCapacity(_heap.Length, (long)_h + required, _maxHeapCells);
+        var requested = (long)_h + required;
+        if (_heap.Length < DefaultHeapCells)
+        {
+            // A large dynamic clause can fill the validation heap in one pass. Skip the
+            // intermediate doublings on the way to the normal starting capacity.
+            var target = _heap.Length < 4096 ? 4096 : DefaultHeapCells;
+            requested = Math.Max(requested, Math.Min(target, _maxHeapCells));
+        }
+        var capacity = MachineLimits.NextCapacity(_heap.Length, requested, _maxHeapCells);
         if (capacity < 0)
         {
             throw CreateResourceError("memory");

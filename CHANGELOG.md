@@ -46,6 +46,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Checking a replacement source file now starts with a smaller private
+  heap and allocates execution stacks only on demand. Large dynamic
+  clauses can still grow the heap during validation.
+
 - Loading and reloading Prolog source allocates less memory. The reader
   now saves one operator snapshot after installing defaults or copying a
   table. Individual `op/3` updates still preserve the definitions seen by

@@ -630,9 +630,40 @@ Allocations fell in all four pairs for every workload. Median reload time fell f
 timings varied more. Loading the natural language file improved in only two pairs,
 with an overall median of 4.45 ms before and 4.31 ms after.
 
-A separate allocation probe around `new Machine(Program)` in the replacement validation
-engine measured 1,076,072 bytes on each of the five named text reloads. That accounts
-for about half of the remaining allocation when reloading the pricing rules from text.
+### Memory used to validate replacements
+
+Before publishing a replacement, the loader compiles it in a private engine. That
+engine needs heap space to copy dynamic clauses. It never executes goals, so it can
+start with empty arrays for environments, trail entries, choice points and saved
+arguments. Its heap and occurs-check marks start at 256 cells and grow together,
+first to 4,096 and then to the usual 65,536 cells. Larger requests and configured
+limits use the same capacity checks as ordinary machines.
+
+A separate allocation probe around machine construction during validation measured
+1,076,072 bytes before and 14,088 bytes after this change. The growth steps matter
+for large clauses. Doubling from 256 cells at each resize allocated about 505 KB
+more than the baseline when reloading a dynamic fact with a list of 16,384 atoms
+and a shared variable. Skipping intermediate sizes saved about 229 KB against the
+same baseline. The probe checked that the reloaded clause still returned the
+expected list length and shared the variable with its first argument.
+
+Eight paired Release runs of `--measure-consult` compared this change with
+`39bc3e0` on the same machine and runtime. Each build ran first in four pairs.
+The table gives the median of eight process medians for the second file load.
+
+| Program | Allocated bytes before → after | Reduction | Elapsed ms before → after |
+|---|---:|---:|---:|
+| Pricing rules | 2,291,560 → 1,229,576 | 46.3% | 6.97 → 6.81 |
+| Text grammar | 2,295,528 → 1,233,544 | 46.3% | 6.33 → 6.24 |
+| Natural language | 2,877,792 → 1,815,808 | 36.9% | 6.92 → 6.68 |
+| Greymere | 5,574,176 → 4,512,192 | 19.1% | 12.32 → 12.34 |
+| ISO conformance | 6,157,304 → 5,095,320 | 17.2% | 11.21 → 11.28 |
+
+Every pair used fewer bytes on reload. Allocation on the first load stayed the same
+for both text and files. Timings varied in both directions across runs.
+The first ISO text load was 5.4% slower at the median in the full sequence. Running
+just the ISO case in eight more pairs gave a 4.4% higher median, with four pairs
+faster and four slower. These measurements establish no consistent speedup.
 
 ## Local before/after evidence
 

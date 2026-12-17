@@ -92,4 +92,22 @@ public sealed class MachineLimitsTests
         Assert.True(error.HasBall);
         Assert.Equal("resource_error(memory)", error.Message);
     }
+
+    [Theory]
+    [InlineData(300)]
+    [InlineData(5000)]
+    public void ValidationHeapGrowthHonorsLimitsBetweenCapacities(int limit)
+    {
+        using var machine = new Machine(new BytecodeProgram(), forSourceValidation: true)
+        {
+            Limits = new MachineLimits { MaxHeapCells = limit },
+        };
+        var first = machine.CreateVariable();
+        for (var i = 1; i < limit; i++)
+            machine.CreateVariable();
+
+        Assert.Equal(first, machine.HeapAt(first.Index));
+        var error = Assert.Throws<PrologException>(() => machine.CreateVariable());
+        Assert.Equal("resource_error(memory)", error.Message);
+    }
 }

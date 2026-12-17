@@ -395,6 +395,31 @@ public sealed class SourceLoadingTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultGrowsTheValidationHeapWithoutUsingTheLiveHeap(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        const string declaration = ":- dynamic(entry/2). ";
+        engine.ConsultOrThrow(declaration + "entry(old, []).\n", "entries.pl");
+
+        // The dynamic clause is copied before the final rule fails to compile.
+        // Only the private validation heap has room to grow during this attempt.
+        engine.Limits = new MachineLimits { MaxHeapCells = 128 };
+        var items = string.Join(",", Enumerable.Repeat("a", 2048));
+        var replacement = declaration + $"entry(X, [X,{items}]). :- initialization(true). ";
+        var args = string.Join(",", Enumerable.Repeat("_", Machine.ArgumentRegisterCount));
+        var rejected = engine.ConsultText(replacement + $"invalid :- too_many({args}).\n", "entries.pl");
+        Assert.Contains(rejected.Diagnostics, d => d.Id == CompilerDiagnosticIds.ArityTooLarge);
+        Assert.Empty(rejected.InitializationAddresses);
+        Assert.True(engine.Query("findall(X, entry(X, _), [old])").Prove());
+
+        engine.Limits = MachineLimits.None;
+        engine.ConsultOrThrow(replacement, "entries.pl");
+        Assert.True(engine.Query(@"retract(entry(key, [First|_])), First == key, \+ entry(_, _)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void ReconsultDoesNotPublishDependenciesOfRejectedText(PrologLanguageMode mode)
     {
         using var output = new StringWriter();

@@ -118,7 +118,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
             else
                 Program.DefinePredicate(target, BytecodeProgram.TopLevelReturnAddress, program.IsUserPredicate(id));
         }
-        Machine = new Machine(Program);
+        Machine = new Machine(Program, forSourceValidation: true);
         Program.RuntimeCompiler = this;
     }
 
