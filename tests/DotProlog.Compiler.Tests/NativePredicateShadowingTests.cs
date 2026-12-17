@@ -23,6 +23,7 @@ public sealed class NativePredicateShadowingTests
             Assert.True(engine.Query("direct, meta").Prove());
             Assert.Equal("direct\nmeta\n", output.ToString().ReplaceLineEndings("\n"));
         }
+        ConformanceEvidence.Passed("profile", mode, "managed-vm", "extension_output");
     }
 
     [Theory]
@@ -59,6 +60,7 @@ public sealed class NativePredicateShadowingTests
             var check = $"catch((direct({i}),fail),replaced({i}),true), catch((meta({i}),fail),replaced({i}),true)";
             Assert.True(engine.Query(check).Prove(), calls[i]);
         }
+        ConformanceEvidence.Passed("profile", mode, "managed-vm", "extension_definitions");
     }
 
     [Theory]
@@ -78,6 +80,7 @@ public sealed class NativePredicateShadowingTests
         );
         Assert.True(engine.Query("findall(X,direct(X),[first,second,other])").Prove());
         Assert.True(engine.Query("findall(X,meta(X),[first,second,other])").Prove());
+        ConformanceEvidence.Passed("profile", mode, "managed-vm", "user_soft_cut");
     }
 
     [Fact]
