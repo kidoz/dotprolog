@@ -1060,15 +1060,15 @@ qualified controls. Both fixes use the same normalized rule for execution and in
 ### Reader corpus
 
 [`IsoReaderCorpusTests`](https://github.com/kidoz/dotprolog/blob/main/tests/DotProlog.Compiler.Tests/IsoReaderCorpusTests.cs)
-contains 572 original input configurations derived from Part 1 clause 6 and the three
+contains 580 original input configurations derived from Part 1 clause 6 and the three
 corrigenda. This suite is independent of the historical 365 inputs. Its IDs identify
 the family and example, such as `control.escaped-quote.n` or `declared.xfy`. Each
 case fixes the source text, terminator, quote flag and any operator declarations.
 
 | Mode | Expected terms | Syntax errors | Representation errors | Total |
 |---|---:|---:|---:|---:|
-| StrictIso | 396 | 175 | 1 | 572 |
-| Modern | 428 | 143 | 1 | 572 |
+| StrictIso | 402 | 177 | 1 | 580 |
+| Modern | 434 | 145 | 1 | 580 |
 
 Run the suite from the repository root with the .NET SDK. The cases require no ISO
 PDFs, network access or external Prolog installation.
@@ -1077,9 +1077,9 @@ PDFs, network access or external Prolog installation.
 dotnet test --project tests/DotProlog.Compiler.Tests/DotProlog.Compiler.Tests.csproj -- --filter-class DotProlog.Compiler.Tests.IsoReaderCorpusTests
 ```
 
-The test reads the exact input as source and through `read_term/3`. Rejections require
+Two independent tests read the exact input as source and through `read_term/3`. Rejections require
 a source diagnostic and a caught syntax error, except for `1.0e400`, which requires
-`representation_error(max_float)` on stream input. For accepted input it checks a single
+`representation_error(max_float)` on stream input. For accepted input the tests check a single
 term, the subsequent end of stream and the value obtained by consulting the term
 as data inside a fact. The expected trees are built directly in C# and check numeric
 types, functors, argument order, variable sharing and distinct anonymous variables.
@@ -1087,7 +1087,10 @@ The inventory test checks for duplicate inputs and pins both modes' rejection co
 
 Coverage includes numeric bases, rounding and signs, character codes, Unicode boundaries,
 quoted text in all three ISO quote modes, names, lists, braces, operator priorities and
-all seven operator specifiers, comments, layout and end tokens. The set includes explicit
+all seven operator specifiers, comments, layout and end tokens. Priority 1 operators
+test number and variable operands at priority 0. Paired inputs test the argument
+priority limit at 999 and 1000 and distinguish `pre(a,b)` from `pre (a,b)`.
+The set includes explicit
 Modern extension outcomes. The smaller [escape fixture](https://github.com/kidoz/dotprolog/blob/main/tests/conformance/iso_reader_escapes.pl)
 also runs in the StrictIso NativeAOT test with generated C# and consulted bytecode.
 

@@ -33,8 +33,8 @@ figures are not independently reproducible from this page:
   items were compared with the documentation and local probes. This inventory does not establish
   complete behavioral coverage of every listed predicate or requirement.
 
-The [repository reader corpus](iso-conformance-tracker.md#reader-corpus) checks 572 inputs per mode.
-Modern reads 428 as terms. Stream input raises 143 syntax errors and one
+The [repository reader corpus](iso-conformance-tracker.md#reader-corpus) checks 580 inputs per mode.
+Modern reads 434 as terms. Stream input raises 145 syntax errors and one
 [float representation error](iso-processor-characteristics.md#float-input-limits).
 
 The separate historical 365-case reader report recorded 303 automatic matches to the ISO baseline, 51

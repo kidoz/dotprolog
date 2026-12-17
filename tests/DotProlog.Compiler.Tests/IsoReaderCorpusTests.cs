@@ -46,14 +46,14 @@ public sealed class IsoReaderCorpusTests
     public void InventoryHasDistinctInputs()
     {
         Assert.Equal(Corpus.Count, Corpus.Values.Select(c => (c.Text + c.End, c.Quotes, c.Setup)).Distinct().Count());
-        Assert.Equal(572, Corpus.Count);
-        Assert.Equal(176, Corpus.Values.Count(c => c.Strict is null));
-        Assert.Equal(144, Corpus.Values.Count(c => c.Modern is null));
+        Assert.Equal(580, Corpus.Count);
+        Assert.Equal(178, Corpus.Values.Count(c => c.Strict is null));
+        Assert.Equal(146, Corpus.Values.Count(c => c.Modern is null));
     }
 
     [Theory]
     [MemberData(nameof(Inputs))]
-    public void SourceAndStreamFollowTheGrammar(string id, PrologLanguageMode mode)
+    public void SourceFollowsTheGrammar(string id, PrologLanguageMode mode)
     {
         var item = Corpus[id];
         var expected = mode == PrologLanguageMode.StrictIso ? item.Strict : item.Modern;
@@ -72,26 +72,47 @@ public sealed class IsoReaderCorpusTests
             engine.Program.Operators.Copy(),
             flags: engine.Program.Flags.Copy()
         );
-        engine.Input = new StringReader(input);
         if (expected is null)
         {
             Assert.False(parsed.Success, $"Source accepted {input}");
-            Assert.True(
-                engine.Query($"catch((read_term(user_input, T, []), fail), error({item.Error}, _), true)").Prove(),
-                $"Stream did not raise {item.Error} for {input}"
-            );
-            return;
+            Assert.NotEmpty(parsed.Diagnostics);
         }
+        else
+        {
+            Assert.True(parsed.Success, string.Join("\n", parsed.Diagnostics));
+            Assert.Single(parsed.Clauses);
+            // Quarantine operator terms, directives and variables as data during consultation.
+            engine.ConsultOrThrow($"reader_value(({item.Text})){item.End}", "value.pl");
+            CheckTerm(expected, Assert.Single(engine.Query("reader_value(T)").Solutions())["T"]);
+        }
+        ConformanceEvidence.Passed("reader", mode, "source", id);
+    }
 
-        Assert.True(parsed.Success, string.Join("\n", parsed.Diagnostics));
-        Assert.Single(parsed.Clauses);
-        var answer = Assert.Single(engine.Query("read_term(user_input, T, [])").Solutions());
-        CheckTerm(expected, answer["T"]);
-        Assert.True(engine.Query("read_term(user_input, end_of_file, [])").Prove());
+    [Theory]
+    [MemberData(nameof(Inputs))]
+    public void StreamFollowsTheGrammar(string id, PrologLanguageMode mode)
+    {
+        var item = Corpus[id];
+        var expected = mode == PrologLanguageMode.StrictIso ? item.Strict : item.Modern;
+        using var engine = new PrologEngine(mode, new PrologFlagOverrides { DoubleQuotes = item.Quotes });
+        if (item.Setup.Length != 0)
+            engine.ConsultOrThrow(item.Setup, "operators.pl");
 
-        // Quarantine operator terms, directives and variables as data during consultation.
-        engine.ConsultOrThrow($"reader_value(({item.Text})){item.End}", "value.pl");
-        CheckTerm(expected, Assert.Single(engine.Query("reader_value(T)").Solutions())["T"]);
+        using var input = new StringReader(item.Text + item.End);
+        engine.Input = input;
+        if (expected is null)
+        {
+            var goal =
+                $"catch((read_term(user_input, _, []) -> R = accepted ; R = failed), error({item.Error}, _), R = rejected), R == rejected";
+            Assert.Single(engine.Query(goal).Solutions());
+        }
+        else
+        {
+            var answer = Assert.Single(engine.Query("read_term(user_input, T, [])").Solutions());
+            CheckTerm(expected, answer["T"]);
+            Assert.Single(engine.Query("read_term(user_input, end_of_file, [])").Solutions());
+        }
+        ConformanceEvidence.Passed("reader", mode, "stream", id);
     }
 
     private static void CheckTerm(PrologValue expected, PrologValue actual)
@@ -463,6 +484,25 @@ public sealed class IsoReaderCorpusTests
         yield return Both("precedence.bracketed-prefix", @"a = (\+ ;(a,b))", Term("=", a, Term(@"\+", Term(";", a, b))));
         yield return new("extension.soft-cut", "a *-> b", null, Term("*->", a, b));
         yield return new("extension.dot", "a.b", null, Term(".", a, b));
+
+        // An x operand at priority 1 can only be a term of priority 0.
+        const string tight = ":- op(1, xfx, joins).\n";
+        var numbers = Term("joins", Int(1), Int(2));
+        var x = new PrologVariable("shared");
+        var variables = Term("joins", x, x);
+        yield return new("tight.numbers", "1 joins 2", numbers, numbers, Setup: tight);
+        yield return new("tight.variables", "X joins X", variables, variables, Setup: tight);
+        yield return new("tight.chain", "1 joins 2 joins 3", null, null, Setup: tight);
+
+        const string prefix = ":- op(500, fy, pre).\n";
+        var binary = Term("pre", a, b);
+        var unary = Term("pre", Term(",", a, b));
+        yield return new("prefix.adjacent", "pre(a,b)", binary, binary, Setup: prefix);
+        yield return new("prefix.separated", "pre (a,b)", unary, unary, Setup: prefix);
+        var argument = Term("f", Term("joins", a, b));
+        yield return new("argument.999", "f(a joins b)", argument, argument, Setup: ":- op(999, xfx, joins).\n");
+        yield return new("argument.1000", "f(a joins b)", null, null, Setup: ":- op(1000, xfx, joins).\n");
+        yield return Both("graphic.longest", "a**b", Term("**", a, b));
 
         foreach (
             var (spec, text, tree) in new (string, string, PrologValue?)[]
