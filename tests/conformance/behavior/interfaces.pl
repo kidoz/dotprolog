@@ -4,5 +4,6 @@
 :- end_module(behavior_source).
 :- module(behavior_client).
 :- export([direct_cut/1, opaque_cut/1, redo_throw/1, deferred_error/1, unreachable/1,
+           negation/1, conditional/1, failed_unification/1,
            snapshot/1, fresh/1, module_lookup/1, grammar/1, mismatch/1]).
 :- end_module(behavior_client).

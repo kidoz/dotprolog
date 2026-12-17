@@ -16,6 +16,14 @@ deferred_error(X) :-
           (Formal == type_error(callable, 42), X = caught)).
 unreachable(unexpected) :- guarded.
 
+% Bindings made by a failed probe must not constrain the following goal.
+negation(X) :- \+ (pick(X), fail), var(X), pick(X).
+failed_unification(X) :- pick(Y), pair(X, Y) \= pair(bound, c), var(X), X = Y.
+
+% Commit only the condition. Keep the then branch and the next clause live.
+conditional(X) :- (pick(Y) -> (X = Y ; X = then_again) ; X = wrong).
+conditional(fallback).
+
 % Part 1, 7.5.4. The running call keeps old. The next call sees new.
 snapshot(X) :- current_item(X), (X == first -> change ; true).
 fresh(X) :- current_item(X).

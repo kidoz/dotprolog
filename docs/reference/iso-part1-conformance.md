@@ -126,11 +126,14 @@ and expectation intact. Revisit the exclusion if a future upstream revision chan
 
 The local programs in `tests/conformance/behavior/` run in StrictIso and Modern.
 They have separate expectations from the pinned Logtalk corpus and do not change its totals.
-`tests/Integration/BehaviorRunner.cs` specifies the ordered answers to ten queries.
+`tests/Integration/BehaviorRunner.cs` specifies the ordered answers to 13 queries.
 It checks each answer, including duplicates, then asks for one more to confirm exhaustion.
 
 The queries cover direct cut and `call(!)`, recovery after backtracking, a non-callable
 goal that can be reached or skipped, module lookup and repeated grammar parses.
+They also check binding rollback after negation and failed unification. An if-then-else
+must commit the condition while retaining the alternatives in the selected branch
+and the next clause.
 Two consecutive queries share a dynamic database. The running call must still return
 `old` after replacement, while the next call must return `new`. Regression tests change
 the source in memory and check that the runner identifies the first wrong, missing or
