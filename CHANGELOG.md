@@ -46,6 +46,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- A new engine reserves bytecode space for the bundled libraries up front.
+  Reloading a source file reuses a temporary buffer while checking the
+  replacement. The running program keeps its own bytecode.
+
 - Reading large programs allocates fewer strings for repeated token
   spellings. When compiling a clause head, the compiler now queues only
   the nested structures still waiting to be matched. A long list of atoms

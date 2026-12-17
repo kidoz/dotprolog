@@ -40,7 +40,7 @@ public sealed class BytecodeProgram
 
     private const int Undefined = -1;
 
-    private int[] _code = new int[1024];
+    private int[] _code;
     private Cell[] _constants = new Cell[64];
     private int[] _entryPoints = new int[64];
     private bool[] _userPredicates = new bool[64];
@@ -142,6 +142,11 @@ public sealed class BytecodeProgram
     /// <paramref name="flagOverrides"/> layered over the mode's initial flag values.
     /// </summary>
     public BytecodeProgram(PrologLanguageMode languageMode, PrologFlagOverrides? flagOverrides = null)
+        : this(languageMode, flagOverrides, initialCode: null) { }
+
+    // The caller supplies exclusive storage for the program's lifetime. Growth
+    // replaces the array, so a temporary owner must keep the original reference.
+    internal BytecodeProgram(PrologLanguageMode languageMode, PrologFlagOverrides? flagOverrides, int[]? initialCode)
     {
         if (Array.IndexOf(SupportedLanguageModes, languageMode) < 0)
         {
@@ -172,6 +177,7 @@ public sealed class BytecodeProgram
         Symbols = new SymbolTable(Flags.CodePointCharacters);
         Builtins = new BuiltinRegistry(Symbols);
         Array.Fill(_entryPoints, Undefined);
+        _code = initialCode ?? new int[1024];
         _code[TopLevelReturnAddress] = (int)OpCode.Stop;
         _code[PopAndFailAddress] = (int)OpCode.TrustMe;
         _code[PopAndFailAddress + 1] = (int)OpCode.Fail;

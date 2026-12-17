@@ -1,3 +1,4 @@
+using System.Buffers;
 using DotProlog.Runtime;
 using DotProlog.Syntax;
 
@@ -15,6 +16,9 @@ namespace DotProlog.Compiler;
 public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler, IGrammarRuleExpander, IDisposable
 {
     private const int ControlGoalCacheLimit = 1024;
+
+    // Loading the bundled libraries emits about 27,000 words in either mode.
+    private const int LibraryCodeCapacity = 32 * 1024;
     internal const int MaxSourceChainDepth = 64;
     internal const string SourceChainDepthExceeded = "DPL1020";
 
@@ -56,7 +60,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// </summary>
     public PrologEngine(PrologLanguageMode languageMode, PrologFlagOverrides? flagOverrides = null)
     {
-        Program = new BytecodeProgram(languageMode, flagOverrides);
+        Program = new BytecodeProgram(languageMode, flagOverrides, new int[LibraryCodeCapacity]);
         _modules = new ModuleTable(Program.Modules);
         CoreBuiltins.RegisterAll(Program);
         Machine = new Machine(Program);
@@ -81,7 +85,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     // Compile a replacement without executing its directives or publishing
     // anything to live callers. Resolution needs signatures, not clause bodies,
     // executable addresses or copies of a suspended machine's choice points.
-    private PrologEngine(PrologEngine live)
+    private PrologEngine(PrologEngine live, int[] validationCode)
     {
         _replacementCaller = live.Machine;
         _replacementFiles = new(StringComparer.Ordinal);
@@ -92,7 +96,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         LibraryFiles = live.LibraryFiles;
 
         var program = live.Program;
-        Program = new BytecodeProgram(program.LanguageMode, new() { DoubleQuotes = program.InitialDoubleQuotes });
+        Program = new BytecodeProgram(program.LanguageMode, new() { DoubleQuotes = program.InitialDoubleQuotes }, validationCode);
         Program.Operators.ReplaceWith(program.Operators);
         Program.CharacterConversions.ReplaceWith(program.CharacterConversions);
         Program.Flags.ReplaceWith(program.Flags);
@@ -378,14 +382,25 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
         if (_replacementCaller is null && file is not null && _modules.SourceDefinitions.ContainsKey(file.Canonical))
         {
-            using var check = new PrologEngine(this);
-            var validation = check.PrepareText(text, file, sourceDepth, implementation, allowReservedSourceNames);
-            if (!validation.Success)
-                return new LoadResult(validation.Diagnostics, [], []);
             var previous = _replacementFiles;
-            _replacementFiles = check._replacementFiles;
             try
             {
+                // Estimate one word per three source characters. Includes and dense
+                // clauses can grow into a private array. Only source snapshots survive.
+                var code = ArrayPool<int>.Shared.Rent(Math.Clamp(text.Length / 3, 512, LibraryCodeCapacity));
+                try
+                {
+                    using var check = new PrologEngine(this, code);
+                    var validation = check.PrepareText(text, file, sourceDepth, implementation, allowReservedSourceNames);
+                    if (!validation.Success)
+                        return new LoadResult(validation.Diagnostics, [], []);
+                    _replacementFiles = check._replacementFiles;
+                }
+                finally
+                {
+                    ArrayPool<int>.Shared.Return(code, clearArray: true);
+                }
+
                 return PrepareText(text, file, sourceDepth, implementation, allowReservedSourceNames, replacement: true);
             }
             finally

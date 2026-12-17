@@ -420,6 +420,36 @@ public sealed class SourceLoadingTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultCanOutgrowTheValidationBufferAndRetryAfterRejection(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        var file = Write("rules.pl", "pick(old).\n");
+        Assert.True(engine.ConsultFile(file).Success);
+
+        // A short parent expands to a large program. The final rule is rejected
+        // only after compiling the included clauses and patching their branches.
+        Write("choices.pl", string.Concat(Enumerable.Range(1, 512).Select(i => $"choice({i}).\n")));
+        const string replacement = ":- include(choices).\npick(X) :- (choice(512) -> X = last ; X = missing).\n";
+        var args = string.Join(",", Enumerable.Repeat("_", Machine.ArgumentRegisterCount));
+        Write("rules.pl", replacement + $"invalid :- too_many({args}).\n");
+        var length = engine.Program.CodeLength;
+        var rejected = engine.ConsultFile(file);
+        Assert.Contains(rejected.Diagnostics, d => d.Id == CompilerDiagnosticIds.ArityTooLarge);
+        Assert.Equal(length, engine.Program.CodeLength);
+        Assert.True(engine.Query("pick(old), \\+ current_predicate(choice/1)").Prove());
+
+        Write("rules.pl", replacement);
+        Assert.True(engine.ConsultFile(file).Success);
+        Assert.True(engine.Query("findall(X,pick(X),[last]), choice(1), \\+ choice(513)").Prove());
+
+        Write("choices.pl", "choice(1).\n");
+        Assert.True(engine.ConsultFile(file).Success);
+        Assert.True(engine.Query("findall(X,pick(X),[missing]), \\+ choice(512)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void ReconsultDoesNotPublishDependenciesOfRejectedText(PrologLanguageMode mode)
     {
         using var output = new StringWriter();

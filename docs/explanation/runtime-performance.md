@@ -781,6 +781,48 @@ mean compilation time fell from 2.45 to 1.56 ms for the long list and rose
 from 2.15 to 2.28 ms for distinct names. These short runs support a reduction
 in allocations without establishing a general speedup.
 
+### Bytecode buffers at startup and during reload
+
+The bundled libraries occupy 27,059 words in either language mode. A new
+`PrologEngine` now reserves 32,768 words immediately, the same capacity it
+previously reached after five resizes. A standalone `BytecodeProgram` still
+starts with 1,024 words.
+
+Replacement validation rents an initial array from `ArrayPool<int>.Shared`.
+It requests one word per three UTF-16 code units in the parent source, with
+a minimum of 512 and a maximum of 32,768 words. This estimate only determines
+the initial size. Includes and dense clauses can grow into a private array
+using the ordinary capacity checks. The validator returns the original array
+cleared on success, rejection or exception, before the live engine publishes
+any code. The pool can retain that memory for reuse.
+
+On 2026-12-17, eight alternating pairs compared the preceding reader and
+compiler changes with the same build plus the buffer changes on an Apple
+M4 Max, macOS Arm64, .NET 10.0.16, Release, tiered compilation disabled.
+The table gives medians of process medians in allocated bytes. Construction
+uses `--measure-startup Engine 1 12 32`. The `--measure-consult` reloads
+exclude construction and the initial file load.
+
+| Warm operation | Before | After | Savings |
+| --- | ---: | ---: | ---: |
+| Engine construction | 3,436,624 | 3,309,528 | 3.7% |
+| Pricing rules reload | 435,456 | 431,336 | 0.9% |
+| Text grammar reload | 543,416 | 539,296 | 0.8% |
+| Natural language reload | 1,111,808 | 1,083,064 | 2.6% |
+| Greymere reload | 3,400,680 | 3,273,584 | 3.7% |
+| ISO conformance reload | 3,685,448 | 3,427,256 | 7.0% |
+
+All five reloads allocated less in every pair. In a separate fresh process,
+the first ISO reload fell from 3,685,568 to 3,559,696 bytes. The first text
+grammar reload cost 1,224 extra bytes. The first natural language file load
+in the paired runs also cost 224 extra bytes. Timing varied across runs.
+Median ISO reload time moved from 5.11 to 5.13 ms and Greymere from 4.71
+to 4.93 ms.
+
+At this point the live ISO program grew from 46,773 to 66,463 words on the
+first reload. Doubling its private array from 65,536 to 131,072 words
+allocated 524,312 bytes. Later identical reloads stayed at 66,463 words.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,
