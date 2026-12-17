@@ -2259,7 +2259,7 @@ public sealed class ProgramLoader
                 reclaimableCode: _program.ReuseDynamicCode,
                 sourceGoals: module is null
             );
-            var address = compiler.Compile(head, body);
+            var address = compiler.Compile(head, body, out var normalizedHead);
             if (address < 0)
             {
                 continue;
@@ -2291,7 +2291,7 @@ public sealed class ProgramLoader
                         TermRoot = root,
                         Birth = _program.Generation,
                         Source = _clauseSource,
-                        IndexKey = FirstArgumentSyntaxKey(head),
+                        IndexKey = FirstArgumentSyntaxKey(normalizedHead),
                     }
                 );
             }
@@ -2538,7 +2538,7 @@ public sealed class ProgramLoader
         foreach ((var head, var body) in clauses)
         {
             var constantStart = _program.ConstantCount;
-            var address = compiler.Compile(head, body, compactFacts: cache is not null);
+            var address = compiler.Compile(head, body, out var normalizedHead, compactFacts: cache is not null);
             if (address < 0)
             {
                 continue;
@@ -2556,7 +2556,7 @@ public sealed class ProgramLoader
                     addresses.Count
                 );
             addresses.Add(address);
-            keys.Add(FirstArgumentSyntaxKey(head));
+            keys.Add(FirstArgumentSyntaxKey(normalizedHead));
         }
 
         if (cache is not null)
@@ -2577,22 +2577,14 @@ public sealed class ProgramLoader
     /// Derives the first-argument index key of a clause head. Anything the mapping does not
     /// recognise keys as matching every call, which is always correct.
     /// </summary>
-    private Cell FirstArgumentSyntaxKey(SyntaxTerm head)
+    private Cell FirstArgumentSyntaxKey(SyntaxTerm normalizedHead)
     {
-        if (
-            TermNormalizer.Normalize(head, _program.Flags.DoubleQuotes, _program.Flags.CodePointCharacters)
-                is not CompoundTerm compound
-            || compound.Arity == 0
-        )
+        if (normalizedHead is not CompoundTerm { Arity: > 0 } compound)
         {
             return ClauseIndexing.AnyKey;
         }
 
-        return TermNormalizer.Normalize(
-            compound.Arguments[0],
-            _program.Flags.DoubleQuotes,
-            _program.Flags.CodePointCharacters
-        ) switch
+        return compound.Arguments[0] switch
         {
             AtomTerm atom => Cell.Atom(_program.Symbols.InternAtom(atom.Name)),
             IntegerTerm integer when Cell.FitsInteger(integer.Value) => Cell.Integer60(integer.Value),

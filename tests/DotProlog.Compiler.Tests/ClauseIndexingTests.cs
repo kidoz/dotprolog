@@ -1,4 +1,5 @@
 using DotProlog.Runtime;
+using DotProlog.Syntax;
 
 namespace DotProlog.Compiler.Tests;
 
@@ -83,6 +84,29 @@ public sealed class ClauseIndexingTests
         Assert.Equal("[empty]", Run(source, "findall(X, kind([], X), Xs), write(Xs)"));
         Assert.Equal("[cons]", Run(source, "findall(X, kind([1,2], X), Xs), write(Xs)"));
         Assert.Equal("[plain]", Run(source, "findall(X, kind(atom, X), Xs), write(Xs)"));
+    }
+
+    [Theory]
+    [InlineData(DoubleQuotesMode.Atom, "a")]
+    [InlineData(DoubleQuotesMode.Chars, "[a]")]
+    [InlineData(DoubleQuotesMode.Codes, "[97]")]
+    [InlineData(DoubleQuotesMode.String, "\"a\"")]
+    public void HostMultifileClausesUseTheCompiledKeyForQuotedText(DoubleQuotesMode mode, string key)
+    {
+        using var engine = new PrologEngine(PrologLanguageMode.Modern, new PrologFlagOverrides { DoubleQuotes = mode });
+        var modules = new ModuleTable(engine.Program.Modules);
+        var predicate = new PredicateIndicator("p", 1);
+        modules.DeclareMultifile(ModuleTable.UserModule, predicate);
+
+        // A host contribution bypasses the loader's first pass and reaches the compiler as reader syntax.
+        var heads = TermReader.ReadProgram("p(other). p(\"a\").").Clauses;
+        modules.AppendMultifileClauses(ModuleTable.UserModule, predicate, [(heads[0], null), (heads[1], null)]);
+        var loader = new ProgramLoader(engine.Program, engine.Machine, modules);
+        Assert.Empty(loader.Load(TermReader.ReadProgram("p(last).").Clauses).Diagnostics);
+
+        // Treating the literal as a wildcard would leave an extra alternative for p(other).
+        Assert.True(engine.Query("'$choice_points'(Before), p(other), '$choice_points'(After), Before == After").Prove());
+        Assert.True(engine.Query($"p({key})").Prove());
     }
 
     [Fact]

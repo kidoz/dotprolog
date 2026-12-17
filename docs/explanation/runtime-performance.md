@@ -953,6 +953,40 @@ shorter time in all ten pairs. The compiled bytecode and constants matched
 across all five inputs for first loads and reloads from both text and files.
 All 604 ISO cases passed in each mode after two reloads.
 
+### Reusing the compiled head for indexing
+
+The clause compiler returns the normalized head it used to emit matching
+instructions. The loader reads the first argument directly from that head
+for both static and dynamic clauses. This matters when a host contributes
+reader syntax through `ModuleTable.AppendMultifileClauses`. Such clauses
+can still contain double-quoted literals when they reach the compiler.
+The loader uses the compiler's interpretation of each literal and keeps
+the existing wildcard and source-order rules.
+
+On 2026-12-18, an instrumented reload of the same ISO fixture counted
+1,246 scans for quoted text in the index builder. All 5,306 compound
+visits repeated work done earlier in the load. Reusing the normalized
+head removed those scans, bringing total scans from 3,818 to 2,572.
+The five files above produced identical bytecode and constants before
+and after the change. Reload allocations were unchanged in eight pairs
+of `--measure-consult` runs, and timings varied across files.
+
+Two separate Release measurements used the same machine and settings
+as above, each with ten alternating process pairs, six warmups and 31
+timed operations per process.
+
+| Workload | Median before | Median after | Faster pairs |
+| --- | ---: | ---: | ---: |
+| ISO file reload | 3.43 ms | 3.27 ms | 9 of 10 |
+| Load a host-supplied multifile predicate | 207.35 µs | 150.80 µs | 10 of 10 |
+
+The second probe supplied 128 raw `p/2` facts with a 16-character quoted
+first argument under `double_quotes=codes`. It timed `ProgramLoader.Load`
+of one more fact, which compiled all 129 clauses. Allocations fell from
+1,084,464 to 688,176 bytes because the index builder no longer constructed
+a second code list for each literal. Ordinary file loads already convert
+quoted text during the first pass.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

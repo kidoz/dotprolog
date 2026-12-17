@@ -46,6 +46,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- First-argument indexing now reuses the normalized clause head from the
+  compiler. This avoids scanning static and dynamic clauses again and
+  converting quoted text twice in host-supplied multifile clauses.
+
 - Scanning a term for double-quoted text now keeps up to eight pending
   compounds in a local buffer. Larger traversals still grow as needed.
 

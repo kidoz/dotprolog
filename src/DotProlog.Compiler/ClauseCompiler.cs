@@ -73,18 +73,23 @@ internal sealed class ClauseCompiler
     /// Emits <paramref name="head"/> and <paramref name="body"/> and returns the address of the
     /// clause's first instruction, or -1 if the clause could not be compiled.
     /// </summary>
-    internal int Compile(SyntaxTerm head, SyntaxTerm? body, bool compactFacts = false)
+    internal int Compile(SyntaxTerm head, SyntaxTerm? body, bool compactFacts = false) =>
+        Compile(head, body, out _, compactFacts);
+
+    // The loader indexes the same head that produced the matching instructions.
+    // In particular, a host can supply multifile clauses with raw string literals.
+    internal int Compile(SyntaxTerm head, SyntaxTerm? body, out SyntaxTerm normalizedHead, bool compactFacts = false)
     {
         CodeStorage = default;
         if (!_reclaimableCode)
-            return CompileCore(head, body, compactFacts);
+            return CompileCore(head, body, out normalizedHead, compactFacts);
 
         _constants.Reset();
         var start = _program.CodeLength;
         var constantStart = _program.ConstantCount;
         try
         {
-            var address = CompileCore(head, body, compactFacts: false);
+            var address = CompileCore(head, body, out normalizedHead, compactFacts: false);
             if (address < 0)
             {
                 _program.DiscardPrivateCompilation(start, constantStart);
@@ -100,7 +105,7 @@ internal sealed class ClauseCompiler
         }
     }
 
-    private int CompileCore(SyntaxTerm head, SyntaxTerm? body, bool compactFacts)
+    private int CompileCore(SyntaxTerm rawHead, SyntaxTerm? body, out SyntaxTerm head, bool compactFacts)
     {
         // Keep storage for sibling clauses, but no clause-local state.
         _slots.Clear();
@@ -108,9 +113,9 @@ internal sealed class ClauseCompiler
         _slotCount = 0;
         _failed = false;
         _cutSlot = -1;
-        _sourceFileName = _sourceMap?.DocumentOf(head, _fileName) ?? _fileName;
+        _sourceFileName = _sourceMap?.DocumentOf(rawHead, _fileName) ?? _fileName;
 
-        head = TermNormalizer.Normalize(head, _program.Flags.DoubleQuotes, _program.Flags.CodePointCharacters);
+        head = TermNormalizer.Normalize(rawHead, _program.Flags.DoubleQuotes, _program.Flags.CodePointCharacters);
         body = body is null
             ? null
             : TermNormalizer.Normalize(body, _program.Flags.DoubleQuotes, _program.Flags.CodePointCharacters);
