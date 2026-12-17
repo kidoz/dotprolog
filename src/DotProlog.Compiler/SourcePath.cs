@@ -1,3 +1,5 @@
+using System.IO.Enumeration;
+
 namespace DotProlog.Compiler;
 
 /// <summary>
@@ -85,35 +87,46 @@ internal static class SourcePath
         try
         {
             string? otherCase = null;
-            foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+            using var matches = new MatchingEntries(directory, component);
+            while (matches.MoveNext())
             {
-                var name = Path.GetFileName(entry);
+                var name = matches.Current;
                 if (name == component)
                 {
                     return component;
                 }
 
-                if (otherCase is null && string.Equals(name, component, StringComparison.OrdinalIgnoreCase))
-                {
-                    otherCase = name;
-                }
+                otherCase ??= name;
             }
 
             // The listed name is this component only when the volume opens the requested spelling
             // as that entry. Where the volume tells cases apart, the other spelling is a different
             // file, and a missing one keeps the name it was given.
-            var requested = Path.Join(directory, component);
-            if (otherCase is not null && (File.Exists(requested) || Directory.Exists(requested)))
+            if (otherCase is null)
             {
-                return otherCase;
+                return component;
             }
 
-            return component;
+            var requested = Path.Join(directory, component);
+            return File.Exists(requested) || Directory.Exists(requested) ? otherCase : component;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return component;
         }
+    }
+
+    // Compare the name in the enumeration buffer before allocating a string. Hidden and
+    // system entries can be source files or any of their parent directories.
+    private sealed class MatchingEntries(string directory, string component) : FileSystemEnumerator<string>(directory, Options)
+    {
+        private static readonly EnumerationOptions Options = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
+
+        protected override bool ShouldIncludeEntry(ref FileSystemEntry entry) =>
+            entry.FileName.Equals(component, StringComparison.OrdinalIgnoreCase);
+
+        protected override string TransformEntry(ref FileSystemEntry entry) =>
+            entry.FileName.SequenceEqual(component) ? component : entry.FileName.ToString();
     }
 
     /// <summary>

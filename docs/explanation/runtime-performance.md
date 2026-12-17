@@ -14,6 +14,7 @@ DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*IndexedQueryBench
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-query-setup
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-reader-chains
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-consult
+DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*SourcePathBenchmarks*' --inProcess --warmupCount 3 --iterationCount 8 --launchCount 1 --outliers DontRemove --invocationCount 256 --unrollFactor 1
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*QueryBindingBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --iterationTime 50
 dotnet run -c Release -- --profile-churn dynamic 30 1000 --verify-storage
 dotnet run -c Release -- --profile-churn dynamic-rules 30 1000 --verify-storage
@@ -695,6 +696,40 @@ the median of eight process medians, before → after, with a warm filesystem.
 
 Every pair recorded less time and fewer allocated bytes for all five programs
 across the named text, file and reload operations.
+
+### Scanning directory entries
+
+The loader compares each path component with the name in the directory enumeration
+buffer. It reuses the requested string for an exact match and keeps a differently
+cased spelling only if the filesystem accepts the requested name. Hidden files
+and directories participate in the same lookup.
+
+`SourcePathBenchmarks` resolves a path to `Rules.pl`, `rules.pl` or `absent.pl` in
+a temporary directory containing `Rules.pl` and either zero or 1,024 unrelated files.
+The exact lookup can stop early, so its cost depends on directory order. The other
+two lookups scan the whole directory. Setup and cleanup run outside the measurement.
+
+On 2026-12-17, BenchmarkDotNet compared `94c07ab` with this change on the same
+Apple M4 Max running .NET 10.0.16. Both runs used a dedicated `TMPDIR` on a
+case-insensitive volume. The lookup walks all parent directories too, so a busy
+system temporary directory can obscure the effect of adding files.
+
+| Lookup | Unrelated files | Allocated KiB before → after | Mean µs before → after |
+|---|---:|---:|---:|
+| Exact | 0 | 77.09 → 6.72 | 431.5 → 390.2 |
+| Exact | 1,024 | 195.72 → 6.74 | 589.2 → 512.0 |
+| Other case | 0 | 77.98 → 7.00 | 429.2 → 393.7 |
+| Other case | 1,024 | 380.42 → 7.00 | 845.8 → 681.7 |
+| Missing | 0 | 78.79 → 7.55 | 443.3 → 395.8 |
+| Missing | 1,024 | 381.23 → 7.55 | 858.2 → 694.2 |
+
+The pricing rules probe measured 1,152 bytes for directory scans, down from
+45,904. Resolving the complete path took 5,000 bytes, down from 49,752.
+In eight paired Release runs of `--measure-consult`, each build ran first in
+four pairs. Median allocated bytes fell by 2.3–34.0% on first file loads and
+1.1–9.3% on reloads across the five programs. Timings varied. The pricing file's
+median first load improved from 495 to 474 µs, while the ISO corpus reload rose
+from 4.78 to 4.82 ms.
 
 ## Local before/after evidence
 

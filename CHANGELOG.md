@@ -46,6 +46,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Resolving source paths allocates less memory in large directories.
+  The loader compares file names directly in the directory listing
+  and skips unrelated entries without building their full paths.
+
 - Source loading now resolves a file's canonical path once per request.
   Checking and publishing a replacement share that identity. Diagnostics
   and relative imports still use the name supplied by the caller.

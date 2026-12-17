@@ -22,6 +22,24 @@ public sealed class SourcePathTests : IDisposable
         Assert.Equal(CompiledSourceOrderTests.VolumeIgnoresCase(_directory) ? "Mixed.pl" : "mixed.pl", Path.GetFileName(spelled));
     }
 
+    [Fact]
+    public void HiddenDirectoriesAndFilesParticipateInCaseLookup()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_directory, ".Library"));
+        var file = Path.Combine(directory.FullName, ".Rules.pl");
+        File.WriteAllText(file, string.Empty);
+        if (OperatingSystem.IsWindows())
+        {
+            directory.Attributes |= FileAttributes.Hidden;
+            File.SetAttributes(file, File.GetAttributes(file) | FileAttributes.Hidden);
+        }
+
+        var requested = Path.Combine(".library", ".rules.pl");
+        var expected = CompiledSourceOrderTests.VolumeIgnoresCase(_directory) ? Path.Combine(".Library", ".Rules.pl") : requested;
+        var actual = SourcePath.Canonical(Path.Combine(_directory, requested));
+        Assert.Equal(Path.Combine(SourcePath.Canonical(_directory), expected), actual);
+    }
+
     // A directory is spelled the same way, so a file reached under either spelling of a directory
     // of its path is still the same file.
     [Fact]
