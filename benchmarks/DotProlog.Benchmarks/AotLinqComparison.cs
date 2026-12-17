@@ -17,7 +17,7 @@ internal static class AotLinqComparison
             return 64;
         }
 
-        var repositoryRoot = FindRepositoryRoot();
+        var repositoryRoot = Program.FindRepositoryRoot();
         var comparisonRoot = Path.Combine(Path.GetTempPath(), $"dotprolog-aot-linq-{Guid.NewGuid():N}");
         Directory.CreateDirectory(comparisonRoot);
 
@@ -149,22 +149,6 @@ internal static class AotLinqComparison
         }
 
         return !string.IsNullOrWhiteSpace(rid);
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "DotProlog.slnx")))
-            {
-                return directory.FullName;
-            }
-
-            directory = directory.Parent;
-        }
-
-        throw new InvalidOperationException("Could not find the DotProlog repository root.");
     }
 
     private static bool IsDeploymentFile(string path)

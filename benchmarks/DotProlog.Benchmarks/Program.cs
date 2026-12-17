@@ -6,6 +6,22 @@ namespace DotProlog.Benchmarks;
 /// <summary>Entry point for <c>dotnet run -c Release --project benchmarks/DotProlog.Benchmarks</c>.</summary>
 internal static class Program
 {
+    internal static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "DotProlog.slnx")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("Could not find the DotProlog repository root.");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "--profile-churn")
@@ -32,6 +48,12 @@ internal static class Program
         if (args.Length == 1 && args[0] == "--measure-reload-indexes")
         {
             ReloadBenchmarks.MeasureIndexes();
+            return 0;
+        }
+
+        if (args.Length == 1 && args[0] == "--measure-consult")
+        {
+            ConsultProfile.Run();
             return 0;
         }
 

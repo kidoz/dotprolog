@@ -46,6 +46,11 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Loading and reloading Prolog source allocates less memory. The reader
+  now saves one operator snapshot after installing defaults or copying a
+  table. Individual `op/3` updates still preserve the definitions seen by
+  an active `current_op/3` enumeration.
+
 - Compiling a host query allocates less memory. The lexer builds a
   conversion buffer only for tokens that change. The reader stores
   binary operands together and checks long lists and goal sequences

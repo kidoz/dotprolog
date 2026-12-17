@@ -13,6 +13,7 @@ DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*StaticIndexBenchm
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*IndexedQueryBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --iterationTime 50
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-query-setup
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-reader-chains
+DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-consult
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*QueryBindingBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --iterationTime 50
 dotnet run -c Release -- --profile-churn dynamic 30 1000 --verify-storage
 dotnet run -c Release -- --profile-churn dynamic-rules 30 1000 --verify-storage
@@ -590,6 +591,48 @@ from 195.6 to 182.8 µs. The 64-element result improved in three of four
 pairs, and the 1,024-element result improved in all four. These timings
 include the operator lookup change. The ordinary argument control also
 improved by about 3% at both sizes.
+
+## Loading and reloading source files
+
+`--measure-consult` reports median elapsed microseconds and managed bytes allocated on the
+calling thread. Each operation has three warmups and eleven measurements. Every trial starts
+with a fresh Modern engine. Setup, disposal and execution of queued initialization goals are
+outside the measurement.
+
+- `text` passes the source string and its absolute path to `ConsultText`. Greymere still reads
+  its art module from disk.
+- `file` calls `ConsultFile` with the same path. The file has already been read during setup,
+  so this measures a warm filesystem.
+- `reload` loads the file once before timing a second `ConsultFile` on the same engine.
+  The second call includes checking the replacement before publishing it.
+
+The reader copies operator tables when it saves and restores module state. Previously, installing
+each default or copied definition sorted the table and kept a snapshot for `current_op/3`.
+The reader now saves one snapshot of the completed table. Ordinary `op/3` updates still
+preserve earlier snapshots for backtracking. Replacing the table ends an enumeration that
+started on the old table.
+
+On 2026-12-17, four paired Release runs compared `b14a158` with this change on an Apple
+M4 Max running macOS Arm64 and .NET 10.0.16. Both builds used the same benchmark with
+tiered compilation disabled. The order alternated between pairs. Each cell shows the
+median of four process medians in bytes per call, before → after.
+
+| Program | Text | File | Reload |
+|---|---:|---:|---:|
+| Pricing rules | 727,672 → 319,176 | 988,248 → 579,752 | 3,702,680 → 2,291,560 |
+| Text grammar | 604,608 → 307,968 | 866,616 → 569,976 | 3,409,160 → 2,295,528 |
+| Natural language | 741,592 → 444,952 | 1,021,784 → 725,144 | 3,991,424 → 2,877,792 |
+| Greymere | 3,926,608 → 3,109,616 | 4,360,472 → 3,543,480 | 7,282,708 → 5,573,992 |
+| ISO conformance | 2,339,896 → 2,043,256 | 2,834,184 → 2,537,544 | 7,274,644 → 6,157,304 |
+
+Allocations fell in all four pairs for every workload. Median reload time fell from
+9.12 to 6.72 ms for pricing and from 14.11 to 12.55 ms for Greymere. First-load
+timings varied more. Loading the natural language file improved in only two pairs,
+with an overall median of 4.45 ms before and 4.31 ms after.
+
+A separate allocation probe around `new Machine(Program)` in the replacement validation
+engine measured 1,076,072 bytes on each of the five named text reloads. That accounts
+for about half of the remaining allocation when reloading the pricing rules from text.
 
 ## Local before/after evidence
 

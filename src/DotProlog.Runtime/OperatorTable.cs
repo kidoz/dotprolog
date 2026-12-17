@@ -6,19 +6,16 @@ namespace DotProlog.Runtime;
 /// </summary>
 public sealed class OperatorTable
 {
-    private bool _includeExtensions;
+    private readonly bool _includeExtensions;
     private readonly Dictionary<string, PrologOperator> _prefix = [];
     private readonly Dictionary<string, PrologOperator> _infixOrPostfix = [];
-    private readonly List<PrologOperator[]> _versions =
-    [
-        [],
-    ];
+    private readonly List<PrologOperator[]> _versions = [];
 
     // Every version ever appended has a token of its own, and a reset does not start the tokens
     // over. A retry state taken before a reset therefore names no version afterwards instead of a
     // different one, and the enumeration ends rather than reading whatever took its index.
     private int _firstToken;
-    private int _token = 1;
+    private int _token;
 
     /// <summary>Creates a table containing the ISO default operators.</summary>
     public OperatorTable()
@@ -29,6 +26,13 @@ public sealed class OperatorTable
     {
         _includeExtensions = includeExtensions;
         DefineDefaults(includeExtensions);
+        AddVersion();
+    }
+
+    private OperatorTable(OperatorTable source)
+    {
+        _includeExtensions = source._includeExtensions;
+        ReplaceWith(source);
     }
 
     /// <summary>The token of the immutable operator-table version current when this property is read.</summary>
@@ -40,6 +44,15 @@ public sealed class OperatorTable
     /// </summary>
     public void Define(int priority, OperatorType type, string name)
     {
+        if (SetDefinition(priority, type, name))
+        {
+            AddVersion();
+        }
+    }
+
+    // Only the completed table is visible when installing defaults or replacing reader state.
+    private bool SetDefinition(int priority, OperatorType type, string name)
+    {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentOutOfRangeException.ThrowIfNegative(priority);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(priority, 1200);
@@ -47,23 +60,17 @@ public sealed class OperatorTable
         var target = type is OperatorType.Fx or OperatorType.Fy ? _prefix : _infixOrPostfix;
         if (priority == 0)
         {
-            if (!target.Remove(name))
-            {
-                return;
-            }
-
-            AddVersion();
-            return;
+            return target.Remove(name);
         }
 
         var definition = new PrologOperator(priority, type, name);
         if (target.TryGetValue(name, out var previous) && previous == definition)
         {
-            return;
+            return false;
         }
 
         target[name] = definition;
-        AddVersion();
+        return true;
     }
 
     /// <summary>Looks up a prefix definition for <paramref name="name"/>.</summary>
@@ -99,13 +106,7 @@ public sealed class OperatorTable
     public PrologOperator[] All() => _versions[^1];
 
     /// <summary>Creates an independent table containing exactly the current definitions.</summary>
-    public OperatorTable Copy()
-    {
-        var copy = new OperatorTable(includeExtensions: false);
-        copy._includeExtensions = _includeExtensions;
-        copy.ReplaceWith(this);
-        return copy;
-    }
+    public OperatorTable Copy() => new(this);
 
     /// <summary>Replaces every definition with the current definitions of another table.</summary>
     public void ReplaceWith(OperatorTable source)
@@ -113,11 +114,13 @@ public sealed class OperatorTable
         ArgumentNullException.ThrowIfNull(source);
         _prefix.Clear();
         _infixOrPostfix.Clear();
-        ResetVersions();
+        _prefix.EnsureCapacity(source._prefix.Count);
+        _infixOrPostfix.EnsureCapacity(source._infixOrPostfix.Count);
         foreach (var definition in source.All())
         {
-            Define(definition.Priority, definition.Type, definition.Name);
+            SetDefinition(definition.Priority, definition.Type, definition.Name);
         }
+        ResetVersions();
     }
 
     /// <summary>Removes every operator definition.</summary>
@@ -136,7 +139,6 @@ public sealed class OperatorTable
         AddVersion();
     }
 
-    /// <summary>Returns the immutable definitions held by a prior table version.</summary>
     /// <summary>
     /// The definitions held by the version <paramref name="token"/> names, when that version still
     /// exists. A version is dropped when the table is replaced or cleared.
@@ -209,40 +211,40 @@ public sealed class OperatorTable
 
     private void DefineDefaults(bool includeExtensions)
     {
-        Define(1200, OperatorType.Xfx, ":-");
-        Define(1200, OperatorType.Xfx, "-->");
-        Define(1200, OperatorType.Fx, ":-");
-        Define(1200, OperatorType.Fx, "?-");
-        Define(1100, OperatorType.Xfy, ";");
-        Define(1105, OperatorType.Xfy, "|");
-        Define(1050, OperatorType.Xfy, "->");
-        Define(1000, OperatorType.Xfy, ",");
-        Define(900, OperatorType.Fy, "\\+");
+        SetDefinition(1200, OperatorType.Xfx, ":-");
+        SetDefinition(1200, OperatorType.Xfx, "-->");
+        SetDefinition(1200, OperatorType.Fx, ":-");
+        SetDefinition(1200, OperatorType.Fx, "?-");
+        SetDefinition(1100, OperatorType.Xfy, ";");
+        SetDefinition(1105, OperatorType.Xfy, "|");
+        SetDefinition(1050, OperatorType.Xfy, "->");
+        SetDefinition(1000, OperatorType.Xfy, ",");
+        SetDefinition(900, OperatorType.Fy, "\\+");
 
         foreach (
             var name in (string[])
                 ["=", "\\=", "==", "\\==", "@<", "@>", "@=<", "@>=", "=..", "is", "=:=", "=\\=", "<", ">", "=<", ">="]
         )
         {
-            Define(700, OperatorType.Xfx, name);
+            SetDefinition(700, OperatorType.Xfx, name);
         }
 
-        Define(600, OperatorType.Xfy, ":");
+        SetDefinition(600, OperatorType.Xfy, ":");
         foreach (var name in (string[])["+", "-", "/\\", "\\/"])
         {
-            Define(500, OperatorType.Yfx, name);
+            SetDefinition(500, OperatorType.Yfx, name);
         }
 
         foreach (var name in (string[])["*", "/", "//", "rem", "mod", "div", "<<", ">>"])
         {
-            Define(400, OperatorType.Yfx, name);
+            SetDefinition(400, OperatorType.Yfx, name);
         }
 
-        Define(200, OperatorType.Xfx, "**");
-        Define(200, OperatorType.Xfy, "^");
-        Define(200, OperatorType.Fy, "-");
-        Define(200, OperatorType.Fy, "+");
-        Define(200, OperatorType.Fy, "\\");
+        SetDefinition(200, OperatorType.Xfx, "**");
+        SetDefinition(200, OperatorType.Xfy, "^");
+        SetDefinition(200, OperatorType.Fy, "-");
+        SetDefinition(200, OperatorType.Fy, "+");
+        SetDefinition(200, OperatorType.Fy, "\\");
 
         if (!includeExtensions)
         {
@@ -251,21 +253,21 @@ public sealed class OperatorTable
 
         foreach (var name in (string[])["meta_predicate", "module", "use_module"])
         {
-            Define(1150, OperatorType.Fx, name);
+            SetDefinition(1150, OperatorType.Fx, name);
         }
 
-        Define(1050, OperatorType.Xfy, "*->");
-        Define(500, OperatorType.Yfx, "xor");
+        SetDefinition(1050, OperatorType.Xfy, "*->");
+        SetDefinition(500, OperatorType.Yfx, "xor");
 
         foreach (var name in (string[])["dynamic", "discontiguous", "ensure_loaded", "include", "initialization", "multifile"])
         {
-            Define(1150, OperatorType.Fx, name);
+            SetDefinition(1150, OperatorType.Fx, name);
         }
 
-        Define(990, OperatorType.Xfx, ":=");
-        Define(400, OperatorType.Yfx, "rdiv");
-        Define(100, OperatorType.Yfx, ".");
-        Define(1, OperatorType.Fx, "$");
+        SetDefinition(990, OperatorType.Xfx, ":=");
+        SetDefinition(400, OperatorType.Yfx, "rdiv");
+        SetDefinition(100, OperatorType.Yfx, ".");
+        SetDefinition(1, OperatorType.Fx, "$");
     }
 
     private void AddVersion()
