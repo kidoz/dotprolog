@@ -29,6 +29,7 @@ internal sealed class ClauseCompiler
     private readonly CompilationSourceMap? _sourceMap;
     private string? _sourceFileName;
     private readonly Dictionary<string, int> _slots;
+    private Queue<(int Slot, CompoundTerm Term)>? _pendingHead;
     private int _slotCount;
     private bool _failed;
 
@@ -101,8 +102,9 @@ internal sealed class ClauseCompiler
 
     private int CompileCore(SyntaxTerm head, SyntaxTerm? body, bool compactFacts)
     {
-        // Keep the variable-table capacity for sibling clauses, but no clause-local state.
+        // Keep storage for sibling clauses, but no clause-local state.
         _slots.Clear();
+        _pendingHead?.Clear();
         _slotCount = 0;
         _failed = false;
         _cutSlot = -1;
@@ -230,8 +232,6 @@ internal sealed class ClauseCompiler
             return;
         }
 
-        List<(int Slot, CompoundTerm Term)> deferred = [];
-
         for (var i = 0; i < compound.Arity; i++)
         {
             var argument = compound.Arguments[i];
@@ -246,7 +246,7 @@ internal sealed class ClauseCompiler
 
                 case CompoundTerm nested:
                     _program.Emit(OpCode.GetStructureArgument, FunctorOf(nested), i);
-                    EmitStructureArguments(nested, deferred);
+                    EmitStructureArguments(nested);
                     break;
 
                 default:
@@ -255,24 +255,25 @@ internal sealed class ClauseCompiler
             }
         }
 
-        // Nested structures are matched breadth-first; the list grows while it is being walked.
-        for (var i = 0; i < deferred.Count; i++)
+        // Match breadth-first. Keep only the outstanding structures, so a list of atoms
+        // needs one queue entry and sibling clauses can reuse the same storage.
+        while (_pendingHead is not null && _pendingHead.TryDequeue(out var pending))
         {
-            (var slot, var term) = deferred[i];
-            _program.Emit(OpCode.GetStructureSlot, FunctorOf(term), slot);
-            EmitStructureArguments(term, deferred);
+            _program.Emit(OpCode.GetStructureSlot, FunctorOf(pending.Term), pending.Slot);
+            EmitStructureArguments(pending.Term);
         }
     }
 
-    private void EmitStructureArguments(CompoundTerm term, List<(int Slot, CompoundTerm Term)> deferred)
+    private void EmitStructureArguments(CompoundTerm term)
     {
         if (!CheckArity(term.Arity, term.Span))
         {
             return;
         }
 
-        foreach (var argument in term.Arguments)
+        for (var i = 0; i < term.Arity; i++)
         {
+            var argument = term.Arguments[i];
             switch (argument)
             {
                 case VariableTerm variable:
@@ -286,7 +287,7 @@ internal sealed class ClauseCompiler
                 {
                     var slot = AllocateTemporary();
                     _program.Emit(OpCode.UnifyVariable, slot);
-                    deferred.Add((slot, nested));
+                    (_pendingHead ??= new()).Enqueue((slot, nested));
                     break;
                 }
 

@@ -742,6 +742,28 @@ public sealed class TermReaderTests
     }
 
     [Fact]
+    public void RepeatedNamesRespectConversionChangesAndQuoting()
+    {
+        const string fact = "fizz(fizz, 'fizz').\n";
+        var source =
+            string.Concat(Enumerable.Repeat(fact, 64))
+            + ":- char_conversion(z, x).\n:- set_prolog_flag(char_conversion, on).\n"
+            + fact
+            + ":- set_prolog_flag(char_conversion, off).\n"
+            + fact;
+        var result = TermReader.ReadProgram(
+            source,
+            characterConversions: new CharacterConversionTable(),
+            flags: new PrologFlags()
+        );
+
+        Assert.True(result.Success);
+        Assert.Equal("fizz(fizz,fizz)", Canonical(result.Clauses[0]));
+        Assert.Equal("fixx(fixx,fizz)", Canonical(result.Clauses[^3]));
+        Assert.Equal("fizz(fizz,fizz)", Canonical(result.Clauses[^1]));
+    }
+
+    [Fact]
     public void CharacterConversionDirectivesAffectTheNextClauseFirstToken()
     {
         var conversions = new CharacterConversionTable();

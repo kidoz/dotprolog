@@ -46,6 +46,11 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Reading large programs allocates fewer strings for repeated token
+  spellings. When compiling a clause head, the compiler now queues only
+  the nested structures still waiting to be matched. A long list of atoms
+  needs just one queue entry.
+
 - Resolving source paths allocates less memory in large directories.
   The loader compares file names directly in the directory listing
   and skips unrelated entries without building their full paths.

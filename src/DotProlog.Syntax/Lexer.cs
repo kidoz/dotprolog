@@ -14,12 +14,15 @@ internal sealed class Lexer
 {
     private const string SymbolCharacters = "+-*/\\^<>=~:.?@#&$";
 
+    private static readonly string[] Ascii = SingleCharacters();
+
     private readonly string _text;
     private readonly string? _fileName;
     private readonly List<Diagnostic> _diagnostics;
     private readonly CharacterConversionTable? _conversions;
     private readonly PrologFlags? _flags;
     private readonly bool _allowEndAtEof;
+    private string?[]? _spellings;
     private int _position;
     private int _line = 1;
     private int _lineStart;
@@ -272,17 +275,48 @@ internal sealed class Lexer
     private int Convert(int code) =>
         _flags?.CharConversion == true && _conversions is not null ? _conversions.Convert(code) : code;
 
+    private static string[] SingleCharacters()
+    {
+        var characters = new string[128];
+        for (var i = 0; i < characters.Length; i++)
+            characters[i] = ((char)i).ToString();
+        return characters;
+    }
+
+    // Share single ASCII characters across reads. Only larger inputs pay for a
+    // per-lexer table, with a bound on both the number and length of its strings.
+    private string SourceText(int start, int length)
+    {
+        if (length == 1 && char.IsAscii(_text[start]))
+            return Ascii[_text[start]];
+        if (_text.Length < 1024 || length is < 2 or > 64)
+            return _text.Substring(start, length);
+
+        return ShortSpelling(start, length);
+    }
+
+    private string ShortSpelling(int start, int length)
+    {
+        // A collision evicts an older spelling. Only the complete span decides equality.
+        const int capacity = 128;
+        var text = _text.AsSpan(start, length);
+        var index = (text[0] * 31 + text[^1] * 2 + length) & (capacity - 1);
+        var spellings = _spellings ??= new string?[capacity];
+        ref var spelling = ref spellings[index];
+        if (spelling is not null && text.SequenceEqual(spelling))
+            return spelling;
+        return spelling = text.ToString();
+    }
+
     /// <summary>
     /// The source text between two code-unit positions, each character converted. Conversion works per
     /// character — per code point in the default mode — and may change the UTF-16 length.
     /// </summary>
-    private string ConvertedText(int start, int length)
-    {
-        if (_flags?.CharConversion != true || _conversions is null)
-        {
-            return _text.Substring(start, length);
-        }
+    private string ConvertedText(int start, int length) =>
+        _flags?.CharConversion == true && _conversions is not null ? ApplyConversions(start, length) : SourceText(start, length);
 
+    private string ApplyConversions(int start, int length)
+    {
         // Most tokens survive conversion unchanged. Copy source runs only
         // when a mapping actually changes a character.
         StringBuilder? converted = null;
@@ -306,7 +340,7 @@ internal sealed class Lexer
         }
 
         return converted is null
-            ? _text.Substring(start, length)
+            ? SourceText(start, length)
             : converted.Append(_text, runStart, start + length - runStart).ToString();
     }
 
@@ -693,7 +727,7 @@ internal sealed class Lexer
             );
         }
 
-        return builder?.ToString() ?? _text.Substring(contentStart, _position - contentStart - (terminated ? 1 : 0));
+        return builder?.ToString() ?? SourceText(contentStart, _position - contentStart - (terminated ? 1 : 0));
     }
 
     private void ReadEscape(StringBuilder builder)

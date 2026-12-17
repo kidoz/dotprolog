@@ -14,6 +14,7 @@ DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*IndexedQueryBench
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-query-setup
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-reader-chains
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-consult
+DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*LargeSourceBenchmarks*' --inProcess --warmupCount 3 --iterationCount 8 --launchCount 1 --outliers DontRemove --invocationCount 32 --unrollFactor 1
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*SourcePathBenchmarks*' --inProcess --warmupCount 3 --iterationCount 8 --launchCount 1 --outliers DontRemove --invocationCount 256 --unrollFactor 1
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*QueryBindingBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --iterationTime 50
 dotnet run -c Release -- --profile-churn dynamic 30 1000 --verify-storage
@@ -730,6 +731,55 @@ four pairs. Median allocated bytes fell by 2.3–34.0% on first file loads and
 1.1–9.3% on reloads across the five programs. Timings varied. The pricing file's
 median first load improved from 495 to 474 µs, while the ISO corpus reload rose
 from 4.78 to 4.82 ms.
+
+### Reading large programs and compiling clause heads
+
+`LargeSourceBenchmarks.Read` parses in-memory text using an existing operator table
+and flags. `Compile` loads the parsed clauses into a fresh bytecode program. The
+benchmarks cover the ISO conformance file, 2,000 facts with distinct names, 1,536
+repetitions of one fact and a fact containing a list of 20,000 atoms.
+
+The lexer shares one fixed table of single ASCII characters. On inputs of at least
+1,024 UTF-16 code units it can also reuse strings of 2–64 code units within that
+read. The table has 128 slots. Each lookup checks the full spelling before reuse,
+so collisions can evict a string without changing the token. The lexer still
+records a separate position, kind and quoting information for each occurrence.
+Escapes and character conversions that change the text follow the decoding path.
+
+The compiler matches nested head structures breadth-first. It now removes each
+structure from a queue before adding its children and reads arguments by index.
+Queue capacity therefore depends on how many structures are waiting at once.
+Sibling clauses reuse that capacity.
+
+An instrumented build compared named ISO text reloads with `db97533`. Across both
+validation and publication, producing token strings fell from 463,680 to 85,824
+allocated bytes. Walking heads and their structure arguments fell from 290,912
+to 512 bytes, counting variable lookup, constants and bytecode buffer growth
+separately. Growing the bytecode buffer still allocated 778,384 bytes.
+
+On 2026-12-17, the same benchmark harness ran against uninstrumented Release
+builds of `db97533` and the candidate on an Apple M4 Max running macOS Arm64
+and .NET 10.0.16 with tiered compilation disabled. BenchmarkDotNet reported
+the following allocations per operation.
+
+| Input | Read before (KiB) | Read after (KiB) | Compile before (KiB) | Compile after (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| ISO conformance | 840.86 | 656.37 | 928.14 | 786.66 |
+| Distinct names | 1,235.62 | 1,189.77 | 4,524.40 | 4,477.37 |
+| Repeated fact | 932.88 | 694.04 | 1,119.64 | 1,071.67 |
+| List of 20,000 atoms | 3,282.92 | 2,814.13 | 3,891.57 | 2,086.69 |
+
+For end-to-end file loads, eight pairs of `--measure-consult` runs alternated
+which build went first. ISO allocations fell in every pair. The median first
+load fell from 2,062,328 to 1,728,400 bytes (16.2%) and the median reload from
+4,353,304 to 3,685,448 bytes (15.3%). Greymere reloads fell from 3,560,504
+to 3,400,680 bytes (4.5%).
+
+Elapsed times varied. Median ISO reload time rose from 4.81 to 4.85 ms and
+the text grammar reload rose from 0.668 to 0.704 ms. In the isolated benchmarks,
+mean compilation time fell from 2.45 to 1.56 ms for the long list and rose
+from 2.15 to 2.28 ms for distinct names. These short runs support a reduction
+in allocations without establishing a general speedup.
 
 ## Local before/after evidence
 

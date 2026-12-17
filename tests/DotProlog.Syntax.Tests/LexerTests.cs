@@ -29,6 +29,30 @@ public sealed class LexerTests
     }
 
     [Fact]
+    public void RepeatedSpellingsKeepTheirOwnKindQuotingAndSourcePosition()
+    {
+        // Same length and end characters, with distinct text in the middle.
+        const string row = "aba aca aba 'aba' \"aba\" '' 'λ' 7\n";
+        var tokens = Tokenize(string.Concat(Enumerable.Repeat(row, 64)), out var diagnostics);
+
+        Assert.Empty(diagnostics);
+        Assert.Equal(64 * 8 + 1, tokens.Count);
+        for (var line = 0; line < 64; line++)
+        {
+            var start = line * 8;
+            Assert.Equal(
+                ["aba", "aca", "aba", "aba", "aba", "", "λ", "7"],
+                tokens.GetRange(start, 8).Select(token => token.Text)
+            );
+            Assert.False(tokens[start + 2].Quoted);
+            Assert.True(tokens[start + 3].Quoted);
+            Assert.Equal(new SourceSpan(line * row.Length + 12, 5, line + 1, 13), tokens[start + 3].Span);
+            Assert.Equal(TokenKind.String, tokens[start + 4].Kind);
+            Assert.Equal(7, tokens[start + 7].Integer);
+        }
+    }
+
+    [Fact]
     public void SeparatesAtomsVariablesAndPunctuation()
     {
         var tokens = Tokenize("foo(Bar, baz).", out var diagnostics);

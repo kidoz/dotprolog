@@ -112,6 +112,20 @@ public sealed class ExecutionTests
     }
 
     [Fact]
+    public void NestedHeadMatchesStayInOrderAsTheQueueWrapsAndGrows()
+    {
+        var output = PrologTestHost.Run(
+            """
+            pick(t(a(b(X), c(Y), d(Z)), e(Y), f(Z), g(X)), pair(X,Y), first).
+            pick(t(a(b(X), c(Y), d(Z)), e(Y), f(Z), g(X)), pair(Y,X), second).
+            :- initialization((findall(K-P, pick(t(a(b(1),c(2),d(3)),e(2),f(3),g(1)),P,K), L), write(L))).
+            """
+        );
+
+        Assert.Equal("[first-pair(1,2),second-pair(2,1)]", output);
+    }
+
+    [Fact]
     public void DeferredHeadBindingsAreRestoredBeforeTryingTheNextClause()
     {
         var output = PrologTestHost.Run(
