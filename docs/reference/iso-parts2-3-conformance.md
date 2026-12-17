@@ -48,6 +48,39 @@ by preparing interfaces rather than by a runtime module-creation predicate. File
 extension. Both modes require an import or qualification to call an ISO export from another
 module. Plain aliases are limited to the Modern `module/2` extension.
 
+### Module execution checks
+
+`ModuleConformanceTests` runs 14 module programs and three [grammar programs](#grammar-execution-checks)
+in StrictIso and Modern.
+Each program gets a fresh engine. The runner checks the entry point before calling
+the verification goal on consulted bytecode, direct IL, generated C# and a NativeAOT
+build of the generated C#. The programs collect ordered answers inside Prolog.
+The host also compares the text produced by the module I/O fixture.
+
+For example, `iso_module_boundaries.pl` gives one module a private operator,
+character conversion and a different double-quote setting. A second module imports
+one predicate. The checks distinguish the imported answers from the same name in
+`user` and verify that the reader settings stay in the defining module.
+
+Seven malformed inputs must produce matching diagnostics during consultation,
+C# generation and IL emission in both modes. StrictIso also rejects three
+compatibility directives. Neither compiler may emit code for rejected input.
+
+Run the local checks with the .NET SDK and a NativeAOT toolchain. The two
+environment switches enable the generated programs. Without them the managed
+bytecode, direct IL and diagnostic checks still run.
+
+```sh
+DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 DOTPROLOG_RUN_AOT_TESTS=1 MSBUILDDISABLENODEREUSE=1 \
+  dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+    --filter-class Integration.Tests.ModuleConformanceTests
+```
+
+The [coverage report](iso-part1-conformance.md#requirement-and-execution-coverage)
+also tracks 16 independent examples. StrictIso runs all 16 on four single-backend
+paths. Modern repeats the one documented qualification difference on those paths.
+Both modes run all 16 examples on each of the six [mixed paths](#mixed-module-calls).
+
 ## Part 3 definite clause grammars
 
 | Area | Implemented behavior | Evidence |
@@ -75,6 +108,28 @@ The [ISO standards review](iso-part1-conformance.md#iso-standards-review) record
 interface-reader and runtime grammar defects found in the local PDFs and their regression paths.
 The shared 125-case fixture includes 22 grammar cases, with complete solution sequences and
 unreachable-variable branches checked through generated and consulted execution.
+
+### Grammar execution checks
+
+The [module test command](#module-execution-checks) also runs three grammar programs
+on consulted bytecode, direct IL, generated C# and NativeAOT in both modes.
+
+- `iso_grammar_preparation.pl` combines grammar rules with ordinary clauses and checks
+  their order after insertion and removal. It also checks module lookup and error terms.
+- `iso_grammar_controls.pl` checks repeated answers, partial lists, soft cut and
+  undefined non-terminals with `unknown` set to `error` and then `fail`.
+- `iso_grammar_sentences.pl` parses and generates sentences. The host independently
+  combines six subjects with 14 verb phrases. It checks all 84 answers in order and
+  verifies that both `phrase/2` and `phrase/3` with an empty remainder stop there.
+
+Eleven invalid inputs cover rule heads, bodies, pushback lists and declarations.
+Consultation and both compilers must return identical diagnostics, and rejected
+inputs must produce no C# or IL.
+
+The [coverage report](iso-part1-conformance.md#requirement-and-execution-coverage)
+also includes 59 independent rule preparation cases and 43 independent grammar
+queries. Modern repeats the two preparation differences and seven query differences
+on the single-backend paths. Both modes run all 43 queries on the six [mixed paths](#mixed-grammar-calls).
 
 ## Independent comparisons
 
