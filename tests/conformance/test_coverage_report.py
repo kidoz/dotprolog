@@ -9,6 +9,7 @@ import unittest
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 import coverage_report as coverage
 
@@ -23,7 +24,9 @@ class CoverageTests(unittest.TestCase):
         counts = Counter(suite.partition("/")[0] for suite, _ in names)
         self.assertEqual(counts, {
             "logtalk": 762, "core": 174, "review": 125, "behavior": 14, "index": 6,
-            "boundary": 30, "host": 12,
+            "boundary": 30, "host": 12, "reader": 580, "profile": 11,
+            "modules": 14, "moduleReject": 10, "moduleExamples": 16,
+            "grammars": 3, "grammarReject": 11, "grammarRules": 59, "grammarExamples": 43,
             "mixedSwiModules": 24, "mixedSwiGrammars": 48, "mixedGrammarUpdates": 30,
         })
         for suite, filename, pattern in [
@@ -31,14 +34,18 @@ class CoverageTests(unittest.TestCase):
             ("review", "strict_iso_review.pl", r"^iso_review_case\((\w+),"),
             ("boundary", "iso_builtin_boundaries.pl", r"^boundary_case\((\w+),"),
             ("host", "../DotProlog.Compiler.Tests/BuiltinBoundaryTests.cs", r'^\s*Check\("(\w+)",'),
+            ("modules", "../Integration/ModuleRunner.cs", r'^\s*\("modules", "(iso_\w+)",'),
+            ("grammars", "../Integration/ModuleRunner.cs", r'^\s*\("grammars", "(iso_\w+)",'),
+            ("grammarReject", "../Integration/ModuleConformanceTests.cs", r'^\s*Grammar\(\s*"(\w+)",'),
+            ("moduleReject", "../Integration/ModuleConformanceTests.cs", r'^\s*Check\("(\w+)",'),
         ]:
             text = (coverage.HERE / filename).read_text(encoding="utf-8")
             self.assertCountEqual(re.findall(pattern, text, re.M), [case for s, case in names if suite == s])
         self.assertEqual(len(self.rows), 2 * 511)
-        self.assertEqual(len(self.plan), 8540)
+        self.assertEqual(len(self.plan), 12294)
 
-    def test_part_one_semantics_builtins_arithmetic_and_corrections_have_evidence(self):
-        areas = ("Part 1 clause 7:", "Part 1 clause 8:", "Part 1 clause 9:", "Corrigenda ")
+    def test_all_three_parts_and_corrections_have_evidence(self):
+        areas = [f"Part 1 clause {i}:" for i in range(5, 10)] + ["Corrigenda ", "Part 2:", "Part 3:"]
         for mode in coverage.MODES:
             for area in areas:
                 with self.subTest(mode=mode, area=area):
@@ -46,6 +53,99 @@ class CoverageTests(unittest.TestCase):
                                 and row[5] == "executable"]
                     self.assertTrue(required)
                     self.assertEqual([(r[2], r[3]) for r in required if not r[6]], [])
+
+    def test_module_routes_match_the_two_profiles(self):
+        counts = Counter((s, m) for s, _, m, _ in self.plan if s.startswith("module"))
+        self.assertEqual(counts, {
+            ("modules", "StrictIso"): 56, ("modules", "Modern"): 56,
+            ("moduleReject", "StrictIso"): 30, ("moduleReject", "Modern"): 21,
+            ("moduleExamples", "StrictIso"): 160, ("moduleExamples", "Modern"): 100,
+        })
+        self.assertNotIn(("moduleReject", "compat_module", "Modern", "consult"), self.plan)
+        self.assertIn(("moduleReject", "compat_module", "StrictIso", "consult"), self.plan)
+
+    def test_grammar_routes_match_the_two_profiles(self):
+        counts = Counter((s, m) for s, _, m, _ in self.plan if s.startswith("grammar"))
+        self.assertEqual(counts, {
+            ("grammars", "StrictIso"): 12, ("grammars", "Modern"): 12,
+            ("grammarReject", "StrictIso"): 33, ("grammarReject", "Modern"): 33,
+            ("grammarRules", "StrictIso"): 177, ("grammarRules", "Modern"): 6,
+            ("grammarExamples", "StrictIso"): 430, ("grammarExamples", "Modern"): 286,
+        })
+        self.assertEqual({case for suite, case, mode, _ in self.plan
+                          if suite == "grammarRules" and mode == "Modern"},
+                         {"logtalk/dcgs_graphic_02", "logtalk/dcgs_bypass_02"})
+
+    def test_grammar_preparation_cannot_substitute_a_different_diagnostic(self):
+        row = dict(part=3, id="logtalk/dcgs_graphic_02", path="nativeaot-preparation",
+                   status="different", difference="predefined predicate", failure=None, exclusion=None)
+        key = ("grammarRules", row["id"], "StrictIso", row["path"])
+        self.assertIn(key, self.plan)
+        for change, expected in [({}, "expected-difference"), (dict(difference="accepted at preparation"), "failed"),
+                                 (dict(exclusion="blocked"), "failed"), (dict(part=2), "failed")]:
+            actual, = coverage.independent_results({"results": [dict(row, **change)]})
+            self.assertEqual(actual, (key, expected))
+
+    def test_mixed_grammar_difference_requires_the_exact_expansion(self):
+        expansion = ("subsumes_term(threw(error(type_error(callable,_),_)), Result), "
+                     "Result = threw(error(type_error(callable,Expansion),_)), "
+                     "term_variables(Expansion,[Input,Rest]), Expansion == (1,Input=Rest)")
+        row = dict(part=3, id="logtalk/phrase_3_06", path="direct-il/consulted-to-generated",
+                   status="different", difference=expansion, failure=None, exclusion=None)
+        key = ("grammarExamples", row["id"], "Modern", row["path"])
+        self.assertIn(key, self.plan)
+        for change, expected in [({}, "expected-difference"), (dict(status="passed", difference=None), "failed"),
+                                 (dict(difference=expansion.replace("Input=Rest", "Input=Input")), "failed")]:
+            data = {"mixedGrammars": {"modern": [dict(row, **change)]}}
+            actual, = coverage.independent_results(data)
+            self.assertEqual(actual, (key, expected))
+        self.assertEqual(list(coverage.independent_results({"modernRecheck": [row]})), [(key, "failed")])
+
+    def test_only_the_documented_module_difference_is_accepted(self):
+        row = dict(part=2, id="swi/meta_predicate/qualify/118", path="nativeaot", status="different",
+                   difference="Result == success, X == m2:m1:x", failure=None, exclusion=None)
+        key = ("moduleExamples", "swi/meta_predicate/qualify/118", "Modern", "nativeaot")
+        self.assertIn(key, self.plan)
+
+        def result(**overrides):
+            data = {"modernRecheck": [dict(row, **overrides)]}
+            actual, = coverage.reconcile({key}, coverage.independent_results(data))
+            return actual
+
+        self.assertEqual(result(), (*key, "expected-difference"))
+        self.assertTrue(coverage.matches_expectation(result()))
+        for change in (dict(failure="timeout"), dict(difference="X == m1:x"),
+                       dict(status="passed", difference=None), dict(status="skipped")):
+            self.assertFalse(coverage.matches_expectation(result(**change)))
+        self.assertFalse(coverage.matches_expectation((*key, "passed")))
+        other = dict(row, id="swi/module/qcontrol")
+        (_, status), = coverage.independent_results({"results": [other]})
+        self.assertEqual(status, "failed")
+
+    def test_module_example_cannot_replace_a_missing_mixed_route(self):
+        case = "logtalk/use_module_2_01"
+        row = dict(part=2, id=case, path="direct-il/generated-to-consulted",
+                   status="passed", failure=None, difference=None, exclusion=None)
+        key = ("moduleExamples", case, "StrictIso", row["path"])
+        self.assertIn(key, self.plan)
+        self.assertEqual(list(coverage.independent_results({"results": [row]})), [(key, "failed")])
+        mixed = {"mixedModules": {"strictIso": [row]}}
+        self.assertEqual(list(coverage.independent_results(mixed)), [(key, "passed")])
+
+    def test_reader_requires_both_routes_and_preserves_escaped_ids(self):
+        case = "bad-term.f%20%28a%29"
+        plan = {key for key in self.plan if key[:2] == ("reader", case)}
+        self.assertEqual(plan, {("reader", case, mode, route)
+                                for mode in coverage.MODES for route in ("source", "stream")})
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "evidence").mkdir()
+            source = directory / "evidence/reader-Modern-source.txt"
+            source.write_text(case + "\n", encoding="utf-8")
+            results = coverage.reconcile(plan, coverage.observed(directory))
+        self.assertIn(("reader", case, "Modern", "source", "passed"), results)
+        self.assertIn(("reader", case, "Modern", "stream", "missing"), results)
+        self.assertEqual(Counter(row[-1] for row in results), {"passed": 1, "missing": 3})
 
     def test_seed_replay_cannot_replace_the_generated_suite(self):
         plan = {key for key in self.plan if key[0] == "index"}
@@ -65,6 +165,9 @@ class CoverageTests(unittest.TestCase):
         self.assertNotIn("abs_1", right[6])
         self.assertNotIn("logtalk/", row("Modern", "Part 1", "9.1.1", "`abs/")[6])
         self.assertEqual(row("Modern", "Part 1", "5.1 e", "")[5], "N/A")
+        self.assertEqual(row("Modern", "Part 1", "5.1 e", "")[6], "")
+        self.assertIn("profile#reserved_name", row("StrictIso", "Part 1", "5.1 e", "")[6])
+        self.assertIn("profile#reserved_name", row("Modern", "Part 1", "5.5.11", "")[6])
         self.assertEqual(row("Modern", "Part 1", "5.4", "")[5], "documentation")
         self.assertEqual(row("StrictIso", "Part 2", "4.5.1", "")[5], "Optional")
         self.assertIn("host#halt_zero", row("StrictIso", "Part 1", "8.17.3", "")[6])
@@ -80,6 +183,21 @@ class CoverageTests(unittest.TestCase):
             self.assertEqual({row["status"] for row in rows}, {"missing"})
         with self.assertRaises(ValueError):
             coverage.reconcile(set(), [])
+
+    def test_unmapped_grammar_requirement_fails_even_when_all_planned_cases_pass(self):
+        requirement = next(row for row in self.rows if row[0] == "Modern" and row[1].startswith("Part 3:")
+                           and row[2] == "8.18.1.4")
+        unmapped = (*requirement[:6], "", requirement[7])
+        key = ("grammars", "iso_grammar_controls", "Modern", "consulted")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(coverage, "inventory", return_value=([unmapped], {key})):
+            directory = Path(tmp)
+            (directory / "evidence").mkdir()
+            (directory / "evidence/grammars-Modern-consulted.txt").write_text(key[1] + "\n", encoding="utf-8")
+            with redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "Missing evidence for 1 required"):
+                coverage.report(directory)
+            with (directory / "coverage/unmapped.csv").open(encoding="utf-8") as file:
+                row, = csv.DictReader(file)
+            self.assertEqual((row["mode"], row["ref"]), ("Modern", "8.18.1.4"))
 
     def test_duplicate_cannot_replace_missing_route(self):
         key = ("behavior", "snapshot", "StrictIso", "managed-il-to-vm")

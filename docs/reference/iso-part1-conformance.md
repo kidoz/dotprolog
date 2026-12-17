@@ -42,9 +42,9 @@ inventory.
 Linux CI publishes four CSV files under `conformance-linux-x64`. Start with
 `unmapped.csv` to find required rows that still need a case link. Use
 `execution-gaps.csv` to find missing, duplicate, unexpected or unsuccessful results.
-Execution gaps fail CI. The offline inventory check also fails if a required
-executable row in Part 1 clauses 7–9 or the corrigenda loses its last case in
-either mode. Other unmapped requirements remain visible for follow-up.
+Both execution gaps and unmapped required rows fail CI. The offline inventory
+check covers all three parts and the corrigenda. Every required executable row
+has at least one test link in its mode, covering 464 rows in StrictIso and 462 in Modern.
 
 `requirements.csv` lists all 511 [tracker rows](iso-conformance-tracker.md) per mode,
 including the [Modern changes](modern-mode-tracker.md). It keeps the tracker assessment
@@ -65,11 +65,32 @@ from `tests/conformance/evidence.tsv` and `coverage_report.py` before reading an
 | 174 named scenarios from the 604 local cases | Both modes on bytecode with `double_quotes=codes` | 348 |
 | 125 named review cases | Both modes on bytecode | 250 |
 | 30 built-in and arithmetic checks and 12 host checks | Both modes on bytecode | 84 |
+| 580 [reader inputs](iso-conformance-tracker.md#reader-corpus) | Both modes as source and through `read_term/3` | 2,320 |
+| 11 language profile checks | Both modes on bytecode | 22 |
 | 13 ordered queries and one malformed file | Both modes on 13 query routes and four rejection paths | 346 |
 | 762 pinned Logtalk cases | StrictIso with `double_quotes=codes` on eight paths | 6,096 |
 | 102 focused module, grammar and update queries | Both modes across six mixed paths | 1,224 |
+| 14 [module programs](iso-parts2-3-conformance.md#module-execution-checks) | Both modes on four paths | 112 |
+| Invalid module text | Ten StrictIso and seven Modern cases on three paths | 51 |
+| 16 independent module examples | 68 single-backend and 192 mixed executions | 260 |
+| Three [grammar programs](iso-parts2-3-conformance.md#grammar-execution-checks) | Both modes on four paths | 24 |
+| 11 invalid grammar inputs | Both modes on three paths | 66 |
+| 59 independent grammar rules | StrictIso and two Modern rechecks on three preparation paths | 183 |
+| 43 independent grammar queries | 200 single-backend and 516 mixed executions | 716 |
 | Six [generated programs](#generated-indexing-checks) | Both modes, two variable spellings and eight execution paths | 192 |
-| Total | One platform | 8,540 |
+| Total | One platform | 12,294 |
+
+Ten independent examples have [documented differences from upstream](iso-parts2-3-conformance.md#differences-from-upstream).
+The report labels 20 module executions, 12 grammar preparation checks and 140 grammar
+queries `expected-difference`. These 172 results count separately from passes. A change
+to the status or the expected result, including the variables shared by an expanded
+goal, fails the gate.
+
+`IsoReaderCorpusTests` checks each input independently on the `source` and
+`stream` routes. A passing source check cannot hide a missing stream check.
+The profile cases in `ProfileConformanceTests` and `NativePredicateShadowingTests`
+check operator declarations, directives, flags, reserved names, extension
+predicates and their effects. Clause 5.1 e applies only to StrictIso.
 
 `BuiltinBoundaryTests` runs each named goal in `iso_builtin_boundaries.pl` and
 requires exactly one answer followed by exhaustion. For example, the `bagof/3`
@@ -84,8 +105,9 @@ Some checks pin DotProlog choices, including how it combines source files
 implementations can make different choices.
 
 The managed VM-only query runs in the test host and again inside the generated runner.
-Each host has a separate route. Local test hosts record names after a group passes.
-A crash or skipped group leaves its cases missing. Use the test log for the underlying
+Each host has a separate route. Reader and profile tests record each successful
+check individually. Other local tests record names after a group passes.
+A crash or skipped test leaves unrecorded cases missing. Use the test log for the underlying
 failure. The independent reports retain their individual statuses.
 
 To reproduce the gate, use a fresh directory for each run. These commands need Git,
@@ -104,9 +126,11 @@ export DOTPROLOG_LOGTALK_GENERATED_AOT_REPORT_PATH="$reports/logtalk-iso-generat
 export DOTPROLOG_PARTS_REPORT_PATH="$reports/iso-parts2-3.json"
 dotnet test --project tests/DotProlog.Compiler.Tests/DotProlog.Compiler.Tests.csproj -c Release -- \
   --filter-class DotProlog.Compiler.Tests.ConformanceTests DotProlog.Compiler.Tests.StrictIsoReviewTests \
-    DotProlog.Compiler.Tests.BuiltinBoundaryTests
+    DotProlog.Compiler.Tests.BuiltinBoundaryTests DotProlog.Compiler.Tests.IsoReaderCorpusTests \
+    DotProlog.Compiler.Tests.ProfileConformanceTests DotProlog.Compiler.Tests.NativePredicateShadowingTests
 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
-  --filter-class Integration.Tests.BehaviorConformanceTests Integration.Tests.IndexConformanceTests
+  --filter-class Integration.Tests.BehaviorConformanceTests Integration.Tests.IndexConformanceTests \
+    Integration.Tests.ModuleConformanceTests
 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
   --filter-method '*PinnedIsoCorpusIsCompleteAndDirectCasesExecute' '*PinnedIsoCorpusExecutesThroughDirectIl' \
   '*PinnedIsoCorpusExecutesThroughGeneratedCSharpAndBothBoundaries' \
@@ -115,7 +139,9 @@ python3 tests/conformance/coverage_report.py "$reports"
 ```
 
 To extend the map, copy the tracker area before the colon, the exact reference and
-requirement, then add the suite and space-separated case IDs. Logtalk suite names
+requirement, then add the suite and space-separated case IDs. Reader IDs use
+`Uri.EscapeDataString` so spaces and punctuation stay inside one ID. For example,
+`bad-term.f (a)` becomes `bad-term.f%20%28a%29`. Logtalk suite names
 include the upstream fixture directory. Select cases by their assertions. A shared
 clause number or topic alone can refer to several different predicates. Give legacy
 `iso_case/3` labels a unique `/scenario` suffix before mapping them. Update the inventory

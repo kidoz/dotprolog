@@ -506,3 +506,185 @@ Corrigenda 1, 2, and 3	Cor.3 8.14.2.4	New `write_canonical/1` and `write_term/2`
 Corrigenda 1, 2, and 3	Cor.3 8.14.2.4	New `write_canonical/1` and `write_term/2` examples	host	write_variables
 Corrigenda 1, 2, and 3	Cor.3 8.17.1.4	`set_prolog_flag(date, 'July 1988')` gives `domain_error(prolog_flag, date)`	boundary	flag_domain
 Corrigenda 1, 2, and 3	Cor.3 9.3.10.3 e, 9.3.10.4	`(^)/2` with integers and a negative exponent gives `type_error(float, VX)` unless the base is 1, 0, or −1	boundary	negative_power
+Part 1 clause 5	5.1 a	Prepare all conforming text for execution	profile	extension_definitions user_soft_cut
+Part 1 clause 5	5.1 a	Prepare all conforming text for execution	host	prepare_files reader_directives
+Part 1 clause 5	5.1 b	Execute conforming goals correctly	boundary	database_order existential_set signed_division
+Part 1 clause 5	5.1 c	Reject text and read-terms whose syntax does not conform	reader	bad-integer.0x bad-term.f%28%29 end.absent quote.unclosed
+Part 1 clause 5	5.1 e	Offer a strictly conforming mode that rejects implementation specific features in text and during execution	profile	reserved_name goal_directive occurs_check rational_division write_spacing
+Part 1 clause 5	5.2	Conforming and strictly conforming Prolog text	profile	extension_definitions user_soft_cut
+Part 1 clause 5	5.3	Conforming and strictly conforming goals	profile	extension_output extension_definitions user_soft_cut
+Part 1 clause 5	5.5.1	Extra syntax must not change the meaning of conforming text	reader	functor.operator prefix.adjacent prefix.separated right.%7C tight.variables
+Part 1 clause 5	5.5.1 note	An infix and a postfix operator with the same name only as an extension	profile	operator_conflicts
+Part 1 clause 5	5.5.2	Extra predefined operators	profile	initial_operators
+Part 1 clause 5	5.5.3	Another initial character-conversion mapping	profile	identity_conversion
+Part 1 clause 5	5.5.4	Extra types	reader	integer.rational
+Part 1 clause 5	5.5.5	Extra directives	profile	goal_directive
+Part 1 clause 5	5.5.6	Extra side effects	profile	extension_output
+Part 1 clause 5	5.5.7	Extra control constructs	profile	user_soft_cut
+Part 1 clause 5	5.5.7	Extra control constructs	reader	extension.soft-cut
+Part 1 clause 5	5.5.8	Extra flags	profile	occurs_check
+Part 1 clause 5	5.5.9	Extra built-in predicates	profile	extension_definitions
+Part 1 clause 5	5.5.10	Extra evaluable functors	profile	rational_division
+Part 1 clause 5	5.5.11	Reserved atoms	profile	reserved_name
+Part 1 clause 5	Cor.3 5.5.12	Extra options and errors for invalid options	profile	write_spacing
+Part 1 clause 6	6.1.2 a	Same-named variables in a read-term are one variable, and each `_` is distinct	reader	variable.%CE%A3 variable.A_b variable.X variable.X0 variable._0 variable._X variable.__ variable.anonymous variable.case variable.shared-tail
+Part 1 clause 6	6.1.2 b	Atom names, including `[]` and `{}` with or without inner layout	reader	braces.layout list.layout name.%5B%5D name.%7B%7D quoted-name.%5B%5D quoted-name.%7B%7D
+Part 1 clause 6	6.1.2 c	Integer value of decimal, binary, octal, hex, and character code constants	reader	character.apostrophe integer.0b11111111 integer.0o377 integer.0xff integer.255 integer.big-decimal integer.big-hex
+Part 1 clause 6	6.1.2 d	Float value by rounding	reader	float.1.0e-500 float.1.7976931348623157e308 float.5.0e-324 float.9007199254740993.0
+Part 1 clause 6	6.1.2 e	Compound terms: functor, arity, arguments	reader	functor.comma functor.empty-braces functor.empty-list functor.graphic functor.operator functor.quoted
+Part 1 clause 6	Cor.3 6.2.1	Prolog text may end with layout text	reader	layout.after layout.comment layout.empty-comment
+Part 1 clause 6	6.2.2	A data read-term ends with an end token and may have priority 1201	reader	end.U000A end.absent end.eof layout.trailing-graphic
+Part 1 clause 6	6.3.1.1	Number tokens are terms of priority 0	reader	tight.chain tight.numbers
+Part 1 clause 6	6.3.1.2	`-` followed by a numeric literal is a negative number, including after layout, a comment, or with `-` quoted	reader	float.-%202.5 integer.comment-minus integer.minus-compound integer.quoted-minus negative.0 negative.0b0 negative.0b1 negative.0b1000 negative.0b10000 negative.0b100000000 negative.0b10000000000000000 negative.0b10000000000000000000000000000000 negative.0b100000000000000000000000000000000000000000000000000001 negative.0b111 negative.0b1111 negative.0b11111111 negative.0b1111111111111111 negative.0o0 negative.0o1 negative.0o10 negative.0o17 negative.0o177777 negative.0o20 negative.0o200000 negative.0o20000000000 negative.0o377 negative.0o400 negative.0o400000000000000001 negative.0o7 negative.0x0 negative.0x1 negative.0x10 negative.0x100 negative.0x10000 negative.0x20000000000001 negative.0x7 negative.0x8 negative.0x80000000 negative.0xf negative.0xff negative.0xffff negative.1 negative.15 negative.16 negative.2147483648 negative.255 negative.256 negative.65535 negative.65536 negative.7 negative.8 negative.9007199254740993
+Part 1 clause 6	6.3.1.3	An operator atom as an operand has priority 1201	reader	grouped.%2A grouped.%2B grouped.%3A- grouped.%3B grouped.%3D grouped.- grouped.mod operand.%2A operand.%2B operand.%3A- operand.%3B operand.%3D operand.- operand.mod
+Part 1 clause 6	6.3.2	Variables are terms of priority 0	reader	tight.variables
+Part 1 clause 6	6.3.3	Functional notation needs `(` immediately after the name	reader	bad-term.1%28a%29 bad-term.X%28a%29 bad-term.f%20%28a%29 bad-term.f%28%29 bad-term.f%28X%29%28b%29 bad-term.f%2F%2A%2A%2F%28a%29 functor.empty-braces functor.empty-list prefix.adjacent prefix.separated
+Part 1 clause 6	6.3.3.1	Arguments have priority 999 or less, and a comma is not an atom	reader	argument.%2A argument.%2B argument.%3A- argument.%3B argument.%3D argument.- argument.1000 argument.999 argument.mod bad-term.%2C bad-term.f%28%2Ca%29 bad-term.f%28a%2C%29 bad-term.f%28a%2C%2Cb%29 bad-term.f%28a%3Bb%29 bad-term.f%28a%7Cb%29 functor.comma
+Part 1 clause 6	6.3.4, tables 5 and 6	Operator notation, associativity, and brackets	reader	bracketed.%2A%2A bracketed.%3A- bracketed.%3C bracketed.%3D bracketed.%3D%3A%3D bracketed.%3D%3C bracketed.%3D%3D bracketed.%3D%5C%3D bracketed.%3D.. bracketed.%3E bracketed.%3E%3D bracketed.%40%3C bracketed.%5C%3D bracketed.--%3E bracketed.is left.%2A left.%2B left.%2F left.%2F%2F left.%2F%5C left.%3C%3C left.%3E%3E left.%5C%2F left.- left.mod left.rem nonassoc.%2A%2A nonassoc.%3A- nonassoc.%3C nonassoc.%3D nonassoc.%3D%3A%3D nonassoc.%3D%3C nonassoc.%3D%3D nonassoc.%3D%5C%3D nonassoc.%3D.. nonassoc.%3E nonassoc.%3E%3D nonassoc.%40%3C nonassoc.%5C%3D nonassoc.--%3E nonassoc.is precedence.bracketed-prefix precedence.conditional precedence.control precedence.prefix precedence.product precedence.sum right.%2C right.%3A right.%3B right.%5E right.%7C right.-%3E
+Part 1 clause 6	6.3.4.1	Operand priorities; `op (` versus `op(`	reader	precedence.bracketed-prefix precedence.prefix prefix.adjacent prefix.separated
+Part 1 clause 6	6.3.4.2	Prefix, infix, and postfix operators	reader	declared.fx declared.fy declared.xf declared.xfx declared.xfy declared.yf declared.yfx
+Part 1 clause 6	6.3.4.3	Operators are atoms; one per class and name; no infix and postfix pair; `','` cannot be changed	profile	operator_conflicts
+Part 1 clause 6	Cor.2 6.3.4.3	The bar token stands for <code>'&#124;'</code> when it is an operator	reader	right.%7C
+Part 1 clause 6	Cor.2 6.3.4.3	`[]` and `{}` cannot be operators	review	op_empty_curly op_empty_list
+Part 1 clause 6	Cor.2 6.3.4.3	<code>'&#124;'</code> can only be an infix operator of priority 1001 or more, and the bar is not an atom	review	op_bar_low op_bar_prefix op_bar_boundary
+Part 1 clause 6	Cor.2 6.3.4.3	<code>'&#124;'</code> can only be an infix operator of priority 1001 or more, and the bar is not an atom	reader	bad-term.%7C list.quoted-bar
+Part 1 clause 6	6.3.5, 6.3.5.1	List notation	reader	bad-term.%5B bad-term.%5B%2Ca%5D bad-term.%5B%7Ca%5D bad-term.%5Ba bad-term.%5Ba%29 bad-term.%5Ba%2C%2Cb%5D bad-term.%5Ba%2C%5D bad-term.%5Ba%3Bb%5D bad-term.%5Ba%7C%5D bad-term.%5Ba%7Cb%2Cc%5D bad-term.%5Ba%7Cb%7Cc%5D list.comma list.layout list.nested list.one list.quoted-bar list.tail list.two
+Part 1 clause 6	6.3.6	Curly bracketed terms	reader	bad-term.%7B%2C%7D bad-term.%7Ba bad-term.%7Ba%2C%7D bad-term.%7Ba%5D braces.comma braces.layout braces.nested
+Part 1 clause 6	6.3.7	Double-quoted lists under `codes`, `chars`, and `atom`	reader	double-quote.Atom.ascii double-quote.Atom.continuation double-quote.Atom.control double-quote.Atom.doubled double-quote.Atom.empty double-quote.Atom.hex double-quote.Atom.scalar double-quote.Atom.slash double-quote.Chars.ascii double-quote.Chars.continuation double-quote.Chars.control double-quote.Chars.doubled double-quote.Chars.empty double-quote.Chars.hex double-quote.Chars.scalar double-quote.Chars.slash double-quote.Codes.ascii double-quote.Codes.continuation double-quote.Codes.control double-quote.Codes.doubled double-quote.Codes.empty double-quote.Codes.hex double-quote.Codes.scalar double-quote.Codes.slash
+Part 1 clause 6	Cor.1 6.3.7	Under `atom`, the atom keeps its operator priority	reader	double-quote.infix double-quote.minus
+Part 1 clause 6	6.4	Layout before tokens; longest match	reader	bad-term.a%20b graphic.longest integer.xor layout.trailing-graphic name....
+Part 1 clause 6	6.4.1	Layout text and comments; `/* */` does not nest	reader	layout.U0009 layout.U000A layout.U000B layout.U000C layout.U000D layout.U0020 layout.after layout.before layout.comment layout.empty-comment layout.line layout.no-nesting layout.trailing-graphic layout.unclosed
+Part 1 clause 6	6.4.2	Name tokens	reader	extended-name.%F0%9F%98%80 extended-name.a%C2%B2 extended-name.a%D9%A1 extended-name.e%CC%81 extension.dot name.%21 name.%23 name.%24%26 name.%2B%2B name.%3B name.%3D%3A%3D name.%40 name.%5B%5D name.%7B%7D name.%CF%80 name.%E4%B8%AD%E6%96%87 name.%F0%9D%91%8Ebc name.... name.a0 name.a_B name.a__ name.p quoted-name. quoted-name.%25 quoted-name.%2F%2Atext%2A%2F quoted-name.%5B%5D quoted-name.%7B%7D quoted-name.%7C quoted-name.%F0%9D%91%8Ebc quoted-name.%F0%9F%98%80 quoted-name.0 quoted-name.X quoted-name._ quoted-name.a%20b quoted-name.a%2Cb quoted-name.a.b
+Part 1 clause 6	6.4.2.1	Quoted characters and escapes; octal and hex escapes need a closing `\`	reader	bad-escape.%5C%20 bad-escape.%5C8%5C bad-escape.%5Cd bad-escape.%5Co bad-escape.%5Cs bad-escape.%5Cx%5C bad-escape.%5Cx110000%5C bad-escape.%5Cxd800%5C bad-escape.%5Cxdfff%5C bad-escape.%5Cxg%5C bad-escape.%5Cz control.atom.a control.atom.b control.atom.f control.atom.n control.atom.r control.atom.t control.atom.v control.escaped-quote.a control.escaped-quote.b control.escaped-quote.f control.escaped-quote.n control.escaped-quote.r control.escaped-quote.t control.escaped-quote.v control.trailing-slash.a control.trailing-slash.b control.trailing-slash.f control.trailing-slash.n control.trailing-slash.r control.trailing-slash.t control.trailing-slash.v escape.base16.0 escape.base16.100 escape.base16.10000 escape.base16.10ffff escape.base16.1f642 escape.base16.20 escape.base16.27 escape.base16.41 escape.base16.5c escape.base16.7 escape.base16.a escape.base16.d7ff escape.base16.e000 escape.base16.ff escape.base16.ffff escape.base8.0 escape.base8.101 escape.base8.12 escape.base8.134 escape.base8.153777 escape.base8.160000 escape.base8.177777 escape.base8.200000 escape.base8.373102 escape.base8.377 escape.base8.40 escape.base8.400 escape.base8.4177777 escape.base8.47 escape.base8.7 extension.escape extension.long-unicode extension.short-unicode quote.adjacent-controls quote.continuation quote.control-then-hex quote.control-then-slash quote.doubled quote.raw-newline quote.raw-tab quote.unclosed quote.unclosed-double unclosed.base16.0 unclosed.base16.100 unclosed.base16.10000 unclosed.base16.10ffff unclosed.base16.1f642 unclosed.base16.20 unclosed.base16.27 unclosed.base16.41 unclosed.base16.5c unclosed.base16.7 unclosed.base16.a unclosed.base16.d7ff unclosed.base16.e000 unclosed.base16.ff unclosed.base16.ffff unclosed.base8.0 unclosed.base8.101 unclosed.base8.12 unclosed.base8.134 unclosed.base8.153777 unclosed.base8.160000 unclosed.base8.177777 unclosed.base8.200000 unclosed.base8.373102 unclosed.base8.377 unclosed.base8.40 unclosed.base8.400 unclosed.base8.4177777 unclosed.base8.47 unclosed.base8.7
+Part 1 clause 6	6.4.3	Variable tokens	reader	variable.%CE%A3 variable.A_b variable.X0 variable._0 variable.__
+Part 1 clause 6	6.4.4	Integer tokens, including `0'` character codes	reader	bad-integer.0%27%27 bad-integer.0B11 bad-integer.0O17 bad-integer.0X10 bad-integer.0b bad-integer.0b102 bad-integer.0b2 bad-integer.0o bad-integer.0o78 bad-integer.0o8 bad-integer.0x bad-integer.0x2g bad-integer.0xG bad-integer.12abc character.U1F600 character.U20 character.U21 character.U22 character.U25 character.U28 character.U29 character.U2C character.U2E character.U2F character.U30 character.U3B character.U3BB character.U41 character.U5B character.U5D character.U60 character.U7A character.U7B character.U7C character.U7D character.apostrophe character.backslash character.escape-quote character.raw-newline character.raw-tab control.bad-code.a control.bad-code.b control.bad-code.f control.bad-code.n control.bad-code.r control.bad-code.t control.bad-code.v control.code.a control.code.b control.code.f control.code.n control.code.r control.code.t control.code.v escape-code.base16.0 escape-code.base16.100 escape-code.base16.10000 escape-code.base16.10ffff escape-code.base16.1f642 escape-code.base16.20 escape-code.base16.27 escape-code.base16.41 escape-code.base16.5c escape-code.base16.7 escape-code.base16.a escape-code.base16.d7ff escape-code.base16.e000 escape-code.base16.ff escape-code.base16.ffff escape-code.base8.0 escape-code.base8.101 escape-code.base8.12 escape-code.base8.134 escape-code.base8.153777 escape-code.base8.160000 escape-code.base8.177777 escape-code.base8.200000 escape-code.base8.373102 escape-code.base8.377 escape-code.base8.40 escape-code.base8.400 escape-code.base8.4177777 escape-code.base8.47 escape-code.base8.7 integer.0 integer.0b0 integer.0b1 integer.0b1000 integer.0b10000 integer.0b100000000 integer.0b10000000000000000 integer.0b10000000000000000000000000000000 integer.0b100000000000000000000000000000000000000000000000000001 integer.0b111 integer.0b1111 integer.0b11111111 integer.0b1111111111111111 integer.0o0 integer.0o1 integer.0o10 integer.0o17 integer.0o177777 integer.0o20 integer.0o200000 integer.0o20000000000 integer.0o377 integer.0o400 integer.0o400000000000000001 integer.0o7 integer.0x0 integer.0x1 integer.0x10 integer.0x100 integer.0x10000 integer.0x20000000000001 integer.0x7 integer.0x8 integer.0x80000000 integer.0xf integer.0xff integer.0xffff integer.1 integer.15 integer.16 integer.2147483648 integer.255 integer.256 integer.65535 integer.65536 integer.7 integer.8 integer.9007199254740993 integer.big-decimal integer.big-hex integer.comment-minus integer.leading-zero integer.minus-compound integer.plus integer.plus-quoted integer.quoted-minus integer.xor
+Part 1 clause 6	6.4.5	Float tokens	reader	bad-float..5 bad-float.1.0E- bad-float.1.0e bad-float.1.0e%2B bad-float.1.0e400 bad-float.1.2e%203 bad-float.1E%2B3 bad-float.1e3 float.-%202.5 float.-0.0 float.0.0 float.0.1 float.0001.0e00 float.01.250 float.1.0e-500 float.1.5E%2B2 float.1.5E-2 float.1.5e2 float.1.7976931348623157e308 float.5.0e-324 float.9007199254740993.0 float.dot-after-fraction float.dot-operator
+Part 1 clause 6	6.4.6	Double-quoted list tokens	reader	control.escaped-double.a control.escaped-double.b control.escaped-double.f control.escaped-double.n control.escaped-double.r control.escaped-double.t control.escaped-double.v control.invalid-next.a control.invalid-next.b control.invalid-next.f control.invalid-next.n control.invalid-next.r control.invalid-next.t control.invalid-next.v control.list.a control.list.b control.list.f control.list.n control.list.r control.list.t control.list.v double-quote.Chars.doubled double-quote.Codes.hex quote.unclosed-double
+Part 1 clause 6	6.4.7	Back-quoted strings have no standard token or term	reader	extension.backquote extension.backquote-doubled
+Part 1 clause 6	6.4.8	Other tokens and the end char	reader	bad-term.%28%29 bad-term.%28a bad-term.a%29 end.U0009 end.U000A end.U000B end.U000C end.U000D end.U0020 end.absent end.eof extra-end.U0085 extra-end.U00A0 extra-end.U2003 extra-end.U2028 layout.comment layout.trailing-graphic
+Part 1 clause 6	Cor.2 6.4, 6.4.8	Bar token	reader	bad-term.%7C list.tail right.%7C
+Part 1 clause 6	6.5	Processor character set and character classes	reader	extended-name.%F0%9F%98%80 extended-name.a%C2%B2 extended-name.a%D9%A1 extended-name.e%CC%81 extra-layout.U0085 extra-layout.U00A0 extra-layout.U2003 extra-layout.U2028
+Part 1 clause 6	6.5.1	Graphic characters	reader	graphic.longest name.%23 name.%24%26 name.%2B%2B name.%3D%3A%3D name.%40
+Part 1 clause 6	6.5.2	Alphanumeric characters	reader	name.%CF%80 name.%E4%B8%AD%E6%96%87 name.a0 name.a_B name.a__ variable.%CE%A3 variable.X0
+Part 1 clause 6	6.5.3	Solo characters, including the Cor.2 bar	reader	bad-term.%7C name.%21 name.%3B right.%7C
+Part 1 clause 6	6.5.4	Layout characters	reader	layout.U0009 layout.U000A layout.U000B layout.U000C layout.U000D layout.U0020
+Part 1 clause 6	6.5.4	Collating integers of quoted characters	reader	control.code.a control.code.b control.code.f control.code.n control.code.r control.code.t control.code.v
+Part 1 clause 6	6.5.5	Meta characters	reader	character.backslash character.escape-quote double-quote.Chars.doubled quote.control-then-slash quote.doubled
+Part 2	4.1 a–c, 4.2, 4.3	Prepare and execute conforming module text and goals	modules	iso_module_boundaries iso_module_reexports iso_module_controls
+Part 2	4.1 e	The strictly conforming mode rejects implementation specific features	moduleReject	compat_module compat_import compat_meta
+Part 2	4.4.1	Text without modules is the body of `user`	modules	iso_module_boundaries iso_module_updates
+Part 2	4.4.2	The module `user`	modules	iso_module_boundaries iso_module_retrieval
+Part 2	5.1	Module text	modules	iso_module_boundaries iso_module_clauses
+Part 2	5.1	Module text	moduleReject	wrong_interface_end wrong_body_end missing_interface
+Part 2	5.2.1	`:` is `op(600, xfy)`; per-module operator tables	modules	iso_module_boundaries iso_module_context
+Part 2	6.1.1.1–6.1.1.3	Qualified terms and the qualifying module	modules	iso_module_boundaries iso_module_retrieval iso_module_meta
+Part 2	6.1.1.4	Metapredicate mode indicators	modules	iso_module_meta
+Part 2	6.2	Interfaces and bodies	modules	iso_module_boundaries iso_module_clauses
+Part 2	6.2	Qualified `call/1`, `catch/3`, and built-in metapredicates set the context	modules	iso_module_controls iso_module_meta
+Part 2	6.2.1	Module `user` and its interface	moduleReject	late_user
+Part 2	6.2.3	Module interface	modules	iso_module_reexports iso_module_meta iso_module_boundaries
+Part 2	6.2.4.1	`module/1`	moduleReject	duplicate
+Part 2	6.2.4.2	`export/1`	modules	iso_module_boundaries iso_module_visibility
+Part 2	6.2.4.2	`export/1`	moduleReject	body_export
+Part 2	6.2.4.3	`reexport/2`	modules	iso_module_reexports
+Part 2	6.2.4.4	`reexport/1`	modules	iso_module_reexports
+Part 2	6.2.4.5	`metapredicate/1`	modules	iso_module_meta iso_module_reexports
+Part 2	6.2.4.6	Interface `op/3`	modules	iso_module_boundaries
+Part 2	6.2.4.7	Interface `char_conversion/2`	modules	iso_module_boundaries
+Part 2	6.2.4.8	Interface `set_prolog_flag/2`	modules	iso_module_boundaries
+Part 2	6.2.4.9	`end_module/1`	moduleReject	wrong_interface_end
+Part 2	6.2.5	Module bodies	modules	iso_module_clauses iso_module_execution
+Part 2	6.2.5.1	`body/1`	moduleReject	missing_interface
+Part 2	6.2.5.2	`import/2`	moduleReject	bad_selection
+Part 2	6.2.5.2	`import/2`	modules	iso_module_boundaries iso_module_reexports
+Part 2	6.2.5.3	`import/1`	modules	iso_module_reexports iso_module_visibility
+Part 2	6.2.5.4	`end_body/1` and reader state across bodies	modules	iso_module_execution iso_module_boundaries
+Part 2	6.2.5.4	`end_body/1` and reader state across bodies	moduleReject	wrong_body_end
+Part 2	6.2.6	Clauses in bodies	modules	iso_module_clauses iso_library_names
+Part 2	6.2.6.1	Examples	modules	iso_library_names
+Part 2	6.3	The complete database	modules	iso_module_retrieval
+Part 2	6.3.1, 6.3.2	Visible database	modules	iso_module_reexports iso_module_visibility iso_module_clauses
+Part 2	6.4	`:` sets the calling context	modules	iso_module_controls iso_module_meta
+Part 2	6.4.1	Built-in metapredicates	modules	iso_module_meta
+Part 2	6.4.2	Context-sensitive built-ins	modules	iso_module_context
+Part 2	6.4.3	Meta-arguments are qualified	modules	iso_module_meta iso_module_reexports
+Part 2	6.4.4.1	Trace metapredicate example	modules	iso_module_meta
+Part 2	6.5.1	Converting a term to a clause head	modules	iso_module_assertions iso_module_errors
+Part 2	6.5.2	Converting a term to a clause body	modules	iso_module_conversion iso_module_assertions
+Part 2	6.5.3	Converting a clause body back to a term	modules	iso_module_conversion iso_module_assertions
+Part 2	6.6.1–6.6.3	Execution with a context module and import search	modules	iso_module_execution iso_module_reexports
+Part 2	6.6.2	Goal delivery and the initial context	modules	iso_module_updates iso_library_names
+Part 2	6.6.4	Clause selection and unknown procedures	modules	iso_module_execution
+Part 2	6.6.5, 6.6.6	Backtracking and defining-module execution	modules	iso_module_execution iso_module_clauses
+Part 2	6.6.7	Built-ins reach the calling context	modules	iso_module_context
+Part 2	6.7.1	`call/1`	modules	iso_module_controls
+Part 2	6.7.2	`catch/3`	modules	iso_module_controls
+Part 2	6.7.3	`throw/1`	modules	iso_module_controls
+Part 2	6.8	Predicate properties	modules	iso_module_visibility iso_module_reexports
+Part 2	6.9.1	`colon_sets_calling_context`	modules	iso_module_meta
+Part 2	6.10.1	Additional error types, domains, and permissions	modules	iso_module_errors iso_module_updates
+Part 2	7.2.1	`current_module/1`	modules	iso_module_visibility
+Part 2	7.2.2	`predicate_property/2`	modules	iso_module_visibility iso_module_meta iso_module_errors
+Part 2	7.3.1	`clause/2`	modules	iso_module_retrieval iso_module_visibility
+Part 2	7.3.2	`current_predicate/1`	modules	iso_module_retrieval iso_module_visibility
+Part 2	7.4.1	`asserta/1`	modules	iso_module_updates iso_module_errors
+Part 2	7.4.2	`assertz/1`	modules	iso_module_updates iso_module_errors
+Part 2	7.4.3	`retract/1`	modules	iso_module_updates iso_module_errors
+Part 2	7.4.4	`abolish/1`	modules	iso_module_updates iso_module_errors
+Part 2	6.2.5.2	`import/2`	moduleExamples	logtalk/use_module_2_01 logtalk/use_module_2_06
+Part 2	6.4.3	Meta-arguments are qualified	moduleExamples	swi/meta_predicate/qualify/107 swi/meta_predicate/qualify/110 swi/meta_predicate/qualify/112 swi/meta_predicate/qualify/118 swi/meta_predicate/alias/122 swi/meta_predicate/alias2/124
+Part 2	6.4	`:` sets the calling context	moduleExamples	swi/module/qcontrol
+Part 2	7.3.1	`clause/2`	moduleExamples	trealla/clause_retract_module/t_clause trealla/clause_retract_module/t_bound_module trealla/clause_retract_module/t_caller_module
+Part 2	7.4.3	`retract/1`	moduleExamples	trealla/clause_retract_module/t_retract_all trealla/clause_retract_module/t_retract_cut trealla/clause_retract_module/t_retract_rule
+Part 2	6.4	`:` sets the calling context	moduleExamples	trealla/clause_retract_module/t_retractall
+Part 3	5.1	Part 1 conformance applies to grammar rules	grammars	iso_grammar_preparation iso_grammar_controls iso_grammar_sentences
+Part 3	5.5.13	Extra grammar controls are non-terminals in the strictly conforming mode	grammars	iso_grammar_controls iso_grammar_preparation
+Part 3	6.1.2, 6.2.1.1	Prolog text may contain grammar rules	grammars	iso_grammar_preparation iso_grammar_sentences
+Part 3	6.2.1.2, 6.2.1.3	Grammar rule terms	grammars	iso_grammar_sentences
+Part 3	6.2.1.2, 6.2.1.3	Grammar rule terms	grammarReject	no_head
+Part 3	6.3.4.3	<code>op(1105, xfy, '&#124;')</code> is predefined	grammars	iso_grammar_controls iso_grammar_preparation
+Part 3	7.4.2	Declarations accept `Name//N`	grammars	iso_grammar_preparation
+Part 3	7.4.2	Declarations accept `Name//N`	grammarReject	negative_arity expanded_arity invalid_indicator
+Part 3	7.4.4	Restrictions on grammar rule heads	grammarReject	control_head predefined_head
+Part 3	7.5.1	Rules for `NT//N` combined with clauses for `NT/(N+2)`	grammars	iso_grammar_preparation
+Part 3	7.13.1	Grammar rule format; invalid semicontexts	grammarReject	numeric_body variable_pushback open_pushback improper_pushback invalid_pushback
+Part 3	7.13.2	Terminals, non-terminals, and pushback	grammars	iso_grammar_preparation
+Part 3	7.13.3	Non-terminal indicators	grammars	iso_grammar_preparation
+Part 3	7.13.4	Undefined non-terminals	grammars	iso_grammar_controls iso_grammar_preparation
+Part 3	7.13.5	Logical expansion	grammars	iso_grammar_preparation
+Part 3	7.14.1	`[]//0`	grammars	iso_grammar_controls iso_grammar_preparation
+Part 3	7.14.2	`'.'//2`	grammars	iso_grammar_controls iso_grammar_sentences
+Part 3	7.14.3	`(',')//2`	grammars	iso_grammar_controls iso_grammar_sentences
+Part 3	7.14.4	`(;)//2`	grammars	iso_grammar_preparation
+Part 3	7.14.5	if-then-else	grammars	iso_grammar_preparation
+Part 3	7.14.6	<code>'&#124;'//2</code>	grammars	iso_grammar_preparation iso_grammar_sentences
+Part 3	7.14.7	`{}//1`	grammars	iso_grammar_preparation
+Part 3	7.14.8	`call//1`	grammars	iso_grammar_preparation iso_grammar_controls
+Part 3	7.14.9	`phrase//1`	grammars	iso_grammar_preparation iso_grammar_controls
+Part 3	7.14.10	`!//0`	grammars	iso_grammar_preparation
+Part 3	7.14.11	`(\+)//1`	grammars	iso_grammar_preparation
+Part 3	7.14.12	`(->)//2` outside if-then-else	grammars	iso_grammar_controls iso_grammar_preparation
+Part 3	8.18.1.1	`phrase/2,3`	grammars	iso_grammar_preparation iso_grammar_sentences
+Part 3	8.18.1.3	`phrase` errors a–h	grammars	iso_grammar_preparation
+Part 3	8.18.1.4	Examples	grammars	iso_grammar_sentences
+Part 3	8.18.1.5	`phrase/2` is `phrase(G, S0, [])`	grammars	iso_grammar_preparation iso_grammar_sentences
+Part 3	7.13.2	Terminals, non-terminals, and pushback	grammarRules	logtalk/dcgs_terminal_list_01 logtalk/dcgs_terminal_list_02 logtalk/dcgs_terminal_list_03 logtalk/dcgs_terminal_list_04 logtalk/dcgs_terminal_list_05 logtalk/dcgs_terminal_list_06
+Part 3	7.13.2	Terminals, non-terminals, and pushback	grammarRules	logtalk/dcgs_terminal_string_01 logtalk/dcgs_terminal_string_02 logtalk/dcgs_terminal_string_03
+Part 3	7.13.2	Terminals, non-terminals, and pushback	grammarRules	logtalk/dcgs_non_terminal_01 logtalk/dcgs_non_terminal_02 logtalk/dcgs_non_terminal_03
+Part 3	7.14.3	`(',')//2`	grammarRules	logtalk/dcgs_conjunction_01 logtalk/dcgs_conjunction_02 logtalk/dcgs_conjunction_03 logtalk/dcgs_conjunction_04
+Part 3	7.14.4	`(;)//2`	grammarRules	logtalk/dcgs_disjunction_01 logtalk/dcgs_disjunction_02 logtalk/dcgs_disjunction_03
+Part 3	7.14.5	if-then-else	grammarRules	logtalk/dcgs_if_the_else_01 logtalk/dcgs_if_the_else_02 logtalk/dcgs_if_the_else_03 logtalk/dcgs_if_the_else_04 logtalk/dcgs_if_the_else_05 logtalk/dcgs_if_the_else_06
+Part 3	7.14.11	`(\+)//1`	grammarRules	logtalk/dcgs_negation_01 logtalk/dcgs_negation_02
+Part 3	7.14.10	`!//0`	grammarRules	logtalk/dcgs_cut_01 logtalk/dcgs_cut_02 logtalk/dcgs_cut_03 logtalk/dcgs_cut_04 logtalk/dcgs_cut_05 logtalk/dcgs_cut_06
+Part 3	7.14.7	`{}//1`	grammarRules	logtalk/dcgs_bypass_01 logtalk/dcgs_bypass_02 logtalk/dcgs_bypass_03 logtalk/dcgs_bypass_04 logtalk/dcgs_bypass_05 logtalk/dcgs_bypass_06 logtalk/dcgs_bypass_07 logtalk/dcgs_bypass_08 logtalk/dcgs_bypass_09 logtalk/dcgs_bypass_10
+Part 3	7.13.5	Logical expansion	grammarRules	logtalk/dcgs_metacall_01 logtalk/dcgs_metacall_02
+Part 3	7.4.4	Restrictions on grammar rule heads	grammarRules	logtalk/dcgs_graphic_01 logtalk/dcgs_graphic_02
+Part 3	7.13.1	Grammar rule format; invalid semicontexts	grammarRules	logtalk/dcgs_push_back_list_01 logtalk/dcgs_push_back_list_002 logtalk/dcgs_push_back_list_003 logtalk/dcgs_push_back_list_004 logtalk/dcgs_push_back_list_005 logtalk/dcgs_push_back_list_006 logtalk/dcgs_push_back_list_007 logtalk/dcgs_push_back_list_008 logtalk/dcgs_push_back_list_09 logtalk/dcgs_push_back_list_10 logtalk/dcgs_push_back_list_11 logtalk/dcgs_push_back_list_12
+Part 3	7.13.2	Terminals, non-terminals, and pushback	grammarRules	logtalk/dcgs_push_back_list_01 logtalk/dcgs_push_back_list_002 logtalk/dcgs_push_back_list_003 logtalk/dcgs_push_back_list_004 logtalk/dcgs_push_back_list_005 logtalk/dcgs_push_back_list_006 logtalk/dcgs_push_back_list_007 logtalk/dcgs_push_back_list_008 logtalk/dcgs_push_back_list_09 logtalk/dcgs_push_back_list_10 logtalk/dcgs_push_back_list_11 logtalk/dcgs_push_back_list_12
+Part 3	8.18.1.1	`phrase/2,3`	grammarExamples	logtalk/phrase_2_02 logtalk/phrase_2_03 logtalk/phrase_2_05 logtalk/phrase_2_06 logtalk/phrase_2_07
+Part 3	8.18.1.1	`phrase/2,3`	grammarExamples	logtalk/phrase_3_02 logtalk/phrase_3_03 logtalk/phrase_3_04 logtalk/phrase_3_05 logtalk/phrase_3_06 logtalk/phrase_3_07 logtalk/phrase_3_08 logtalk/phrase_3_09 logtalk/phrase_3_10 logtalk/phrase_3_11 logtalk/phrase_3_12 logtalk/phrase_3_13 logtalk/phrase_3_14 logtalk/phrase_3_15 logtalk/phrase_3_16 logtalk/phrase_3_17 logtalk/phrase_3_18 logtalk/phrase_3_19 logtalk/phrase_3_20 logtalk/phrase_3_21
+Part 3	8.18.1.3	`phrase` errors a–h	grammarExamples	logtalk/phrase_3_06 logtalk/phrase_3_07 logtalk/phrase_3_08 logtalk/phrase_3_09 logtalk/phrase_3_11 logtalk/phrase_3_13 logtalk/phrase_3_15
+Part 3	8.18.1.3	`phrase` errors a–h	grammarExamples	swi/dcg/iso_8_1_1_3/84 swi/dcg/iso_8_1_1_3/86 swi/dcg/iso_8_1_1_3/88 swi/dcg/iso_8_1_1_3_OPEN/90 swi/dcg/iso_8_1_1_3_OPEN/92 swi/dcg/iso_8_1_1_3/94
+Part 3	8.18.1.1	`phrase/2,3`	grammarExamples	swi/dcg/iso1/101 swi/dcg/uwn2/103 swi/dcg/partial_terminal/109 swi/dcg/steadfastness/198 swi/dcg/vd/241 swi/dcg/forprogrammers/278
+Part 3	7.14.10	`!//0`	grammarExamples	swi/dcg/cut1_a/161 swi/dcg/cut1_b/163 swi/dcg/curlycut_a/170 swi/dcg/curlycut_b/172
+Part 3	7.14.7	`{}//1`	grammarExamples	swi/dcg/curlycut_a/170 swi/dcg/curlycut_b/172 swi/dcg/not1_a/178 swi/dcg/not1_b/180
