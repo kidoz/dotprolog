@@ -112,20 +112,28 @@ internal sealed class ReloadCodeCache
         int definition,
         int start,
         int constantStart,
-        ConstantPool? siblings = null
+        ConstantPool? siblings = null,
+        BytecodeProgram.SourceClauseIndex? original = null,
+        int ordinal = 0
     )
     {
-        var blocks = Group(file, program.CodeLength - start);
+        var length = program.CodeLength - start;
+        var blocks = Group(file, length);
         var fingerprint = Fingerprint(program, start);
         var cursor = -1;
         while (blocks.TryNext(definition, fingerprint, ref cursor, out var previous))
         {
             if (Matches(program, previous, start))
-            {
-                siblings?.ForgetTail(constantStart);
-                program.DiscardPrivateCompilation(start, constantStart);
-                return previous;
-            }
+                return Reuse(previous);
+        }
+
+        // A position in the initial table only suggests a candidate. Validate
+        // the complete emitted range before remembering it for later versions.
+        var candidate = original?.Candidate(ordinal, length) ?? -1;
+        if (candidate >= 0 && Matches(program, candidate, start))
+        {
+            blocks.Add(definition, fingerprint, candidate, cursor);
+            return Reuse(candidate);
         }
 
         blocks.Add(definition, fingerprint, start, cursor);
@@ -138,9 +146,23 @@ internal sealed class ReloadCodeCache
             pair.Recent = i + 1;
         }
         return start;
+
+        int Reuse(int address)
+        {
+            siblings?.ForgetTail(constantStart);
+            program.DiscardPrivateCompilation(start, constantStart);
+            return address;
+        }
     }
 
-    internal int PublishIndex(BytecodeProgram program, string file, int definition, List<int> addresses, List<Cell> keys)
+    internal int PublishIndex(
+        BytecodeProgram program,
+        string file,
+        int definition,
+        List<int> addresses,
+        List<Cell> keys,
+        int original
+    )
     {
         // A table's identity includes every occurrence in source order, even
         // when several positions point at the same pinned clause.
@@ -156,19 +178,25 @@ internal sealed class ReloadCodeCache
         var cursor = -1;
         while (blocks.TryNext(definition, fingerprint, ref cursor, out var previous))
         {
-            if (program.Code[previous] != (int)OpCode.EnterStatic)
-                continue;
-            var old = program.StaticIndex(program.Code[previous + 1]);
-            if (
-                old.Addresses.SequenceEqual(CollectionsMarshal.AsSpan(addresses))
-                && old.Keys.SequenceEqual(CollectionsMarshal.AsSpan(keys))
-            )
+            if (MatchesIndex(previous))
                 return previous;
         }
 
-        var entry = program.Emit(OpCode.EnterStatic, program.AddReloadIndex(addresses, keys));
+        var entry =
+            original >= 0 && MatchesIndex(original)
+                ? original
+                : program.Emit(OpCode.EnterStatic, program.AddReloadIndex(addresses, keys));
         blocks.Add(definition, fingerprint, entry, cursor);
         return entry;
+
+        bool MatchesIndex(int address)
+        {
+            if (program.Code[address] != (int)OpCode.EnterStatic)
+                return false;
+            var old = program.StaticIndex(program.Code[address + 1]);
+            return old.Addresses.SequenceEqual(CollectionsMarshal.AsSpan(addresses))
+                && old.Keys.SequenceEqual(CollectionsMarshal.AsSpan(keys));
+        }
     }
 
     // Hash only selects a candidate. Compare every instruction before reuse.

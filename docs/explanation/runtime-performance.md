@@ -823,6 +823,56 @@ At this point the live ISO program grew from 46,773 to 66,463 words on the
 first reload. Doubling its private array from 65,536 to 131,072 words
 allocated 524,312 bytes. Later identical reloads stayed at 66,463 words.
 
+### Reusing indexed clauses from the first load
+
+The initial load of a named source emits indexed clause bodies consecutively.
+The loader records the end of the last body alongside the index. On a reload
+cache miss, the compiler can now compare the newly emitted body with the one
+at the same position in the original definition of that predicate in that
+file. Reuse requires equal lengths, matching instructions, constant values
+and relative branch targets. The compiler discards only the unpublished copy.
+It can also reuse the original index when all addresses and keys match in
+order. A saved entry or suspended call keeps its original alternatives.
+
+This comparison works on compiled code. An unchanged fact that compiles to
+a shorter sequence on reload still needs new code. Later tables can contain
+repeated or reordered addresses, so they use the existing reload cache.
+
+In both Modern and StrictIso, a separate check loaded predicates with 32,
+512 and 3,072 clauses of the form `probe(N,X) :- (fail ; X = V).` with
+distinct integer keys. The first replacement changed none, half or all of the values.
+With 3,072 clauses the previous build added 86,018 words in all three cases.
+The new build added 0, 43,010 and 86,018 words respectively. Every key
+returned the expected value through the saved and current entries. Replaying
+the replacement added no words in either build.
+
+On 2026-12-17, eight alternating pairs of `--measure-consult` compared the
+preceding buffer changes with the same build plus initial clause reuse.
+Both ran in Release on an Apple M4 Max, macOS Arm64 and .NET 10.0.16 with
+tiered compilation disabled. Values are medians of process medians in bytes.
+
+| File | Extra bytes on first load | Reload before | Reload after |
+| --- | ---: | ---: | ---: |
+| Pricing rules | 32 | 431,336 | 431,072 |
+| Text grammar | 32 | 539,296 | 536,016 |
+| Natural language | 88 | 1,083,064 | 820,024 |
+| Greymere | 336 | 3,273,584 | 3,264,024 |
+| ISO conformance | 64 | 3,427,256 | 2,882,584 |
+
+Recording the original code boundaries costs a little memory on first load.
+All five reloads allocated less in every pair. The largest savings came from
+avoiding a resize. The natural language example stayed below 32,768 words
+and ISO stayed below 65,536. In both language modes, ISO grew from 46,773
+to 47,633 words on the first reload and stayed there on the second. All
+604 cases passed after both reloads in each mode.
+
+Timing was noisy. The median ISO reload rose from 7.89 to 9.21 ms in the
+five-file benchmark. A follow-up measured ISO alone in 20 alternating pairs
+of fresh processes, with six warmups and 31 timed reloads per process.
+The median fell from 5.08 to 4.90 ms and 12 pairs were faster. The two
+comparisons agree on allocation savings. Neither establishes a reliable
+change in speed.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

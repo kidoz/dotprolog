@@ -579,7 +579,7 @@ public sealed class BytecodeProgram
     }
 
     /// <summary>The clause addresses and first-argument keys of one indexed static predicate.</summary>
-    internal sealed class StaticClauseIndex
+    internal class StaticClauseIndex
     {
         private readonly int[] _addresses;
         private readonly Cell[] _keys;
@@ -625,6 +625,24 @@ public sealed class BytecodeProgram
             if (key.IsReference)
                 return from < _count ? from : -1;
             return _buckets is null ? ClauseIndexing.NextMatch(Keys, from, key) : _buckets.NextMatch(from, key, _keys);
+        }
+    }
+
+    // The initial source load emits consecutive bodies after one EnterStatic.
+    // Reload and host tables may repeat addresses or refer to unrelated blocks.
+    internal sealed class SourceClauseIndex(int entry, int end, int[] addresses, Cell[] keys)
+        : StaticClauseIndex(addresses, keys, 0, keys.Length)
+    {
+        internal int Entry { get; } = entry;
+
+        internal int Candidate(int ordinal, int length)
+        {
+            var starts = Addresses;
+            if ((uint)ordinal >= (uint)starts.Length)
+                return -1;
+            var start = starts[ordinal];
+            var limit = ordinal + 1 < starts.Length ? starts[ordinal + 1] : end;
+            return limit - start == length ? start : -1;
         }
     }
 
@@ -814,6 +832,22 @@ public sealed class BytecodeProgram
     }
 
     internal StaticClauseIndex StaticIndex(int id) => _staticIndexes[id];
+
+    internal int AddSourceIndex(int entry, int[] addresses, Cell[] keys)
+    {
+        _staticIndexes.Add(new SourceClauseIndex(entry, CodeLength, addresses, keys));
+        return _staticIndexes.Count - 1;
+    }
+
+    internal SourceClauseIndex? SourceIndexAt(int entry)
+    {
+        if ((uint)entry >= (uint)(CodeLength - 1) || _code[entry] != (int)OpCode.EnterStatic)
+            return null;
+        var id = _code[entry + 1];
+        return (uint)id < (uint)_staticIndexes.Count && _staticIndexes[id] is SourceClauseIndex table && table.Entry == entry
+            ? table
+            : null;
+    }
 
     internal int AddReloadIndex(List<int> addresses, List<Cell> keys)
     {

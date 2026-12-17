@@ -2510,6 +2510,16 @@ public sealed class ProgramLoader
         // A runtime replacement can point at pinned clauses from older
         // versions. Publish its ordered table only after resolving each body.
         var stub = cache is null ? _program.Emit(OpCode.EnterStatic, 0) : -1;
+
+        // The first load predates the reload cache. Its pinned bodies are
+        // candidates only for the same source file and predicate.
+        var original =
+            cache is not null
+            && _modules.SourceDefinitions.TryGetValue(_clauseSource!.File, out var previous)
+            && previous.TryGetValue(functorId, out var entry)
+                ? _program.SourceIndexAt(entry)
+                : null;
+
         var constants = cache is null ? _constants : new ConstantPool(_program, cache);
         var errors = diagnostics.Count;
         List<int> addresses = new(clauses.Count);
@@ -2535,7 +2545,16 @@ public sealed class ProgramLoader
             }
 
             if (cache is not null && diagnostics.Count == errors)
-                address = cache.Publish(_program, _clauseSource!.File, functorId, address, constantStart, siblings: constants);
+                address = cache.Publish(
+                    _program,
+                    _clauseSource!.File,
+                    functorId,
+                    address,
+                    constantStart,
+                    constants,
+                    original,
+                    addresses.Count
+                );
             addresses.Add(address);
             keys.Add(FirstArgumentSyntaxKey(head));
         }
@@ -2543,10 +2562,14 @@ public sealed class ProgramLoader
         if (cache is not null)
         {
             if (diagnostics.Count == errors)
-                return cache.PublishIndex(_program, _clauseSource!.File, functorId, addresses, keys);
+                return cache.PublishIndex(_program, _clauseSource!.File, functorId, addresses, keys, original?.Entry ?? -1);
             return _program.Emit(OpCode.EnterStatic, _program.AddReloadIndex(addresses, keys));
         }
-        _program.Patch(stub + 1, _program.AddStaticIndex([.. addresses], [.. keys]));
+        var index =
+            _sourceDefinitions is not null && _program.ReuseDynamicCode && SourceMap is null
+                ? _program.AddSourceIndex(stub, [.. addresses], [.. keys])
+                : _program.AddStaticIndex([.. addresses], [.. keys]);
+        _program.Patch(stub + 1, index);
         return stub;
     }
 

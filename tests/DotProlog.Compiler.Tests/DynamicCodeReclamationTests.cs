@@ -288,6 +288,68 @@ public sealed class DynamicCodeReclamationTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void FirstReloadReusesTheInitialIndexAndKeepsSuspendedAlternatives(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        const string file = "original.pl";
+        const string first = "pick(X) :- (X = a ; X = b). pick(X) :- X = c.\n";
+        const string changed = "pick(X) :- (X = a ; X = b). pick(X) :- X = d.\n";
+        engine.ConsultOrThrow(first, file);
+        var program = engine.Program;
+        var pick = program.Symbols.InternFunctor("pick", 1);
+        var saved = program.EntryPointOf(pick);
+        var code = program.CodeLength;
+        var constants = program.ConstantCount;
+
+        engine.ConsultOrThrow(first, file);
+        Assert.Equal(saved, program.EntryPointOf(pick));
+        Assert.Equal(code, program.CodeLength);
+        Assert.Equal(constants, program.ConstantCount);
+
+        using var reader = new Machine(program);
+        var host = new PrologHost(reader);
+        using var answers = host.CallAll(host.Bind("pick", 1), PrologInput.Output).GetEnumerator();
+        Assert.True(answers.MoveNext());
+        Assert.Equal("a", Assert.Single(answers.Current).ToString());
+
+        engine.ConsultOrThrow(changed, file);
+        Assert.NotEqual(saved, program.EntryPointOf(pick));
+        Assert.True(engine.Query("findall(X,pick(X),[a,b,d])").Prove());
+        foreach (var expected in new[] { "b", "c" })
+        {
+            Assert.True(answers.MoveNext());
+            Assert.Equal(expected, Assert.Single(answers.Current).ToString());
+        }
+        Assert.False(answers.MoveNext());
+
+        engine.ConsultOrThrow(first, file);
+        Assert.Equal(saved, program.EntryPointOf(pick));
+        Assert.True(engine.Query("findall(X,pick(X),[a,b,c])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void FirstReloadComparesResolvedCallsAndPreservesDuplicateAnswers(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        const string file = "partial.pl";
+        engine.ConsultOrThrow("left(a). right(b).\n", "facts.pl");
+        engine.ConsultOrThrow("pick(X) :- left(X). pick(X) :- (fail ; X = c).\n", file);
+        var program = engine.Program;
+        var saved = program.EntryPointOf(program.Symbols.InternFunctor("pick", 1));
+        const string replacement = "pick(X) :- right(X). pick(X) :- (fail ; X = c). pick(X) :- right(X).\n";
+        engine.ConsultOrThrow(replacement, file);
+        program.DefinePredicate(program.Symbols.InternFunctor("saved_pick", 1), saved);
+        Assert.True(engine.Query("findall(X,pick(X),[b,c,b]), findall(X,saved_pick(X),[a,c])").Prove());
+        var length = program.CodeLength;
+        engine.ConsultOrThrow(replacement, file);
+        Assert.Equal(length, program.CodeLength);
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void ReconsultReordersSharedClausesWithoutCopyingTheirBodies(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);

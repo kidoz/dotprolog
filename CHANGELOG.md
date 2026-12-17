@@ -46,6 +46,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- The first reload of a named source can now reuse unchanged indexed
+  clauses from the initial load. A suspended call still sees the original
+  alternatives when other clauses change.
+
 - A new engine reserves bytecode space for the bundled libraries up front.
   Reloading a source file reuses a temporary buffer while checking the
   replacement. The running program keeps its own bytecode.
