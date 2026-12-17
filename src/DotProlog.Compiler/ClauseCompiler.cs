@@ -18,6 +18,10 @@ internal sealed class ClauseCompiler
     private readonly ConstantPool _constants;
     private readonly bool _reclaimableCode;
 
+    // Collect normalizes whole clauses under the flags at their source position.
+    // Runtime callers and host-supplied multifile clauses can still pass reader syntax.
+    internal bool ClausesAreNormalized { get; init; }
+
     internal DynamicCodeBlock CodeStorage { get; private set; }
     private readonly List<Diagnostic> _diagnostics;
     private readonly string? _fileName;
@@ -115,10 +119,13 @@ internal sealed class ClauseCompiler
         _cutSlot = -1;
         _sourceFileName = _sourceMap?.DocumentOf(rawHead, _fileName) ?? _fileName;
 
-        head = TermNormalizer.Normalize(rawHead, _program.Flags.DoubleQuotes, _program.Flags.CodePointCharacters);
-        body = body is null
-            ? null
-            : TermNormalizer.Normalize(body, _program.Flags.DoubleQuotes, _program.Flags.CodePointCharacters);
+        head = rawHead;
+        if (!ClausesAreNormalized)
+        {
+            head = TermNormalizer.Normalize(rawHead, _program.Flags.DoubleQuotes, _program.Flags.CodePointCharacters);
+            if (body is not null)
+                body = TermNormalizer.Normalize(body, _program.Flags.DoubleQuotes, _program.Flags.CodePointCharacters);
+        }
 
         if (head is not (AtomTerm or CompoundTerm))
         {

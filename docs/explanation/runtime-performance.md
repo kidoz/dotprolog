@@ -987,6 +987,34 @@ of one more fact, which compiled all 129 clauses. Allocations fell from
 a second code list for each literal. Ordinary file loads already convert
 quoted text during the first pass.
 
+### Compiling clauses after the first pass
+
+The loader converts each clause using the `double_quotes` setting at its
+source position. It now tells the compiler when all the input has passed
+through that conversion. This covers ordinary static clauses, dynamic
+clauses from source and directives. Runtime compilation and multifile
+predicates still check for raw literals. A host can contribute a rule
+that bypasses the loader's first pass, and a reload can compile it again
+under a different quote mode.
+
+On 2026-12-18, the same ISO reload dropped from 2,572 scans to 1,268.
+The compiler avoided 1,262 head scans and 42 body scans, saving 5,640
+compound visits. All remaining scans were in the loader's first pass.
+Median reload allocations stayed unchanged for all five files above
+across eight pairs of `--measure-consult` runs.
+
+Wider clauses can exceed the scan's eight local slots. A separate probe
+passed 256 previously parsed facts to `ProgramLoader.Load`, each argument
+of the form `k(N)`. The median of 11 loads after four warmups stayed at
+350,096 bytes with eight arguments. With nine or twelve arguments it fell
+from 395,152 to 372,624 bytes, saving one overflow stack per fact.
+
+Timing was sensitive to other work on the machine. Ten alternating
+process pairs measured a median ISO reload of 4.43 ms before and 4.81 ms
+after. Alternating individual reloads instead, with six process pairs and
+80 measured reloads per process after ten warmups, gave 3.59 and 3.52 ms.
+These results do not establish a consistent change in reload time.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

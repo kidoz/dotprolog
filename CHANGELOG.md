@@ -46,6 +46,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Compiling ordinary source clauses and directives now skips a second
+  scan for double-quoted text. Runtime compilation and multifile predicates
+  still accept raw syntax from the host.
+
 - First-argument indexing now reuses the normalized clause head from the
   compiler. This avoids scanning static and dynamic clauses again and
   converting quoted text twice in host-supplied multifile clauses.

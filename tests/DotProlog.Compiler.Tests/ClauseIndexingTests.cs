@@ -110,6 +110,52 @@ public sealed class ClauseIndexingTests
     }
 
     [Fact]
+    public void RemovingAFileRecompilesTheRemainingHostRuleUnderTheCurrentQuoteMode()
+    {
+        using var engine = new PrologEngine();
+        var modules = new ModuleTable(engine.Program.Modules);
+        var predicate = new PredicateIndicator("p", 2);
+        modules.DeclareMultifile(ModuleTable.UserModule, predicate);
+        var rule = Assert.IsType<CompoundTerm>(Assert.Single(TermReader.ReadProgram("p(\"a\", X) :- X = \"b\".").Clauses));
+        modules.AppendMultifileClauses(ModuleTable.UserModule, predicate, [(rule.Arguments[0], rule.Arguments[1])]);
+        var loader = new ProgramLoader(engine.Program, engine.Machine, modules);
+
+        // The extra fact makes the first definition indexed. Only the raw host rule remains on reload.
+        Assert.True(engine.Query("set_prolog_flag(double_quotes, atom)").Prove());
+        Assert.Empty(loader.Load(TermReader.ReadProgram("p(other, file).").Clauses, "extra.pl").Diagnostics);
+        Assert.True(engine.Query("findall(X-Y, p(X,Y), [a-b,other-file])").Prove());
+
+        Assert.True(engine.Query("set_prolog_flag(double_quotes, codes)").Prove());
+        Assert.Empty(loader.Load([], "extra.pl").Diagnostics);
+        Assert.True(engine.Query("findall(X-Y, p(X,Y), [[97]-[98]])").Prove());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void QuotedKeysRetainTheirSourceModeAcrossDirectivesAndReloads(bool dynamicPredicate)
+    {
+        var source =
+            (dynamicPredicate ? ":- dynamic(p/2).\n" : "")
+            + """
+                :- set_prolog_flag(double_quotes, atom).
+                p("a", X) :- X = "atom_key".
+                p(_, fallback).
+                :- set_prolog_flag(double_quotes, codes).
+                p("a", codes_key) :- "b" = [98].
+                p(box("a"), nested).
+                """;
+        using var engine = new PrologEngine();
+        for (var load = 0; load < 2; load++)
+        {
+            Assert.Empty(engine.ConsultText(source, "quoted.pl").Diagnostics);
+            Assert.True(engine.Query("findall(V,p(a,V),[atom_key,fallback])").Prove());
+            Assert.True(engine.Query("findall(V,p([97],V),[fallback,codes_key])").Prove());
+            Assert.True(engine.Query("findall(V,p(box([97]),V),[fallback,nested])").Prove());
+        }
+    }
+
+    [Fact]
     public void CutInsideAnIndexedClauseStillPrunesAlternatives()
     {
         const string source = "first(a, 1) :- !. first(a, 2). first(b, 3).";

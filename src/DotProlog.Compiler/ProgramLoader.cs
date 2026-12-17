@@ -491,7 +491,7 @@ public sealed class ProgramLoader
                     continue;
                 }
 
-                EmitPredicate(functorId, accumulated[functorId], diagnostics, fileName, unitDefinitions);
+                EmitPredicate(functorId, accumulated[functorId], diagnostics, fileName, unitDefinitions, alreadyNormalized: true);
             }
 
             if (_sourceDefinitions is not null)
@@ -2258,7 +2258,10 @@ public sealed class ProgramLoader
                 sourceMap: SourceMap,
                 reclaimableCode: _program.ReuseDynamicCode,
                 sourceGoals: module is null
-            );
+            )
+            {
+                ClausesAreNormalized = true,
+            };
             var address = compiler.Compile(head, body, out var normalizedHead);
             if (address < 0)
             {
@@ -2407,7 +2410,10 @@ public sealed class ProgramLoader
             allowImplementationHelpers: true,
             sourceMap: SourceMap,
             reclaimableCode: immediate
-        );
+        )
+        {
+            ClausesAreNormalized = true,
+        };
         var start = compiler.Compile(new AtomTerm("$directive", goal.Span), goal);
         storage = compiler.CodeStorage;
         // Negative keys distinguish directives from predicate functor IDs.
@@ -2422,7 +2428,8 @@ public sealed class ProgramLoader
         List<Diagnostic> diagnostics,
         string? fileName,
         IReadOnlySet<int>? unitDefinitions,
-        int? installed = null
+        int? installed = null,
+        bool alreadyNormalized = false
     )
     {
         var entry = _program.CodeLength;
@@ -2439,9 +2446,24 @@ public sealed class ProgramLoader
 
         // A compiled prefix can branch outside this range.
         var cache = installed is null ? ReloadCode : null;
+        var constants = cache is null ? _constants : new ConstantPool(_program, cache);
+        var compiler = new ClauseCompiler(
+            _program,
+            constants,
+            diagnostics,
+            fileName,
+            unitDefinitions,
+            trustedImplementation: !_userPredicates,
+            allowImplementationHelpers: true,
+            sourceMap: SourceMap
+        )
+        {
+            ClausesAreNormalized = alreadyNormalized,
+        };
+
         if (clauses.Count > 1 && _program.EmitFirstArgumentIndexing && _program.Symbols.GetFunctor(functorId).Arity >= 1)
         {
-            var indexed = EmitIndexedPredicate(functorId, clauses, diagnostics, fileName, unitDefinitions, cache);
+            var indexed = EmitIndexedPredicate(functorId, clauses, diagnostics, compiler, constants, cache);
             _program.DefinePredicate(functorId, installed is null ? indexed : entry, _userPredicates);
             return;
         }
@@ -2454,17 +2476,6 @@ public sealed class ProgramLoader
         var pendingAlternative = -1;
         var constantStart = _program.ConstantCount;
         var errors = diagnostics.Count;
-        var compiler = new ClauseCompiler(
-            _program,
-            cache is null ? _constants : new ConstantPool(_program, cache),
-            diagnostics,
-            fileName,
-            unitDefinitions,
-            trustedImplementation: !_userPredicates,
-            allowImplementationHelpers: true,
-            sourceMap: SourceMap
-        );
-
         for (var i = 0; i < clauses.Count; i++)
         {
             if (clauses.Count > 1)
@@ -2502,8 +2513,8 @@ public sealed class ProgramLoader
         int functorId,
         IReadOnlyList<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
         List<Diagnostic> diagnostics,
-        string? fileName,
-        IReadOnlySet<int>? unitDefinitions,
+        ClauseCompiler compiler,
+        ConstantPool constants,
         ReloadCodeCache? cache
     )
     {
@@ -2520,21 +2531,9 @@ public sealed class ProgramLoader
                 ? _program.SourceIndexAt(entry)
                 : null;
 
-        var constants = cache is null ? _constants : new ConstantPool(_program, cache);
         var errors = diagnostics.Count;
         List<int> addresses = new(clauses.Count);
         List<Cell> keys = new(clauses.Count);
-        var compiler = new ClauseCompiler(
-            _program,
-            constants,
-            diagnostics,
-            fileName,
-            unitDefinitions,
-            trustedImplementation: !_userPredicates,
-            allowImplementationHelpers: true,
-            sourceMap: SourceMap
-        );
-
         foreach ((var head, var body) in clauses)
         {
             var constantStart = _program.ConstantCount;
