@@ -36,8 +36,10 @@ branches, and five require bounded integers.
 These are the executable gate inventories, not a claim that every optional gate ran in every build.
 The [managed direct IL and consulted runners](docs/reference/iso-part1-conformance.md#managed-direct-il)
 and the standalone consulted NativeAOT runner report individual results and counts for passed, failed, audit-only,
-unsupported, disabled, and non-applicable declarations. The generated matrices report aggregate
-execution results. Opt-in gates and their results must be checked for the exact build being assessed.
+unsupported, disabled, and non-applicable declarations. The [generated C# reports](docs/reference/iso-part1-conformance.md#generated-c-reports)
+record each executable case on three routes per deployment. Linux CI joins these results
+with consulted bytecode and direct IL in an eight-column execution matrix. Opt-in gates
+and their results must be checked for the exact build being assessed.
 Parts 2 and 3 have focused managed, generated-C#, and NativeAOT tests.
 [Independent comparisons](docs/reference/iso-parts2-3-conformance.md#independent-comparisons)
 cover selected module and grammar behavior with 108 matches, 10 differences and 8 exclusions.

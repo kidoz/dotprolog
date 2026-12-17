@@ -13,14 +13,19 @@ internal static class CompiledConformanceSourceGenerator
         string RuntimeSupport,
         IReadOnlyList<(string Name, string Text)> CompiledSupport,
         string Cases,
-        IReadOnlyList<(string Name, bool Deterministic)> CasePredicates
+        IReadOnlyList<(string Name, LogtalkTestDeclaration Test)> CasePredicates
     )
     {
         internal IReadOnlyList<(string Name, string Text)> AllSources(string adapterSource) =>
             [("logtalk_adapter.pl", adapterSource), .. CompiledSupport, (SourcePath + ".cases.pl", Cases)];
     }
 
-    internal static string Generate(IReadOnlyList<SourceGroup> groups, string testsRoot, string adapterFilesRoot)
+    internal static string Generate(
+        IReadOnlyList<SourceGroup> groups,
+        string testsRoot,
+        string adapterFilesRoot,
+        string resultsPath
+    )
     {
         var adapterSource =
             LogtalkConformanceTests.AdapterSupport(adapterFilesRoot) + "\n" + LogtalkTestAdapter.AdditionalSupport;
@@ -31,20 +36,37 @@ internal static class CompiledConformanceSourceGenerator
         text.AppendLine();
         text.AppendLine("internal static class CompiledConformanceGenerated");
         text.AppendLine("{");
-        text.AppendLine("    internal static int Run()");
-        text.AppendLine("    {");
-        text.AppendLine("        int failed = 0;");
-        text.AppendLine("        int passed = 0;");
+        text.AppendLine(
+            """
+                private static void Check(GeneratedConformanceReport report, global::DotProlog.Compiler.PrologEngine engine,
+                    string route, string source, string id, string expectation, string name, bool deterministic, bool compiled)
+                {
+                    string? failure;
+                    try
+                    {
+                        failure = LogtalkConformanceTests.CheckCase(engine, name, deterministic, compiled);
+                    }
+                    catch (global::System.Exception error)
+                    {
+                        failure = error.ToString();
+                    }
+                    report.Record(route, source, id, expectation, failure);
+                }
+
+                internal static int Run()
+                {
+                    var report = new GeneratedConformanceReport();
+            """
+        );
         for (var i = 0; i < groups.Count; i++)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"        Fixture{i}.Run(ref passed, ref failed);");
+            text.AppendLine(CultureInfo.InvariantCulture, $"        Fixture{i}.Run(report);");
         }
 
         text.AppendLine(
             CultureInfo.InvariantCulture,
-            $"        global::System.Console.WriteLine($\"compiled-conformance: {{passed}}/{groups.Sum(group => group.CasePredicates.Count) * 3}, failed={{failed}}\");"
+            $"        return report.Finish({Literal(resultsPath)}, {groups.Sum(group => group.CasePredicates.Count) * 3});"
         );
-        text.AppendLine("        return failed == 0 ? 0 : 1;");
         text.AppendLine("    }");
 
         for (var i = 0; i < groups.Count; i++)
@@ -572,21 +594,21 @@ internal static class CompiledConformanceSourceGenerator
         text.AppendLine();
         text.AppendLine(CultureInfo.InvariantCulture, $"    private static class Fixture{index}");
         text.AppendLine("    {");
-        text.AppendLine("        internal static void Run(ref int passed, ref int failed)");
+        text.AppendLine("        internal static void Run(GeneratedConformanceReport report)");
         text.AppendLine("        {");
         text.AppendLine(
-            "            RunMode(\"C\", InstallAll, runtimeSupport: false, runtimeCases: false, ref passed, ref failed);"
+            "            RunMode(\"generated-csharp\", InstallAll, runtimeSupport: false, runtimeCases: false, report);"
         );
         text.AppendLine(
-            "            RunMode(\"CB\", InstallCases, runtimeSupport: true, runtimeCases: false, ref passed, ref failed);"
+            "            RunMode(\"generated-to-consulted\", InstallCases, runtimeSupport: true, runtimeCases: false, report);"
         );
         text.AppendLine(
-            "            RunMode(\"BC\", InstallSupport, runtimeSupport: false, runtimeCases: true, ref passed, ref failed);"
+            "            RunMode(\"consulted-to-generated\", InstallSupport, runtimeSupport: false, runtimeCases: true, report);"
         );
         text.AppendLine("        }");
         text.AppendLine();
         text.AppendLine(
-            "        private static void RunMode(string mode, global::System.Func<global::DotProlog.Compiler.PrologEngine, int[]> install, bool runtimeSupport, bool runtimeCases, ref int passed, ref int failed)"
+            "        private static void RunMode(string mode, global::System.Func<global::DotProlog.Compiler.PrologEngine, int[]> install, bool runtimeSupport, bool runtimeCases, GeneratedConformanceReport report)"
         );
         text.AppendLine("        {");
         text.AppendLine(
@@ -624,36 +646,12 @@ internal static class CompiledConformanceSourceGenerator
         text.AppendLine("                    }");
         text.AppendLine("                }");
 
-        foreach ((var name, var deterministic) in group.CasePredicates)
+        foreach (var (name, test) in group.CasePredicates)
         {
-            text.AppendLine("                try");
-            text.AppendLine("                {");
+            var deterministic = test.OutcomeKind == "deterministic" ? "true" : "false";
             text.AppendLine(
-                CultureInfo.InvariantCulture,
-                $"                    if (LogtalkConformanceTests.CheckCase(engine, {Literal(name)}, {(deterministic ? "true" : "false")}, !runtimeCases) is string failure)"
+                $"                Check(report, engine, mode, {Literal(group.SourcePath)}, {Literal(test.Id)}, {Literal(test.Outcome)}, {Literal(name)}, {deterministic}, !runtimeCases);"
             );
-            text.AppendLine("                    {");
-            text.AppendLine("                        failed++;");
-            text.AppendLine(
-                CultureInfo.InvariantCulture,
-                $"                        global::System.Console.Error.WriteLine($\"{{mode}} | {Escape(group.SourcePath)} | {Escape(name)} | {{failure}}\");"
-            );
-            text.AppendLine("                    }");
-            text.AppendLine("                    else");
-            text.AppendLine("                    {");
-            text.AppendLine("                        passed++;");
-            text.AppendLine("                    }");
-            text.AppendLine("                }");
-            text.AppendLine("                catch (global::System.Exception error)");
-            text.AppendLine("                {");
-            text.AppendLine("                    failed++;");
-            // A host crash without its origin is undiagnosable from CI logs, so a non-Prolog
-            // exception reports where it was thrown, not only what it said.
-            text.AppendLine(
-                CultureInfo.InvariantCulture,
-                $"                    global::System.Console.Error.WriteLine($\"{{mode}} | {Escape(group.SourcePath)} | {Escape(name)} | {{error.Message}}{{(error is global::DotProlog.Runtime.PrologException ? \"\" : \" @ \" + error.StackTrace?.Split('\\n')[0].Trim())}}\");"
-            );
-            text.AppendLine("                }");
         }
 
         text.AppendLine("            }");
@@ -703,7 +701,4 @@ internal static class CompiledConformanceSourceGenerator
     internal static string WithFinalLayout(string source) => source.EndsWith('\n') ? source : source + "\n";
 
     private static string Literal(string value) => SyntaxFacts.Literal(value);
-
-    private static string Escape(string value) =>
-        value.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
 }

@@ -179,6 +179,8 @@ jobs:
         env:
           DOTPROLOG_RUN_AOT_TESTS: '1'
           DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS: '1'
+          DOTPROLOG_LOGTALK_GENERATED_REPORT_PATH: '${{ github.workspace }}/artifacts/logtalk-iso-generated.json'
+          DOTPROLOG_LOGTALK_GENERATED_AOT_REPORT_PATH: '${{ github.workspace }}/artifacts/logtalk-iso-generated-aot.json'
 
       # The full test step already ran the Part 1 generated matrices. Select only
       # the two Part 1 reports and the independent Parts 2 and 3 comparison here.
@@ -200,21 +202,11 @@ jobs:
       - name: Compare independent ISO reports
         if: matrix.os == 'ubuntu-latest'
         run: |
+          python3 tests/conformance/logtalk_matrix.py
           python3 - <<'PY'
           import json
           from collections import Counter
           from pathlib import Path
-
-          def report(name, backend):
-              data = json.loads(Path(f'artifacts/logtalk-iso-{name}.json').read_text())
-              if data.pop('backend') != backend:
-                  raise SystemExit(f'Expected the {backend} report')
-              # The two checkouts can enumerate source files in different orders.
-              data['cases'].sort(key=lambda case: json.dumps(case, sort_keys=True))
-              return data
-
-          if report('conformance', 'consulted') != report('direct-il', 'direct-il'):
-              raise SystemExit('Consulted and direct IL ISO reports differ')
 
           parts = json.loads(Path('artifacts/iso-parts2-3.json').read_text())
           for section, runtime, rules in [('results', 59, 59), ('modernRecheck', 8, 2)]:
@@ -280,6 +272,14 @@ jobs:
                   if actual != expected:
                       raise SystemExit(f'{section} answers differ or are incomplete in {mode}')
           PY
+
+      - name: Preserve Logtalk reports on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: logtalk-${{ matrix.rid }}
+          path: artifacts/logtalk-iso-*.json
+          if-no-files-found: ignore
 
       # Every release platform proves its NativeAOT tool subpackage. The portable package and
       # pointer are present too, so one-shot execution also exercises .NET 10's RID selection.

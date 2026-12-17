@@ -338,8 +338,8 @@ public sealed partial class LogtalkConformanceTests
         );
 
         await RunPinnedIsoCorpusAsync(
-            selectedId: null,
-            reportPath: null,
+            Environment.GetEnvironmentVariable(CaseVariable),
+            Environment.GetEnvironmentVariable("DOTPROLOG_LOGTALK_GENERATED_REPORT_PATH"),
             TestContext.Current.CancellationToken,
             generatedMatrix: true
         );
@@ -355,8 +355,8 @@ public sealed partial class LogtalkConformanceTests
         );
 
         await RunPinnedIsoCorpusAsync(
-            selectedId: null,
-            reportPath: null,
+            Environment.GetEnvironmentVariable(CaseVariable),
+            Environment.GetEnvironmentVariable("DOTPROLOG_LOGTALK_GENERATED_AOT_REPORT_PATH"),
             TestContext.Current.CancellationToken,
             generatedMatrix: true,
             generatedNativeAot: true
@@ -383,6 +383,7 @@ public sealed partial class LogtalkConformanceTests
         DirectIlRunner? directIl = null
     )
     {
+        Require(selectedId is null || reportPath is null, "A full report cannot be combined with a selected case.");
         var checkout = Path.Combine(Path.GetTempPath(), $"dotprolog-logtalk-{Environment.ProcessId}");
         var adapterFilesRoot = Path.Combine(checkout, ".dotprolog-adapter");
         var engines = new Dictionary<string, PrologEngine>(StringComparer.Ordinal);
@@ -569,9 +570,9 @@ public sealed partial class LogtalkConformanceTests
 
             if (generatedMatrix)
             {
-                Require(selectedId is null, "The generated matrix requires the complete inventory.");
                 await RunGeneratedMatrixAsync(
-                    directCases,
+                    casesToExecute,
+                    reportPath,
                     supportByPath,
                     testsRoot,
                     checkout,
@@ -629,7 +630,6 @@ public sealed partial class LogtalkConformanceTests
             Require(executionResults.Count == casesToExecute.Length, "Not all selected ISO cases ran.");
             if (reportPath is not null)
             {
-                Require(selectedId is null, "A full report cannot be combined with a selected case.");
                 await WriteReportAsync(
                     reportPath,
                     directIl is null ? "consulted" : "direct-il",
@@ -754,10 +754,13 @@ public sealed partial class LogtalkConformanceTests
             return directCases;
         }
 
-        LogtalkTestDeclaration[] selected = [.. directCases.Where(test => test.Id == selectedId)];
+        LogtalkTestDeclaration[] selected =
+        [
+            .. directCases.Where(test => test.Id == selectedId || $"{test.SourcePath}#{test.Id}" == selectedId),
+        ];
         Require(
             selected.Length == 1,
-            $"Case identifier '{selectedId}' selected {selected.Length} cases; use a unique identifier."
+            $"Case identifier '{selectedId}' selected {selected.Length} cases; use source/path/tests.lgt#id."
         );
 
         var target = selected[0];
@@ -1292,6 +1295,15 @@ public sealed partial class LogtalkConformanceTests
         return true;
     }
 
+    internal static void WriteReportHeader(Utf8JsonWriter writer, string backend)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("backend", backend);
+        writer.WriteString("repository", Repository);
+        writer.WriteString("tag", Tag);
+        writer.WriteString("commit", Commit);
+    }
+
     private static async Task WriteReportAsync(
         string path,
         string backend,
@@ -1310,11 +1322,7 @@ public sealed partial class LogtalkConformanceTests
 
         await using var output = File.Create(path);
         using var writer = new Utf8JsonWriter(output, new JsonWriterOptions { Indented = true });
-        writer.WriteStartObject();
-        writer.WriteString("backend", backend);
-        writer.WriteString("repository", Repository);
-        writer.WriteString("tag", Tag);
-        writer.WriteString("commit", Commit);
+        WriteReportHeader(writer, backend);
         writer.WriteStartObject("summary");
         writer.WriteNumber("total", declarations.Length);
         writer.WriteNumber("enabled", declarations.Count(test => !test.Disabled));
@@ -1420,6 +1428,7 @@ public sealed partial class LogtalkConformanceTests
 
     private static async Task RunGeneratedMatrixAsync(
         LogtalkTestDeclaration[] directCases,
+        string? reportPath,
         Dictionary<string, string> supportByPath,
         string testsRoot,
         string checkout,
@@ -1432,17 +1441,35 @@ public sealed partial class LogtalkConformanceTests
             .Select(group => BuildCompiledGroup([.. group], supportByPath[group.Key], testsRoot))
             .ToArray();
 
+        var results = Path.Combine(checkout, "generated-results.json");
         var generatedPath = Path.Combine(checkout, "CompiledConformance.g.cs");
         await File.WriteAllTextAsync(
             generatedPath,
-            CompiledConformanceSourceGenerator.Generate(groups, testsRoot, Path.Combine(checkout, "generated-adapter")),
+            CompiledConformanceSourceGenerator.Generate(groups, testsRoot, Path.Combine(checkout, "generated-adapter"), results),
             cancellationToken
         );
-        var output = await RunCompiledRunnerAsync(checkout, generatedPath, nativeAot);
-        Require(output.Contains("compiled-conformance: 2286/2286, failed=0", StringComparison.Ordinal), output);
+        string log;
+        try
+        {
+            log = await RunCompiledRunnerAsync(checkout, generatedPath, nativeAot);
+        }
+        finally
+        {
+            // Preserve the actual outcomes even when an assertion failed.
+            if (reportPath is not null && File.Exists(results))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(reportPath))!);
+                File.Copy(results, reportPath, overwrite: true);
+            }
+        }
+
+        using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(results, cancellationToken));
+        ValidateGeneratedReport(report.RootElement, directCases, nativeAot);
+        var expected = directCases.Length * 3;
+        Require(log.Contains($"compiled-conformance: {expected}/{expected}, failed=0", StringComparison.Ordinal), log);
     }
 
-    private static async Task<string> RunCompiledRunnerAsync(string checkout, string generatedPath, bool nativeAot)
+    internal static async Task<string> RunCompiledRunnerAsync(string checkout, string generatedPath, bool nativeAot)
     {
         var project = Path.Combine(RepositoryLayout.Root, "tests", "Integration", "Integration.Tests.csproj");
         if (!nativeAot)
@@ -1498,18 +1525,18 @@ public sealed partial class LogtalkConformanceTests
 
     private static string BuildCompiledCases(
         LogtalkTestDeclaration[] tests,
-        out IReadOnlyList<(string Name, bool Deterministic)> names
+        out IReadOnlyList<(string Name, LogtalkTestDeclaration Test)> names
     )
     {
         var source = new StringBuilder();
-        List<(string Name, bool Deterministic)> predicates = [];
+        List<(string Name, LogtalkTestDeclaration Test)> predicates = [];
 
         for (var index = 0; index < tests.Length; index++)
         {
             var test = tests[index];
             var name = $"$dotprolog_iso_case_{index.ToString(CultureInfo.InvariantCulture)}";
             var sourceName = $"'{name}'";
-            predicates.Add((name, test.OutcomeKind == "deterministic"));
+            predicates.Add((name, test));
 
             if (test.OutcomeKind != "quick_check")
             {

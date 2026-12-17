@@ -106,10 +106,10 @@ public sealed partial class LogtalkConformanceTests
                 }
 
                 var failures = new List<string?>(group.CasePredicates.Count);
-                foreach (var (name, deterministic) in group.CasePredicates)
+                foreach (var (name, test) in group.CasePredicates)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    failures.Add(CheckCase(engine, name, deterministic, compiled: true));
+                    failures.Add(CheckCase(engine, name, test.OutcomeKind == "deterministic", compiled: true));
                 }
 
                 return failures;
@@ -117,7 +117,7 @@ public sealed partial class LogtalkConformanceTests
         );
     }
 
-    private static T WithDirectIl<T>(CompiledProgramModel model, Func<Func<PrologEngine, int[]>, T> run)
+    internal static T WithDirectIl<T>(CompiledProgramModel model, Func<Func<PrologEngine, int[]>, T> run)
     {
         using var image = new MemoryStream();
         IlAssemblyEmitter.WriteAssembly(model, "IsoFixture", image);

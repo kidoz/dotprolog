@@ -1,5 +1,6 @@
 """Cross-check the live ISO tracker tables. Behavioral probes run separately."""
 
+import json
 import re
 from collections import Counter
 from pathlib import Path
@@ -73,6 +74,16 @@ def check():
 
     if outstanding != unresolved:
         raise SystemExit(f"Open findings absent from outstanding rows: {sorted(unresolved - outstanding)}")
+
+    # A fixture topic identifies a section, which may contain several checklist rows.
+    sections = {
+        number for area, ref in statuses if area.startswith("Part 1 clause ")
+        for number in re.findall(r"\b[5-9](?:\.\d+)+\b", ref)
+    }
+    topics = json.loads(Path(__file__).with_name("logtalk_topics.json").read_text(encoding="utf-8"))
+    for fixture, topic in topics.items():
+        if unknown := set(topic.split(", ")) - sections:
+            raise SystemExit(f"Unknown Part 1 sections for {fixture}: {sorted(unknown)}")
 
     default = strict.copy()
     seen = set()

@@ -30,8 +30,8 @@ required ISO behavior.
 
 The 762 executable independent cases run on managed consulted bytecode, managed direct IL,
 the three generated C# paths and their NativeAOT variants, and standalone consulted NativeAOT.
-The individual reports record one [audit-only declaration](#why-iso_open_4_03-is-audit-only)
-and its exclusion reason separately.
+The consulted and direct IL inventories record one [audit-only declaration](#why-iso_open_4_03-is-audit-only)
+and its exclusion reason separately. Generated reports include only executable cases.
 Evidence codes identify available tests, not exhaustive verification of a requirement or proof that an optional gate ran.
 The inventory gate rejects count drift, unsupported executable declarations, and changed upstream
 sources. `IsoPartOneInventoryTests` separately pins the predefined-predicate and evaluable-functor
@@ -50,16 +50,59 @@ dotnet test --project tests/Integration/Integration.Tests.csproj -- \
   --filter-class Integration.Tests.LogtalkConformanceTests
 ```
 
-For one case, use `--filter-method Integration.Tests.LogtalkConformanceTests.PinnedIsoCorpusExecutesThroughDirectIl`
-instead of the class filter, set `DOTPROLOG_LOGTALK_CASE_ID` and omit both report paths.
-The selected run includes preceding cases from the same source to preserve setup.
-
 The IL runner compiles each source group's adapter, support clauses, directive fixtures and
 assertions together in StrictIso with `double_quotes=codes`. It checks that each case has a
 compiled entry point and checks deterministic success before discarding alternatives.
 Linux CI compares the inventory, exclusions and case results against consulted bytecode.
 The direct IL suite runs on the managed runtime. Publishing direct IL with NativeAOT
 has separate focused tests.
+
+### Generated C# reports
+
+Run the following commands after the two managed reports above. The native run needs a
+NativeAOT toolchain for the current host. Use a fresh report directory for each build.
+
+```sh
+DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 \
+DOTPROLOG_RUN_AOT_TESTS=1 \
+DOTPROLOG_LOGTALK_GENERATED_REPORT_PATH="$PWD/artifacts/logtalk-iso-generated.json" \
+DOTPROLOG_LOGTALK_GENERATED_AOT_REPORT_PATH="$PWD/artifacts/logtalk-iso-generated-aot.json" \
+dotnet test --project tests/Integration/Integration.Tests.csproj -- \
+  --filter-method '*PinnedIsoCorpusExecutesThroughGeneratedCSharpAndBothBoundaries' \
+  '*PinnedGeneratedCSharpMatrixExecutesUnderNativeAot'
+python3 tests/conformance/logtalk_matrix.py artifacts
+```
+
+Each generated runner checks 762 assertions on each of three routes. In `generated-csharp`,
+both the assertions and their support predicates are compiled. In `generated-to-consulted`,
+the runner consults the support code. In `consulted-to-generated`, it consults the assertions.
+The runner records the source, upstream ID, expectation, route, status and any failure
+detail. The test host checks each result against the selected declarations even when no
+report path is set. Each full deployment also checks the total of 2,286 successful executions.
+
+Linux CI runs the same comparison. The four JSON files produce `logtalk-iso-matrix.csv`
+with one row per executable case and eight result columns. The CSV covers two managed
+paths plus three generated routes each for managed execution and NativeAOT. The standalone
+consulted NativeAOT gate runs separately. The Part 1 topic comes from the source fixture
+in `tests/conformance/logtalk_topics.json`. Use it to find related cases. Several requirements
+can share a reference, and passing a fixture does not establish full coverage of that section.
+
+### Replay a case
+
+Set `DOTPROLOG_LOGTALK_CASE_ID` to a unique bare name or the CSV's `source#id` key.
+For example, two directive fixtures both use `ensure_loaded_1_02`. This command runs the
+initialization example and its preceding setup cases on all three managed generated routes.
+
+```sh
+DOTPROLOG_LOGTALK_CASE_ID='directives/initialization_1/tests.lgt#ensure_loaded_1_02' \
+DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 \
+dotnet test --project tests/Integration/Integration.Tests.csproj -- \
+  --filter-method '*PinnedIsoCorpusExecutesThroughGeneratedCSharpAndBothBoundaries'
+```
+
+The same selector works with the native generated runner and the managed consulted and direct
+IL runners. Omit report paths during replay. Ambiguous names, unknown cases and attempts to
+write a full report from a selected run fail the test.
 
 ### Why iso_open_4_03 is audit-only
 
