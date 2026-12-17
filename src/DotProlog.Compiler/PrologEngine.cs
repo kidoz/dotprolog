@@ -380,18 +380,21 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     {
         ArgumentNullException.ThrowIfNull(text);
 
+        var sites = new SourceLoadContext();
         if (_replacementCaller is null && file is not null && _modules.SourceDefinitions.ContainsKey(file.Canonical))
         {
             var previous = _replacementFiles;
             try
             {
+                ParseResult parsed;
                 // Estimate one word per three source characters. Includes and dense
-                // clauses can grow into a private array. Only source snapshots survive.
+                // clauses can grow into a private array.
                 var code = ArrayPool<int>.Shared.Rent(Math.Clamp(text.Length / 3, 512, LibraryCodeCapacity));
                 try
                 {
                     using var check = new PrologEngine(this, code);
-                    var validation = check.PrepareText(text, file, sourceDepth, implementation, allowReservedSourceNames);
+                    parsed = check.ReadProgramWithIncludes(text, file, sourceDepth, sites);
+                    var validation = check.PrepareText(parsed, sites, file, implementation, allowReservedSourceNames);
                     if (!validation.Success)
                         return new LoadResult(validation.Diagnostics, [], []);
                     _replacementFiles = check._replacementFiles;
@@ -401,27 +404,41 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                     ArrayPool<int>.Shared.Return(code, clearArray: true);
                 }
 
-                return PrepareText(text, file, sourceDepth, implementation, allowReservedSourceNames, replacement: true);
+                // The validator started with a copy of this reader. Ordinary syntax
+                // and source sites can cross the boundary, but module declarations,
+                // include tracking and source maps need their live reader callbacks.
+                if (sites.RequiresLiveRead || SourceMap is not null || _generatedDirectiveObserver is not null)
+                {
+                    sites = new SourceLoadContext();
+                    parsed = ReadProgramWithIncludes(text, file, sourceDepth, sites);
+                }
+                else
+                {
+                    // Finish the same reader scope as a full read, including the
+                    // reset of operator and character-conversion enumeration tokens.
+                    new IsoModuleReaderState(Program, _modules.UserTextPrepared).Complete();
+                }
+
+                return PrepareText(parsed, sites, file, implementation, allowReservedSourceNames, replacement: true);
             }
             finally
             {
                 _replacementFiles = previous;
             }
         }
-        return PrepareText(text, file, sourceDepth, implementation, allowReservedSourceNames);
+        var source = ReadProgramWithIncludes(text, file, sourceDepth, sites);
+        return PrepareText(source, sites, file, implementation, allowReservedSourceNames);
     }
 
     private LoadResult PrepareText(
-        string text,
+        ParseResult parsed,
+        SourceLoadContext sourceSites,
         SourceFile? file,
-        int sourceDepth,
         bool implementation,
         bool allowReservedSourceNames,
         bool replacement = false
     )
     {
-        var sourceSites = new SourceLoadContext();
-        var parsed = ReadProgramWithIncludes(text, file, sourceDepth, sourceSites);
         if (!parsed.Success)
         {
             return new LoadResult(parsed.Diagnostics, [], []);
@@ -637,6 +654,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         try
         {
             var result = ReadSource(text, root?.Name, sourceDepth);
+            sourceSites.RequiresLiveRead |= moduleReaderState.HasModuleText;
 
             return moduleTextErrors.Count == 0
                 ? result
@@ -662,7 +680,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 clause => ExpandInclude(clause, sourceName, depth),
                 clause =>
                 {
-                    sourceSites.Register(clause, depth, sourceName);
+                    // The loader already knows the top-level file and its depth.
+                    if (depth != 0)
+                        sourceSites.Register(clause, depth, sourceName);
                     SourceMap?.SetDocument(clause, sourceName);
 
                     if (moduleReaderState.AtBoundary(clause) is { } invalid)
@@ -730,6 +750,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
                 _sourcesRead.Add(path);
                 _includedSources.Add(included);
+                sourceSites.RequiresLiveRead = true;
                 return ReadSource(ReadSourceText(included), path, includingDepth + 1);
             }
             catch (Exception exception)
@@ -751,12 +772,15 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
     private sealed class SourceLoadContext
     {
-        private readonly Dictionary<SyntaxTerm, (int Depth, string? FileName)> _sites = new(ReferenceEqualityComparer.Instance);
+        private Dictionary<SyntaxTerm, (int Depth, string? FileName)>? _sites;
 
-        internal void Register(SyntaxTerm clause, int depth, string? fileName) => _sites[clause] = (depth, fileName);
+        internal bool RequiresLiveRead { get; set; }
+
+        internal void Register(SyntaxTerm clause, int depth, string? fileName) =>
+            (_sites ??= new(ReferenceEqualityComparer.Instance))[clause] = (depth, fileName);
 
         internal (int Depth, string? FileName) SiteOf(SyntaxTerm clause) =>
-            _sites.TryGetValue(clause, out var site) ? site : (0, null);
+            _sites is not null && _sites.TryGetValue(clause, out var site) ? site : (0, null);
     }
 
     /// <summary>Switches the shared lexer state at ISO interface and body boundaries.</summary>
@@ -770,7 +794,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         private readonly HashSet<string> _startedBodies = new(StringComparer.Ordinal);
         private string? _activeModule;
         private bool _implicitUserActive;
-        private bool _moduleText;
+        internal bool HasModuleText { get; private set; }
         private bool _pendingImplicitUser;
         private readonly HashSet<string> _interfaces = new(StringComparer.Ordinal);
         private ModuleDefinition? _interface;
@@ -820,9 +844,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
             if (ProgramLoader.IsIsoModuleDirective(marker))
             {
-                if (!_moduleText)
+                if (!HasModuleText)
                 {
-                    _moduleText = true;
+                    HasModuleText = true;
                     MaterializePendingImplicitUserBody();
                 }
             }
@@ -999,7 +1023,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 return;
             }
 
-            if (_moduleText)
+            if (HasModuleText)
             {
                 StartImplicitUserBody();
             }

@@ -46,6 +46,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Reloading a named source now reuses the clauses parsed during validation
+  when the live reader has no module or include state to rebuild. The
+  engine still compiles against the live program and runs directives once.
+
 - The first reload of a named source can now reuse unchanged indexed
   clauses from the initial load. A suspended call still sees the original
   alternatives when other clauses change.

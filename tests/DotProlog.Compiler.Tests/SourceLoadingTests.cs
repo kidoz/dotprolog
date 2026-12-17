@@ -450,6 +450,70 @@ public sealed class SourceLoadingTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultReadsWithTheCurrentConversionsAndPublishesDirectivesOnce(PrologLanguageMode mode)
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine(mode) { Output = output };
+        const string file = "reader.pl";
+        const string replacement = """
+            :- op(500, xfx, joins).
+            :- set_prolog_flag(double_quotes, atom).
+            value(k joins "hi").
+            :- initialization(write(ready)).
+
+            """;
+        engine.ConsultOrThrow("value(old).\n", file);
+        Assert.True(engine.Query("char_conversion(k,x), set_prolog_flag(char_conversion,on)").Prove());
+        engine.ConsultOrThrow(replacement, file);
+        Assert.Equal("", output.ToString());
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("ready", output.ToString());
+        Assert.True(engine.Query("value(x joins hi), current_prolog_flag(double_quotes, chars)").Prove());
+
+        Assert.True(engine.Query("set_prolog_flag(char_conversion,off)").Prove());
+        engine.ConsultOrThrow(replacement, file);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal("readyready", output.ToString());
+        Assert.True(engine.Query("findall(X,value(X),[k joins hi])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void SuccessfulReconsultEndsOldReaderEnumerations(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow("mapping(I) :- current_char_conversion(I,_). name_of_op(N) :- current_op(_,_,N).\n", "names.pl");
+        engine.ConsultOrThrow("value(old).\n", "reader.pl");
+        Assert.True(engine.Query("set_prolog_flag(char_conversion,off), char_conversion(a,x), char_conversion(b,y)").Prove());
+        using var reader = new Machine(engine.Program);
+        var host = new PrologHost(reader);
+        foreach (var name in new[] { "mapping", "name_of_op" })
+        {
+            using var answers = host.CallAll(host.Bind(name, 1), PrologInput.Output).GetEnumerator();
+            Assert.True(answers.MoveNext());
+            engine.ConsultOrThrow("value(new).\n", "reader.pl");
+            Assert.False(answers.MoveNext());
+        }
+        Assert.True(engine.Query("findall(I,current_char_conversion(I,_),[a,b]), value(new)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultPublishesModuleReaderChangesForLaterBodies(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(":- module(words). :- end_module(words).\n", "interface.pl");
+        engine.ConsultOrThrow(":- body(words). first(old). :- end_body(words).\n", "body.pl");
+        engine.ConsultOrThrow(":- body(words). :- op(500,xfx,joins). first(a joins b). :- end_body(words).\n", "body.pl");
+        engine.ConsultOrThrow(":- body(words). later(c joins d). :- end_body(words).\n", "later.pl");
+        Assert.True(engine.Query(@"words:first(joins(a,b)), words:later(joins(c,d)), \+ current_op(_,_,joins)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void ReconsultDoesNotPublishDependenciesOfRejectedText(PrologLanguageMode mode)
     {
         using var output = new StringWriter();
@@ -457,11 +521,12 @@ public sealed class SourceLoadingTests : IDisposable
         var file = Write("parent.pl", "rule(old) --> [t].\n");
         Assert.True(engine.ConsultFile(file).Success);
         Write("dep.pl", "dependency(ok). :- initialization(write(loaded)).\n");
-        Write("included.pl", "rule(new) --> [t].\n");
+        var included = Write("included.pl", "rule(new) --> [t].\n");
         const string replacement = ":- ensure_loaded(dep). :- include(included).\n";
         Write("parent.pl", replacement + "bad --> 42.\n");
         var rejected = engine.ConsultFile(file);
         Assert.Equal(CompilerDiagnosticIds.InvalidGrammarRule, Assert.Single(rejected.Diagnostics).Id);
+        Assert.False(engine.WasIncluded(included));
         Assert.False(engine.Query("current_predicate(dependency/1)").Prove());
         Assert.True(engine.Query("phrase(rule(old),[t])").Prove());
         Assert.Equal(RunResult.Success, engine.RunPendingGoals());
@@ -469,6 +534,7 @@ public sealed class SourceLoadingTests : IDisposable
 
         Write("parent.pl", replacement);
         Assert.True(engine.ConsultFile(file).Success);
+        Assert.True(engine.WasIncluded(included));
         Assert.Equal(RunResult.Success, engine.RunPendingGoals());
         Assert.Equal("loaded", output.ToString());
         Assert.True(engine.Query("dependency(ok), findall(X,phrase(rule(X),[t]),[new])").Prove());

@@ -873,6 +873,52 @@ The median fell from 5.08 to 4.90 ms and 12 pairs were faster. The two
 comparisons agree on allocation savings. Neither establishes a reliable
 change in speed.
 
+### Parsing once during a replacement
+
+The private validator starts with the live engine's operators, character
+conversions and flags. After a successful check, the loader can pass the
+parsed clauses and their source locations to the live compiler. Reuse lasts
+for one replacement. A later consult reads the source again with the reader
+settings then in force. The live compiler still resolves calls, emits code
+and handles directives in source order.
+
+ISO module text and `include/1` still go through the live reader so that it
+records module state and included files. Source mapping and generated
+directive observation also keep the full read. Even when syntax is reused,
+the reader closes its scope so suspended operator and character conversion
+enumerations end as they would after a fresh read.
+
+An instrumented Release build measured current-thread allocations inside
+`ReadProgramWithIncludes`. Reloading the ISO corpus used 744,136 bytes
+for each of two reads. Reusing the validation result eliminated the second
+read. The loader also stopped building a location dictionary for top-level
+clauses whose file and depth it already knows. That brought the remaining
+read to 682,520 bytes. Nested sources still record their locations for
+relative paths and dependency depth checks.
+
+On 2026-12-18, eight alternating pairs of `--measure-consult` compared
+`5426806` with these changes on an Apple M4 Max running macOS Arm64 and
+.NET 10.0.16. Both Release builds had tiered compilation disabled. Each
+number is the median of the process medians in allocated bytes.
+
+| File | First load before | First load after | Reload before | Reload after |
+| --- | ---: | ---: | ---: | ---: |
+| Pricing rules | 85,512 | 84,312 | 431,072 | 415,248 |
+| Text grammar | 129,040 | 126,680 | 536,016 | 506,264 |
+| Natural language | 279,648 | 273,808 | 820,024 | 736,528 |
+| Greymere | 2,222,072 | 2,193,528 | 3,264,024 | 2,831,608 |
+| ISO conformance | 1,728,464 | 1,666,776 | 2,882,584 | 2,086,680 |
+
+Allocations fell in every pair for all five files. A separate timing check
+used a copy of the ISO file at `5426806` in ten alternating pairs of fresh
+processes, each with six warmups and 31 timed reloads. The median fell from
+5.11 to 3.66 ms, with a shorter time in all ten pairs. After two reloads
+all 604 ISO cases passed in each language mode.
+
+An instrumented ISO reload still made 3,818 scans for quoted text during
+normalization. These scans allocated 336,336 bytes and found no string terms
+in this workload.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,
