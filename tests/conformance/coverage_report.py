@@ -250,10 +250,70 @@ def write_csv(path, columns, rows):
         writer.writerows(rows)
 
 
+def expected_status(suite, case):
+    return "expected-difference" if (suite, case) in DIFFERENCES else "passed"
+
+
 def matches_expectation(row):
-    if row[:2] in DIFFERENCES:
-        return row[-1] == "expected-difference"
-    return row[-1] == "passed"
+    return row[-1] == expected_status(*row[:2])
+
+
+def requirement_results(rows, results):
+    # One case can support several requirements. Join on the named case and
+    # profile, keeping repeated clause numbers separate and all routes intact.
+    by_case = defaultdict(list)
+    for suite, case, mode, route, status in results:
+        if status != "unexpected":
+            by_case[mode, f"{suite}#{case}"].append((suite, case, route, status, expected_status(suite, case)))
+    for mode, area, ref, title, tracker, kind, cases, notes in rows:
+        checks = [check for name in cases.split() for check in by_case[mode, name]]
+        counts = Counter()
+        for _, _, _, status, expected in checks:
+            counts[status if status == expected else "gaps"] += 1
+        if not checks:
+            outcome = "unmapped" if kind == "executable" else "not-planned"
+        elif counts["gaps"]:
+            outcome = "gap"
+        elif counts["expected-difference"]:
+            outcome = "expected-difference"
+        else:
+            outcome = "passed"
+        yield dict(mode=mode, area=area, ref=ref, requirement=title, tracker_status=tracker,
+                   kind=kind, result=outcome, cases=len(cases.split()), routes=len({c[2] for c in checks}),
+                   planned=len(checks), passed=counts["passed"],
+                   differences=counts["expected-difference"], gaps=counts["gaps"],
+                   tracker_notes=notes, checks=checks)
+
+
+def write_report(out, rows, results, problem):
+    requirements = list(requirement_results(rows, results))
+    fields = ("mode", "area", "ref", "requirement", "tracker_status", "kind", "result",
+              "cases", "routes", "planned", "passed", "differences", "gaps", "tracker_notes")
+    write_csv(out / "requirement-results.csv", fields,
+              ([entry[key] for key in fields] for entry in requirements))
+    write_csv(out / "requirement-executions.csv",
+              (*fields[:4], "suite", "case", "route", "status", "expected_status"),
+              ((entry["mode"], entry["area"], entry["ref"], entry["requirement"], *check)
+               for entry in requirements for check in entry["checks"]))
+
+    # Count distinct executions before joining. Stray routes have no requirement.
+    totals = Counter({"passed": 0, "expected-difference": 0, "gaps": 0})
+    unexpected = []
+    for row in results:
+        if row[-1] == "unexpected":
+            unexpected.append(row)
+        totals[row[-1] if matches_expectation(row) else "gaps"] += 1
+    summary = dict(problem=problem, executions=totals, unexpected=unexpected,
+                   required={mode: Counter(r["result"] for r in requirements
+                                           if r["mode"] == mode and r["kind"] == "executable")
+                             for mode in MODES})
+    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    # Reports must open offline, including from file://. Never interpolate
+    # tracker text or test names into HTML or executable JavaScript.
+    payload = json.dumps(dict(**summary, requirements=requirements),
+                         separators=(",", ":")).replace("<", "\\u003c")
+    template = (HERE / "coverage_report.html").read_text(encoding="utf-8")
+    (out / "index.html").write_text(template.replace("<!--DATA-->", payload), encoding="utf-8")
 
 
 def report(directory):
@@ -275,12 +335,24 @@ def report(directory):
     write_csv(out / "executions.csv", columns, results)
     write_csv(out / "execution-gaps.csv", columns, failed)
     print(f"{len(plan)} planned executions, {dict(Counter(row[-1] for row in results))}")
+    problem = None
     if failed:
-        raise SystemExit(f"{len(failed)} execution gaps in {out}. First: {failed[0]}")
-    if unmapped:
-        raise SystemExit(f"Missing evidence for {len(unmapped)} required tracker row(s). See {out}/unmapped.csv")
-    # Also require the pinned inventory, configuration, per-route expectations and summaries.
-    logtalk_matrix.matrix(directory)
+        suite, case, mode, route, status = failed[0]
+        problem = (f"{len(failed):,} execution gaps. The first is {suite}#{case} "
+                   f"on {mode} · {route} ({status}). See execution-gaps.csv.")
+    elif unmapped:
+        problem = f"Missing evidence for {len(unmapped)} required tracker row(s). See unmapped.csv."
+    else:
+        # A mismatched upstream revision or host configuration invalidates an
+        # otherwise complete set of observations. Keep the report for diagnosis.
+        try:
+            logtalk_matrix.matrix(directory)
+        except (ValueError, KeyError, OSError, TypeError) as error:
+            problem = f"Logtalk matrix rejected: {error}"
+    write_report(out, rows, results, problem)
+    print(f"Requirement report: {out / 'index.html'}")
+    if problem:
+        raise SystemExit(problem)
 
 
 if __name__ == "__main__":

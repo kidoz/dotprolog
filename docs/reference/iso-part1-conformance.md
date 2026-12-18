@@ -39,12 +39,36 @@ inventory.
 
 ### Requirement and execution coverage
 
-Linux CI publishes four CSV files under `conformance-linux-x64`. Start with
-`unmapped.csv` to find required rows that still need a case link. Use
-`execution-gaps.csv` to find missing, duplicate, unexpected or unsuccessful results.
-Both execution gaps and unmapped required rows fail CI. The offline inventory
-check covers all three parts and the corrigenda. Every required executable row
-has at least one test link in its mode, covering 464 rows in StrictIso and 462 in Modern.
+Open `index.html` in the `conformance-linux-x64` CI artifact or run
+`just iso-coverage` locally. The report works offline. Filter by mode, section,
+result or execution path, then open a requirement to see its cases and each
+observed and expected result. For example, search for `abs/1` to distinguish
+it from the other functions under 9.1.1. Filters select whole requirements.
+Their counts always include every planned path. The **Review** menu isolates
+required rows with just one planned check, one named case or one execution
+path. For example, a single case on eight paths counts as eight checks.
+These filters identify candidates for additional testing without changing
+the pass criteria.
+
+The inventory covers all three parts and the corrigenda. Every required executable
+row has at least one test link in its mode, covering 464 rows in StrictIso and
+462 in Modern. An execution gap or an unmapped required row fails CI.
+
+| File | What it shows |
+|---|---|
+| `requirement-results.csv` | One row per requirement and mode with planned checks, passes, expected differences and gaps |
+| `requirement-executions.csv` | Each requirement linked to its suite, case, mode, path, observed status and expected status |
+| `summary.json` | Distinct execution totals, required rows by result in each mode, unexpected routes and any coverage validation error |
+| `unmapped.csv` | Required rows with no named case |
+| `execution-gaps.csv` | Missing, duplicate, unexpected or unsuccessful executions |
+
+A requirement with any missing or mismatched result has a gap. If all checks
+meet their expectations, a row with a documented difference is labeled
+`expected-difference`. Other fully passing rows are labeled `passed`.
+`not-planned` identifies rows outside the required count with no scheduled
+cases. An unexpected route appears in the execution gaps without supplying
+evidence for a requirement. A rejected Logtalk matrix fails the overall check
+even if the individual observations agree.
 
 `requirements.csv` lists all 511 [tracker rows](iso-conformance-tracker.md) per mode,
 including the [Modern changes](modern-mode-tracker.md). It keeps the tracker assessment
@@ -110,9 +134,17 @@ check individually. Other local tests record names after a group passes.
 A crash or skipped test leaves unrecorded cases missing. Use the test log for the underlying
 failure. The independent reports retain their individual statuses.
 
-To reproduce the gate, use a fresh directory for each run. These commands need Git,
-network access, .NET 10 and a NativeAOT toolchain. Leave `DOTPROLOG_LOGTALK_CASE_ID`
-and `DOTPROLOG_PROGRAM_SEED` unset.
+Run `just iso-coverage` with Bash, Python 3.10+, Git, network access, .NET 10
+and a NativeAOT toolchain. It creates a fresh directory under `artifacts/`,
+runs the mapped suites and writes the report in `coverage/` even when a test
+fails. Check the test logs as well as the coverage result. The inventory
+includes the cases listed above. The separate [seeded SWI comparisons](swi-compatibility.md#seeded-program-comparisons)
+do not contribute to these totals.
+
+To rebuild the report from an existing run, use `just iso-report path/to/run`
+with the directory containing `evidence/` and the JSON reports. Do not mix
+results from different runs. The following commands show how to collect the
+evidence manually. Leave `DOTPROLOG_LOGTALK_CASE_ID` and `DOTPROLOG_PROGRAM_SEED` unset.
 
 ```sh
 reports=$(mktemp -d)

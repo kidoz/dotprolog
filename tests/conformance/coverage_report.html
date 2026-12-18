@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISO requirement coverage · DotProlog</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f9;color:#152940;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1220px;margin:auto;padding:30px 28px}
+header,nav,.metrics,.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,nav{justify-content:space-between}
+h1{font-size:clamp(23px,3vw,34px);letter-spacing:-.04em;margin:4px 0}
+p{margin:8px 0 16px;color:#465b71}
+.brand{font-size:12px;font-weight:750;color:#35609c;letter-spacing:.14em}
+.metrics{margin:20px 0 8px;align-items:stretch}
+.metrics section{display:flex;flex-direction:column;flex:1;min-width:130px;padding:14px 18px}
+.metrics b{font-size:24px;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.metrics section,.panel{background:white;border:1px solid #d5deea;border-radius:12px}
+small,label,nav{font-size:13px;font-weight:550;color:#445970}
+label{flex:1;min-width:130px}
+label:first-child{flex:2;min-width:230px}
+.filters{padding:18px;align-items:end}
+input,select,button{background:white;color:inherit;font:inherit;border:1px solid #bac9db;padding:9px;border-radius:7px;min-height:40px}
+input,select{width:100%;margin-top:4px;font-size:14px;color:#152940}
+button{cursor:pointer;font-size:14px;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.summary,summary{display:grid;grid-template-columns:1fr 1.3fr 3.8fr 1.35fr 1.65fr;align-items:center;padding:12px 18px;gap:12px}
+.summary{background:#edf2f8;font-size:13px;color:#445970;font-weight:650}
+details{border-bottom:1px solid #e4e9f1}
+summary{cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:hover,button:enabled:hover,details[open] summary{background:#f1f7ff}
+summary span:first-child:before{content:'›';font-weight:bold;display:inline-block;margin-right:8px;color:#3165a5}
+details[open] summary span:first-child:before{transform:rotate(90deg)}
+summary strong{font-weight:550}
+.badge{font-size:13px;justify-self:start;padding:4px 10px;border-radius:6px;color:#46596e;background:#e8eef5;font-weight:650}
+.passed{color:#066452;background:#daf4ea}
+.expected-difference{color:#875109;background:#fff0cd}
+.gap,.unmapped{color:#942643;background:#ffe4eb}
+#problem{white-space:pre-wrap;padding:12px;margin:12px 0;border-radius:8px}
+nav{padding:14px 18px}
+nav span{margin-right:auto}
+nav label{flex:none}
+nav select{width:auto;margin:0 6px}
+article{padding:12px 20px 20px;background:#fafbfd}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:7px;border-bottom:1px solid #d5deea;vertical-align:top}
+code{font:13px ui-monospace,monospace}
+summary>*,td,code,#problem{overflow-wrap:anywhere;min-width:0}
+article div{max-height:370px;overflow:auto}
+th{position:sticky;top:0;background:#eaf1fa}
+@media(max-width:760px){
+main{padding:16px 10px}.summary{display:none}
+summary{grid-template-columns:1fr 1fr;padding:12px;gap:6px}
+summary strong{grid-column:1/-1}
+.metrics section{padding:10px}.metrics b{font-size:20px}
+label:first-child{flex-basis:100%}article{padding:8px}table{min-width:590px}
+nav span{flex-basis:100%}
+}
+</style>
+<main>
+<header>
+<div><div class="brand">DOTPROLOG &nbsp; / &nbsp; CONFORMANCE</div><h1>ISO requirement coverage</h1></div>
+<span id="gate" class="badge"></span>
+</header>
+<div id="problem" class="gap" hidden></div>
+<div class="metrics" id="metrics"></div>
+<p>Each mode shows how many required rows met every planned check. Execution totals count shared checks once. A passing test covers only the behavior it exercises.</p>
+<section class="panel">
+<div class="filters">
+<label>Search<input type="search" id="query" placeholder="Reference, requirement or test case"></label>
+<label>Mode<select id="mode"><option value="">All modes</option></select></label>
+<label>Section<select id="area"><option value="">All sections</option></select></label>
+<label>Result<select id="result"><option value="">All results</option></select></label>
+<label>Execution path<select id="route"><option value="">All paths</option></select></label>
+<button id="reset">Reset</button>
+</div>
+<nav>
+<span id="count" aria-live="polite"></span>
+<label>Review<select id="scope">
+<option value="">All requirements</option>
+<option value="planned">One planned check</option>
+<option value="cases">One named case</option>
+<option value="routes">One execution path</option>
+</select></label>
+<button id="prev">Previous</button><button id="next">Next</button>
+</nav>
+<div class="summary"><span>Mode</span><span>ISO reference</span><span>Requirement</span><span>Met / planned</span><span>Result</span></div>
+<div id="rows"></div>
+</section>
+<p>Open a row to inspect its cases and paths. Filters select requirements. Counts always include all their planned paths. A documented difference must match the pinned expectation.</p>
+<noscript>Enable JavaScript to filter the report or open requirement-results.csv.</noscript>
+</main>
+<script type="application/json" id="data"><!--DATA--></script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("data").textContent);
+const byId = id => document.getElementById(id);
+function add(parent, tag, text, cls=""){
+    const node = document.createElement(tag);
+    node.textContent = text;
+    node.className = cls;
+    parent.append(node);
+    return node;
+}
+const names = {passed:"Passed", "expected-difference":"Expected difference", gap:"Gap",
+               unmapped:"Unmapped", "not-planned":"Not planned"};
+const gate = byId("gate");
+gate.textContent = data.problem ? "Coverage check failed" : "Coverage check passed";
+gate.classList.add(data.problem ? "gap" : "passed");
+if (data.problem){
+    byId("problem").hidden = false;
+    byId("problem").textContent = [data.problem, ...data.unexpected.map(row=>row.join(" · "))].join("\n");
+}
+function metric(label, number){
+    const box = add(byId("metrics"), "section", "");
+    add(box, "small", label);
+    add(box, "b", number);
+}
+for (const [mode, counts] of Object.entries(data.required)){
+    const met = (counts.passed || 0) + (counts["expected-difference"] || 0);
+    metric(mode, met + " / " + Object.values(counts).reduce((a,b)=>a+b,0));
+}
+for (const [key,label] of [["passed","Passed executions"],["expected-difference","Expected differences"],["gaps","Execution gaps"]])
+    metric(label, (data.executions[key] || 0).toLocaleString("en-US"));
+const items = data.requirements;
+for(const key of ["mode","area"])
+    for(const value of new Set(items.map(r=>r[key]))) byId(key).add(new Option(value,value));
+for(const [key,label] of Object.entries(names)) byId("result").add(new Option(label,key));
+const paths = new Set(items.flatMap(r=>r.checks.map(check=>check[2])));
+for(const path of [...paths].sort()) byId("route").add(new Option(path,path));
+function expand(detail, row){
+    if (!detail.open || detail.childElementCount>1) return;
+    const block = add(detail,"article","");
+    add(block,"b",row.area);
+    add(block,"p",[row.kind, "Tracker " + row.tracker_status, row.tracker_notes].filter(Boolean).join(" · "));
+    if (!row.planned) return;
+    add(block,"p",row.passed+" passed · "+row.differences+" expected differences · "+row.gaps+" gaps");
+    const table = add(add(block,"div",""),"table","");
+    const head = table.createTHead().insertRow();
+    for(const col of ["Suite","Case","Execution path","Observed","Expected"]) add(head,"th",col);
+    const body = table.createTBody();
+    // Put gaps first so they remain visible even in a long list of checks.
+    const checks = [...row.checks].sort((a,b)=>(a[3]===a[4])-(b[3]===b[4]));
+    for(const check of checks){
+        const tr = body.insertRow();
+        for(const value of check) add(tr.insertCell(),"code",value);
+        if(check[3] !== check[4]) tr.className="gap";
+    }
+}
+const size=40;
+let page=0, selected=[];
+function draw(){
+    const start=page*size, end=Math.min(start+size,selected.length);
+    byId("count").textContent=selected.length ? (start+1)+"–"+end+" of "+selected.length+" requirement rows" : "No matching requirements";
+    byId("prev").disabled=!page;
+    byId("next").disabled=end>=selected.length;
+    const rows = byId("rows");
+    rows.replaceChildren();
+    for(const row of selected.slice(start,end)){
+        const detail = add(rows,"details","");
+        const summary = add(detail,"summary","");
+        add(summary,"span",row.mode);
+        add(summary,"code",row.ref);
+        add(summary,"strong",row.requirement.replaceAll("`",""));
+        add(summary,"span",row.planned ? (row.planned-row.gaps)+" / "+row.planned : "—");
+        add(summary,"span",names[row.result],"badge "+row.result);
+        detail.ontoggle=()=>expand(detail,row);
+    }
+}
+function filter(){
+    page=0;
+    const query=byId("query").value.trim().toLowerCase(), route=byId("route").value, scope=byId("scope").value;
+    selected=items.filter(row=>{
+        if(scope && (row.kind!=="executable" || row[scope]!==1)) return false;
+        if(["mode","area","result"].some(key=>byId(key).value && byId(key).value!==row[key])) return false;
+        const match=!query || [row.ref,row.requirement,row.area].join(" ").toLowerCase().includes(query);
+        if(match && !route) return true;
+        return row.checks.some(([suite,id,path])=>(!route || path===route) &&
+            (match || (suite+"#"+id).toLowerCase().includes(query)));
+    });
+    draw();
+}
+document.querySelector(".filters").oninput=filter;
+byId("scope").oninput=filter;
+byId("reset").onclick=()=>{ for(const el of document.querySelectorAll("input,select")) el.value=""; filter(); };
+byId("prev").onclick=()=>{page--;draw();};
+byId("next").onclick=()=>{page++;draw();};
+filter();
+</script>
+</html>

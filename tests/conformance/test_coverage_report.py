@@ -207,6 +207,69 @@ class CoverageTests(unittest.TestCase):
         rows = coverage.reconcile({key, reverse}, results)
         self.assertCountEqual(rows, [(*key, "duplicate"), (*reverse, "missing"), (*unknown, "unexpected")])
 
+    def test_requirements_keep_profiles_repeated_clauses_and_shared_cases_separate(self):
+        observed = [(key, coverage.expected_status(*key[:2])) for key in self.plan]
+        checks = list(coverage.requirement_results(self.rows, coverage.reconcile(self.plan, observed)))
+        self.assertEqual(len(checks), 1022)
+        self.assertEqual(Counter(r["mode"] for r in checks if r["kind"] == "executable"
+                                 and r["result"] in ("passed", "expected-difference")),
+                         {"StrictIso": 464, "Modern": 462})
+        self.assertEqual({(s, c, r["mode"], p) for r in checks for s, c, p, _, _ in r["checks"]}, self.plan)
+        self.assertGreater(sum(r["planned"] for r in checks), len(self.plan))
+        self.assertEqual(sum(r["result"] == "not-planned" for r in checks), 92)
+        affected = ("logtalk/functions/abs_1", "iso_abs_1_01", "StrictIso", "managed/direct-il")
+        incomplete = coverage.reconcile(self.plan, [(k, s) for k, s in observed if k != affected])
+        gaps = [r for r in coverage.requirement_results(self.rows, incomplete) if r["gaps"]]
+        self.assertEqual([(r["mode"], r["ref"], r["requirement"], r["gaps"]) for r in gaps],
+                         [("StrictIso", "9.1.1", "`abs/1`", 1)])
+
+    def test_expected_difference_requires_the_right_status_on_every_path(self):
+        suite, case = "grammarRules", "logtalk/dcgs_graphic_02"
+        row = ("Modern", "Part 3", "7.4.4", "Heads", "Done", "executable", f"{suite}#{case}", "")
+        checks = [(suite, case, "Modern", path, "expected-difference") for path in coverage.RULE_ROUTES]
+        result, = coverage.requirement_results([row], checks)
+        self.assertEqual((result["result"], result["passed"], result["differences"]), ("expected-difference", 0, 3))
+        self.assertEqual((result["cases"], result["routes"], result["planned"]), (1, 3, 3))
+        for status in ("passed", "duplicate", "missing", "failed", "skipped"):
+            result, = coverage.requirement_results([row], [*checks[:-1], (*checks[-1][:4], status)])
+            self.assertEqual((result["result"], result["gaps"], result["differences"]), ("gap", 1, 2))
+
+    def test_report_counts_shared_execution_once_and_does_not_embed_executable_input(self):
+        note = "</script><script>window.bad = true</script>"
+        rows = [("Modern", "Part 1", "9.1.1", title, "Done", "executable", "boundary#integer_product", note)
+                for title in ("Addition", "Multiplication")]
+        results = [("boundary", "integer_product", "Modern", "managed-vm", "passed"),
+                   ("boundary", "integer_product", "Modern", "unknown", "unexpected")]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            coverage.write_report(out, rows, results, "Unexpected route")
+            with (out / "requirement-executions.csv").open(encoding="utf-8") as file:
+                links = list(csv.DictReader(file))
+            self.assertEqual([link["requirement"] for link in links], ["Addition", "Multiplication"])
+            self.assertEqual({link["route"] for link in links}, {"managed-vm"})
+            summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["executions"], {"passed": 1, "expected-difference": 0, "gaps": 1})
+            self.assertEqual(summary["required"]["Modern"], {"passed": 2})
+            self.assertEqual(summary["unexpected"], [list(results[1])])
+            html = (out / "index.html").read_text(encoding="utf-8")
+            self.assertNotIn(note, html)
+            payload = json.loads(html.split('id="data">', 1)[1].split("</script>", 1)[0])
+            self.assertEqual(payload["requirements"][0]["tracker_notes"], note)
+
+    def test_rejected_matrix_never_gets_a_green_report(self):
+        key = ("review", "sqrt_zero", "Modern", "managed-vm")
+        row = ("Modern", "Part 1", "9.3.7", "sqrt/1", "Done", "executable", "review#sqrt_zero", "")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(coverage, "inventory", return_value=([row], {key})):
+            directory = Path(tmp)
+            (directory / "evidence").mkdir()
+            (directory / "evidence/review-Modern-managed-vm.txt").write_text("sqrt_zero\n", encoding="utf-8")
+            with patch.object(coverage.logtalk_matrix, "matrix", side_effect=ValueError("different revision")):
+                with redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "different revision"):
+                    coverage.report(directory)
+            summary = json.loads((directory / "coverage/summary.json").read_text(encoding="utf-8"))
+            self.assertIn("different revision", summary["problem"])
+            self.assertEqual(summary["executions"]["passed"], 1)
+
     def test_interrupted_report_keeps_other_hosts_results(self):
         key = ("behavior", "snapshot", "StrictIso", "managed-il-to-vm")
         missing = ("logtalk/control/call_1", "iso_call_1_01", "StrictIso", "nativeaot/generated-csharp")

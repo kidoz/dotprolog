@@ -55,6 +55,41 @@ format: tools
 format-check: tools
     dotnet csharpier check .
 
+# Run the mapped ISO suites with fresh evidence, then report any gaps.
+iso-coverage:
+    #!/usr/bin/env bash
+    set -eu
+    mkdir -p artifacts
+    reports=$(mktemp -d "$PWD/artifacts/iso-coverage.XXXXXXXX")
+    echo "Evidence directory $reports"
+    unset DOTPROLOG_LOGTALK_CASE_ID DOTPROLOG_PROGRAM_SEED
+    failed=0
+    export DOTPROLOG_EVIDENCE_DIRECTORY="$reports/evidence"
+    export DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 DOTPROLOG_RUN_AOT_TESTS=1
+    export DOTPROLOG_RUN_EXTERNAL_CONFORMANCE_TESTS=1 MSBUILDDISABLENODEREUSE=1
+    export DOTPROLOG_LOGTALK_REPORT_PATH="$reports/logtalk-iso-conformance.json"
+    export DOTPROLOG_LOGTALK_IL_REPORT_PATH="$reports/logtalk-iso-direct-il.json"
+    export DOTPROLOG_LOGTALK_GENERATED_REPORT_PATH="$reports/logtalk-iso-generated.json"
+    export DOTPROLOG_LOGTALK_GENERATED_AOT_REPORT_PATH="$reports/logtalk-iso-generated-aot.json"
+    export DOTPROLOG_PARTS_REPORT_PATH="$reports/iso-parts2-3.json"
+    dotnet test --project tests/DotProlog.Compiler.Tests/DotProlog.Compiler.Tests.csproj -c Release --no-ansi -- --fail-skips on \
+      --filter-class DotProlog.Compiler.Tests.ConformanceTests DotProlog.Compiler.Tests.StrictIsoReviewTests \
+        DotProlog.Compiler.Tests.BuiltinBoundaryTests DotProlog.Compiler.Tests.IsoReaderCorpusTests \
+        DotProlog.Compiler.Tests.ProfileConformanceTests DotProlog.Compiler.Tests.NativePredicateShadowingTests || failed=1
+    dotnet test --project tests/Integration/Integration.Tests.csproj -c Release --no-ansi -- --fail-skips on \
+      --filter-class Integration.Tests.BehaviorConformanceTests Integration.Tests.IndexConformanceTests \
+        Integration.Tests.ModuleConformanceTests || failed=1
+    dotnet test --project tests/Integration/Integration.Tests.csproj -c Release --no-ansi -- --fail-skips on \
+      --filter-method '*PinnedIsoCorpusIsCompleteAndDirectCasesExecute' '*PinnedIsoCorpusExecutesThroughDirectIl' \
+      '*PinnedIsoCorpusExecutesThroughGeneratedCSharpAndBothBoundaries' \
+      '*PinnedGeneratedCSharpMatrixExecutesUnderNativeAot' '*IndependentModuleAndGrammarExamples' || failed=1
+    python3 tests/conformance/coverage_report.py "$reports"
+    exit "$failed"
+
+# Rebuild the interactive report from one existing set of ISO evidence.
+iso-report directory="artifacts":
+    python3 tests/conformance/coverage_report.py {{quote(directory)}}
+
 # Check ISO tracker consistency and build the documentation with warnings as errors.
 docs:
     uv run --locked --only-group docs python tests/conformance/iso_tracker_check.py
