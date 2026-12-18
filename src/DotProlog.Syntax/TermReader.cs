@@ -28,6 +28,7 @@ public sealed class TermReader
     public const int MaxTermDepth = 512;
 
     private int _nestingDepth;
+    private bool _hasStringTerm;
     private readonly Lexer _lexer;
     private readonly OperatorTable _operators;
     private readonly List<Diagnostic> _diagnostics;
@@ -83,6 +84,29 @@ public sealed class TermReader
         Func<SyntaxTerm, ParseResult?>? directiveExpansion = null,
         Action<SyntaxTerm>? clauseBoundary = null,
         Action<SyntaxTerm>? readerDirectiveApplied = null
+    ) =>
+        ReadProgramCore(
+            text,
+            fileName,
+            operators,
+            characterConversions,
+            flags,
+            directiveExpansion,
+            clauseBoundary is null ? null : IgnoreStringFlag(clauseBoundary),
+            readerDirectiveApplied
+        );
+
+    private static Action<SyntaxTerm, bool> IgnoreStringFlag(Action<SyntaxTerm> boundary) => (clause, _) => boundary(clause);
+
+    internal static ParseResult ReadProgramCore(
+        string text,
+        string? fileName,
+        OperatorTable? operators,
+        CharacterConversionTable? characterConversions,
+        PrologFlags? flags,
+        Func<SyntaxTerm, ParseResult?>? directiveExpansion,
+        Action<SyntaxTerm, bool>? clauseBoundary,
+        Action<SyntaxTerm>? readerDirectiveApplied
     )
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -105,7 +129,7 @@ public sealed class TermReader
             {
                 // Reader-state and source-expansion directives take effect while the full stop is
                 // still current, before Advance lexes the first token of the following clause.
-                clauseBoundary?.Invoke(clause);
+                clauseBoundary?.Invoke(clause, reader._hasStringTerm);
                 reader.ApplyCharacterConversionDirective(clause);
                 reader.ApplyOperatorDirective(clause);
                 readerDirectiveApplied?.Invoke(clause);
@@ -319,6 +343,7 @@ public sealed class TermReader
 
     private SyntaxTerm? ReadClause()
     {
+        _hasStringTerm = false;
         var term = ParseTerm(MaxTermPriority, out _);
 
         if (term is null || !ValidateDepth(term))
@@ -729,6 +754,9 @@ public sealed class TermReader
                 return FloatLiteral(token, negate: false, token.Span);
 
             case TokenKind.String:
+                // Count only literals consumed by this clause. Lookahead can
+                // read ahead, and atom-valued quotes are already atoms here.
+                _hasStringTerm = true;
                 Advance();
                 return new StringTerm(token.Text, token.Span);
 

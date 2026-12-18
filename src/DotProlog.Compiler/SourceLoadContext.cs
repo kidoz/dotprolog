@@ -15,9 +15,13 @@ internal sealed class SourceLoadContext
 
     private Pass _pass;
     private Dictionary<SyntaxTerm, (int Depth, string? FileName)>? _sites;
-    private Dictionary<SyntaxTerm, (DoubleQuotesMode Mode, bool CodePoints, SyntaxTerm Clause)>? _rewrites;
+    private Dictionary<SyntaxTerm, (DoubleQuotesMode Mode, bool CodePoints, SyntaxTerm? Clause)>? _quoted;
 
     internal bool RequiresLiveRead { get; set; }
+
+    // Only the reader can mark a clause. The same entry can hold its conversion
+    // if validation and publication share this parse.
+    internal void RegisterQuoted(SyntaxTerm clause) => (_quoted ??= new(ReferenceEqualityComparer.Instance))[clause] = default;
 
     internal void Register(SyntaxTerm clause, int depth, string? fileName) =>
         (_sites ??= new(ReferenceEqualityComparer.Instance))[clause] = (depth, fileName);
@@ -31,19 +35,14 @@ internal sealed class SourceLoadContext
 
     internal SyntaxTerm Normalize(SyntaxTerm raw, DoubleQuotesMode mode, bool codePoints)
     {
-        // Publication visits the same clause objects after a successful full validation.
-        // An unchanged clause contained no reader strings, whatever the quote mode.
-        if (_pass == Pass.Publication)
-        {
-            if (_rewrites is null || !_rewrites.TryGetValue(raw, out var saved))
-                return raw;
-            if (saved.Mode == mode && saved.CodePoints == codePoints)
-                return saved.Clause;
-        }
+        if (_quoted is null || !_quoted.TryGetValue(raw, out var saved))
+            return raw;
+        if (_pass == Pass.Publication && saved.Clause is not null && saved.Mode == mode && saved.CodePoints == codePoints)
+            return saved.Clause;
 
-        var clause = TermNormalizer.Normalize(raw, mode, codePoints);
-        if (_pass == Pass.Validation && !ReferenceEquals(raw, clause))
-            (_rewrites ??= new(ReferenceEqualityComparer.Instance))[raw] = (mode, codePoints, clause);
+        var clause = TermNormalizer.NormalizeQuoted(raw, mode, codePoints);
+        if (_pass == Pass.Validation)
+            _quoted[raw] = (mode, codePoints, clause);
         return clause;
     }
 }

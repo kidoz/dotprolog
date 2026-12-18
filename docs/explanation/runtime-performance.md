@@ -1054,6 +1054,39 @@ gave an ISO reload median of 4.56 ms before and 4.12 ms after. Alternating
 160 individual reloads per build gave 6.50 and 6.70 ms. These measurements
 show no consistent timing improvement.
 
+### Recording quoted literals while reading source
+
+The reader marks a clause when it consumes a token that produces a
+`StringTerm`. This accounts for character conversion and excludes
+comments, lookahead and quotes already read as atoms. The mark resets
+at the start of every clause, including after a syntax error.
+
+The loader uses the marked clause references to go straight to
+conversion under the current reader settings. It leaves unmarked
+clauses alone. The same per-parse dictionary holds the conversions
+saved during validation. Host and runtime terms without reader
+metadata still use the general scan.
+
+On 2026-12-18, instrumented Release builds compared `fd50de2` with
+this change on the same machine and runtime as above. Reloading the
+ISO fixture (`9d8b69f`) eliminated all 634 quoted-text scans and
+2,843 compound visits. Across 160 alternating reloads per build,
+the medians were 3.021 and 3.024 ms. This showed no clear speedup.
+
+Across eight alternating pairs of `--measure-consult` runs, the
+dictionary added 544 bytes to the first load of text grammar and
+240 bytes to natural language. Median reload allocations for both
+samples were unchanged. Sources without literals need no dictionary.
+In the 256-fact probe above, quoting every second argument increased
+first-load allocation from 1,268,640 to 1,297,200 bytes. Reloads
+remained at 1,636,584 bytes.
+
+A separate probe reloaded 256 facts whose arguments were all
+`k(I)`, with the same integer in every argument of a fact. At
+arity eight the old scan fit in its local buffer. At arities nine
+and twelve, skipping the scan saved 88 bytes per fact, or 22,528
+bytes per reload. These are medians of 11 reloads after four warmups.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

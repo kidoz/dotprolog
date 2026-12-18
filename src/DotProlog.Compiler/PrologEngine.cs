@@ -675,15 +675,17 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         ParseResult ReadSource(string source, string? sourceName, int depth)
         {
             SourceMap?.Register(sourceName, source);
-            return TermReader.ReadProgram(
+            return TermReader.ReadProgramCore(
                 source,
                 sourceName,
                 Program.Operators,
                 Program.CharacterConversions,
                 Program.Flags,
                 clause => ExpandInclude(clause, sourceName, depth),
-                clause =>
+                (clause, hasStringTerm) =>
                 {
+                    if (hasStringTerm)
+                        sourceSites.RegisterQuoted(clause);
                     // The loader already knows the top-level file and its depth.
                     if (depth != 0)
                         sourceSites.Register(clause, depth, sourceName);

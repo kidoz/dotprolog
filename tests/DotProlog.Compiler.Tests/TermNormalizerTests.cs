@@ -10,6 +10,7 @@ public sealed class TermNormalizerTests
     {
         var context = new SourceLoadContext();
         var raw = new CompoundTerm("p", [new StringTerm("😀", default)], default);
+        context.RegisterQuoted(raw);
         context.BeginValidation();
         var validated = context.Normalize(raw, DoubleQuotesMode.Codes, codePoints: true);
         context.UseValidatedClauses();

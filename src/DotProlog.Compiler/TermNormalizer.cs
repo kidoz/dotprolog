@@ -26,20 +26,23 @@ internal static class TermNormalizer
         bool codePoints = true
     )
     {
-        if (term is StringTerm text)
-        {
-            return NormalizeString(text, doubleQuotes, codePoints);
-        }
-
-        // Rewriting needs a frame per compound on the way down, and almost every term holds no
-        // quoted text at all, so look first and allocate the frames only when there is work.
-        if (term is not CompoundTerm compound || !HoldsQuotedText(compound))
+        // Host and runtime terms have no reader metadata. Avoid allocating
+        // rewrite frames for compounds that contain no quoted literals.
+        if (term is CompoundTerm compound && !HoldsQuotedText(compound))
         {
             return term;
         }
 
-        return Rewrite(compound, doubleQuotes, codePoints);
+        return NormalizeQuoted(term, doubleQuotes, codePoints);
     }
+
+    internal static SyntaxTerm NormalizeQuoted(SyntaxTerm term, DoubleQuotesMode doubleQuotes, bool codePoints) =>
+        term switch
+        {
+            StringTerm text => NormalizeString(text, doubleQuotes, codePoints),
+            CompoundTerm compound => Rewrite(compound, doubleQuotes, codePoints),
+            _ => term,
+        };
 
     [InlineArray(8)]
     private struct LocalTerms

@@ -46,6 +46,10 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- The source reader now marks clauses that contain double-quoted
+  literals. The loader can skip the search for literals and convert
+  them using the settings in effect for each clause.
+
 - Reloading a named source now reuses the quoted-text conversions made
   during validation when both passes share the same parse and reader
   settings. A later reload uses the settings then in force.

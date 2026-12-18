@@ -175,6 +175,39 @@ public sealed class TermReaderTests
         Assert.Equal("greeting(Hello! World!)", ReadSingle("greeting('Hello! World!')."));
     }
 
+    [Fact]
+    public void StringFlagTracksConsumedLiteralsAndResetsAfterRecovery()
+    {
+        var flags = new PrologFlags();
+        List<bool> marked = [];
+        var parsed = TermReader.ReadProgramCore(
+            """
+            plain('a"b'). % "comment"
+            nested([a, f("x")]).
+            broken("discard" b).
+            recovered.
+            "".
+            atom_text("atom").
+            """,
+            fileName: null,
+            operators: null,
+            characterConversions: null,
+            flags,
+            directiveExpansion: null,
+            clauseBoundary: (clause, hasString) =>
+            {
+                marked.Add(hasString);
+                if (clause is StringTerm)
+                    flags.SetDoubleQuotes(DoubleQuotesMode.Atom);
+            },
+            readerDirectiveApplied: null
+        );
+
+        Assert.Single(parsed.Diagnostics);
+        Assert.Equal([false, true, false, true, false], marked);
+        Assert.Equal("atom_text(atom)", Canonical(parsed.Clauses[^1]));
+    }
+
     [Theory]
     [InlineData("1 \"+\" 2 * 3", "+(1,*(2,3))")]
     [InlineData("\"-\"7", "-(7)")]

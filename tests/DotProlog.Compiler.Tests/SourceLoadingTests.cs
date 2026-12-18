@@ -480,6 +480,24 @@ public sealed class SourceLoadingTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void CharacterConversionCanIntroduceQuotedTextOnFirstLoadAndReplacement(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        Assert.True(engine.Query("char_conversion('#', '\"'), set_prolog_flag(char_conversion, on)").Prove());
+        const string file = "converted.pl";
+        // Conversion supplies the opening quote. Inside quoted text the lexer reads the closing quote literally.
+        const string source = "plain(x). item(f(#ab\")). plain(y).\n";
+        engine.ConsultOrThrow(source, file);
+        Assert.True(engine.Query("item(f([a,b])), findall(X,plain(X),[x,y])").Prove());
+
+        Assert.True(engine.Query("set_prolog_flag(double_quotes, codes)").Prove());
+        engine.ConsultOrThrow(source, file);
+        Assert.True(engine.Query("item(f([97,98])), findall(X,plain(X),[x,y])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void ReconsultKeepsQuotedHeadsAndBodiesScopedToOneReplacement(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);
