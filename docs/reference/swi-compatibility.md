@@ -55,19 +55,41 @@ including exact assertions for all 17 version-dependent goals.
 ## Seeded program comparisons
 
 The SWI jobs also run `GeneratedProgramsMatchSwi` for seeds 0 through 15.
-Each seed builds one finite Prolog program with 20 queries. SWI-Prolog supplies
+Each seed builds one finite Prolog program with 40 queries. SWI-Prolog supplies
 the ordered answers. DotProlog executes the same source on consulted bytecode
 and managed direct IL in StrictIso and Modern. The runner checks the installed
 entry points and compares each complete sequence, including duplicate answers
-and ordinary failure. The default run makes 1,280 comparisons.
+and ordinary failure. The default run makes 2,560 comparisons.
 
 The generator varies facts, repeated values, edges, grammar rules and signed
 divisors. Twelve queries exercise cuts, joins, rollback, negation, arithmetic,
 exception recovery on redo, parsing and sorting. Eight more combine goals in
-trees of depth three. Each successful path binds `X` to an integer, so neither
-variable names nor term formatting affect the comparison. The only recursive
-predicate walks a finite list. The runner rejects more than 64 answers per
-query and gives each DotProlog execution path a 30-second cancellation deadline.
+trees of depth three.
+Twelve more exercise nested compounds, proper and open lists, shared variables,
+unification, rollback, term copying, collection and exception handling. Eight
+database scenarios follow those 32 queries without changing their seed sequence.
+The only recursive predicate walks a finite list. The runner limits each trace to
+64 results per query and gives each DotProlog execution path a 30-second
+cancellation deadline.
+
+The two engines number variables independently by first occurrence within
+each answer. SWI uses `numbervars/3` and `write_term/2`. The DotProlog runner
+walks detached values directly. A shared pair prints as `pair(A,A)`, two
+independent variables as `pair(A,B)`, and an open list as `[A,3|B]`.
+The generated terms are shallow, acyclic and limited to small integers,
+simple atoms, variables, lists and compounds.
+
+A final `!` prefix marks a thrown Prolog term. For example, the following
+seed 2 trace records one answer followed by an exception on redo.
+
+```text
+dp_raise before(-4) !problem(-4,[A,A])
+```
+
+An exception handled inside the program can yield ordinary answers.
+The division-by-zero case catches `error(Formal,_)` and compares the formal
+error without the implementation-specific context. Host failures, invalid
+source and unexpected program output fail the test.
 
 With `swipl` on `PATH`, run the defaults, replay one program or run a consecutive
 range from the repository root.
@@ -88,7 +110,183 @@ seed, mode, backend, query, both answer sequences and source. CI uploads the
 available files on failure.
 
 These comparisons sample the common language subset. They do not measure ISO
-coverage or exercise generated C# and NativeAOT.
+coverage. The [compiled seed tests](#running-seeds-with-generated-c-and-nativeaot)
+also exercise generated C# on managed .NET and NativeAOT.
+
+### Dynamic database scenarios
+
+Run `just database-model` to check the eight database scenarios without
+SWI-Prolog. It uses the same seed and count settings as `just swi-generated`.
+Each scenario owns a dynamic predicate with ordered facts and duplicates.
+The offline test models the visible facts with a C# list and compares the
+complete answer stream on the VM and direct IL in both modes. The SWI run also
+checks the model against SWI-Prolog.
+
+| Query | What the test checks |
+|---|---|
+| `dp_db_snapshot` | A running call keeps its original clauses while a fresh call sees removal, prepending and appending. |
+| `dp_db_retract` | On redo, `retract/1` skips a fact added after the first removal. Fresh reads see that fact. |
+| `dp_db_clause` | A running `clause/2` enumeration survives abolition and replacement of its predicate. |
+| `dp_db_abolish` | A running predicate call keeps its view. The predicate disappears from `current_predicate/1` before recreation. |
+| `dp_db_failure` | Updates made in a failing branch remain visible in the next alternative. |
+| `dp_db_once` | Committing to the first removal preserves later duplicates. A failed removal changes nothing. |
+| `dp_db_throw` | The exception handler observes updates made before the throw. |
+| `dp_db_steps` | Ten seeded operations expose the ordered state after each step, including an abolition and recreation. |
+
+For example, seed 2 appends `back(-2)` during `dp_db_retract`. Its last
+answer is `removed(-2,[back(-2)])`. A further answer of
+`removed(back(-2),[])` would mean the active call had incorrectly picked
+up the new clause.
+
+### Reducing a failing program
+
+On the first answer mismatch for a seed, the runner replays the failing query
+alone. It tries removing unrelated predicates, individual clauses and parts
+of control goals. It retains the dynamic declaration for a database scenario.
+For each shorter program, it starts SWI-Prolog and a fresh
+DotProlog engine in the original mode and backend. Both must repeat their
+respective answer sequences exactly, including order and duplicates.
+The test still fails and prints the smallest program it verified.
+
+Set `DOTPROLOG_SWI_REPORT_DIRECTORY` to keep the original program and traces.
+For example, a StrictIso direct IL mismatch on `dp_branch(X)` for seed 2
+produces `seed-2-StrictIso-il-dp_branch.md` with both sequences and a command
+to replay the seed. A shorter reproducer also gets a
+`seed-2-StrictIso-il-dp_branch.reduced.pl` file. If the query needs earlier
+queries to trigger the mismatch, the report keeps the original program.
+
+The search is greedy and can miss smaller programs. It has a budget of 64
+probes and 30 seconds, with a five-second timeout for each SWI probe.
+Compilation errors, harness failures and truncated sequences (more than 64
+answers) bypass reduction.
+
+### Keeping a reduction as a regression test
+
+Run `just swi-promote 2` with the failing seed in place of `2` while the
+mismatch still reproduces. This runs the comparison with
+`DOTPROLOG_SWI_PROMOTE=1`. A verified shorter program goes into
+`tests/conformance/swi-regressions/`. The comparison still fails so the defect
+stays visible. A passing seed or an unsuccessful reduction writes no fixture.
+
+Ordinary comparisons leave the corpus alone. When reporting is enabled, the
+runner also saves each ready-to-run fixture under `regressions/` in the report
+directory. To keep a case from CI after the bug is fixed, review the file and
+copy it into the corpus under its original name.
+
+Each file records the seed and original route, followed by the SWI query name
+and ordered trace in Prolog comments. An empty answer sequence means
+ordinary failure. The query name and a hash of the source identify a case.
+Promotion keeps the first file if another seed finds the same case and reports
+conflicting answers without overwriting them.
+
+Run `just swi-regressions` to replay the corpus offline. The normal .NET test
+run also discovers each file and checks all answers on the VM and direct IL
+in both StrictIso and Modern. The SWI jobs independently recheck the saved
+answers. Neither replay depends on regenerating the seed.
+
+The initial cases came from deliberate faults in temporary builds. One checks
+that a conditional commits to the first successful condition even when two
+facts are identical. The other checks that a cut discards both remaining facts
+and a later clause of the caller. Two further cases check that an open list
+keeps its tail distinct from its element and that a throw on redo reaches the
+host after an earlier answer. The database fixtures cover incorrect insertion
+order and the visibility of newly asserted facts during `retract/1` on redo.
+
+### Replaying saved cases as generated C# programs
+
+Run `just swi-regressions-compiled` with the .NET SDK and the platform's
+NativeAOT build tools. Both hosts use the saved expectations and run without
+SWI-Prolog. Each file now has eight checks across the two replay commands.
+
+| Command | Execution | Language modes |
+|---|---|---|
+| `just swi-regressions` | Consulted VM and direct IL | StrictIso and Modern |
+| `just swi-regressions-compiled` | Generated C# on managed .NET and NativeAOT | StrictIso and Modern |
+
+The generated runner batches the corpus into one build per host. Each fixture
+and mode gets its own engine and statically linked installer. The runner
+checks that the query enters compiled code. The parent test compares the
+complete ordered term and exception traces with the fixture headers.
+Missing cases, extra solutions, changed duplicate counts and unexpected
+Prolog output fail the test.
+
+Set `DOTPROLOG_SWI_REPORT_DIRECTORY` to save `regressions-managed.txt` and
+`regressions-nativeaot.txt`. A trace line names the host, mode, fixture and
+query, followed by its answers. The main CI job enables both tests through
+`DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1` and `DOTPROLOG_RUN_AOT_TESTS=1`.
+
+### Running seeds with generated C# and NativeAOT
+
+Run `just swi-seeds-compiled` with the .NET SDK and the platform's NativeAOT
+build tools. It runs offline and uses the same two CI switches as the saved
+regressions. Each seed contributes 40 program queries and
+[93 arithmetic queries](#seeded-arithmetic-comparisons). The default 16 seeds
+produce 4,256 query results per generated host across StrictIso and Modern.
+
+```sh
+just swi-seeds-compiled
+DOTPROLOG_SWI_SEED=2 just swi-seeds-compiled
+DOTPROLOG_SWI_SEED=0 DOTPROLOG_SWI_COUNT=17 \
+  DOTPROLOG_SWI_REPORT_DIRECTORY="$PWD/artifacts/compiled-seeds" just swi-seeds-compiled
+```
+
+For general programs the parent test records the StrictIso VM answers and
+requires the Modern VM and direct IL in both modes to agree. The database
+queries also have an independent list model. The arithmetic model supplies
+the expected answers for all four paths. Run `just swi-generated` and
+`just swi-arithmetic` with the same seeds for an independent SWI-Prolog check
+of the shared cases.
+
+Each build contains at most 16 seeds. The parent generates a static installer
+for each program and mode and keeps the expected answers outside the child
+executable. The child checks that each query enters a compiled predicate and
+runs all queries for one program in the same engine. The parent checks every
+trace line in order, including empty results, duplicate answers and exceptions
+on redo. The native publish must succeed without IL warnings or managed DLLs
+in the output directory.
+
+Reports are named `seeded-<first>-<last>-managed.txt` and
+`seeded-<first>-<last>-nativeaot.txt`. A mismatch identifies the first
+differing line, including the host, mode, source file and query. Use the seed
+in that file name to replay the failing program.
+
+## Seeded arithmetic comparisons
+
+Run `just arithmetic-model` for offline checks on the bytecode VM and direct IL
+in both StrictIso and Modern. Run `just swi-arithmetic` to check the shared
+cases against SWI-Prolog too. Both commands run seeds 0 through 15 by default.
+Use the seed printed in a failure to replay it.
+
+```sh
+DOTPROLOG_SWI_SEED=2 just swi-arithmetic
+DOTPROLOG_SWI_SEED=0 DOTPROLOG_SWI_COUNT=256 \
+  DOTPROLOG_SWI_REPORT_DIRECTORY="$PWD/artifacts/arithmetic-sweep" just swi-arithmetic
+```
+
+Each seed generates 93 queries. The model constructs dividends from a known
+quotient and remainder to check `//`, `rem`, `div` and `mod` for all four sign
+combinations. It includes large divisors, exact division and a negative
+fraction whose quotient truncates to zero. Other cases cross the signed
+60-bit integer limits, multiply beyond 64 bits, raise powers, shift integers
+and check that a small result of big integer subtraction is identical to
+the corresponding literal.
+
+The six arithmetic comparisons exercise success and ordinary failure with
+mixed numbers, adjacent binary64 values and adjacent large integers. Exact
+halves and quarters need no tolerance. Nine queries catch and check the
+formal error term for division by zero, floating-point overflow, an undefined
+result, an invalid operand type or an unbound variable. A final addition
+checks that the same engine can still answer a query.
+
+SWI-Prolog checks 92 of the 93 queries per seed. The remaining query,
+`dp_integral_float`, requires a float from `/` when two integers divide
+evenly. SWI-Prolog can return an integer here. The DotProlog checks retain
+the distinction between `2` and `2.0`.
+
+The report directory contains `arithmetic-<seed>.pl`, a model trace,
+four DotProlog traces and the optional SWI trace. A query name alone means
+ordinary failure. A caught error appears as `caught(Formal)`. Each trace
+checks every answer in order, including exhaustion.
 
 ## Syntax and data types
 

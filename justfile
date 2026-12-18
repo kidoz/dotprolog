@@ -39,6 +39,34 @@ mutations-plc:
 swi-generated:
     DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS=1 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*GeneratedProgramsMatchSwi' --fail-skips on
 
+# Test dynamic predicate updates against an ordered list model without SWI-Prolog.
+database-model:
+    dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*DatabaseProgramsMatchOrderedModel' --fail-skips on
+
+# Check seeded arithmetic on the VM and direct IL without SWI-Prolog.
+arithmetic-model:
+    dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*SeededArithmeticMatchesModel' --fail-skips on
+
+# Also check the shared arithmetic cases with SWI-Prolog.
+swi-arithmetic:
+    DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS=1 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*SeededArithmeticMatches*' --fail-skips on
+
+# Cross-check seeded programs and arithmetic on the VM, IL, generated C# and NativeAOT.
+swi-seeds-compiled:
+    DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 DOTPROLOG_RUN_AOT_TESTS=1 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*ReplayGeneratedSwiSeeds' --fail-skips on
+
+# Save a verified reduction as a regression. The original mismatch still fails.
+swi-promote seed:
+    DOTPROLOG_SWI_SEED={{quote(seed)}} DOTPROLOG_SWI_COUNT=1 DOTPROLOG_SWI_PROMOTE=1 just swi-generated
+
+# Replay permanent regressions on the VM and direct IL without SWI-Prolog.
+swi-regressions:
+    dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*ReplaySwiRegression' --fail-skips on
+
+# Replay the same fixtures as generated C# on managed .NET and NativeAOT.
+swi-regressions-compiled:
+    DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 DOTPROLOG_RUN_AOT_TESTS=1 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*ReplayGeneratedSwiRegressions' --fail-skips on
+
 # Consult and run a Prolog file: `just run path/to/file.pl`.
 run file:
     dotnet run --project src/DotProlog.Tool -- run {{file}}

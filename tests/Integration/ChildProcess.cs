@@ -29,13 +29,15 @@ internal static class ChildProcess
     /// <param name="workingDirectory">Directory to run in.</param>
     /// <param name="environment">Optional child-only environment overrides.</param>
     /// <param name="standardInput">Optional input to write before closing standard input.</param>
-    /// <exception cref="TimeoutException">The child did not finish within <see cref="Limit"/>.</exception>
+    /// <param name="timeout">Optional deadline for short probes. Defaults to <see cref="Limit"/>.</param>
+    /// <exception cref="TimeoutException">The child did not finish within its deadline.</exception>
     internal static async Task<(int ExitCode, string Log)> RunAsync(
         string fileName,
         IReadOnlyList<string> arguments,
         string workingDirectory,
         IReadOnlyDictionary<string, string?>? environment = null,
-        string? standardInput = null
+        string? standardInput = null,
+        TimeSpan? timeout = null
     )
     {
         var start = new ProcessStartInfo(fileName)
@@ -64,7 +66,8 @@ internal static class ChildProcess
             await process.StandardInput.WriteAsync(standardInput);
         process.StandardInput.Close();
 
-        using var expiry = new CancellationTokenSource(Limit);
+        var deadline = timeout ?? Limit;
+        using var expiry = new CancellationTokenSource(deadline);
 
         try
         {
@@ -78,7 +81,7 @@ internal static class ChildProcess
             var partial = await DrainAsync(standardOutput, standardError);
             throw new TimeoutException(
                 $"{fileName} {string.Join(' ', arguments)} did not finish within "
-                    + $"{Limit.TotalMinutes.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)} minutes. "
+                    + $"{deadline.TotalSeconds.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)} seconds. "
                     + $"Output so far:\n{partial}"
             );
         }
