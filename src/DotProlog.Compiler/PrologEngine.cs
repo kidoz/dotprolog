@@ -44,6 +44,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     private Machine SourceErrorMachine => _replacementCaller ?? Machine;
 
     private Dictionary<string, (SourceFile File, string Text)>? _replacementFiles;
+    private WeakReference<string>? _lastLargeSource;
     private ReloadCodeCache? _reloadCode;
     private readonly Dictionary<string, (int Address, int ArgumentCount)> _controlGoals = new(StringComparer.Ordinal);
     private bool _preparationHalted;
@@ -350,8 +351,51 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         if (_replacementFiles is not null && _replacementFiles.TryGetValue(file.Name, out var saved))
             return saved.Text;
 
-        var text = File.ReadAllText(file.Name);
+        var text = ReadSourceFile(file.Name);
         _replacementFiles?.Add(file.Name, (file, text));
+        return text;
+    }
+
+    private string ReadSourceFile(string path)
+    {
+        const int maxPooledBytes = 1024 * 1024;
+        using var reader = File.OpenText(path);
+        var stream = reader.BaseStream;
+        var length = stream.CanSeek ? stream.Length : 0;
+        if (length is <= 0 or > maxPooledBytes)
+            return reader.ReadToEnd();
+
+        // The byte length is only a sizing hint. StreamReader detects the BOM,
+        // and a file that grows during the read must still be read to EOF.
+        var buffer = ArrayPool<char>.Shared.Rent((int)length);
+        try
+        {
+            var count = reader.ReadBlock(buffer, 0, buffer.Length);
+            var content = buffer.AsSpan(0, count);
+            if (count == buffer.Length && reader.Peek() >= 0)
+                return string.Concat(content, reader.ReadToEnd().AsSpan());
+            return SourceString(content);
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buffer, clearArray: true);
+        }
+    }
+
+    // Keep at most one weak reference per engine. Small includes leave it
+    // alone. Reuse depends on every decoded character, never file metadata.
+    private string SourceString(ReadOnlySpan<char> content)
+    {
+        if (content.Length < 32 * 1024)
+            return new string(content);
+        if (_lastLargeSource?.TryGetTarget(out var previous) == true && content.SequenceEqual(previous))
+            return previous;
+
+        var text = new string(content);
+        if (_lastLargeSource is null)
+            _lastLargeSource = new WeakReference<string>(text);
+        else
+            _lastLargeSource.SetTarget(text);
         return text;
     }
 

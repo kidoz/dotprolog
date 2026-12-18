@@ -14,6 +14,7 @@ DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*IndexedQueryBench
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-query-setup
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-reader-chains
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-consult
+DOTNET_TieredCompilation=0 dotnet run -c Release -- --measure-reload-gc
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*LargeSourceBenchmarks*' --inProcess --warmupCount 3 --iterationCount 8 --launchCount 1 --outliers DontRemove --invocationCount 32 --unrollFactor 1
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*SourcePathBenchmarks*' --inProcess --warmupCount 3 --iterationCount 8 --launchCount 1 --outliers DontRemove --invocationCount 256 --unrollFactor 1
 DOTNET_TieredCompilation=0 dotnet run -c Release -- --filter '*QueryBindingBenchmarks*' --inProcess --warmupCount 4 --iterationCount 8 --launchCount 1 --outliers DontRemove --iterationTime 50
@@ -1395,6 +1396,60 @@ reload. The number of reloads that included a collection rose from
 30 to 100. Median time for the whole cycle went from 9.46 to 9.65 ms.
 These results show an allocation saving and a workload-dependent
 reload cost.
+
+### Collection timing during file reloads
+
+`--measure-reload-gc` runs the five files from `--measure-consult` in
+order. For each file and engine mode it performs eight warmups, then
+writes one CSV row for each of 40 measured reloads. In `fresh` mode the cycle
+includes engine construction, the first load and the reload. In
+`reused` mode one engine per file is loaded once before warmup, so
+each cycle covers a single reload. Disposal and CSV output are outside
+the measurements. No collection is forced.
+
+The `cycle_us` and `reload_us` columns give elapsed microseconds.
+`reload_bytes` counts managed allocations on the calling thread.
+The `gen0` and `gen2` columns report changes in process-wide
+`GC.CollectionCount` during each interval. A generation-two collection
+also collects generation zero, so the counts overlap. Compare both
+intervals to distinguish fewer collections from a shift into setup.
+
+Reading the ISO file with `File.ReadAllText` alone allocated about
+231 KB, including a decoded string of about 110 KB. The loader now
+rents a character buffer for seekable files with a reported length
+from one byte through 1 MiB. It uses the byte length as a size hint,
+reads through the end of the file and clears the buffer on return.
+Other files use `StreamReader.ReadToEnd`. Renting a buffer can cost
+more on first use, and the pool may retain the cleared array.
+
+Each engine keeps one weak reference to a decoded string of at least
+32,768 UTF-16 code units. If the string survives, an exact comparison
+with the newly decoded characters can avoid another large allocation.
+This works even when timestamps are unreliable. The loader still
+checks the source, resolves dependencies and runs directives on reload.
+
+On 2026-12-18, four alternating pairs of Release runs compared
+`PrologEngine.cs` blob `a77e867` with this change on macOS Arm64,
+.NET 10.0.16, with tiered compilation disabled. Each row covers 160 ISO
+reloads per build. Bytes are medians, and collection counts are totals.
+
+| Engine | Reload bytes before → after | Reload Gen 0 | Reload Gen 2 | Cycle Gen 0 | Cycle Gen 2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fresh | 1,745,112 → 1,522,024 | 79 → 25 | 44 → 0 | 164 → 144 | 80 → 64 |
+| Reused | 1,664,552 → 1,441,464 | 34 → 27 | 6 → 1 | 34 → 27 | 6 → 1 |
+
+The 95th percentile of ISO reload time fell from 13.27 to 10.53 ms
+with fresh engines and rose from 8.19 to 9.63 ms with reused engines.
+Other builds were running on the host.
+
+After the integration builds finished, four more alternating pairs
+again saved about 223 KB per ISO reload at the median. Generation-two
+collections during reload fell from 80 to zero on fresh engines and
+from six to two on reused engines. Across the full fresh-engine cycle
+the count again fell from 80 to 64. The 95th percentile rose from
+4.57 to 4.73 ms on fresh engines and from 3.60 to 3.77 ms on reused
+engines. The allocation savings were repeatable, and the measurements
+show no consistent latency improvement.
 
 ## Local before/after evidence
 

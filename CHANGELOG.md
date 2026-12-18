@@ -46,6 +46,12 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- File consults now use a pooled decoding buffer for sources up to
+  1 MiB. An engine can reuse a large source string after rereading the
+  file and comparing its entire contents. Reloads still validate the
+  program and run its directives. Use `--measure-reload-gc` in the
+  benchmark project to compare fresh and reused engines.
+
 - The reader reuses the empty stack that tracks full buffers across
   reads. This saves 176 bytes on repeated reads of 3,072 facts and
   608 bytes at 20,000 facts. Some first reads allocate slightly more.

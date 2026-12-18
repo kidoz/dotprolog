@@ -57,6 +57,12 @@ internal static class Program
             return 0;
         }
 
+        if (args.Length == 1 && args[0] == "--measure-reload-gc")
+        {
+            ConsultProfile.MeasureReloadGc();
+            return 0;
+        }
+
         if (args.Length == 1 && args[0] == "--measure-reader-chains")
         {
             ReaderBenchmarks.MeasureChains();

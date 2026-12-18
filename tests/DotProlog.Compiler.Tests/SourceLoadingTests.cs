@@ -1,3 +1,4 @@
+using System.Text;
 using DotProlog.Runtime;
 using DotProlog.Syntax;
 
@@ -50,6 +51,66 @@ public sealed class SourceLoadingTests : IDisposable
     // Inside a quoted atom a backslash starts an escape, and a Windows path has one between every two names.
     private static string Quote(string path) =>
         $"'{path.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal)}'";
+
+    [Theory]
+    [InlineData("utf-8")]
+    [InlineData("utf-16")]
+    [InlineData("utf-16BE")]
+    [InlineData("utf-32")]
+    [InlineData("utf-32BE")]
+    public void FileReloadDecodesTheEntireSourceAndSeesSameSizeChanges(string encodingName)
+    {
+        var encoding = Encoding.GetEncoding(encodingName);
+        var path = Path.Combine(_directory, "encoded.pl");
+        var prefix = "%" + new string('x', 55_000) + "\n";
+        File.WriteAllText(path, prefix + "item('café🌙').", encoding);
+        var stamp = File.GetLastWriteTimeUtc(path);
+        using var engine = new PrologEngine();
+        Assert.True(engine.ConsultFile(path).Success);
+        Assert.True(engine.ConsultFile(path).Success);
+        Assert.True(engine.Query("item('café🌙')").Prove());
+
+        File.WriteAllText(path, prefix + "item('café🌞').", encoding);
+        File.SetLastWriteTimeUtc(path, stamp);
+        Assert.True(engine.ConsultFile(path).Success);
+        Assert.True(engine.Query("findall(X,item(X),['café🌞'])").Prove());
+    }
+
+    [Theory]
+    [InlineData(32767)]
+    [InlineData(32768)]
+    [InlineData(65535)]
+    [InlineData(65536)]
+    [InlineData(65537)]
+    [InlineData(1048576)]
+    [InlineData(1048577)]
+    public void FileLoadPreservesTheLastCharacterAndRejectsAnInvalidReplacement(int length)
+    {
+        using var engine = new PrologEngine();
+        var source = "kept.".PadLeft(length);
+        var path = Write("boundary.pl", source);
+        Assert.True(engine.ConsultFile(path).Success);
+
+        File.WriteAllText(path, source[..^1] + "(");
+        Assert.False(engine.ConsultFile(path).Success);
+        Assert.True(engine.Query("kept").Prove());
+    }
+
+    [Fact]
+    public void RepeatedLargeFilesStillRunDirectivesAndCheckForDeletion()
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output };
+        var path = Write("repeated.pl", ":- write(loaded).\nready.".PadLeft(55_000));
+        Assert.True(engine.ConsultFile(path).Success);
+        Assert.True(engine.ConsultFile(path).Success);
+        Assert.Equal("loadedloaded", output.ToString());
+
+        File.Delete(path);
+        var error = Assert.Throws<PrologException>(() => engine.ConsultFile(path));
+        Assert.Contains("existence_error(source_sink", error.Message, StringComparison.Ordinal);
+        Assert.True(engine.Query("ready").Prove());
+    }
 
     [Fact]
     public void ConsultingAnUnreadableFileIsACatchablePermissionError()
