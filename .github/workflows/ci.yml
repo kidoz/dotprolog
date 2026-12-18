@@ -117,6 +117,15 @@ jobs:
           --fail-skips ${{ matrix.swi == 'ubuntu' && 'off' || 'on' }}
         env:
           DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS: '1'
+          DOTPROLOG_SWI_REPORT_DIRECTORY: '${{ github.workspace }}/artifacts/swi-generated'
+
+      - name: Save seeded programs and answer traces on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: swi-generated-${{ matrix.swi }}
+          path: artifacts/swi-generated/
+          if-no-files-found: warn
 
   build:
     name: ${{ matrix.os }}

@@ -52,6 +52,44 @@ Older installations skip the numeric `~a` argument error comparison before SWI 1
 and U+200B classification before SWI 10.1. The DotProlog tests run without SWI,
 including exact assertions for all 17 version-dependent goals.
 
+## Seeded program comparisons
+
+The SWI jobs also run `GeneratedProgramsMatchSwi` for seeds 0 through 15.
+Each seed builds one finite Prolog program with 20 queries. SWI-Prolog supplies
+the ordered answers. DotProlog executes the same source on consulted bytecode
+and managed direct IL in StrictIso and Modern. The runner checks the installed
+entry points and compares each complete sequence, including duplicate answers
+and ordinary failure. The default run makes 1,280 comparisons.
+
+The generator varies facts, repeated values, edges, grammar rules and signed
+divisors. Twelve queries exercise cuts, joins, rollback, negation, arithmetic,
+exception recovery on redo, parsing and sorting. Eight more combine goals in
+trees of depth three. Each successful path binds `X` to an integer, so neither
+variable names nor term formatting affect the comparison. The only recursive
+predicate walks a finite list. The runner rejects more than 64 answers per
+query and gives each DotProlog execution path a 30-second cancellation deadline.
+
+With `swipl` on `PATH`, run the defaults, replay one program or run a consecutive
+range from the repository root.
+
+```sh
+just swi-generated
+DOTPROLOG_SWI_SEED=2 just swi-generated
+DOTPROLOG_SWI_SEED=0 DOTPROLOG_SWI_COUNT=256 \
+  DOTPROLOG_SWI_REPORT_DIRECTORY="$PWD/artifacts/swi-sweep" just swi-generated
+```
+
+Seeds are unsigned 32-bit integers. Setting only the seed selects one program.
+The count must be between 1 and 256 and the final seed must fit the same range
+as the first. Use a fresh report directory for each run. Each seed produces a
+`.pl` file, one SWI trace and four DotProlog traces. A line containing only the
+query name means there were no answers. On a mismatch the test reports the
+seed, mode, backend, query, both answer sequences and source. CI uploads the
+available files on failure.
+
+These comparisons sample the common language subset. They do not measure ISO
+coverage or exercise generated C# and NativeAOT.
+
 ## Syntax and data types
 
 | SWI feature | DotProlog status |

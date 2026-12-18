@@ -35,6 +35,10 @@ mutations-generated:
 mutations-plc:
     python3 tests/Integration/conformance_mutations.py --plc
 
+# Compare seeded programs with a local SWI-Prolog installation.
+swi-generated:
+    DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS=1 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*GeneratedProgramsMatchSwi' --fail-skips on
+
 # Consult and run a Prolog file: `just run path/to/file.pl`.
 run file:
     dotnet run --project src/DotProlog.Tool -- run {{file}}
