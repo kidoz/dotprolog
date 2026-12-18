@@ -250,6 +250,43 @@ Reports are named `seeded-<first>-<last>-managed.txt` and
 differing line, including the host, mode, source file and query. Use the seed
 in that file name to replay the failing program.
 
+## Seeded reader comparisons
+
+Run `just reader-model` for offline checks in StrictIso and Modern. Run
+`just swi-reader` to check the same inputs with SWI-Prolog as well. These
+commands use the same seed and count settings as the seeded program tests.
+
+```sh
+just reader-model
+DOTPROLOG_SWI_SEED=2 just swi-reader
+DOTPROLOG_SWI_SEED=0 DOTPROLOG_SWI_COUNT=256 \
+  DOTPROLOG_SWI_REPORT_DIRECTORY="$PWD/artifacts/reader-sweep" just swi-reader
+```
+
+Each seed produces 20 valid terms and eight malformed inputs. The generator
+constructs the expected tree independently of the readers. The cases cover
+arithmetic and control operators, custom left- and right-associative operators,
+prefix and postfix chains, parentheses, comments, lists, shared variables,
+quoted atoms and functors, and character, hexadecimal and octal escapes.
+Four nested expressions use only the parentheses required by their grouping.
+
+For valid input, the source parser and `read_term/3` must produce the expected
+tree. The tests read the output of both `writeq/1` and `write_canonical/1`
+back through the single-term parser and a fresh input stream. Comparisons
+preserve atom code points, operator grouping and variable sharing while
+allowing variable names and whitespace to change.
+
+For malformed input, the source parser must issue an error diagnostic and
+the stream reader must raise a catchable syntax error. Both must recover the
+next term after a clause boundary. An unterminated quote has no such boundary,
+so that case checks rejection alone.
+
+The report directory contains `reader-<seed>-inputs.txt`, a trace for each
+DotProlog mode and a SWI trace when enabled. Each labeled input is a separate
+sample. The traces use `a` for atom codes, `i` for integers, `v` for variable
+indices and `c` for compounds. These reader tests sample common syntax.
+Dialect-specific acceptance rules remain in the fixed reader corpus.
+
 ## Seeded arithmetic comparisons
 
 Run `just arithmetic-model` for offline checks on the bytecode VM and direct IL

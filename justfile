@@ -43,6 +43,14 @@ swi-generated:
 database-model:
     dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*DatabaseProgramsMatchOrderedModel' --fail-skips on
 
+# Test seeded source parsing, stream reading and writer round trips offline.
+reader-model:
+    dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*SeededReaderMatchesModel' --fail-skips on
+
+# Also check the same generated terms with SWI-Prolog.
+swi-reader:
+    DOTPROLOG_RUN_SWI_DIFFERENTIAL_TESTS=1 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*SeededReaderMatches*' --fail-skips on
+
 # Check seeded arithmetic on the VM and direct IL without SWI-Prolog.
 arithmetic-model:
     dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- --filter-method '*SeededArithmeticMatchesModel' --fail-skips on
