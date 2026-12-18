@@ -38,7 +38,7 @@ jobs:
     # the publish job.
     if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       # One platform's flake must not cancel its siblings mid-run; a cancelled hung job is what
       # left the 0.1.0 release without native binaries.
