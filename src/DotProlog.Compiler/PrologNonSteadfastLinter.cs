@@ -82,7 +82,10 @@ internal static class PrologNonSteadfastLinter
             return false;
         }
 
-        HashSet<string>[] variables = [.. compound.Arguments.Select(NamedVariables)];
+        var variables = new HashSet<string>[compound.Arity];
+        for (var index = 0; index < variables.Length; index++)
+            variables[index] = NamedVariables(compound.Arguments[index]);
+
         for (var left = 0; left < variables.Length; left++)
         {
             for (var right = left + 1; right < variables.Length; right++)

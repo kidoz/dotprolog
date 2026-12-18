@@ -29,6 +29,16 @@ public sealed class PrologMetaPredicateDeclarationLinterTests : IDisposable
     }
 
     [Fact]
+    public void ReversedBinaryModesKeepBothTemplatesInSourceOrder()
+    {
+        var diagnostics = LintSource(":- meta_predicate(p(0,?)). :- meta_predicate(p(?,0)).");
+
+        var warning = Assert.Single(diagnostics, Id(LintDiagnosticIds.InconsistentMetaPredicate));
+        Assert.Contains("declaration p(?, 0) for user:p/2", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("earlier template p(0, ?)", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void EquivalentOrdinaryModesDoNotConflict()
     {
         var diagnostics = LintSource(":- meta_predicate(p(?)). :- meta_predicate(p(+)). :- meta_predicate(p(-)).");

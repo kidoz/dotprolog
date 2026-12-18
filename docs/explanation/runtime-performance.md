@@ -556,16 +556,18 @@ more consistent than the timing changes.
 
 ### First use and repeated reads
 
-The current reader still keeps four items locally. It combines the first
-two rentals into a reusable 80-entry buffer. This leaves the threshold
-for requesting 256 entries at 85 pending items. Further blocks hold
-1,024 entries each. Nested reads rent a separate buffer while an outer
-read is using the first one.
+Lists, operator chains and depth checks keep four items locally.
+The reader combines the first two rentals into a reusable 80-entry
+buffer. This leaves the threshold for requesting 256 entries at
+85 pending items. Further blocks hold 1,024 entries each. Nested
+reads rent a separate buffer while an outer read is using the first one.
 
-Each thread can retain one cleared first buffer for lists and one for
-operator chains, allocated on demand. On success or failure, the reader
-clears these references and returns all other blocks to the pool. Reading
-a bare atom also reuses the prefix lookup when determining its priority.
+Each thread can retain one buffer shared by lists and program clauses,
+one for operator chains and one for depth checks. The reader allocates
+these buffers on demand.
+On success or failure, it clears their references and returns all other
+blocks to the pool. Reading a bare atom also reuses the prefix lookup
+when determining its priority.
 
 The following measurements compare the two buffer strategies above
 with the same benchmark, compiler and runtime assemblies. Each first-use
@@ -741,7 +743,7 @@ repetitions of one fact and a fact containing a list of 20,000 atoms.
 
 The lexer shares one fixed table of single ASCII characters. On inputs of at least
 1,024 UTF-16 code units it can also reuse strings of 2–64 code units within that
-read. The table has 128 slots. Each lookup checks the full spelling before reuse,
+read. The table holds 64 pairs. Each lookup checks the full spelling before reuse,
 so collisions can evict a string without changing the token. The lexer still
 records a separate position, kind and quoting information for each occurrence.
 Escapes and character conversions that change the text follow the decoding path.
@@ -1086,6 +1088,313 @@ A separate probe reloaded 256 facts whose arguments were all
 arity eight the old scan fit in its local buffer. At arities nine
 and twelve, skipping the scan saved 88 bytes per fact, or 22,528
 bytes per reload. These are medians of 11 reloads after four warmups.
+
+### Reusing the reader's temporary storage for depth checks
+
+The depth check keeps four pending terms and their depths locally.
+Wider branches use the reader's existing block stack. The first
+overflow block holds 80 entries and stays with the thread after its
+references are cleared. Larger blocks return to the array pool.
+Traversal order and the 512-level limit are unchanged.
+
+On 2026-12-18, Release builds compared `6a56f30` with the updated
+syntax assembly on an Apple M4 Max running macOS Arm64, .NET SDK
+10.0.405 and runtime 10.0.16 with tiered compilation disabled.
+Instrumentation around `ValidateDepth` measured 76,232 bytes before
+and zero after for the 634 checks in an ISO fixture reload (`9d8b69f`).
+Reading the fixture from memory with the same operator table and flags
+went from 681,896 to 605,664 bytes per read (median of 11 reads after
+four warmups).
+
+The tradeoff is the first allocation on a thread. For a term with five
+`g(a)` arguments, the depth check on a fresh worker thread went from
+272 to 1,336 bytes on the first read and from 272 to zero on the
+second. With 2,048 such arguments, the second read went from 65,744
+to 88 bytes.
+
+Across six alternating pairs of uninstrumented `--measure-consult`
+runs, median ISO reload allocation fell from 1,885,264 to 1,808,984
+bytes (4.0%). All five fixtures allocated less on reload. Alternating
+160 individual ISO reloads per build gave median times of 3.29 and
+3.26 ms. The timing difference was too small to establish a speedup.
+
+### Reading three-argument compounds
+
+This version kept the first three arguments in local variables. When
+the closing parenthesis followed, it created an array of exactly the
+required length. A fourth argument started a growable list.
+
+On 2026-12-18, the same Release setup as above compared the reader
+with reusable depth storage (`TermReader.cs` blob `be08850`) against
+this change. Only the syntax assembly changed. The ISO fixture has
+800 three-argument compounds. Instrumentation measured 70,400 bytes
+for their argument storage before and 38,400 after. Storage for the
+other arities was unchanged.
+
+These are median bytes allocated per in-memory read of the
+`LargeSourceBenchmarks` inputs over 11 reads after four warmups.
+
+| Input | Before | After |
+| --- | ---: | ---: |
+| ISO conformance | 605,664 | 573,664 |
+| 2,000 distinct facts | 978,328 | 898,328 |
+| 1,536 repeated facts | 526,224 | 464,784 |
+| List of 20,000 atoms | 2,881,392 | 2,881,392 |
+
+Across six alternating pairs of `--measure-consult` runs, median
+ISO reload allocation fell from 1,808,984 to 1,776,984 bytes.
+Reload times varied with the measurement order. Whole processes
+gave medians of 3.12 and 2.97 ms, while alternating 160 individual
+reloads per build gave 2.96 and 3.04 ms. These measurements do
+not establish a speedup.
+
+### Reusing colliding token spellings
+
+The lexer keeps the two most recently used spellings in each of 64
+buckets. It checks the newest first. A match in the second slot moves
+that spelling to the front. A miss replaces the older spelling. The
+table still holds at most 128 strings and belongs to a single read.
+
+On 2026-12-18, the same Release setup as above compared the original
+lexer (`Lexer.cs` blob `3814fdc`, `TermReader.cs` blob `0bb4bd1`) with
+this change. A probe counted a duplicate each time a cache miss created
+a string already seen in the same read. Of 49 tracked Prolog files, 29
+used the table. All 29 created fewer duplicates. Across those files the
+count fell from 1,273 to 582 and duplicate allocations fell from 51,584
+to 23,440 bytes.
+
+| Input | Duplicate strings before → after | Bytes per read before → after |
+| --- | ---: | ---: |
+| ISO conformance | 437 → 241 | 573,664 → 565,792 |
+| Greymere adventure | 340 → 209 | 333,168 → 327,912 |
+
+The last column measures the entire in-memory read without instrumentation.
+Four process pairs alternated the builds for 30 batches each after six
+warmups. Each batch read the input four times. Median time per read rose
+from 1.164 to 1.169 ms for ISO and from 0.553 to 0.555 ms for Greymere.
+The second lookup can cost time even when it saves no allocations.
+Reading 2,000 distinct facts took 1.607 and 1.633 ms, with 898,328
+bytes allocated in both builds.
+
+Across six alternating pairs of `--measure-consult` runs, median ISO
+reload allocation fell from 1,776,984 to 1,769,112 bytes. Alternating
+160 individual reloads per build gave median times of 3.02 and 3.15 ms.
+
+### Collecting source clauses
+
+The reader collects clauses in the same kind of temporary blocks it
+uses for list elements. A nested read borrows separate storage while
+the outer read holds a block. At the end of the read, the reader copies
+the blocks into one array in source order. The result owns that array
+and keeps the original clause references, including those from includes.
+The array size depends on the number of clauses that survived parsing.
+
+On 2026-12-18, the same Release setup as above compared the reader
+after the lexer change (`TermReader.cs` blob `0bb4bd1`, `Lexer.cs`
+blob `aacc54e`) with this change. The original list grew nine times
+while reading the 634-clause ISO fixture. Its backing arrays allocated
+16,568 bytes, including 8,352 bytes in discarded arrays. The final
+clause array now occupies 5,096 bytes.
+
+These are bytes allocated for the entire in-memory read. Each input
+ran in a fresh process after eight single-fact reads. Warm figures are
+medians of 11 reads after four warmups with that input.
+
+| Input | First read before → after | Warm read before → after |
+| --- | ---: | ---: |
+| 5 facts | 1,608 → 2,192 | 1,608 → 1,496 |
+| 84 facts | 18,160 → 17,360 | 18,160 → 16,664 |
+| ISO conformance | 571,280 → 573,160 | 565,792 → 554,376 |
+| 20,000 facts | 4,205,136 → 4,010,840 | 4,205,136 → 3,841,144 |
+| One clause with a 20,000-element list | 3,051,088 → 3,051,032 | 2,881,392 → 2,881,336 |
+
+Allocating the first temporary blocks can cost more on the first read.
+Across six alternating pairs of `--measure-consult` runs, median ISO
+reload allocation fell from 1,769,112 to 1,757,680 bytes. Median time
+rose from 2.87 to 2.92 ms in those runs and fell from 4.03 to 3.59 ms
+when alternating 160 individual reloads per build. The timing results
+do not establish a consistent speedup.
+
+### First read of a source program
+
+Each source read now reserves 32 clause references locally, up from
+four. That adds 224 bytes of reference storage per active source on
+a 64-bit host. Nested lists and operator chains still reserve four
+entries each. After the local and reusable buffers fill, the reader
+requests 256 entries, then two blocks of 512 as needed, then blocks
+of 1,024. This avoids renting a full 1,024 entries for a program that
+needs only the first half.
+
+On 2026-12-18, the fresh-process probe above compared `TermReader.cs`
+blob `571c864` to this change with the same Release settings. These
+are managed bytes allocated per read.
+
+| Input | First read before → after | Warm read before → after |
+| --- | ---: | ---: |
+| 5 facts | 2,192 → 1,496 | 1,496 → 1,496 |
+| 32 facts | 7,376 → 6,680 | 6,680 → 6,680 |
+| 33 facts | 7,568 → 7,568 | 6,872 → 6,872 |
+| 85 facts | 20,960 → 17,552 | 16,944 → 16,856 |
+| ISO conformance | 573,160 → 569,064 | 554,376 → 554,376 |
+| 3,072 facts | 620,472 → 621,912 | 590,448 → 590,536 |
+| 20,000 facts | 4,010,840 → 4,012,192 | 3,841,144 → 3,841,144 |
+
+Larger programs can pay for an extra block and for growing the stack
+that tracks full blocks. At 3,072 facts the number of full blocks rose
+from four to five, increasing the stack allocation from 88 to 176 bytes.
+Reading one clause with a 20,000-element list used the same number
+of bytes in both builds.
+
+Across four alternating pairs of `--measure-startup Engine 1 4 11`
+runs, first engine construction allocated 3,195,192 bytes, down from
+3,199,288. The median for warmed construction stayed at 2,959,296
+bytes. Median ISO reload time went from 3.19 to 3.16 ms across six
+alternating pairs of `--measure-consult` runs and from 3.22 to 3.07 ms
+across 160 alternating reloads per build. Reload allocation stayed
+at 1,757,680 bytes.
+
+### Reusing the stack of full buffers
+
+The reader now starts the stack with eight slots when it first needs
+to track a full buffer. Each thread can reuse one empty stack per item
+type. The reader takes it out of the cache while in use, so a nested
+read gets its own stack. On disposal the reader releases all buffers
+and caches the empty stack only if its capacity is at most 32 slots.
+This keeps the size of recursive parser frames unchanged.
+
+On 2026-12-18, the same fresh-process probe compared `TermReader.cs`
+blob `d559f86` with this change. These figures cover the entire read
+in managed bytes.
+
+| Input | First read before → after | Warm read before → after |
+| --- | ---: | ---: |
+| 32 facts | 6,680 → 6,680 | 6,680 → 6,680 |
+| 113 facts | 26,336 → 26,352 | 22,320 → 22,232 |
+| ISO conformance | 569,064 → 569,112 | 554,376 → 554,288 |
+| 3,072 facts | 621,912 → 621,840 | 590,536 → 590,360 |
+| 20,000 facts | 4,012,192 → 4,012,120 | 3,841,144 → 3,840,536 |
+
+In a separate probe, tracking five full buffers at 3,072 facts went
+from 176 bytes to zero on warm reads. At 31,088 facts all 32 slots
+were in use. The next fact forced growth beyond the cache limit, so
+repeated reads of 31,089 facts still allocated 1,088 bytes for the stack.
+
+Median ISO reload allocation fell from 1,757,680 to 1,757,592 bytes.
+Median reload time went from 3.10 to 3.11 ms across six alternating
+pairs of `--measure-consult` runs and from 3.08 to 3.06 ms across
+160 alternating reloads per build. The measurements show no consistent
+speedup.
+
+### Reading four or more arguments
+
+The reader keeps the first three arguments that precede commas in
+local variables. It places the last argument directly into the result
+for compounds with up to four arguments. A comma after the
+fourth argument starts an eight-slot list, avoiding the immediate
+resize that a four-slot list would require.
+
+On 2026-12-18, `--measure-reader-chains` compared `TermReader.cs`
+blob `042bc0d` with this change under the same Release settings.
+Only the syntax assembly differed between runs. The table shows
+warmed managed bytes per read of `f(a,...,a)`.
+
+| Arguments | Before | After |
+| ---: | ---: | ---: |
+| 3 | 776 | 776 |
+| 4 | 856 | 824 |
+| 5 | 984 | 928 |
+| 8 | 1,104 | 1,048 |
+| 9 | 1,296 | 1,240 |
+| 20,000 | 1,325,232 | 1,325,176 |
+
+The ISO source contains 21 four-argument compounds and 13 larger
+ones in functional notation. Reading it from memory saved 1,400
+bytes, from 554,288 to 552,888 on warm reads. Median reload allocation
+fell by the same amount, from 1,757,592 to 1,756,192 bytes.
+
+Median ISO reload time rose from 3.35 to 3.54 ms across six pairs of
+`--measure-consult` runs and from 3.27 to 3.70 ms across 160 alternating
+reloads per build. A repeat with alternating process launch order
+gave 3.16 to 3.14 ms across 192 reloads per build. These runs show
+no consistent change in reload speed.
+
+### Reading and copying two arguments
+
+The reader now uses the same read-only pair for `f(a,b)`, binary
+operators and list cells. The pair implements `ICollection<SyntaxTerm>`
+so `List.AddRange` and `ToArray` can copy both references without
+allocating an enumerator. This matters when the compiler scans branches
+for variables. With the pair alone, reloading Greymere allocated 2,840
+bytes more than the baseline. With bulk copying it allocated 7,800
+bytes less.
+
+On 2026-12-18, the same Release setup compared `TermReader.cs` blob
+`ee0bb80` with this change. In `--measure-reader-chains`, a warm read
+of `f(a,a)` fell from 728 to 720 bytes. The other 47 cases were
+unchanged. The ISO source has 552 two-argument compounds in functional
+notation, saving 4,416 bytes per read.
+
+| Workload | Managed bytes before | Managed bytes after |
+| --- | ---: | ---: |
+| Read 3,072 copies of `p(a,a).` | 737,816 | 713,240 |
+| Read the ISO source from memory | 552,888 | 548,472 |
+| Reload the ISO file | 1,756,192 | 1,750,256 |
+| Reload Greymere | 2,596,304 | 2,588,504 |
+
+A separate probe used the same pair 10,000 times through its
+`IReadOnlyList<SyntaxTerm>` interface. Indexing and `AddRange` into
+a preallocated list allocated zero bytes in both builds. `ToArray`
+used 40 bytes per copy in both. A `foreach` rose from 32 to 40 bytes
+and `Select(t => t.Span.Start).Sum()` rose from 48 to 96 bytes.
+The checks for conflicting meta-predicate declarations and shared
+variables in clause heads now read arguments by index.
+
+Median ISO reload time rose from 3.18 to 3.37 ms across six pairs of
+`--measure-consult` runs and fell from 3.66 to 3.12 ms across 160
+alternating reloads per build. With alternating process launch order,
+192 reloads per build gave 3.25 ms for both. The measurements show no
+consistent speedup.
+
+### Reading one argument
+
+The reader now uses the same single-element collection for `f(a)`
+as for prefix operators and braces. The `[argument]` expression targets
+`IReadOnlyList<SyntaxTerm>`. The compiler can store the reference
+directly, and callers can no longer replace the operand by casting
+the collection to an array.
+
+On 2026-12-18, the same Release setup compared `TermReader.cs` blob
+`262eccd` with this change. A warm read of `f(a)` in
+`--measure-reader-chains` fell from 680 to 672 bytes. The other
+47 cases were unchanged. The ISO source contains 643 one-argument
+compounds in functional notation, saving 5,144 bytes per read.
+
+| Workload | Managed bytes before | Managed bytes after |
+| --- | ---: | ---: |
+| Read 3,072 copies of `p(a).` | 590,360 | 565,784 |
+| Read the ISO source from memory | 548,472 | 543,328 |
+| Reload the ISO file | 1,750,256 | 1,745,112 |
+| Reload Greymere | 2,588,504 | 2,584,240 |
+
+In the 10,000-use probe above, indexing and `AddRange` into a
+preallocated list still allocated zero bytes. Both `foreach` and
+`ToArray` stayed at 32 bytes per use. The LINQ expression
+`Select(t => t.Span.Start).Sum()` rose from 48 to 88 bytes.
+
+Median ISO reload time rounded to 3.14 ms in both builds across
+six alternating pairs of `--measure-consult` runs. In a separate
+sequence that reloaded the four samples before the ISO file, the
+median for 160 ISO reloads per build rose from 2.93 to 3.36 ms.
+Varying the workload and process launch order gave 3.26 and 3.24 ms
+across 192 reloads per build.
+
+Repeating the five-file sequence with `GC.CollectionCount(0)` showed
+that collection timing shifted. Both builds recorded 164 generation-zero
+collections over 160 cycles of engine construction, first ISO load and
+reload. The number of reloads that included a collection rose from
+30 to 100. Median time for the whole cycle went from 9.46 to 9.65 ms.
+These results show an allocation saving and a workload-dependent
+reload cost.
 
 ## Local before/after evidence
 

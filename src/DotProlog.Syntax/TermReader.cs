@@ -120,7 +120,8 @@ public sealed class TermReader
             characterConversions,
             flags
         );
-        List<SyntaxTerm> clauses = [];
+        LocalClauses local = default;
+        using var clauses = new PendingItems<SyntaxTerm>(local, splitFirstLargeBlock: true);
 
         while (reader._current.Kind != TokenKind.Eof)
         {
@@ -137,11 +138,12 @@ public sealed class TermReader
                 var expanded = directiveExpansion?.Invoke(clause);
                 if (expanded is null)
                 {
-                    clauses.Add(clause);
+                    clauses.Push(clause);
                 }
                 else
                 {
-                    clauses.AddRange(expanded.Clauses);
+                    for (var i = 0; i < expanded.Clauses.Count; i++)
+                        clauses.Push(expanded.Clauses[i]);
                     diagnostics.AddRange(expanded.Diagnostics);
                 }
 
@@ -149,7 +151,7 @@ public sealed class TermReader
             }
         }
 
-        return new ParseResult(clauses, diagnostics);
+        return new ParseResult(clauses.DrainToArray(), diagnostics);
     }
 
     /// <summary>
@@ -461,7 +463,8 @@ public sealed class TermReader
             return true;
 
         SyntaxTerm? violation = null;
-        var pending = new Stack<(SyntaxTerm Term, int Depth)>();
+        LocalItems<(SyntaxTerm Term, int Depth)> local = default;
+        using var pending = new PendingItems<(SyntaxTerm Term, int Depth)>(local);
         pending.Push((term, 1));
         while (pending.TryPop(out var entry))
         {
@@ -502,9 +505,8 @@ public sealed class TermReader
             span
         );
 
-    // Keep the two operands together without allocating both an array and
-    // a read-only wrapper for every operator or list cell.
-    private sealed class BinaryArguments(SyntaxTerm first, SyntaxTerm second) : IReadOnlyList<SyntaxTerm>
+    // Store both references directly for binary compounds, operators and list cells.
+    private sealed class BinaryArguments(SyntaxTerm first, SyntaxTerm second) : IReadOnlyList<SyntaxTerm>, ICollection<SyntaxTerm>
     {
         public int Count => 2;
 
@@ -523,24 +525,51 @@ public sealed class TermReader
         }
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        // AddRange and ToArray use ICollection.CopyTo to avoid allocating
+        // an enumerator when the compiler copies a pair into its work list.
+        void ICollection<SyntaxTerm>.CopyTo(SyntaxTerm[] array, int arrayIndex)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            ArgumentOutOfRangeException.ThrowIfNegative(arrayIndex);
+            if (array.Length - arrayIndex < Count)
+                throw new ArgumentException("The destination must have room for both arguments.", nameof(array));
+            array[arrayIndex] = first;
+            array[arrayIndex + 1] = second;
+        }
+
+        bool ICollection<SyntaxTerm>.Contains(SyntaxTerm item) => first == item || second == item;
+
+        bool ICollection<SyntaxTerm>.IsReadOnly => true;
+
+        void ICollection<SyntaxTerm>.Add(SyntaxTerm item) => throw new NotSupportedException();
+
+        bool ICollection<SyntaxTerm>.Remove(SyntaxTerm item) => throw new NotSupportedException();
+
+        void ICollection<SyntaxTerm>.Clear() => throw new NotSupportedException();
     }
 
     private static CompoundTerm BinaryOperator(string name, SourceSpan span, SyntaxTerm left, SyntaxTerm right) =>
         new(name, new BinaryArguments(left, right), left.Span.To(right.Span)) { NameSpan = span };
 
-    // Lists and right-associative operators are read forwards and built
-    // backwards. Keep full blocks in place instead of copying their terms
-    // as the input grows. Only the completed syntax leaves the reader.
-    private ref struct PendingItems<T>
+    // Reserve more space once per source without increasing the local
+    // capacity of every nested list or operator chain.
+    [InlineArray(32)]
+    private struct LocalClauses
     {
-        private const int LocalCapacity = 4;
+        private SyntaxTerm _first;
+    }
 
-        [InlineArray(LocalCapacity)]
-        private struct LocalItems
-        {
-            private T _first;
-        }
+    [InlineArray(4)]
+    private struct LocalItems<T>
+    {
+        private T _first;
+    }
 
+    // Keep full blocks in place as the stack grows. Clauses and list
+    // elements can use the same stack type even during a nested read.
+    private ref struct PendingItems<T>(Span<T> local, bool splitFirstLargeBlock = false)
+    {
         // Cover the first 16 + 64 pooled entries in one allocation.
         private const int FirstBlockSize = 80;
 
@@ -552,7 +581,14 @@ public sealed class TermReader
         [ThreadStatic]
         private static bool s_inUse;
 
-        private LocalItems _local;
+        // Cache one empty stack per thread and item type. Bound its
+        // backing array so an unusually long input cannot retain a large one.
+        private const int MaxCachedBlocks = 32;
+
+        [ThreadStatic]
+        private static Stack<T[]>? s_spareStack;
+
+        private readonly Span<T> _local = local;
         private Stack<T[]>? _full;
         private T[]? _block;
         private int _count;
@@ -561,7 +597,7 @@ public sealed class TermReader
         internal void Push(T item)
         {
             var block = _block;
-            if (block is null && _count < LocalCapacity)
+            if (block is null && _count < _local.Length)
             {
                 _local[_count++] = item;
                 return;
@@ -572,12 +608,28 @@ public sealed class TermReader
             block[_count++] = item;
         }
 
+        private static Stack<T[]> RentStack()
+        {
+            // A nested read must not see its parent's full blocks.
+            var stack = s_spareStack;
+            s_spareStack = null;
+            return stack ?? new Stack<T[]>(8);
+        }
+
         private T[] NextBlock()
         {
             if (_block is not null)
             {
-                var next = ArrayPool<T>.Shared.Rent(_full is null ? 256 : 1024);
-                (_full ??= []).Push(_block);
+                // A medium-sized program may need only half of the first
+                // large block. Keep subsequent blocks large for long inputs.
+                var size = _full switch
+                {
+                    null => 256,
+                    { Count: 1 or 2 } when splitFirstLargeBlock => 512,
+                    _ => 1024,
+                };
+                var next = ArrayPool<T>.Shared.Rent(size);
+                (_full ??= RentStack()).Push(_block);
                 _block = next;
             }
             else if (s_inUse)
@@ -610,6 +662,29 @@ public sealed class TermReader
             return true;
         }
 
+        // The parse result owns its array. Copy the newest block to the end
+        // so clauses keep their source order as we release the stack.
+        internal T[] DrainToArray()
+        {
+            var remaining = _block is null ? _count : _local.Length + _count;
+            if (_full is not null)
+            {
+                foreach (var full in _full)
+                    remaining = checked(remaining + full.Length);
+            }
+
+            T[] result = remaining == 0 ? [] : new T[remaining];
+            while (_block is { } block)
+            {
+                remaining -= _count;
+                block.AsSpan(0, _count).CopyTo(result.AsSpan(remaining));
+                ReleaseBlock(block);
+            }
+            _local[.._count].CopyTo(result);
+            _count = 0;
+            return result;
+        }
+
         private void ReleaseBlock(T[] block)
         {
             if (ReferenceEquals(block, s_firstBlock))
@@ -622,13 +697,18 @@ public sealed class TermReader
                 ArrayPool<T>.Shared.Return(block, clearArray: true);
             }
             _block = _full?.TryPop(out var previous) == true ? previous : null;
-            _count = _block?.Length ?? LocalCapacity;
+            _count = _block?.Length ?? _local.Length;
         }
 
         public void Dispose()
         {
             while (_block is { } block)
                 ReleaseBlock(block);
+            if (_full is { Capacity: <= MaxCachedBlocks })
+            {
+                s_spareStack = _full;
+                _full = null;
+            }
         }
     }
 
@@ -701,7 +781,8 @@ public sealed class TermReader
     private SyntaxTerm? ParseChain(string name, PrologOperator op, SyntaxTerm operand, SourceSpan chainSpan)
     {
         // Each pending left operand owns the operator immediately following it.
-        using var links = new PendingItems<(SyntaxTerm Left, SourceSpan Operator)>();
+        LocalItems<(SyntaxTerm Left, SourceSpan Operator)> local = default;
+        using var links = new PendingItems<(SyntaxTerm Left, SourceSpan Operator)>(local);
         int priority;
         do
         {
@@ -987,19 +1068,23 @@ public sealed class TermReader
 
     private CompoundTerm? ParseArguments(string name, SourceSpan nameSpan)
     {
-        // Small compounds need only an array. Defer the growable list until a third
-        // argument arrives, retaining its usual initial capacity for larger compounds.
+        // Keep only the arguments followed by a comma. The last argument
+        // can go straight into the result for arities one through four.
         SyntaxTerm? first = null;
         SyntaxTerm? second = null;
+        SyntaxTerm? third = null;
         List<SyntaxTerm>? arguments = null;
         var count = 0;
+        SyntaxTerm? argument;
         while (true)
         {
-            var argument = ParseTerm(ArgumentPriority, out _);
+            argument = ParseTerm(ArgumentPriority, out _);
             if (argument is null)
             {
                 return null;
             }
+            if (!_current.IsPunctuation(","))
+                break;
 
             switch (count++)
             {
@@ -1009,32 +1094,33 @@ public sealed class TermReader
                 case 1:
                     second = argument;
                     break;
+                case 2:
+                    third = argument;
+                    break;
                 default:
-                    arguments ??= new List<SyntaxTerm>(4) { first!, second! };
+                    arguments ??= new List<SyntaxTerm>(8) { first!, second!, third! };
                     arguments.Add(argument);
                     break;
             }
-
-            if (_current.IsPunctuation(","))
-            {
-                Advance();
-                continue;
-            }
-
-            var span = nameSpan.To(_current.Span);
-            if (!Expect(")"))
-            {
-                return null;
-            }
-
-            IReadOnlyList<SyntaxTerm> parsedArguments = count switch
-            {
-                1 => new[] { first! },
-                2 => new[] { first!, second! },
-                _ => arguments!,
-            };
-            return new CompoundTerm(name, parsedArguments, span) { NameSpan = nameSpan };
+            Advance();
         }
+
+        var span = nameSpan.To(_current.Span);
+        if (!Expect(")"))
+        {
+            return null;
+        }
+
+        arguments?.Add(argument);
+        IReadOnlyList<SyntaxTerm> parsedArguments = count switch
+        {
+            0 => [argument],
+            1 => new BinaryArguments(first!, argument),
+            2 => new[] { first!, second!, argument },
+            3 => new[] { first!, second!, third!, argument },
+            _ => arguments!,
+        };
+        return new CompoundTerm(name, parsedArguments, span) { NameSpan = nameSpan };
     }
 
     private SyntaxTerm? ParseList()
@@ -1058,7 +1144,8 @@ public sealed class TermReader
             return new AtomTerm("[]", emptySpan);
         }
 
-        using var elements = new PendingItems<SyntaxTerm>();
+        LocalItems<SyntaxTerm> local = default;
+        using var elements = new PendingItems<SyntaxTerm>(local);
         SyntaxTerm? tail = null;
 
         while (true)

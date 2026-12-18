@@ -21,13 +21,13 @@ internal static class PrologMetaPredicateDeclarationSyntax
             return false;
         }
 
-        var modes = new string[compound.Arity];
+        var parts = new string[compound.Arity];
         for (var index = 0; index < compound.Arguments.Count; index++)
         {
             var argument = compound.Arguments[index];
             if (directiveName == "meta_predicate")
             {
-                modes[index] = argument switch
+                parts[index] = argument switch
                 {
                     IntegerTerm { Value: >= 0 } extra => "G" + extra.Value.ToString(CultureInfo.InvariantCulture),
                     AtomTerm { Name: ":" } => "M",
@@ -46,11 +46,13 @@ internal static class PrologMetaPredicateDeclarationSyntax
                 return false;
             }
 
-            modes[index] = mode.Name == ":" ? "M" : "O";
+            parts[index] = mode.Name == ":" ? "M" : "O";
         }
 
-        template = $"{compound.Name}({string.Join(", ", compound.Arguments.Select(DisplayArgument))})";
-        signature = string.Join(',', modes);
+        signature = string.Join(',', parts);
+        for (var index = 0; index < parts.Length; index++)
+            parts[index] = DisplayArgument(compound.Arguments[index]);
+        template = $"{compound.Name}({string.Join(", ", parts)})";
         return true;
     }
 

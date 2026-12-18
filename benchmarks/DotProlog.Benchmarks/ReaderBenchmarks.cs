@@ -31,7 +31,7 @@ public class ReaderBenchmarks
     {
         var program = new BytecodeProgram();
         Console.WriteLine("shape,length,reads,bytes_per_read,first_read_bytes");
-        foreach (var length in new[] { 3, 64, 84, 85, 1024, 20000 })
+        foreach (var length in new[] { 1, 2, 3, 4, 5, 8, 9, 64, 84, 85, 1024, 20000 })
         {
             var goals = string.Join(',', Enumerable.Repeat("x=1", length));
             var atoms = string.Join(',', Enumerable.Repeat("a", length));

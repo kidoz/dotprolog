@@ -36,6 +36,56 @@ public sealed class TermReaderTests
     }
 
     [Theory]
+    [InlineData(4, 3)]
+    [InlineData(5, 1)]
+    [InlineData(84, 79)]
+    [InlineData(85, 1)]
+    [InlineData(341, 256)]
+    [InlineData(2048, 1024)]
+    [InlineData(7509, 1025)]
+    public void WideTermChecksEveryBranchAndRecoversAtTheNextClause(int width, int offendingIndex)
+    {
+        var arguments = Enumerable.Repeat("g(h(a),h(b))", width).ToArray();
+        var valid = $"f({string.Join(',', arguments)})";
+        var chain = string.Concat(Enumerable.Repeat("a^", TermReader.MaxTermDepth - 1));
+        arguments[0] = chain + "x";
+        arguments[offendingIndex] = chain + "z";
+        var invalid = $"f({string.Join(',', arguments)})";
+
+        var parsed = TermReader.ReadProgram($"{invalid}. {valid}.");
+
+        var diagnostic = Assert.Single(parsed.Diagnostics);
+        Assert.Equal(DiagnosticIds.NestingLimitExceeded, diagnostic.Id);
+        Assert.Equal(invalid.IndexOf('z'), diagnostic.Span.Start);
+        Assert.Equal(width, Assert.IsType<CompoundTerm>(Assert.Single(parsed.Clauses)).Arity);
+    }
+
+    [Theory]
+    [InlineData("f(a)", 2)]
+    [InlineData("+(a)", 2)]
+    [InlineData("+ a", 2)]
+    [InlineData("{a}", 1)]
+    public void UnaryArgumentsPreserveTheOperandAndSupportReadOnlyCopies(string source, int start)
+    {
+        var term = Assert.IsType<CompoundTerm>(Assert.Single(TermReader.ReadTerm(source).Clauses));
+        var argument = Assert.IsType<AtomTerm>(Assert.Single(term.Arguments));
+        Assert.Equal("a", argument.Name);
+        Assert.Equal(new SourceSpan(start, 1, 1, start + 1), argument.Span);
+        Assert.Same(argument, term.Arguments[0]);
+
+        var items = Assert.IsAssignableFrom<ICollection<SyntaxTerm>>(term.Arguments);
+        SyntaxTerm[] target = [term, term];
+        items.CopyTo(target, 1);
+        Assert.Same(term, target[0]);
+        Assert.Same(argument, target[1]);
+        Assert.True(items.IsReadOnly);
+        if (items is IList<SyntaxTerm> list)
+            Assert.Throws<NotSupportedException>(() => list[0] = term);
+    }
+
+    [Theory]
+    [InlineData("pair(a,b)", "pair", "a", "b")]
+    [InlineData("+(a,b)", "+", "a", "b")]
     [InlineData("a+b", "+", "a", "b")]
     [InlineData("a^b", "^", "a", "b")]
     [InlineData("[a|b]", ".", "a", "b")]
@@ -44,11 +94,37 @@ public sealed class TermReaderTests
         var term = Assert.IsType<CompoundTerm>(Assert.Single(TermReader.ReadTerm(source).Clauses));
         Assert.Equal(name, term.Name);
         var arguments = term.Arguments;
+        Assert.Equal(2, arguments.Count);
         Assert.Equal(first, Assert.IsType<AtomTerm>(arguments[0]).Name);
         Assert.Equal(second, Assert.IsType<AtomTerm>(arguments[1]).Name);
         Assert.Equal([arguments[0], arguments[1]], arguments.ToArray());
         Assert.Equal(arguments.ToArray(), ((System.Collections.IEnumerable)arguments).Cast<object>().ToArray());
         Assert.False(arguments is IList<SyntaxTerm> { IsReadOnly: false });
+    }
+
+    [Theory]
+    [InlineData("pair(a,b)")]
+    [InlineData("a+b")]
+    [InlineData("[a|b]")]
+    public void BinaryArgumentsSupportReadOnlyBulkCopies(string source)
+    {
+        var term = Assert.IsType<CompoundTerm>(Assert.Single(TermReader.ReadTerm(source).Clauses));
+        var pair = Assert.IsAssignableFrom<ICollection<SyntaxTerm>>(term.Arguments);
+        Assert.True(pair.IsReadOnly);
+        Assert.True(pair.Contains(term.Arguments[1]));
+        Assert.False(pair.Contains(term));
+
+        SyntaxTerm[] target = [term, term, term];
+        pair.CopyTo(target, 1);
+        Assert.Same(term, target[0]);
+        Assert.Same(term.Arguments[0], target[1]);
+        Assert.Same(term.Arguments[1], target[2]);
+        Assert.Throws<ArgumentNullException>(() => pair.CopyTo(null!, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => pair.CopyTo(target, -1));
+        Assert.Throws<ArgumentException>(() => pair.CopyTo(target, 2));
+        Assert.Throws<NotSupportedException>(() => pair.Add(term));
+        Assert.Throws<NotSupportedException>(() => pair.Remove(term.Arguments[0]));
+        Assert.Throws<NotSupportedException>(pair.Clear);
     }
 
     [Theory]
@@ -148,6 +224,89 @@ public sealed class TermReaderTests
         var term = new string('(', 128) + "a" + new string(')', 128);
         Assert.True(TermReader.ReadProgram($"p({term},{term}). p({term},{term}).").Success);
         Assert.True(TermReader.ReadTerm(new string('(', 128) + "a" + new string(')', 128)).Success);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(32)]
+    [InlineData(33)]
+    [InlineData(112)]
+    [InlineData(113)]
+    [InlineData(368)]
+    [InlineData(369)]
+    [InlineData(880)]
+    [InlineData(881)]
+    [InlineData(1392)]
+    [InlineData(1393)]
+    [InlineData(2049)]
+    [InlineData(2416)]
+    [InlineData(2417)]
+    [InlineData(3072)]
+    [InlineData(6512)]
+    [InlineData(6513)]
+    public void ProgramKeepsClauseOrderAndPositionsAfterAnotherRead(int count)
+    {
+        var source = string.Concat(Enumerable.Range(0, count).Select(i => $"p({i}).\n"));
+        var result = TermReader.ReadProgram(source);
+        Assert.Empty(result.Diagnostics);
+        Assert.True(TermReader.ReadProgram(string.Concat(Enumerable.Repeat("q(x).\n", count))).Success);
+
+        Assert.Equal(count, result.Clauses.Count);
+        for (var i = 0; i < count; i++)
+        {
+            var clause = Assert.IsType<CompoundTerm>(result.Clauses[i]);
+            Assert.Equal("p", clause.Name);
+            Assert.Equal(i, Assert.IsType<IntegerTerm>(Assert.Single(clause.Arguments)).Value);
+            Assert.Equal(i + 1, clause.Span.Line);
+        }
+    }
+
+    [Theory]
+    [InlineData(31)]
+    [InlineData(32)]
+    [InlineData(33)]
+    [InlineData(112)]
+    [InlineData(3072)]
+    public void NestedExpansionPreservesClauseIdentityAndRecoversAfterErrors(int prefixLength)
+    {
+        var prefix = string.Concat(Enumerable.Repeat("before.\n", prefixLength));
+        var nested = string.Concat(Enumerable.Repeat("inside.\n", 416)) + "broken(a b).\nlast.\n";
+        ParseResult? included = null;
+        var result = TermReader.ReadProgram(
+            prefix + "expand.\nafter([a,b,c,d,e]).\n",
+            directiveExpansion: clause =>
+                clause is AtomTerm { Name: "expand" } ? included = TermReader.ReadProgram(nested, "nested.pl") : null
+        );
+
+        Assert.NotNull(included);
+        Assert.Equal("nested.pl", Assert.Single(result.Diagnostics).FileName);
+        Assert.Equal(417, included.Clauses.Count);
+        Assert.Equal(prefixLength + included.Clauses.Count + 1, result.Clauses.Count);
+        Assert.Equal("before", Canonical(result.Clauses[prefixLength - 1]));
+        for (var i = 0; i < included.Clauses.Count; i++)
+            Assert.Same(included.Clauses[i], result.Clauses[prefixLength + i]);
+        Assert.Equal("last", Canonical(result.Clauses[^2]));
+        Assert.Equal("after(.(a,.(b,.(c,.(d,.(e,[]))))))", Canonical(result.Clauses[^1]));
+    }
+
+    [Fact]
+    public void InterruptedExpansionReleasesFullBlocksBeforeTheNextRead()
+    {
+        var prefix = string.Concat(Enumerable.Repeat("before.\n", 3072));
+        Assert.Throws<InvalidOperationException>(() =>
+            TermReader.ReadProgram(
+                prefix + "stop.",
+                directiveExpansion: clause => clause is AtomTerm { Name: "stop" } ? throw new InvalidOperationException() : null
+            )
+        );
+
+        var result = TermReader.ReadProgram(string.Concat(Enumerable.Repeat("after.\n", 113)));
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(113, result.Clauses.Count);
+        Assert.All(result.Clauses, clause => Assert.Equal("after", Assert.IsType<AtomTerm>(clause).Name));
     }
 
     private static string Canonical(SyntaxTerm term) =>
@@ -284,6 +443,8 @@ public sealed class TermReaderTests
     [InlineData(340)]
     [InlineData(341)]
     [InlineData(2049)]
+    [InlineData(7508)]
+    [InlineData(7509)]
     public void LongListKeepsOrderAndExplicitTailAfterAnotherRead(int length)
     {
         var source = "[" + string.Join(',', Enumerable.Range(1, length)) + "|Tail]";
@@ -434,11 +595,13 @@ public sealed class TermReaderTests
     [InlineData(3)]
     [InlineData(4)]
     [InlineData(5)]
+    [InlineData(8)]
+    [InlineData(9)]
     [InlineData(255)]
     [InlineData(256)]
     public void CompoundArgumentsKeepTheirOrderAndSpansAcrossNestedTerms(int arity)
     {
-        var arguments = Enumerable.Range(0, arity).Select(i => $"pair({i},X)").ToArray();
+        var arguments = Enumerable.Range(0, arity).Select(i => $"quad({i},X,triple({i},Y,Z),pair({i},X))").ToArray();
         var termText = $"outer({string.Join(',', arguments)})";
         foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
         {
@@ -467,9 +630,13 @@ public sealed class TermReaderTests
     [InlineData("broken(a,).", 9)]
     [InlineData("broken(a,b,).", 11)]
     [InlineData("broken(a,b,c,).", 13)]
+    [InlineData("broken(a,b,c,d,).", 15)]
+    [InlineData("broken(a,b,c,d,e,).", 17)]
     [InlineData("broken(a b).", 9)]
     [InlineData("broken(a,b c).", 11)]
     [InlineData("broken(a,b,c d).", 13)]
+    [InlineData("broken(a,b,c,d e).", 15)]
+    [InlineData("broken(a,b,c,d,e f).", 17)]
     public void MalformedArgumentsKeepTheDiagnosticAndFollowingClause(string broken, int errorStart)
     {
         ArgumentNullException.ThrowIfNull(broken);

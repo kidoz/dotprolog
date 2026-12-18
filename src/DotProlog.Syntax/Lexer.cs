@@ -22,7 +22,7 @@ internal sealed class Lexer
     private readonly CharacterConversionTable? _conversions;
     private readonly PrologFlags? _flags;
     private readonly bool _allowEndAtEof;
-    private string?[]? _spellings;
+    private (string? Recent, string? Previous)[]? _spellings;
     private int _position;
     private int _line = 1;
     private int _lineStart;
@@ -297,15 +297,22 @@ internal sealed class Lexer
 
     private string ShortSpelling(int start, int length)
     {
-        // A collision evicts an older spelling. Only the complete span decides equality.
-        const int capacity = 128;
+        // Keep two spellings per bucket so alternating names can share it.
+        // Only the complete span decides equality.
+        const int bucketCount = 64;
         var text = _text.AsSpan(start, length);
-        var index = (text[0] * 31 + text[^1] * 2 + length) & (capacity - 1);
-        var spellings = _spellings ??= new string?[capacity];
-        ref var spelling = ref spellings[index];
-        if (spelling is not null && text.SequenceEqual(spelling))
-            return spelling;
-        return spelling = text.ToString();
+        var index = (text[0] * 31 + text[^1] * 2 + length) & (bucketCount - 1);
+        var buckets = _spellings ??= new (string?, string?)[bucketCount];
+        ref var bucket = ref buckets[index];
+        if (bucket.Recent is not null && text.SequenceEqual(bucket.Recent))
+            return bucket.Recent;
+
+        var spelling = bucket.Previous;
+        if (spelling is null || !text.SequenceEqual(spelling))
+            spelling = text.ToString();
+        bucket.Previous = bucket.Recent;
+        bucket.Recent = spelling;
+        return spelling;
     }
 
     /// <summary>

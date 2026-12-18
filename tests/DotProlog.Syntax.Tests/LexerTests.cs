@@ -53,6 +53,21 @@ public sealed class LexerTests
     }
 
     [Fact]
+    public void RecentlyReusedSpellingSurvivesAThirdCollision()
+    {
+        // All three spellings have the same length and end characters.
+        var tokens = Tokenize("aba aca 'aba' ada \"aba\" aca".PadRight(1024), out var diagnostics);
+
+        Assert.Empty(diagnostics);
+        Assert.Equal(["aba", "aca", "aba", "ada", "aba", "aca", ""], tokens.Select(token => token.Text));
+        Assert.Same(tokens[0].Text, tokens[2].Text);
+        Assert.Same(tokens[0].Text, tokens[4].Text);
+        Assert.True(tokens[2].Quoted);
+        Assert.Equal(TokenKind.String, tokens[4].Kind);
+        Assert.Equal(new SourceSpan(18, 5, 1, 19), tokens[4].Span);
+    }
+
+    [Fact]
     public void SeparatesAtomsVariablesAndPunctuation()
     {
         var tokens = Tokenize("foo(Bar, baz).", out var diagnostics);

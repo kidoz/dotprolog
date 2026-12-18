@@ -46,6 +46,39 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- The reader reuses the empty stack that tracks full buffers across
+  reads. This saves 176 bytes on repeated reads of 3,072 facts and
+  608 bytes at 20,000 facts. Some first reads allocate slightly more.
+
+- The reader now keeps up to 32 clauses in local storage and rents
+  smaller blocks for medium-sized programs. This reduces first-read
+  allocations for small files and the ISO conformance suite.
+
+- The reader now collects clauses in reusable buffers and returns an
+  array sized to the parsed program. This reduces allocations on
+  repeated reads, especially for files with many clauses.
+
+- The lexer now keeps two recently used spellings in each cache bucket.
+  This reduces duplicate strings when names collide and keeps the
+  per-read limit at 128 spellings.
+
+- The reader now stores the argument of `f(a)` in the same read-only
+  collection as a prefix operator's operand. This saves 8 bytes per
+  one-argument compound on the measured 64-bit runtime.
+
+- The reader now stores the arguments of `f(a,b)` in the same read-only
+  pair as binary operators and list cells. This saves 8 bytes per
+  two-argument compound on the measured 64-bit runtime. The compiler
+  can copy these pairs without allocating an enumerator.
+
+- The reader now saves 40 bytes per three-argument compound, 32 bytes
+  for four arguments and 56 bytes for five or more on the measured
+  64-bit runtime.
+
+- The reader now reuses temporary storage when checking term depth.
+  The nesting limit and the location reported for a depth error stay
+  the same.
+
 - The source reader now marks clauses that contain double-quoted
   literals. The loader can skip the search for literals and convert
   them using the settings in effect for each clause.
