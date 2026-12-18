@@ -113,10 +113,17 @@ public sealed class BehaviorConformanceTests
                 {
                     internal static int Run()
                     {
+                #if NATIVE_CONFORMANCE_RUNNER
+                        global::System.Console.WriteLine("behavior/nativeaot");
+                #else
+                        global::System.Console.WriteLine("behavior/managed");
+                #endif
+
                 """
             );
             var fixtures = new StringBuilder();
-            List<string> expected = [];
+            var host = nativeAot ? "nativeaot" : "managed";
+            List<string> expected = ["behavior/" + host];
             foreach (var row in Routes)
             {
                 var (mode, caller, provider) = row.Data;
@@ -124,7 +131,7 @@ public sealed class BehaviorConformanceTests
                 var install = "null";
                 if (compiled.Length != 0)
                 {
-                    var name = $"Fixture{expected.Count}";
+                    var name = $"Fixture{expected.Count - 1}";
                     var generated = CompiledProgramEmitter.Generate(
                         [("behavior.pl", compiled)],
                         name,
@@ -138,14 +145,25 @@ public sealed class BehaviorConformanceTests
                     install = name + ".Install";
                 }
                 var label = BehaviorRunner.Label(mode, caller, provider);
+                var failurePrefix = SyntaxFacts.Literal(label + "/");
                 expected.Add(label);
                 var callerLiteral = caller ? "true" : "false";
                 var providerLiteral = provider ? "true" : "false";
+                // Each route has a fresh engine. Preserve every answer mismatch so we can
+                // distinguish failures in compiled callers from failures in consulted callers.
                 source.AppendLine(
                     $$"""
-                    BehaviorRunner.Verify(PrologLanguageMode.{{mode}}, {{callerLiteral}}, {{providerLiteral}},
-                        {{install}}, {{SyntaxFacts.Literal(consulted)}});
-                    global::System.Console.WriteLine({{SyntaxFacts.Literal(label)}});
+                    try
+                    {
+                        BehaviorRunner.Verify(PrologLanguageMode.{{mode}}, {{callerLiteral}}, {{providerLiteral}},
+                            {{install}}, {{SyntaxFacts.Literal(consulted)}});
+                        global::System.Console.WriteLine({{SyntaxFacts.Literal(label)}});
+                    }
+                    catch (global::System.InvalidOperationException error)
+                        when (error.Message.StartsWith({{failurePrefix}}, global::System.StringComparison.Ordinal))
+                    {
+                        global::System.Console.WriteLine(error.Message);
+                    }
                     """
                 );
             }
@@ -156,11 +174,11 @@ public sealed class BehaviorConformanceTests
             var markers = log.ReplaceLineEndings("\n")
                 .Split('\n')
                 .Where(line => line.StartsWith("behavior/", StringComparison.Ordinal));
-            Assert.Equal(expected, markers);
+            if (!expected.SequenceEqual(markers, StringComparer.Ordinal))
+                throw new InvalidOperationException(string.Join("\n", markers));
             foreach (var row in Routes)
             {
                 var (mode, caller, provider) = row.Data;
-                var host = nativeAot ? "nativeaot" : "managed";
                 // The managed VM-only route is also run directly by the test host.
                 Record(mode, $"{host}-runner-" + Route(caller, provider, "csharp"));
             }
@@ -202,13 +220,14 @@ public sealed class BehaviorConformanceTests
 
             var program = new StringBuilder(Sources(true, true).Compiled);
             program.AppendLine(":- initialization(main).").AppendLine("main :-");
-            var expected = new StringBuilder();
-            foreach (var (predicate, _, _, answers) in BehaviorRunner.Cases)
+            // The shared queries have identical answers in both profiles. Check the
+            // installed operator table as well so a dropped --mode is observable.
+            program.AppendLine(
+                "    (current_op(1050, xfy, '*->') -> write(modern) ; write(strict_iso)), nl, write(profile), nl,"
+            );
+            foreach (var (predicate, _, _, _) in BehaviorRunner.Cases)
             {
                 program.AppendLine($"    (behavior_client:{predicate}(X), writeq(X), nl, fail ; write({predicate}), nl),");
-                foreach (var atom in answers)
-                    expected.AppendLine(atom);
-                expected.AppendLine(predicate);
             }
             program.AppendLine("    true.");
             var file = Path.Combine(root.FullName, "behavior.pl");
@@ -220,17 +239,51 @@ public sealed class BehaviorConformanceTests
             );
             Assert.True(compileExit == 0, buildLog);
             Assert.DoesNotContain("warning IL", buildLog, StringComparison.Ordinal);
+            // Execute the exact IL used by NativeAOT, so an error introduced only
+            // during native execution is distinguishable from an emission error.
+            var (managedExit, managedTrace) = await ChildProcess.RunAsync("dotnet", ["PrologProgram.dll"], output);
+            Assert.True(managedExit == 0, managedTrace);
             var publish = Path.Combine(output, "native");
             Assert.Empty(Directory.GetFiles(publish, "*.dll"));
             var executable = Path.Combine(publish, OperatingSystem.IsWindows() ? "PrologProgram.exe" : "PrologProgram");
             var (runExit, trace) = await ChildProcess.RunAsync(executable, [], publish);
             Assert.True(runExit == 0, trace);
-            Assert.Equal(expected.ToString(), trace.ReplaceLineEndings());
+            var managed = TraceDifferences(language, managedTrace);
+            var native = TraceDifferences(language, trace);
+            if (managed.Length != 0 || native.Length != 0)
+                throw new InvalidOperationException($"plc/{mode} managed=[{managed}] nativeaot=[{native}]");
             Record(language, "nativeaot-il");
         }
         finally
         {
             root.Delete(recursive: true);
+        }
+    }
+
+    private static string TraceDifferences(PrologLanguageMode mode, string trace)
+    {
+        Assert.EndsWith("\n", trace.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        using var reader = new StringReader(trace);
+        List<string> differences = [];
+        Check("profile", [mode == PrologLanguageMode.StrictIso ? "strict_iso" : "modern"]);
+        foreach (var (predicate, _, _, answers) in BehaviorRunner.Cases)
+            Check(predicate, answers);
+        Assert.Null(reader.ReadLine());
+        return string.Join("; ", differences);
+
+        void Check(string name, string[] expected)
+        {
+            List<string> actual = [];
+            while (true)
+            {
+                var line = reader.ReadLine();
+                Assert.NotNull(line);
+                if (line == name)
+                    break;
+                actual.Add(line);
+            }
+            if (!expected.SequenceEqual(actual, StringComparer.Ordinal))
+                differences.Add($"{name} expected [{string.Join(",", expected)}] got [{string.Join(",", actual)}]");
         }
     }
 

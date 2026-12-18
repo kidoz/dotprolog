@@ -62,7 +62,12 @@ boundary_case(integer_product, (
     B is A - 1, B == 18446744073709551615, C is B + 1, C == A)).
 boundary_case(signed_division, (
     Q is -17 // 5, R is -17 rem 5, M is -17 mod 5,
-    [Q,R,M] == [-3,-2,3], -17 =:= Q * 5 + R)).
+    [Q,R,M] == [-3,-2,3], -17 =:= Q * 5 + R,
+    % 2^64 leaves 1 on division by 5. Only mod takes the divisor's sign.
+    N = 18446744073709551616,
+    A is -N mod 5, B is N mod -5, C is -N rem 5, D is N rem -5,
+    E is (N + 4) mod -5,
+    [A,B,C,D,E] == [4,-4,-1,1,0])).
 boundary_case(sign_and_magnitude, (
     A is -(2 + 3), B is abs(A), C is sign(A), D is sign(0), E is sign(2.5),
     [A,B,C,D,E] == [-5,5,-1,0,1.0])).

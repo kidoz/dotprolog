@@ -47,6 +47,9 @@ jobs:
       - name: Validate conformance mapping and report checks
         run: uv run --locked --only-group docs python -m unittest discover -s tests/conformance -p test_coverage_report.py
 
+      - name: Validate mutation targets and result classification
+        run: uv run --locked --only-group docs python -m unittest discover -s tests/Integration -p test_conformance_mutations.py
+
   swi:
     name: SWI-Prolog (${{ matrix.swi }})
     runs-on: ubuntu-latest

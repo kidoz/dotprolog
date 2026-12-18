@@ -147,6 +147,92 @@ clause number or topic alone can refer to several different predicates. Give leg
 `iso_case/3` labels a unique `/scenario` suffix before mapping them. Update the inventory
 test and table when the planned counts change.
 
+### Mutation checks
+
+Run the following checks separately from the repository root on Linux or macOS
+with Python 3.10+ and the .NET 10 SDK.
+
+| Command | Scope | Limit per build and test invocation |
+|---|---|---|
+| `just mutations` | Nine checks on managed bytecode and direct IL | 180 seconds |
+| `just mutations-generated` | Four checks on managed and NativeAOT builds of generated C#. Requires the platform NativeAOT toolchain. | 600 seconds |
+| `just mutations-plc` | Four checks on standalone IL and NativeAOT programs built by `plc --aot`. Requires the platform NativeAOT toolchain. | 600 seconds |
+
+All three commands copy the current working sources into a temporary directory,
+including uncommitted changes. Each run writes a fresh directory
+under `artifacts/mutations/` with `summary.json`, xUnit XML results and build logs.
+The runner clears `DOTPROLOG_EVIDENCE_DIRECTORY` for its children so deliberate
+failures stay separate from the [coverage report](#requirement-and-execution-coverage).
+
+The runner changes one C# expression or statement at a time. Each group starts with
+passing tests in StrictIso and Modern. After restoring the source, it repeats those
+tests and checks that the affected assemblies match their original SHA-256 hashes.
+For `plc`, this check uses the compiler executable assembly and its dependencies
+in the CLI build directory.
+
+#### Managed bytecode and direct IL
+
+| Injected fault | Required observation |
+|---|---|
+| Reverse the `mod` sign adjustment for machine integers or big integers | `signed_division` fails. For example, `-(2^64) mod 5` must produce 4 and `2^64 mod -5` must produce −4. |
+| Retain duplicates in `sort/2` | `existential_set` fails when `setof/3` retains a repeated value. |
+| Append clauses in `asserta/1` | `database_order` fails on the order of retracted clauses. |
+| Ignore a cut in the interpreter or the compiled runtime | `direct_cut` gives a second answer only for callers using the changed implementation. |
+| Emit a soft cut for a hard conditional in the compiler or the IL emitter | `conditional` returns a duplicate instead of the fallback on the third answer. The IL-only fault leaves interpreted callers unaffected. |
+| Exchange the two list arguments when translating grammar pushback | `iso_grammar_preparation` fails on bytecode and direct IL. |
+
+#### Generated C# and NativeAOT
+
+The generated command enables both compiled and AOT test switches for its child
+processes. It builds and runs a managed host and publishes and runs a native
+executable. The native publish check rejects managed DLLs in the output and IL
+warnings in the publish log. On both hosts, predicates loaded at runtime execute
+as bytecode.
+
+Each host checks StrictIso and Modern with all four combinations of consulted
+and compiled callers and providers. The host reports each route in order, even
+after an answer mismatch. The test checks the host identity and all eight routes
+before recording a pass.
+
+| Injected fault | Required observation on both language modes |
+|---|---|
+| Emit a jump in place of a cut | Compiled callers give a second `direct_cut` answer on both hosts. |
+| Emit a soft cut for a hard conditional | Compiled callers return `a` instead of `fallback` on the third answer on both hosts. |
+| Repeat the interpreter cut mutation | Only consulted callers give a second `direct_cut` answer on both hosts. |
+| Incorrectly require dynamic code support for a compiled cut | Only compiled callers on NativeAOT give a second answer. Every managed route must pass. |
+
+#### Standalone direct IL and NativeAOT
+
+`just mutations-plc` runs the standalone compiler in both language modes. Each
+invocation checks rejection of malformed input, then builds a valid program.
+The test runs the emitted `PrologProgram.dll` with `dotnet` and runs the native
+executable published from that same IL. Each must exit successfully before
+the runner compares its answers. A compiler error, failed publish, IL warning
+or missing trace terminator invalidates the run.
+
+The 13 shared queries have the same expected answers in both modes. To detect a
+lost `--mode` option, the program also checks whether `*->` is an initial operator
+with priority 1050 and specifier `xfy`. Only Modern supplies that operator.
+
+| Injected fault | Required observation |
+|---|---|
+| Always pass Modern to the IL emitter | Both StrictIso programs report the Modern profile. Both Modern controls pass. |
+| Emit a jump instead of a cut | Both programs return `[a,a,b,other]` for `direct_cut` in each mode. |
+| Emit a soft cut for a hard conditional | Both programs return `[a,then_again,a,then_again,b,then_again,fallback]` in each mode. |
+| Require dynamic code support for a compiled cut | Only the native programs return extra answers for `direct_cut`. Both managed IL runs pass. |
+
+#### Interpreting mutation results
+
+A mutation counts as `killed` only if the assembly changes and every selected test
+produces the expected pass or exact failure message. A green run with the fault
+present is a `survived` result. Skipped tests, unexpected failures, stale binaries,
+build failures and timeouts invalidate the run. Any survivor or invalid result
+fails the command.
+
+CI checks the source targets and the result classifier offline. The three
+mutation runs are opt-in. The 17 checks include faults repeated on different
+execution paths. They measure detection of the selected faults only.
+
 ### Managed direct IL
 
 Run the two managed backends from the repository root with Git and network access.
@@ -265,8 +351,10 @@ dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
 Omit both environment variables for the fast tests. They exercise consulted bytecode,
 managed direct IL and calls across that boundary in both directions. The full group
 also checks generated C# and its calls to and from bytecode under managed execution
-and NativeAOT. For direct IL published by `plc --aot`, the tests compare the native
-program's entire output with the expected answers and an end marker for each query.
+and NativeAOT. For direct IL published by `plc --aot`, the tests compare both
+the managed and native output with the expected language profile, ordered answers
+and an end marker for each query. The `nativeaot-il` route records success only
+after both programs pass.
 
 ### Generated indexing checks
 

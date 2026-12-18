@@ -23,6 +23,18 @@ build configuration="Debug":
 test configuration="Debug":
     dotnet test --solution {{solution}} -c {{configuration}} --no-ansi
 
+# Run isolated compiler and runtime mutations on a POSIX host.
+mutations:
+    python3 tests/Integration/conformance_mutations.py
+
+# Test generated C# on managed and published NativeAOT hosts.
+mutations-generated:
+    python3 tests/Integration/conformance_mutations.py --generated
+
+# Test the standalone plc compiler's IL and NativeAOT executables.
+mutations-plc:
+    python3 tests/Integration/conformance_mutations.py --plc
+
 # Consult and run a Prolog file: `just run path/to/file.pl`.
 run file:
     dotnet run --project src/DotProlog.Tool -- run {{file}}
