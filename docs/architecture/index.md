@@ -75,6 +75,12 @@ preserves the order of variable bindings and the markers for updates
 to terms, globals and frozen goals. Even after growth, a lower
 `MaxTrailEntries` limit takes effect before the next write.
 
+The first choice point allocates the stack for alternatives and catch
+frames. Before each push, the machine checks `MaxChoicePoints` even
+when it can reuse an existing slot. Growth preserves each frame's
+stack and trail marks, clause cursor and generation so a suspended
+dynamic call continues to see its original clauses.
+
 Each choice point records the starting offset and count of its saved
 arguments. The machine allocates their shared buffer on the first
 nonempty save. Growth preserves all live offsets. Backtracking restores

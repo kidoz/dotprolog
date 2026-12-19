@@ -56,7 +56,7 @@ public sealed class Machine : IDisposable
     private int _stackTop;
     private int _e = -1;
 
-    private ChoicePoint[] _choicePoints;
+    private ChoicePoint[] _choicePoints = [];
     private int _b;
     private int _b0;
 
@@ -121,7 +121,6 @@ public sealed class Machine : IDisposable
         // Keep each initial execution array below the large object heap threshold.
         _heap = new Cell[forSourceValidation ? 256 : 1 << 13];
         _stack = forSourceValidation ? [] : new Cell[1 << 13];
-        _choicePoints = forSourceValidation ? [] : new ChoicePoint[1 << 9];
 
         _program = program;
         _symbols = program.Symbols;
@@ -3242,24 +3241,16 @@ public sealed class Machine : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void GrowChoicePoints()
     {
-        var capacity = MachineLimits.NextCapacity(_choicePoints.Length, (long)_b + 1, _maxChoicePoints);
-        if (capacity < 0)
+        // Most searches have few live alternatives. Skip intermediate copies on deep
+        // searches, but never clamp the required depth to the configured limit.
+        var required = (long)_b + 1;
+        var target = required switch
         {
-            throw CreateResourceError("memory");
-        }
-
-        if (capacity > _choicePoints.Length)
-        {
-            try
-            {
-                Array.Resize(ref _choicePoints, capacity);
-            }
-            catch (OutOfMemoryException)
-            {
-                throw CreateResourceError("memory");
-            }
-        }
-
+            <= 8 => 8,
+            <= 32 => 32,
+            _ => 512,
+        };
+        GrowArray(ref _choicePoints, Math.Max(required, Math.Min(target, _maxChoicePoints)), _maxChoicePoints);
         _choicePointLimit = Math.Min(_choicePoints.Length, _maxChoicePoints);
     }
 

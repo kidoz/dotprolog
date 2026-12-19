@@ -58,6 +58,10 @@ The format follows
 
 ### Changed
 
+- Engines allocate the choice-point stack on first use, saving about
+  49 KB at startup on macOS Arm64. Searches with more than 32 live
+  choice points can allocate about 3.9 KB more on their first run.
+
 - Engines allocate the trail on the first reversible change. This saves
   about 16 KB at startup on macOS Arm64. Searches that exceed 256 live
   trail entries can allocate about 1.3 KB more on their first run.

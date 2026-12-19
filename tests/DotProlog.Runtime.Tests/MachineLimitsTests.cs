@@ -95,6 +95,53 @@ public sealed class MachineLimitsTests
 
     [Theory]
     [InlineData(1)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(32)]
+    [InlineData(33)]
+    [InlineData(513)]
+    public void ChoicePointGrowthHonorsChangedLimitsAndPreservesEveryRedo(int limit)
+    {
+        var program = new BytecodeProgram();
+        var entry = program.CodeLength;
+        var depth = limit + 1;
+        var retries = new int[depth];
+        for (var i = 0; i < depth; i++)
+            retries[i] = program.Emit(OpCode.TryMeElse, 0) + 1;
+        program.Emit(OpCode.Proceed);
+        foreach (var retry in retries)
+            program.Patch(retry, program.CodeLength);
+        program.Emit(OpCode.TrustMe);
+        program.Emit(OpCode.Proceed);
+
+        using var machine = new Machine(program);
+        AssertLimitAndReset();
+        machine.Limits = new MachineLimits { MaxChoicePoints = depth };
+        Assert.Equal(RunResult.Success, machine.Run(entry));
+        for (var remaining = depth; remaining > 0; remaining--)
+        {
+            Assert.Equal(remaining, machine.ChoicePointDepth);
+            Assert.Equal(RunResult.Success, machine.Redo());
+        }
+        Assert.False(machine.HasAlternatives);
+        Assert.Equal(RunResult.Failure, machine.Redo());
+
+        // A smaller limit still applies when the machine reuses the larger array.
+        AssertLimitAndReset();
+
+        void AssertLimitAndReset()
+        {
+            machine.Limits = new MachineLimits { MaxChoicePoints = limit };
+            var error = Assert.Throws<PrologException>(() => machine.Run(entry));
+            Assert.True(error.HasBall);
+            Assert.Equal("resource_error(memory)", error.Message);
+            Assert.Equal(0, machine.ChoicePointDepth);
+            Assert.Equal(RunResult.Failure, machine.Redo());
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
     [InlineData(64)]
     [InlineData(65)]
     [InlineData(257)]

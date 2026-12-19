@@ -2170,6 +2170,73 @@ from 26.34 to 25.80 µs on direct IL. Both paths allocated 15,840 bytes
 per call on both builds. The small timing differences under load do
 not establish a speedup.
 
+### Allocating the choice-point stack on first use
+
+Each new execution machine previously reserved 512 choice points of
+96 bytes each on macOS Arm64. A counter in `PushChoicePoint` showed
+that the 604 ISO cases peaked at four live choice points in both
+language modes. Greymere peaked at five, TextGrammar at 20 and
+NaturalLanguage at 21. The new stack starts empty and grows to 8, 32
+and 512 slots, then doubles. A configured limit can cap each allocation.
+
+A Release probe on 2026-12-19 compared the preceding trail change with
+the new stack on macOS Arm64, .NET 10.0.16, with tiered compilation
+disabled. Each call pushed zero-argument alternatives with `TryMeElse`,
+checked the remaining depth at every redo and ran to exhaustion.
+The table shows median managed bytes allocated on the calling thread
+over 32 fresh machines after five warmups. Net savings include machine
+construction and the first call.
+
+| Live choice points | First call before → after | Net bytes saved |
+| ---: | ---: | ---: |
+| 0 | 0 → 0 | 49,176 |
+| 8 | 0 → 792 | 48,384 |
+| 9 | 0 → 3,888 | 45,288 |
+| 32 | 0 → 3,888 | 45,288 |
+| 33 | 0 → 53,064 | −3,888 |
+| 513 | 98,328 → 151,392 | −3,888 |
+| 2,202 | 688,200 → 741,264 | −3,888 |
+
+Repeating the call allocated zero bytes at every tested depth on both
+builds. The two smaller arrays become collectible after the stack grows
+to 512 slots. A separate probe kept 128 machines alive after exhausting
+each call and measured live heap bytes after compacting collections.
+Across five batches after two warmups, median retained memory per
+machine fell by 48,384 bytes at depth 4 and 46,080 at depth 21.
+It was unchanged at depths 33 and 513.
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs
+covered 256 warm constructions per build. Median allocation fell from
+524,480 to 475,304 bytes (9.4%). Generation-zero collections fell
+from 24 to 16. Both builds recorded eight generation-two collections.
+Median time rose from 935 to 968 µs while other builds ran.
+
+Eight more pairs of `--measure-startup Engine 1 32 128` reproduced the
+same allocation figures across 1,024 warm constructions per build.
+Median time moved from 535 to 526 µs. Generation-zero collections
+fell from 80 to 40 and generation-two collections held at 40.
+
+Four alternating pairs of `--measure-reload-gc` runs showed unchanged
+median reload allocation over 160 fresh cycles per workload per build.
+Both builds recorded 24 generation-two collections across those cycles
+for each of the ISO and Greymere workloads.
+
+Early `Reverse30` timings during the integration builds varied from
+29 to 802 µs per call across batches. After those builds finished,
+two comparisons measured batches of 500 successful calls, alternating
+build order. Both paths allocated 15,840 bytes per call on both builds.
+
+| Median µs per call | Bytecode before → after | Direct IL before → after |
+| --- | ---: | ---: |
+| Separate processes, 16 pairs of 11 batches | 24.41 → 24.57 | 24.39 → 24.29 |
+| Both builds in one process, 10 runs of 24 paired batches | 24.95 → 26.16 | 24.74 → 24.66 |
+
+The second comparison loaded each build in its own assembly load
+context and alternated batches within the process. The bytecode
+slowdown was larger in that setup (4.9% versus 0.7%). Median CPU time
+in the paired run also rose from 24.94 to 26.16 µs per bytecode call.
+The startup allocation saving was consistent across runs.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

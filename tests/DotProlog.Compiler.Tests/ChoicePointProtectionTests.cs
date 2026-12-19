@@ -51,6 +51,32 @@ public sealed class ChoicePointProtectionTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void DynamicRetryKeepsItsOriginalClausesAcrossChoicePointGrowth(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- dynamic(item/1).
+            item(a).
+            item(b).
+
+            descend(0) :- !.
+            descend(N) :- M is N - 1, descend(M).
+            descend(_) :- fail.
+
+            visit(X) :- item(X), (X == a -> descend(600), retract(item(b)), assertz(item(c)) ; true).
+
+            """,
+            "dynamic_growth.pl"
+        );
+
+        // The suspended call still sees b, while a fresh call sees its replacement.
+        Assert.True(engine.Query("findall(X, visit(X), [a,b]), findall(Y, item(Y), [a,c])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void LiveAlternativesSurviveStackChoicePointAndHeapGrowth(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);
