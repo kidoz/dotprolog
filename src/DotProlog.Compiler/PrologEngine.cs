@@ -102,7 +102,14 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                     if (image is null)
                     {
                         var bootstrap = new ProgramLoader.BundledLibrary(BootstrapLibrary.Source, "bootstrap");
-                        var standard = new ProgramLoader.BundledLibrary(StandardLibrary.Source, "library");
+                        // The standard library has 689 clauses in 300 predicates. These are
+                        // initial capacities only, so adding clauses needs no matching edit.
+                        var standard = new ProgramLoader.BundledLibrary(
+                            StandardLibrary.Source,
+                            "library",
+                            clauseCapacity: 700,
+                            predicateCapacity: 300
+                        );
                         bootstrap.Load(program, machine, modules);
                         standard.Load(program, machine, modules);
                         if (bootstrap.HasOnlyStaticClauses && standard.HasOnlyStaticClauses)

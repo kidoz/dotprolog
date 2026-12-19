@@ -252,6 +252,14 @@ saves the compiled library for later engines in that mode. Engines
 starting concurrently wait for the first successful compilation.
 The cache keeps no engine, machine or parsed clause tree.
 
+While reading the fixed libraries, the reader passes the head and
+body of a top-level infix rule directly to the compiler. The depth
+check still counts the outer `:-/2` term. Nested rules keep their
+syntax and the public reader still returns complete clauses. If a
+directive, grammar rule, invalid head or reader diagnostic interrupts
+this pass, the loader discards the collected clauses and reads the
+whole source again with the ordinary program reader.
+
 The cache stores the instruction stream in signed 16-bit words when
 every opcode and operand fits. A single word outside that range keeps
 the entire stream in 32-bit form. Each engine executes its own writable

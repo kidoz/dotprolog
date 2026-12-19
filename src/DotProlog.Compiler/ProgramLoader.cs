@@ -2185,42 +2185,60 @@ public sealed class ProgramLoader
     {
         private readonly string _name;
         private readonly IReadOnlyList<SyntaxTerm>? _source;
-        private readonly HashSet<PredicateIndicator> _defines = [];
+        private readonly HashSet<PredicateIndicator> _defines;
         private readonly List<(SyntaxTerm Head, SyntaxTerm? Body)> _clauses;
-        private readonly List<int>? _groupStarts = [];
+        private readonly List<int>? _groupStarts;
 
-        internal BundledLibrary(string source, string name)
+        internal BundledLibrary(string source, string name, int clauseCapacity = 4, int predicateCapacity = 4)
         {
             _name = name;
+            _clauses = new(clauseCapacity);
+            _defines = new(predicateCapacity);
+            List<int>? groupStarts = new(predicateCapacity + 1);
+            PredicateIndicator previous = default;
+            if (TermReader.TryReadBundledClauses(source, name, Collect))
+            {
+                groupStarts?.Add(_clauses.Count);
+                _groupStarts = groupStarts;
+                return;
+            }
+
+            // Re-read from the start so directives affect later terms and the
+            // ordinary reader owns all diagnostics and recovery.
+            _defines.Clear();
+            _clauses.Clear();
             var parsed = TermReader.ReadProgram(source, name);
             if (!parsed.Success)
                 throw new PrologException($"The {name} library failed to parse: {string.Join("; ", parsed.Diagnostics)}");
+            _source = parsed.Clauses;
 
-            // Directives and grammar expansion depend on the target engine.
-            // If either library gains one, keep the ordinary loader's first pass.
-            _clauses = new(parsed.Clauses.Count);
-            PredicateIndicator previous = default;
-            foreach (var raw in parsed.Clauses)
+            bool Collect(SyntaxTerm head, SyntaxTerm? body, bool hasString)
             {
-                var (head, body) = SplitClause(TermNormalizer.Normalize(raw, DoubleQuotesMode.Codes, codePoints: true));
-                if (
-                    raw is CompoundTerm { Name: ":-", Arity: 1 } or CompoundTerm { Name: "-->", Arity: 2 }
-                    || !TryHeadIndicator(head, out var indicator)
-                )
+                if (body is null)
                 {
-                    _source = parsed.Clauses;
-                    return;
+                    if (head is CompoundTerm { Name: ":-", Arity: 1 } or CompoundTerm { Name: "-->", Arity: 2 })
+                        return false;
+                    // Parenthesized rules and explicit ':-'(Head, Body) still have a wrapper.
+                    (head, body) = SplitClause(head);
                 }
+                if (hasString)
+                {
+                    head = TermNormalizer.Normalize(head);
+                    if (body is not null)
+                        body = TermNormalizer.Normalize(body);
+                }
+                if (!TryHeadIndicator(head, out var indicator))
+                    return false;
 
                 // A predicate split across runs needs the ordinary loader to gather its alternatives.
                 if (_defines.Add(indicator))
-                    _groupStarts?.Add(_clauses.Count);
+                    groupStarts?.Add(_clauses.Count);
                 else if (indicator != previous)
-                    _groupStarts = null;
+                    groupStarts = null;
                 previous = indicator;
                 _clauses.Add((head, body));
+                return true;
             }
-            _groupStarts?.Add(_clauses.Count);
         }
 
         // Directives and grammar expansion can change state beyond static predicates.

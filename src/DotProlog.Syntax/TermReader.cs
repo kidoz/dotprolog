@@ -125,7 +125,7 @@ public sealed class TermReader
 
         while (reader._current.Kind != TokenKind.Eof)
         {
-            var clause = reader.ReadClause();
+            var clause = reader.ReadClause(out _, splitRule: false);
             if (clause is not null)
             {
                 // Reader-state and source-expansion directives take effect while the full stop is
@@ -343,12 +343,28 @@ public sealed class TermReader
         }
     }
 
-    private SyntaxTerm? ReadClause()
+    // Only the bundled libraries can discard the outer rule node. The
+    // caller discards the whole first pass if any clause needs normal loading.
+    internal static bool TryReadBundledClauses(string text, string name, Func<SyntaxTerm, SyntaxTerm?, bool, bool> collect)
+    {
+        List<Diagnostic> diagnostics = [];
+        var reader = new TermReader(text, name, new OperatorTable(), diagnostics, null, null);
+        while (reader._current.Kind != TokenKind.Eof)
+        {
+            var head = reader.ReadClause(out var body, splitRule: true);
+            if (head is null || diagnostics.Count != 0 || !collect(head, body, reader._hasStringTerm))
+                return false;
+            reader.Advance();
+        }
+        return diagnostics.Count == 0;
+    }
+
+    private SyntaxTerm? ReadClause(out SyntaxTerm? body, bool splitRule)
     {
         _hasStringTerm = false;
-        var term = ParseTerm(MaxTermPriority, out _);
+        var term = ParseTerm(MaxTermPriority, out _, null, out body, splitRule);
 
-        if (term is null || !ValidateDepth(term))
+        if (term is null || !ValidateDepth(term, body))
         {
             SkipToClauseEnd();
             return null;
@@ -432,11 +448,15 @@ public sealed class TermReader
     /// operator instead of consuming it, which is how the loop that reads a right-associative
     /// chain collects its operands without a nested call per link.
     /// </summary>
-    private SyntaxTerm? ParseTerm(int maxPriority, out int priority, string? stopBefore = null)
+    private SyntaxTerm? ParseTerm(int maxPriority, out int priority, string? stopBefore = null) =>
+        ParseTerm(maxPriority, out priority, stopBefore, out _, splitRule: false);
+
+    private SyntaxTerm? ParseTerm(int maxPriority, out int priority, string? stopBefore, out SyntaxTerm? body, bool splitRule)
     {
         priority = 0;
         if (_nestingDepth >= MaxNestingDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
+            body = null;
             ReportDepth(_current.Span, MaxNestingDepth);
             return null;
         }
@@ -444,7 +464,7 @@ public sealed class TermReader
         _nestingDepth++;
         try
         {
-            return ParseTermCore(maxPriority, out priority, stopBefore);
+            return ParseTermCore(maxPriority, out priority, stopBefore, out body, splitRule);
         }
         finally
         {
@@ -457,15 +477,18 @@ public sealed class TermReader
     // alternatives link by link, and quoted text becomes such a list, so none of those costs
     // depth. Every other argument is one nesting level, which bounds an operator chain and a
     // condition nested in another.
-    private bool ValidateDepth(SyntaxTerm term)
+    private bool ValidateDepth(SyntaxTerm term, SyntaxTerm? body = null)
     {
-        if (term is not CompoundTerm)
+        if (body is null && term is not CompoundTerm)
             return true;
 
         SyntaxTerm? violation = null;
         LocalItems<(SyntaxTerm Term, int Depth)> local = default;
         using var pending = new PendingItems<(SyntaxTerm Term, int Depth)>(local);
-        pending.Push((term, 1));
+        // A split rule still charges one level for the omitted :-/2 node.
+        if (body is not null)
+            pending.Push((body, 2));
+        pending.Push((term, body is null ? 1 : 2));
         while (pending.TryPop(out var entry))
         {
             if (entry.Depth > MaxTermDepth)
@@ -712,8 +735,9 @@ public sealed class TermReader
         }
     }
 
-    private SyntaxTerm? ParseTermCore(int maxPriority, out int priority, string? stopBefore)
+    private SyntaxTerm? ParseTermCore(int maxPriority, out int priority, string? stopBefore, out SyntaxTerm? body, bool splitRule)
     {
+        body = null;
         var left = ParsePrimary(maxPriority, out priority);
         if (left is null)
         {
@@ -771,6 +795,12 @@ public sealed class TermReader
             if (right is null || !FitsOperand(right, rightPriority, op.RightPriority))
             {
                 return null;
+            }
+
+            if (splitRule && name == ":-" && _current.Kind == TokenKind.End)
+            {
+                body = right;
+                return left;
             }
 
             left = BinaryOperator(name, operatorSpan, left, right);

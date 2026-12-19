@@ -84,6 +84,10 @@ The format follows
   retries skip the search for another match after selecting the
   last clause.
 
+- Preparing the bundled libraries allocates about 100 KiB less on
+  macOS Arm64 for the first engine in each language mode. The public
+  reader continues to return complete rules with source spans.
+
 - Engines reuse compiled bootstrap and standard library code within
   each language mode. Storing the bundled bytecode in 16-bit words
   saves about 54 KB per mode compared with a 32-bit cache copy.

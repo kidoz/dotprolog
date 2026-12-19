@@ -6,6 +6,61 @@ namespace DotProlog.Syntax.Tests;
 
 public sealed class TermReaderTests
 {
+    [Fact]
+    public void BundledReaderSplitsOnlyTheOuterRuleAndPreservesSourceSpans()
+    {
+        const string source = """
+            fact.
+            p(X) :- q((inner :- "x")), (X = a ; X = b).
+            last(X) :- X = ":-".
+            """;
+        var parsed = TermReader.ReadProgram(source);
+        Assert.True(parsed.Success);
+        var index = 0;
+        Assert.True(
+            TermReader.TryReadBundledClauses(
+                source,
+                "library",
+                (head, body, hasString) =>
+                {
+                    var clause = parsed.Clauses[index++];
+                    if (clause is CompoundTerm { Name: ":-", Arity: 2 } rule)
+                    {
+                        Assert.True(hasString);
+                        Assert.Equal(Canonical(rule.Arguments[0]), Canonical(head));
+                        Assert.Equal(rule.Arguments[0].Span, head.Span);
+                        Assert.NotNull(body);
+                        Assert.Equal(Canonical(rule.Arguments[1]), Canonical(body));
+                        Assert.Equal(rule.Arguments[1].Span, body.Span);
+                    }
+                    else
+                    {
+                        Assert.False(hasString);
+                        Assert.Null(body);
+                        Assert.Equal(clause, head);
+                    }
+                    return true;
+                }
+            )
+        );
+        Assert.Equal(3, index);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SplitRulesCountTheOmittedLevelInTheDepthLimit(bool inHead)
+    {
+        foreach (var length in new[] { TermReader.MaxTermDepth - 1, TermReader.MaxTermDepth })
+        {
+            var chain = string.Join("^", Enumerable.Repeat("a", length));
+            var source = inHead ? $"{chain} :- ok." : $"ok :- {chain}.";
+            var ordinary = TermReader.ReadProgram(source);
+            Assert.Equal(length < TermReader.MaxTermDepth, ordinary.Success);
+            Assert.Equal(ordinary.Success, TermReader.TryReadBundledClauses(source, "library", (_, _, _) => true));
+        }
+    }
+
     [Theory]
     [InlineData(",")]
     [InlineData(";")]

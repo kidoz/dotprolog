@@ -9,6 +9,44 @@ namespace DotProlog.Compiler.Tests;
 /// </summary>
 public sealed class StandardLibraryTests
 {
+    [Fact]
+    public void BundledRulesKeepQuotedCodesAndExplicitRuleFormsWhenStorageGrows()
+    {
+        const string source = """
+            item("a").
+            item(X) :- X = "b".
+            (item(X) :- X = "c").
+            ':-'(item(X), X = "d").
+            more("😀") :- item("a").
+            """;
+        var library = new ProgramLoader.BundledLibrary(source, "library", clauseCapacity: 1, predicateCapacity: 1);
+        Assert.True(library.HasOnlyStaticClauses);
+        using var engine = new PrologEngine();
+        library.Load(engine.Program, engine.Machine, new ModuleTable(engine.Program.Modules));
+        Assert.True(engine.Query("findall(X, item(X), [[97],[98],[99],[100]]), more([128512])").Prove());
+    }
+
+    [Fact]
+    public void BundledReaderRetriesFromTheStartForOperatorDirectives()
+    {
+        const string source = "item(first). :- op(600, xfx, joins). item(a joins b).";
+        var library = new ProgramLoader.BundledLibrary(source, "library");
+        Assert.False(library.HasOnlyStaticClauses);
+        using var engine = new PrologEngine();
+        library.Load(engine.Program, engine.Machine, new ModuleTable(engine.Program.Modules));
+        Assert.True(engine.Query("findall(X, item(X), [first,joins(a,b)])").Prove());
+    }
+
+    [Fact]
+    public void BundledReaderReportsAllOrdinaryParseDiagnostics()
+    {
+        const string source = "fine. broken(X Y). recovered. another(X Y).";
+        var parsed = TermReader.ReadProgram(source, "sample");
+        Assert.Equal(2, parsed.Diagnostics.Count);
+        var error = Assert.Throws<PrologException>(() => new ProgramLoader.BundledLibrary(source, "sample"));
+        Assert.Equal($"The sample library failed to parse: {string.Join("; ", parsed.Diagnostics)}", error.Message);
+    }
+
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
