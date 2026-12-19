@@ -60,6 +60,10 @@ The format follows
 
 ### Changed
 
+- Engines allocate the environment stack on the first frame, saving
+  about 66 KB at startup on macOS Arm64. Growing past 1,024 cells
+  in small steps can allocate about 10.6 KB more on the first run.
+
 - Engines allocate the choice-point stack on first use, saving about
   49 KB at startup on macOS Arm64. Searches with more than 32 live
   choice points can allocate about 3.9 KB more on their first run.

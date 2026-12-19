@@ -70,6 +70,14 @@ A Prolog call is a jump in one dispatch loop, not a recursive CLR method call. T
 their environments, so deterministic tail recursion runs at constant CLR stack depth. Ordinary
 failure is control state, not an exception.
 
+The machine allocates its environment stack on the first frame.
+A tail call can lower the stack top while a choice point still
+references the old frame. A new frame starts above both the current
+top and the newest choice point's protected region. Stack growth
+copies the protected cells so backtracking can restore the original
+locals and continuation. The entire frame must fit within
+`MaxStackCells` before the machine writes its header.
+
 The machine allocates its trail on the first reversible change. Growth
 preserves the order of variable bindings and the markers for updates
 to terms, globals and frozen goals. Even after growth, a lower

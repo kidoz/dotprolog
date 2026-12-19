@@ -1456,14 +1456,14 @@ show no consistent latency improvement.
 
 ### Initial machine buffers
 
-An ordinary machine starts with 8,192 heap cells, 8,192 environment
-stack cells and 512 choice points. The previous capacities were
-65,536, 16,384 and 1,024 respectively. Each initial array now fits
-below the default large object heap threshold. The heap grows to
-65,536 entries on first overflow, subject to the requested size and
-configured limits. Stack and choice point arrays still double when
-full. Replacement validation keeps its smaller starting buffers.
-The measurements below predate deferred allocation of visit marks.
+The build measured here reduced the initial heap from 65,536 to 8,192
+cells, the environment stack from 16,384 to 8,192 cells and the choice-point
+stack from 1,024 to 512 entries. Each array then fit below the default
+large object heap threshold. The heap grew to 65,536 entries on first
+overflow, subject to the requested size and configured limits. Both
+stacks doubled when full. Replacement validation kept its smaller
+starting buffers. Later changes deferred allocation of visit marks
+and both stacks until first use.
 
 Four alternating pairs of Release runs on 2026-12-18 compared `b81aa5f`
 with the smaller buffers on macOS Arm64, .NET 10.0.16, with tiered
@@ -2236,6 +2236,76 @@ context and alternated batches within the process. The bytecode
 slowdown was larger in that setup (4.9% versus 0.7%). Median CPU time
 in the paired run also rose from 24.94 to 26.16 µs per bytecode call.
 The startup allocation saving was consistent across runs.
+
+### Allocating the environment stack on first use
+
+The machine previously reserved 8,192 cells for clause frames at
+construction. A temporary counter in `Allocate` measured a peak of
+six cells for the 10,000-step countdown and 244 for `Reverse30`.
+TextGrammar used 208, Greymere 240 and NaturalLanguage 541. The
+604 ISO cases peaked at 4,845 in both language modes. A recursive
+walk with 2,202 live alternatives needed 15,413.
+
+The stack now starts empty. Small frames grow it through 32, 256,
+1,024 and 8,192 cells before doubling. Wide frames can skip sizes.
+Growth preserves frames still protected by a choice point, even when
+the current environment has already returned.
+
+A Release probe on 2026-12-19 compared `698303d` with this change
+on macOS Arm64, .NET 10.0.16, with tiered compilation disabled.
+It pushed four-cell frames, added any remaining slots to the last
+frame, then popped every frame and checked for success and exhaustion.
+Each row gives median managed bytes allocated on the calling thread
+over 32 fresh machines after five warmups. Net savings include
+construction and the first call.
+
+| Peak cells | First call before → after | Net bytes saved |
+| ---: | ---: | ---: |
+| 0 | 0 → 0 | 65,560 |
+| 32 | 0 → 280 | 65,280 |
+| 244 | 0 → 2,352 | 63,208 |
+| 541 | 0 → 10,568 | 54,992 |
+| 1,025 | 0 → 76,128 | −10,568 |
+| 4,845 | 0 → 76,128 | −10,568 |
+| 15,413 | 131,096 → 207,224 | −10,568 |
+
+Repeating the call allocated zero bytes at each tested depth on both
+builds. With one wide frame of 541 cells, the first call allocated
+8,216 bytes because it skipped the two smallest buffers.
+
+A separate probe measured live heap bytes after compacting collections
+with 128 machines still alive. Across five batches after two warmups,
+median retained memory per machine fell by 63,488 bytes at 244 cells
+and 57,344 bytes at 541 cells. At 4,845 and 15,413 cells the smaller
+buffers had become collectible and retained memory was unchanged.
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs
+covered 256 warm constructions per build. Median allocation fell from
+475,304 to 409,744 bytes (13.8%). Generation-zero collections fell
+from 16 to eight. Both builds recorded eight generation-two collections.
+Median time moved from 626 to 625 µs during other builds.
+
+After the integration builds finished, eight more pairs of
+`--measure-startup Engine 1 32 128` reproduced the same allocation
+figures over 1,024 warm constructions per build. Median time moved
+from 513 to 511 µs. Both builds recorded 40 generation-zero and
+40 generation-two collections.
+
+Four alternating pairs of `--measure-reload-gc` runs showed unchanged
+median reload allocation over 160 fresh cycles per workload per build.
+Generation-two collections across those cycles stayed at 24 for the
+ISO corpus and fell from 24 to 20 for Greymere.
+
+Two follow-up comparisons used batches of 500 successful `Reverse30`
+calls, alternating build order. The first ran each build in a separate
+process. The second alternated batches between two assembly load
+contexts in one process. Both paths allocated 15,840 bytes per call
+on both builds. Median times stayed within 0.5% of the baseline.
+
+| Median µs per call | Bytecode before → after | Direct IL before → after |
+| --- | ---: | ---: |
+| Separate processes, 16 pairs of 11 batches | 24.36 → 24.48 | 24.27 → 24.26 |
+| Same process, 10 runs of 24 paired batches | 24.71 → 24.61 | 24.25 → 24.29 |
 
 ## Local before/after evidence
 

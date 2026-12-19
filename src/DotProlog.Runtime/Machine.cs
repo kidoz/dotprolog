@@ -52,7 +52,7 @@ public sealed class Machine : IDisposable
     private readonly HashSet<int> _wakeSeen = [];
     private readonly List<int> _wakeAddresses = [];
 
-    private Cell[] _stack;
+    private Cell[] _stack = [];
     private int _stackTop;
     private int _e = -1;
 
@@ -118,9 +118,8 @@ public sealed class Machine : IDisposable
     {
         ArgumentNullException.ThrowIfNull(program);
         // Replacement validation builds temporary clause terms but never executes goals.
-        // Keep each initial execution array below the large object heap threshold.
+        // Keep the initial heap below the large object heap threshold.
         _heap = new Cell[forSourceValidation ? 256 : 1 << 13];
-        _stack = forSourceValidation ? [] : new Cell[1 << 13];
 
         _program = program;
         _symbols = program.Symbols;
@@ -3154,24 +3153,16 @@ public sealed class Machine : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void GrowStack(long required)
     {
-        var capacity = MachineLimits.NextCapacity(_stack.Length, required, _maxStackCells);
-        if (capacity < 0)
+        // A wide frame can skip the smaller sizes. Preserve cells above _stackTop
+        // as well, since a choice point can still reference a deallocated frame.
+        var target = required switch
         {
-            throw CreateResourceError("memory");
-        }
-
-        if (capacity > _stack.Length)
-        {
-            try
-            {
-                Array.Resize(ref _stack, capacity);
-            }
-            catch (OutOfMemoryException)
-            {
-                throw CreateResourceError("memory");
-            }
-        }
-
+            <= 32 => 32,
+            <= 256 => 256,
+            <= 1024 => 1024,
+            _ => 8192,
+        };
+        GrowArray(ref _stack, Math.Max(required, Math.Min(target, _maxStackCells)), _maxStackCells);
         _stackLimit = Math.Min(_stack.Length, _maxStackCells);
     }
 

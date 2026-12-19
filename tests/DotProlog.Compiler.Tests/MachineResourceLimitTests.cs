@@ -52,8 +52,10 @@ public sealed class MachineResourceLimitTests
         Assert.Equal(new PrologAtom("memory"), caught!["R"]);
     }
 
-    [Fact]
-    public void StackLimitStopsDeepNonTailRecursionAndIsCatchable()
+    [Theory]
+    [InlineData(200)]
+    [InlineData(1100)]
+    public void StackLimitStopsDeepNonTailRecursionAndIsCatchable(int limit)
     {
         using var engine = new PrologEngine();
         var loaded = engine.ConsultText(
@@ -65,12 +67,12 @@ public sealed class MachineResourceLimitTests
         );
         Assert.True(loaded.Success);
 
-        engine.Limits = new MachineLimits { MaxStackCells = 200 };
+        engine.Limits = new MachineLimits { MaxStackCells = limit };
 
         var uncaught = Assert.Throws<PrologException>(() => engine.Query("deep(500, _)").Prove());
         Assert.Equal("resource_error(memory)", uncaught.Message);
 
-        var caught = engine.Query("catch(deep(500, _), error(resource_error(R), _), true)").Solutions().FirstOrDefault();
+        var caught = engine.Query("catch(deep(500, _), error(resource_error(R), _), deep(2, 2))").Solutions().FirstOrDefault();
         Assert.NotNull(caught);
         Assert.Equal(new PrologAtom("memory"), caught!["R"]);
     }

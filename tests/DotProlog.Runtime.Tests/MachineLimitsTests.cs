@@ -94,6 +94,58 @@ public sealed class MachineLimitsTests
     }
 
     [Theory]
+    [InlineData(32)]
+    [InlineData(33)]
+    [InlineData(257)]
+    [InlineData(1025)]
+    [InlineData(8193)]
+    public void StackGrowthPreservesADeallocatedFrameProtectedByAnAlternative(int required)
+    {
+        var program = new BytecodeProgram();
+        var saved = program.AddConstant(Cell.Integer60(42));
+        var other = program.AddConstant(Cell.Integer60(7));
+        var entry = program.Emit(OpCode.Allocate, 1);
+        program.Emit(OpCode.PutConstant, saved, 0);
+        program.Emit(OpCode.GetVariable, 0, 0);
+        var retry = program.Emit(OpCode.TryMeElse, 0) + 1;
+        program.Emit(OpCode.Deallocate);
+
+        // The first frame still occupies five cells. The next frame needs its own
+        // four-cell header even though deallocation lowered the stack top to zero.
+        program.Emit(OpCode.Allocate, required - 5 - 4);
+        program.Emit(OpCode.PutConstant, other, 0);
+        program.Emit(OpCode.Deallocate);
+        program.Emit(OpCode.Proceed);
+        program.Patch(retry, program.CodeLength);
+        program.Emit(OpCode.TrustMe);
+        program.Emit(OpCode.PutValue, 0, 0);
+        program.Emit(OpCode.Deallocate);
+        program.Emit(OpCode.Proceed);
+
+        using var machine = new Machine(program);
+        AssertLimitAndReset();
+        machine.Limits = new MachineLimits { MaxStackCells = required };
+        Assert.Equal(RunResult.Success, machine.Run(entry));
+        Assert.Equal(Cell.Integer60(7), machine.Argument(0));
+        Assert.Equal(RunResult.Success, machine.Redo());
+        Assert.Equal(Cell.Integer60(42), machine.Argument(0));
+        Assert.Equal(RunResult.Failure, machine.Redo());
+
+        // Lowering the limit must still work when the retained array is large enough.
+        AssertLimitAndReset();
+
+        void AssertLimitAndReset()
+        {
+            machine.Limits = new MachineLimits { MaxStackCells = required - 1 };
+            var error = Assert.Throws<PrologException>(() => machine.Run(entry));
+            Assert.True(error.HasBall);
+            Assert.Equal("resource_error(memory)", error.Message);
+            Assert.Equal(0, machine.ChoicePointDepth);
+            Assert.Equal(RunResult.Failure, machine.Redo());
+        }
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(8)]
     [InlineData(9)]
