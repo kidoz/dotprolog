@@ -27,6 +27,19 @@ def check_shop(command, offsets):
                 "textDocument": {"uri": path.as_uri()}, "position": {"line": row, "character": column}}})
             return session.reply("signature")
 
+        def field(path, row, prefix, index, label, documentation):
+            column = len(prefix.encode("utf-16-le")) // 2
+            result = request(path, row, column)["result"]
+            assert result["activeParameter"] == index, result
+            signature, = result["signatures"]
+            parameter = signature["parameters"][index]
+            token = parameter["label"]
+            if offsets:
+                start, end = token
+                token = signature["label"].encode("utf-16-le")[2 * start:2 * end].decode("utf-16-le")
+            assert token == label and parameter["documentation"] == documentation, parameter
+            return signature
+
         for file, name, method, parameters in [
             ("inventory", "available_units", "Shop.Inventory.Stock.AvailableUnits",
              [("in(record(product))", "Shop.Models.Product"), ("out(integer)", "long")]),
@@ -57,13 +70,33 @@ def check_shop(command, offsets):
             tail = "probe :- " + name + "(product('😀,x', 9, 2, 10), "
             session.open(path.as_uri(), source + "\n" + tail)
             position = (len(source.splitlines()), len(tail.encode("utf-16-le")) // 2)
+            prefix = tail.split("9,")[0]
+            product = field(path, position[0], prefix, 1, "OnHand: int32", "Shop.Models.Product.OnHand · int32 → int")
+            assert product["label"] == "product(Sku: atom, OnHand: int32, Reserved: int32, UnitCents: int32)", product
+            assert product["documentation"] == "Input · record(product) → Shop.Models.Product", product
+            field(path, position[0], prefix + "9, ", 2, "Reserved: int32", "Shop.Models.Product.Reserved · int32 → int")
+            mapping = root / "models.dplmap"
+            session.open(mapping.as_uri(), mapping.read_text(encoding="utf-8").replace(
+                "field('OnHand', int32)", "field('Available', integer)"))
+            field(path, position[0], prefix, 1, "Available: integer", "Shop.Models.Product.Available · integer → long")
+            session.close_document(mapping.as_uri())
+            assert field(path, position[0], prefix, 1, "OnHand: int32", "Shop.Models.Product.OnHand · int32 → int") == product
             edited = request(path, *position)["result"]
             assert edited["activeParameter"] == 1, edited
+            assert method in edited["signatures"][0]["documentation"], edited
             contract = path.with_suffix(".dpli")
             session.open(contract.as_uri(), contract.read_text(encoding="utf-8").replace(name + "/", "replacement/"))
             assert request(path, *position)["result"] is None
             session.close_document(contract.as_uri())
             assert request(path, *position)["result"] == edited
+            if file == "checkout":
+                result_call = tail + "Quantity, Percent, quote(book, 2, "
+                session.send({"method": "textDocument/didChange", "params": {
+                    "textDocument": {"uri": path.as_uri(), "version": 2},
+                    "contentChanges": [{"text": source + "\n" + result_call}]}})
+                quote = field(path, position[0], result_call, 2, "DiscountPercent: int32",
+                              "Shop.Models.Quote.DiscountPercent · int32 → int")
+                assert quote["documentation"] == "Return value · record(quote) → Shop.Models.Quote", quote
             session.close_document(path.as_uri())
         session.finish()
     finally:
@@ -75,4 +108,4 @@ if __name__ == "__main__":
         raise SystemExit("Usage: verify-language-server-signatures.py <executable> [arguments...]")
     for support in (False, True):
         check_shop(sys.argv[1:], support)
-    print("PASS: CLR signature help, F# and VB.NET inputs and returns, nested arguments, overlays and label offsets")
+    print("PASS: CLR signature help, F# and VB.NET inputs and returns, record field signatures, nested arguments, overlays and label offsets")

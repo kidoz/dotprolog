@@ -53,6 +53,102 @@ public sealed class ImportArgumentCompletionTests : IDisposable
 
     private static string[] Labels(JsonArray items) => [.. items.Select(item => item!["label"]!.GetValue<string>())];
 
+    private JsonObject? Help(string source, bool offsets = false)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var cursor = source.IndexOf('|', StringComparison.Ordinal);
+        _workspace.Update(new DocumentSnapshot(_source, source.Remove(cursor, 1), ++_version));
+        return _workspace.SignatureHelp(_source, 0, cursor, offsets);
+    }
+
+    [Theory]
+    [InlineData("p :- read_row(row(|", 0)]
+    [InlineData("p :- read_row(row('a,b', /* ) */ |", 1)]
+    [InlineData("p :- read_row(row(key, |true), 3, Flag).", 1)]
+    [InlineData("p :- scan([[row(a,true), row(b, |", 1)]
+    [InlineData("p :- read_row(row(f('x,y', |", 0)]
+    public void RecordHelpHighlightsTheMappedProperty(string source, int active)
+    {
+        var help = Help(source)!;
+        Assert.Equal(active, help["activeParameter"]!.GetValue<int>());
+        var signature = Assert.Single(help["signatures"]!.AsArray())!;
+        Assert.Equal("row(Key: atom, Active: boolean)", signature["label"]!.GetValue<string>());
+        Assert.Equal("Input · record(row) → Model.Row", signature["documentation"]!.GetValue<string>());
+        var field = signature["parameters"]![active]!;
+        Assert.Equal(active == 0 ? "Key: atom" : "Active: boolean", field["label"]!.GetValue<string>());
+        Assert.Equal(
+            active == 0 ? "Model.Row.Key · atom → string" : "Model.Row.Active · boolean → bool",
+            field["documentation"]!.GetValue<string>()
+        );
+    }
+
+    [Fact]
+    public void NestedResultConstructorsRestoreTheEnclosingRecordAndMethod()
+    {
+        const string api =
+            Api
+            + """
+
+                :- clr_record(batch, 'Model.Batch', pack, [field('Count', int32), field('Rows', list(record(row)))]).
+                :- clr_import('Shop.Stock', 'Batch', fetch/2, [in(atom), out(record(batch))]).
+                """;
+        _workspace.Update(new DocumentSnapshot(_contract, api, 1));
+        const string call = "p :- fetch(k, pack(1, [row('😀', true";
+        var inner = Help(call + "|")!;
+        Assert.Equal("Return value · record(row) → Model.Row", inner["signatures"]![0]!["documentation"]!.GetValue<string>());
+        var outer = Help(call + ")|")!;
+        Assert.Equal(1, outer["activeParameter"]!.GetValue<int>());
+        var signature = outer["signatures"]![0]!;
+        Assert.Equal("pack(Count: int32, Rows: list(record(row)))", signature["label"]!.GetValue<string>());
+        Assert.Equal(
+            "Model.Batch.Rows · list(record(row)) → IReadOnlyList<Model.Row>",
+            signature["parameters"]![1]!["documentation"]!.GetValue<string>()
+        );
+        var method = Help(call + ")])|")!;
+        Assert.Equal("fetch(in(atom), out(record(batch)))", method["signatures"]![0]!["label"]!.GetValue<string>());
+        Assert.Equal(1, method["activeParameter"]!.GetValue<int>());
+        Assert.Null(Help(call + ")]))|"));
+    }
+
+    [Fact]
+    public void InlineRecordsPreserveSourceSpellingAndFieldOffsets()
+    {
+        const string api =
+            Api
+            + "\n:- clr_import('Shop.Stock', 'Locate', locate/2, [in(record('Geo.Point', point, [field('X', int32), field('Y', int32)])), out(integer)]).";
+        _workspace.Update(new DocumentSnapshot(_contract, api, 1));
+        var help = Help("p :- write('😀'), locate('point'(3, |", offsets: true)!;
+        var signature = help["signatures"]![0]!;
+        var label = signature["label"]!.GetValue<string>();
+        Assert.Equal("'point'(X: int32, Y: int32)", label);
+        var range = signature["parameters"]![1]!["label"]!;
+        Assert.Equal("Y: int32", label[range[0]!.GetValue<int>()..range[1]!.GetValue<int>()]);
+        Assert.Equal("Geo.Point.Y · int32 → int", signature["parameters"]![1]!["documentation"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ConstructorHelpRequiresOneKnownMappingAtTheCorrectPosition()
+    {
+        Assert.Null(Help("p :- write(row(a, |"));
+        Assert.Null(Help("p :- read_row(row(a, % |"));
+        Assert.Null(Help("read_row(_,_,_). p :- read_row(row(a, |"));
+        foreach (var source in new[] { "p :- read_row(other(a, |", "p :- read_row(row(a, b, |", "p :- read_row(X, row(a, |" })
+            Assert.StartsWith(
+                "read_row(",
+                Help(source)!["signatures"]![0]!["label"]!.GetValue<string>(),
+                StringComparison.Ordinal
+            );
+
+        const string overload = Api + "\n:- clr_import('Shop.Stock', 'Short', read_row/2, [in(atom), out(integer)]).";
+        _workspace.Update(new DocumentSnapshot(_contract, overload, 1));
+        Assert.Equal(2, Help("p :- read_row(row(a, |")!["signatures"]!.AsArray().Count);
+        Assert.StartsWith(
+            "row(",
+            Help("p :- read_row(row(a, |true), 1, _).")!["signatures"]![0]!["label"]!.GetValue<string>(),
+            StringComparison.Ordinal
+        );
+    }
+
     [Fact]
     public void PairedHeadHintsSeparateRecordIntegerAndReturnPositions()
     {

@@ -1,3 +1,4 @@
+using DotProlog.CodeGen.CSharp;
 using DotProlog.Syntax;
 
 namespace DotProlog.LanguageServer;
@@ -12,6 +13,47 @@ internal sealed record ImportCall(Token Name, int ClauseStart, IReadOnlyList<Imp
         internal string Close { get; } = close;
         internal int Slot { get; set; } = index + 1;
         internal int Parameter { get; set; }
+    }
+
+    internal readonly record struct Constructor(ImportType Mapping, Token Name, int Field);
+
+    internal bool IsResult => Arities.Count == 1 && Path[0].Parameter == Arities[0] - 1;
+
+    // Completion needs an exact slot. Signature help keeps the nearest matching
+    // constructor active inside an expression or a collection in that slot.
+    internal (ImportType? Type, Constructor? Record) ResolveArgument(ContractIndex contracts, IReadOnlyList<Token> tokens)
+    {
+        var active = Path[0].Parameter;
+        if (
+            Arities.Count != 1
+            || contracts.Import(Name.Text, Arities[0])?.Parameters is not { } parameters
+            || active >= parameters.Count
+        )
+            return default;
+
+        var type = parameters[active].Type;
+        Constructor? record = null;
+        for (var index = 1; index < Path.Count; index++)
+        {
+            var parent = Path[index - 1];
+            var frame = Path[index];
+            if (frame.Index == parent.Slot && frame.Close == "]" && type.Element is { } element)
+                type = element;
+            else if (
+                frame.Index == parent.Slot + 1
+                && tokens[frame.Index].OpensArgumentList
+                && tokens[parent.Slot].Kind == TokenKind.Atom
+                && tokens[parent.Slot].Text == type.Functor
+                && frame.Parameter < type.Fields.Count
+            )
+            {
+                record = new Constructor(type, tokens[parent.Slot], frame.Parameter);
+                type = type.Fields[frame.Parameter].Type;
+            }
+            else
+                return (null, record);
+        }
+        return (type, record);
     }
 
     internal static ImportCall? Find(SourceOutline outline, string file, int offset)

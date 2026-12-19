@@ -337,9 +337,39 @@ as an unquoted completion. The lexical scan counts commas only at the call's own
 Nested terms, lists, braces, strings and comments do not advance the active parameter.
 Unfinished indirect calls need a resolved goal before the server offers hints.
 
+When a single import applies, signature help and completion follow the same path
+through record fields, lists and arrays. The innermost matching constructor shows
+the field names and Prolog types in declaration order. The active field's documentation
+shows the qualified CLR property and its type. The constructor label preserves the
+functor as written in the source, even if the mapping key differs. The signature
+identifies an input or a return value according to the enclosing import.
+
+Closing a constructor restores the enclosing record or method. A nested expression
+without a matching mapping keeps the surrounding signature active. With competing
+overloads, the editor continues to show the method alternatives.
+
 `verify-language-server-signatures.py` checks the F# and VB.NET providers, both label
 formats and unsaved changes in MultilingualShop. The VS Code tests check parameter
 selection while moving through an inserted snippet.
+
+### Record constructor definitions
+
+For a project with named mappings, definition analysis pairs parsed heads and
+resolved calls with their compound terms. The server follows one matching
+import or export signature through argument positions, collection elements
+and record fields. It checks each functor and arity before descending. An
+inline record can contain a named record with its own declaration.
+
+The index uses the mapping reader's object identity to distinguish declarations
+with identical layouts. It retains source ranges and resolved sites after
+analysis releases the clause trees. All expansions of an included file must
+agree on the enclosing predicate and the mapping. Unfinished clauses and
+ambiguous exports have no constructor target.
+
+Go to Definition selects the mapping key in `.dpli` or `.dplmap`. For clients
+supporting definition links, the origin covers the functor token and the
+target range covers the directive. Constructor names are independent of
+mapping keys and stay unchanged during mapping rename.
 
 ### Argument diagnostics for imported predicates
 
@@ -449,11 +479,18 @@ an unsaved method change and restoration on close.
 
 ### Record hover
 
-In a Modern project, `textDocument/hover` on a `clr_record/4` name or a resolved
-`record/1` use returns the origin token's UTF-16 range and the client's preferred
-Markdown or plain text. The popup identifies the scope, CLR type, Prolog functor and
-arity, declaring file and one-based line number. Field order matches the constructor.
+In a Modern project, `textDocument/hover` on a `clr_record/4` name, a resolved
+`record/1` use or a mapped constructor returns the origin token's UTF-16 range
+and the client's preferred Markdown or plain text. The popup identifies the
+CLR type, Prolog functor and arity. Named records also show the scope, declaring
+file and one-based line number. Field order matches the constructor.
 The displayed C# types come from the mapping. CLR binding still happens at build time.
+
+In parsed clauses, hover uses the same constructor lookup as Go to Definition.
+The range covers the functor, including any quotes. Hovering over a nested
+constructor starts the preview at that record. Inline mappings have a layout
+even when the project has no named records. They show an inline label and
+field types without a declaration link.
 
 The index retains the validated layouts from the mapping reader. It matches nested
 layouts by object identity so identical types under different names retain their own

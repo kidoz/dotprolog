@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Hover over a Prolog record constructor to see the mapped CLR type, field order
+  and property types. The popup follows nested records and unsaved edits to
+  shared, local and inline mappings.
+
+- Press **F12** on a mapped record constructor in a Prolog clause to open its
+  local or shared `clr_record` declaration. This works in imported calls,
+  exported predicate heads and calls to those exports.
+
+- See the current property and its Prolog and CLR types while filling in a mapped
+  record. Signature help follows nested records in inputs, results and collections.
+
 - Complete CLR call arguments with matching clause variables, record constructors
   and literals. Suggestions follow nested record fields and collection elements.
   Result positions offer a fresh variable or `_` alongside existing variables.

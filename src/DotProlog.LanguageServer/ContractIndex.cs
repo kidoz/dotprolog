@@ -8,7 +8,7 @@ namespace DotProlog.LanguageServer;
 
 // A project snapshot. Resolve only after collecting declarations, including forward references.
 // A null entry means the name is ambiguous and must not silently resolve to a different scope.
-internal sealed class ContractIndex(string projectDirectory)
+internal sealed partial class ContractIndex(string projectDirectory)
 {
     internal ContractHover Hovers { get; } = new(projectDirectory);
     private readonly Dictionary<PredicateIndicator, ContractPredicates.Binding> _imports = [];
@@ -46,6 +46,7 @@ internal sealed class ContractIndex(string projectDirectory)
         internal string Uri { get; } = new Uri(file).AbsoluteUri;
         internal bool Shared { get; } = shared;
         internal bool HasPredicates { get; set; }
+        internal bool HasRecordArguments { get; set; }
         internal SourcePositions Positions { get; } = new(text);
         internal ContractSymbols Symbols { get; } = new();
         internal PrologCompletionText Lexical { get; } = PrologCompletionText.Create(text, token);
@@ -145,7 +146,10 @@ internal sealed class ContractIndex(string projectDirectory)
             foreach (var site in document.Sites.OrderBy(site => site.Name.Start))
             {
                 token.ThrowIfCancellationRequested();
-                index.Resolve(document, site.Key)?.References.Add(site);
+                var target = index.Resolve(document, site.Key);
+                target?.References.Add(site);
+                if (site.Shape is { } shape && target == site)
+                    index._records[shape] = site;
             }
         }
         return index;
@@ -202,6 +206,8 @@ internal sealed class ContractIndex(string projectDirectory)
     {
         while (type is CompoundTerm { Name: "list" or "array", Arguments: [var element] })
             type = element;
+        if (depth == 0 && type is CompoundTerm { Name: "record" })
+            document.HasRecordArguments = true;
         if (type is CompoundTerm { Name: "record", Arguments: [AtomTerm name] })
             document.Sites.Add(new Site(document, name));
         else if (type is CompoundTerm { Name: "record", Arguments: [AtomTerm clr, AtomTerm, var fields] })
@@ -241,20 +247,25 @@ internal sealed class ContractIndex(string projectDirectory)
         }
     }
 
-    internal JsonArray? Definition(string file, int line, int character, bool links)
+    internal JsonArray? Definition(string file, int line, int character, bool links, SourceOutline? source)
     {
         if (!_documents.TryGetValue(file, out var document))
-            return null;
+            return ConstructorDefinition(file, source, line, character, links);
         if (document.At(line, character) is not { } site)
             return document.HasPredicates ? null : [];
-        if (Resolve(document, site.Key) is not { Declaration: { } range } target)
+        return Definition(document.Positions, site.Name, Resolve(document, site.Key), links);
+    }
+
+    private static JsonArray Definition(SourcePositions positions, SourceSpan origin, Site? target, bool links)
+    {
+        if (target is not { Declaration: { } range })
             return [];
         if (!links)
             return new JsonArray(target.Location());
         return new JsonArray(
             new JsonObject
             {
-                ["originSelectionRange"] = document.Positions.Range(site.Name),
+                ["originSelectionRange"] = positions.Range(origin),
                 ["targetUri"] = target.Owner.Uri,
                 ["targetRange"] = target.Owner.Positions.Range(range),
                 ["targetSelectionRange"] = target.Owner.Positions.Range(target.Name),

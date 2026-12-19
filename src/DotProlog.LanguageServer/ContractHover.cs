@@ -29,10 +29,14 @@ internal sealed partial class ContractHover(string projectDirectory)
 
     internal string Describe(ImportType shape, bool markdown)
     {
-        var declaration = _declarations[shape];
-        var scope = declaration.Shared ? "Shared" : "Local";
         StringBuilder text = new();
-        text.Append($"{scope} record {declaration.Name} → {shape.TypeName}");
+        if (_declarations.TryGetValue(shape, out var declaration))
+        {
+            var scope = declaration.Shared ? "Shared" : "Local";
+            text.Append($"{scope} record {declaration.Name} → {shape.TypeName}");
+        }
+        else
+            text.Append($"Inline record → {shape.TypeName}");
         HashSet<ImportType> expanded = new(ReferenceEqualityComparer.Instance);
         var remaining = MaxFields;
         var complete = AppendRecord(shape, "");
@@ -44,8 +48,11 @@ internal sealed partial class ContractHover(string projectDirectory)
         {
             if (!expanded.Add(record))
                 return true;
-            var source = _declarations.TryGetValue(record, out var info) ? info.Location : "inline record";
-            text.Append($"\n{indent}{ContractIndex.AtomText(record.Functor!)}/{record.Fields.Count} · {source}");
+            text.Append($"\n{indent}{ContractIndex.AtomText(record.Functor!)}/{record.Fields.Count}");
+            if (_declarations.TryGetValue(record, out var info))
+                text.Append($" · {info.Location}");
+            else if (indent.Length > 0)
+                text.Append(" · inline record");
             foreach (var (property, type) in record.Fields)
             {
                 if (remaining-- == 0 || text.Length >= MaxCharacters)

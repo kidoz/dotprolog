@@ -482,13 +482,21 @@ suite("DotProlog in VS Code", () => {
                 api.slice(0, api.indexOf("record(item)") + "record(".length) +
                 "pro";
             await replace(stock, partial);
-            const choices =
-                await vscode.commands.executeCommand<vscode.CompletionList>(
-                    "vscode.executeCompletionItemProvider",
-                    contract,
-                    stock.positionAt(partial.length),
-                );
-            assert.ok(choices.items.some((item) => item.label === "product"));
+            const product = await eventually(
+                async () => {
+                    const choices =
+                        await vscode.commands.executeCommand<vscode.CompletionList>(
+                            "vscode.executeCompletionItemProvider",
+                            contract,
+                            stock.positionAt(partial.length),
+                        );
+                    return choices?.items.find(
+                        (item) => item.label === "product",
+                    );
+                },
+                (item) => !!item,
+            );
+            assert.equal(product?.detail, "Shared record Shop.Item");
             await replace(
                 stock,
                 api.replace("record(item)", "record(product)"),
@@ -801,9 +809,63 @@ suite("DotProlog in VS Code", () => {
             );
             await eventually(selected, (value) => value === "Units2");
             assert.equal(source.getText(), call + "item(Units2)");
+            const signatureAtCursor = () =>
+                vscode.commands.executeCommand<vscode.SignatureHelp>(
+                    "vscode.executeSignatureHelpProvider",
+                    source.uri,
+                    editor.selection.start,
+                );
+            const inside = await signatureAtCursor();
+            assert.equal(inside.activeParameter, 0);
+            const record = inside.signatures[inside.activeSignature];
+            assert.equal(record.label, "item(Units: int32)");
+            const property = record.parameters[0];
+            const fieldLabel = property.label;
+            assert.equal(
+                typeof fieldLabel === "string"
+                    ? fieldLabel
+                    : record.label.slice(...fieldLabel),
+                "Units: int32",
+            );
+            const fieldInfo = property.documentation;
+            assert.equal(
+                typeof fieldInfo === "string" ? fieldInfo : fieldInfo?.value,
+                "Shop.Item.Units · int32 → int",
+            );
             await vscode.commands.executeCommand(
                 "jumpToNextSnippetPlaceholder",
             );
+            await eventually(
+                () => editor.selection.start,
+                (position) =>
+                    source.offsetAt(position) === source.getText().length,
+            );
+            const outside = await signatureAtCursor();
+            assert.equal(outside.activeParameter, 0);
+            assert.equal(
+                outside.signatures[outside.activeSignature].label,
+                "read_item(in(record(product)), out(integer))",
+            );
+            await replace(source, call + "item(Units2), _).");
+            const constructorPosition = source.positionAt(call.length);
+            await checkDefinition(
+                source,
+                constructorPosition,
+                models,
+                "product",
+            );
+            const constructorInfo = await hoverText(
+                source,
+                constructorPosition,
+                "item",
+            );
+            assert.ok(
+                constructorInfo.includes("Shared record product → Shop.Item"),
+            );
+            assert.ok(
+                constructorInfo.includes("item/1 · shared models.dplmap:1"),
+            );
+            assert.ok(constructorInfo.includes("Units  int32 → int"));
             await replace(stock, savedApi);
             await replace(source, original);
             await vscode.window.showTextDocument(stock, { preview: false });

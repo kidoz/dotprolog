@@ -68,14 +68,40 @@ def check_shop(command, kind):
         session.close_document(checkout.as_uri())
         assert "Pricing.Calculate(" in binding(checkout.with_suffix(".pl"), "calculate_price(", "calculate_price")
 
+        def constructor(path, goal, token):
+            source = path.read_text(encoding="utf-8").rstrip()
+            row = len(source.splitlines())
+            call = "probe :- write('😀'), " + goal + "."
+            session.open(path.as_uri(), source + "\r\n" + call)
+            start = len(call[:call.index(token)].encode("utf-16-le")) // 2
+            info = hover(session, token, start + 1, row, path.as_uri())
+            assert info["range"] == {"start": {"line": row, "character": start},
+                                     "end": {"line": row, "character": start + len(token)}}, info
+            assert info["contents"]["kind"] == kind
+            return info["contents"], row, start
+
+        inventory = stock.with_suffix(".pl")
+        product, row, start = constructor(inventory, "available_units('product'(sku, 8, 3, 249), _)", "'product'")
+        assert product == contents
+        fields = ["Sku  atom → string", "OnHand  int32 → int", "Reserved  int32 → int", "UnitCents  int32 → int"]
+        positions = [product["value"].index(field) for field in fields]
+        assert positions == sorted(positions), product
+        result_info, _, _ = constructor(checkout.with_suffix(".pl"), "calculate_price(_, 2, 0, quote(sku, 2, 0, 498))", "quote")
+        for expected in ("Shared record quote → Shop.Models.Quote", "quote/4 · models.dplmap:5", "TotalCents  integer → long"):
+            assert expected in result_info["value"], result_info
+
         original = models.read_text(encoding="utf-8")
         overlay = "% unsaved\n" + original.replace("field('UnitCents', int32)", "field('UnitCents', integer)")
         session.open(models.as_uri(), overlay)
         changed = hover(session, "overlay", column, line, stock.as_uri())["contents"]
         assert "UnitCents  integer → long" in changed["value"] and "models.dplmap:2" in changed["value"]
         assert hover(session, "decl", original.index("product"), 1, models.as_uri())["contents"] == changed
+        assert hover(session, "constructor-edit", start, row, inventory.as_uri())["contents"] == changed
         session.close_document(models.as_uri())
         assert hover(session, "restored", column, line, stock.as_uri()) == result
+        assert hover(session, "constructor-restored", start, row, inventory.as_uri())["contents"] == product
+        session.close_document(inventory.as_uri())
+        session.close_document(checkout.with_suffix(".pl").as_uri())
         session.finish()
     finally:
         session.close()
@@ -119,7 +145,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: builtin, record and contract predicate hover, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
+    print("PASS: builtin, record and contract predicate hover, constructor hover, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
 
 
 if __name__ == "__main__":

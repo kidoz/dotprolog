@@ -36,6 +36,169 @@ public sealed class ContractNavigationTests : IDisposable
         _workspace.StartProject();
     }
 
+    [Theory]
+    [InlineData("get([it|em(tea)]).", "z.dplmap")]
+    [InlineData("get([]). run :- get([|item(tea)]).", "z.dplmap")]
+    [InlineData("run :- find(it|em(tea), X).", "z.dplmap")]
+    [InlineData("run :- find(X, |box([[item(tea)]])).", "a.dplmap")]
+    [InlineData("run :- find(X, box([[], [item(a), |item(b)]])).", "z.dplmap")]
+    [InlineData("run :- call(find(|item(a), _)).", "z.dplmap")]
+    [InlineData("run :- find(item(a), |item(b)).", null)]
+    [InlineData("run :- find(|item(a,b), _).", null)]
+    [InlineData("run :- find(|item(a)).", null)]
+    [InlineData("run :- find(other(|item(a)), _).", null)]
+    [InlineData("run :- write(find(|item(a), _)).", null)]
+    [InlineData("find(_, _). run :- find(|item(a), _).", null)]
+    [InlineData("run :- find(item(|a), _).", null)]
+    [InlineData("item(a). run :- |item(a).", "one.pl")]
+    public void ConstructorsRequireAnExactMappedPosition(string source, string? target)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var column = source.IndexOf('|', StringComparison.Ordinal);
+        Edit("one.pl", source.Remove(column, 1), 1);
+        var locations = _workspace.Definition(UriOf("one.pl"), 0, column, false);
+        if (target is null)
+            Assert.Empty(locations);
+        else
+            Assert.Equal(UriOf(target), Assert.Single(locations)!["uri"]!.GetValue<string>());
+        var hover = _workspace.Hover(UriOf("one.pl"), 0, column, false);
+        if (target is null or "one.pl")
+            Assert.Null(hover);
+        else
+            Assert.Contains(target + ":1", hover!["contents"]!["value"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ConstructorUsesTheDeclaringContractEvenWithIdenticalLocalAndSharedLayouts()
+    {
+        const string api = """
+            :- clr_module('Two').
+            :- clr_record(stock, 'Shop.Item', item, [field('Name', atom)]).
+            :- clr_import('Shop.Stock', 'Get', find/2, [in(record(stock)),out(record(item))]).
+            """;
+        Edit("two.dpli", api, 1);
+        const string source = "p :- write('😀'), find('item'(a), item(b)).";
+        Edit("one.pl", source, 1);
+        var first = source.IndexOf("'item'", StringComparison.Ordinal);
+        var link = Assert.Single(_workspace.Definition(UriOf("one.pl"), 0, first + 2, true))!;
+        var hover = _workspace.Hover(UriOf("one.pl"), 0, first + 2, true)!;
+        Assert.True(JsonNode.DeepEquals(link["originSelectionRange"], hover["range"]));
+        Assert.Equal(
+            "```text\nLocal record stock → Shop.Item\nitem/1 · two.dpli:2\n  Name  atom → string\n```",
+            hover["contents"]!["value"]!.GetValue<string>()
+        );
+        Assert.Null(_workspace.Hover(UriOf("one.pl"), 0, first + 6, true));
+        Assert.Equal(UriOf("two.dpli"), link["targetUri"]!.GetValue<string>());
+        Assert.Equal(first, link["originSelectionRange"]!["start"]!["character"]!.GetValue<int>());
+        Assert.Equal(first + 6, link["originSelectionRange"]!["end"]!["character"]!.GetValue<int>());
+        Assert.Equal(1, link["targetRange"]!["start"]!["line"]!.GetValue<int>());
+        Assert.Equal(0, link["targetRange"]!["start"]!["character"]!.GetValue<int>());
+        Assert.Equal(":- clr_record(".Length, link["targetSelectionRange"]!["start"]!["character"]!.GetValue<int>());
+        Assert.Equal(":- clr_record(stock".Length, link["targetSelectionRange"]!["end"]!["character"]!.GetValue<int>());
+        var second = source.LastIndexOf("item", StringComparison.Ordinal);
+        var shared = Assert.Single(_workspace.Definition(UriOf("one.pl"), 0, second, false))!;
+        Assert.Equal(UriOf("z.dplmap"), shared["uri"]!.GetValue<string>());
+        Edit("two.dpli", api.Replace("record(stock)", "record(item)", StringComparison.Ordinal), 2);
+        var rebound = Assert.Single(_workspace.Definition(UriOf("one.pl"), 0, first, false))!;
+        Assert.Equal(UriOf("z.dplmap"), rebound["uri"]!.GetValue<string>());
+        Assert.StartsWith(
+            "Shared record item → Shop.Item\nitem/1 · z.dplmap:1",
+            _workspace.Hover(UriOf("one.pl"), 0, first, false)!["contents"]!["value"]!.GetValue<string>(),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void InlineConstructorHoverWorksWithoutAnyNamedMappings()
+    {
+        const string api = """
+            :- clr_module('Two').
+            :- clr_import('Shop.Stock', 'Get', find/2, [in(list(record('Shop.Pair', pair, [field('Key', atom), field('Units', int32)]))),out(integer)]).
+            """;
+        Edit("two.dpli", api, 1);
+        _workspace.ReplaceProject(_project with { Mappings = [], Contracts = [FilePath("two.dpli")] });
+        const string source = "p :- find([pair(tea, 3)], _).";
+        Edit("two.pl", source, 1);
+        var column = source.IndexOf("pair", StringComparison.Ordinal);
+        var uri = UriOf("two.pl");
+        var hover = _workspace.Hover(uri, 0, column, false)!;
+        Assert.Equal(
+            "Inline record → Shop.Pair\npair/2\n  Key  atom → string\n  Units  int32 → int",
+            hover["contents"]!["value"]!.GetValue<string>()
+        );
+        Assert.Empty(_workspace.Definition(uri, 0, column, false));
+        _workspace.ReplaceProject(_project with { Mode = PrologLanguageMode.StrictIso });
+        Assert.Null(_workspace.Hover(uri, 0, column, false));
+    }
+
+    [Fact]
+    public void ConstructorHoverFollowsNestedFieldsAndInvalidatesOnMappingErrors()
+    {
+        const string source = "p :- find(X, box([[item(tea)]])).";
+        Edit("one.pl", source, 1);
+        string? Read(string name) =>
+            _workspace
+                .Hover(UriOf("one.pl"), 0, source.IndexOf(name, StringComparison.Ordinal), false)
+                ?["contents"]!["value"]!.GetValue<string>();
+        var original = Read("box");
+        Assert.Contains("Items  array(list(record(item))) → IReadOnlyList<Shop.Item>[]", original, StringComparison.Ordinal);
+        Assert.Contains("Name  atom → string", original, StringComparison.Ordinal);
+        Assert.Equal("Shared record item → Shop.Item\nitem/1 · z.dplmap:1\n  Name  atom → string", Read("item"));
+        Edit("z.dplmap", Shared.Replace("atom", "integer", StringComparison.Ordinal), 1);
+        Assert.Contains("Name  integer → long", Read("box"), StringComparison.Ordinal);
+        Assert.Contains("Name  integer → long", Read("item"), StringComparison.Ordinal);
+        Edit("z.dplmap", Shared + "\n" + Shared, 2);
+        Assert.Null(Read("box"));
+        Assert.Null(Read("item"));
+        _workspace.Close(UriOf("z.dplmap"));
+        Assert.Equal(original, Read("box"));
+    }
+
+    [Fact]
+    public void InlineRecordsOnlyLinkTheirNamedChildren()
+    {
+        const string api = """
+            :- clr_module('Two').
+            :- clr_import('Shop.Stock', 'Get', find/2, [in(record('Shop.Row', item, [field('X', record(item))])),out(integer)]).
+            """;
+        Edit("two.dpli", api, 1);
+        const string source = "p :- find(item(item(a)), _).";
+        Edit("two.pl", source, 1);
+        Assert.Empty(_workspace.Definition(UriOf("two.pl"), 0, source.IndexOf("item", StringComparison.Ordinal), false));
+        var inner = _workspace.Definition(UriOf("two.pl"), 0, source.LastIndexOf("item", StringComparison.Ordinal), false);
+        Assert.Equal(UriOf("z.dplmap"), Assert.Single(inner)!["uri"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void IncludeRequiresEveryExpansionToUseTheSameImport()
+    {
+        const string include = ":- include('probe.pl').";
+        const string call = "p :- find(item(a), _).";
+        Write("probe.pl", call);
+        Edit("one.pl", ":- module(one, []). get([]). " + include, 1);
+        Edit("two.pl", ":- module(two, []). " + include, 1);
+        var column = call.IndexOf("item", StringComparison.Ordinal);
+        Assert.Single(_workspace.Definition(UriOf("probe.pl"), 0, column, true));
+        Assert.NotNull(_workspace.Hover(UriOf("probe.pl"), 0, column, true));
+        Edit("two.pl", ":- module(two, []). find(_, _). " + include, 2);
+        Assert.Empty(_workspace.Definition(UriOf("probe.pl"), 0, column, true));
+        Assert.Null(_workspace.Hover(UriOf("probe.pl"), 0, column, true));
+    }
+
+    [Fact]
+    public void MultipleExportModesDoNotAssumeOneLayout()
+    {
+        const string source = "get([item(a)]).";
+        Edit("one.pl", source, 1);
+        var column = source.IndexOf("item", StringComparison.Ordinal);
+        Assert.Single(_workspace.Definition(UriOf("one.pl"), 0, column, false));
+        const string api = ":- clr_module('One').\n" + Export + "\n:- clr_export(get/1, det, [out(value, term)], 'ReadTerm').";
+        Edit("one.dpli", api, 1);
+        Assert.Single(_workspace.Definition(UriOf("one.dpli"), 2, ":- clr_export(".Length, false));
+        Assert.Empty(_workspace.Definition(UriOf("one.pl"), 0, column, false));
+        Assert.Null(_workspace.Hover(UriOf("one.pl"), 0, column, false));
+    }
+
     [Fact]
     public void ForwardReferencesUseUtf16TokenRangesAndRespectIncludeDeclaration()
     {

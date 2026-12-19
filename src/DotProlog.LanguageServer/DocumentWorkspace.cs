@@ -94,8 +94,9 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     internal JsonArray Definition(string uri, int line, int character, bool links)
     {
         var key = DocumentSnapshot.Key(uri);
-        return Contracts?.Definition(key, line, character, links)
-            ?? DocumentDefinitions.Convert(_outlines.GetValueOrDefault(key), _outlines, line, character, links);
+        var outline = _outlines.GetValueOrDefault(key);
+        return Contracts?.Definition(key, line, character, links, outline)
+            ?? DocumentDefinitions.Convert(outline, _outlines, line, character, links);
     }
 
     internal JsonObject? SignatureHelp(string uri, int line, int character, bool labelOffsets = false)
@@ -116,15 +117,16 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     internal JsonObject? Hover(string uri, int line, int character, bool markdown)
     {
         var key = DocumentSnapshot.Key(uri);
-        var outline = _outlines.GetValueOrDefault(key);
-        if (Contracts is { } index)
-        {
-            if (index.Hovers.Predicate(outline, line, character, markdown) is { } predicate)
-                return predicate;
-            if (index.Contains(key))
-                return index.Hover(key, line, character, markdown);
-        }
-        return DocumentHover.Convert(outline, line, character, markdown);
+        if (Contracts is { } index && index.Contains(key) && index.Hover(key, line, character, markdown) is { } record)
+            return record;
+        if (!_outlines.TryGetValue(key, out var outline))
+            return null;
+        var positions = new SourcePositions(outline.Text);
+        if (positions.Offset(line, character) is not { } offset)
+            return null;
+        return Contracts?.Hovers.Predicate(outline, positions, offset, markdown)
+            ?? Contracts?.ConstructorHover(key, outline, positions, offset, markdown)
+            ?? DocumentHover.Convert(outline, positions, offset, markdown);
     }
 
     internal DocumentWorkspace Fork()
@@ -481,7 +483,14 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         var hovers = PrologBuiltinHovers.Analyze(units, languageMode, _analysisCancellation);
         var completions = PrologCompletionIndex.Create(model, languageMode, predicates?.Imports, _analysisCancellation);
         List<PrologCallSite> unresolvedCalls = [];
-        var definitions = PrologSourceDefinitions.Analyze(model, _analysisCancellation, predicates?.Imports, unresolvedCalls);
+        List<(PrologDefinitionSite Site, CompoundTerm Term)>? compounds = contracts is { HasRecordArguments: true } ? [] : null;
+        var definitions = PrologSourceDefinitions.Analyze(
+            model,
+            _analysisCancellation,
+            predicates?.Imports,
+            unresolvedCalls,
+            compounds
+        );
         var rename = PrologRenameAnalysis.Create(units, hasAnalysisGaps, _analysisCancellation);
         // Only offer double-quoted string literals when every reading of the file permits them.
         HashSet<string> stringFiles = new(DocumentSnapshot.KeyComparer);
@@ -531,10 +540,10 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
                         ? new ResultArgumentFix.Collector(outlines, _analysisCancellation).Collect
                         : null
                 );
-            contracts.AddPredicateOutlines(
-                outlines,
-                predicates.Declarations(model, units, definitions, contracts.Hovers, _analysisCancellation)
-            );
+            var bindings = predicates.Declarations(model, units, definitions, contracts.Hovers, _analysisCancellation).ToArray();
+            contracts.AddPredicateOutlines(outlines, bindings);
+            if (compounds is not null)
+                contracts.AddConstructors(compounds, bindings, _analysisCancellation);
         }
         return outlines;
     }

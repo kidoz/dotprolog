@@ -22,43 +22,43 @@ internal static class DocumentSignatureHelp
             return null;
 
         var active = call.Path[0].Parameter;
-        var name = call.Name;
         JsonArray signatures = [];
-        foreach (var arity in call.Arities)
+        if (call.Path.Count > 1 && call.ResolveArgument(contracts, outline.CompletionText.Tokens).Record is { } record)
         {
-            if (
-                contracts.Import(name.Text, arity) is not { Parameters: { } parameters, ImportSignature: { } method }
-                || active >= parameters.Count
-            )
-                continue;
-            var label = new StringBuilder().Append(outline.Text, name.Span.Start, name.Span.Length).Append('(');
-            JsonArray arguments = [];
-            for (var index = 0; index < parameters.Count; index++)
+            var (term, clr, _) = record.Mapping.Describe();
+            var role = call.IsResult ? "Return value" : "Input";
+            active = record.Field;
+            Add(
+                record.Name,
+                $"{role} · {term} → {clr}",
+                record.Mapping.Fields.Select(field =>
+                {
+                    var (type, mapped, _) = field.Type.Describe();
+                    return ($"{field.Property}: {type}", $"{clr}.{field.Property} · {type} → {mapped}");
+                })
+            );
+        }
+        else
+        {
+            foreach (var arity in call.Arities)
             {
-                var parameter = parameters[index];
-                if (index > 0)
-                    label.Append(", ");
-                var from = label.Length;
-                label.Append(parameter.Label);
-                var role = index == parameters.Count - 1 ? "Return value" : "Input";
-                arguments.Add(
-                    (JsonNode)
-                        new JsonObject
+                if (
+                    contracts.Import(call.Name.Text, arity) is not { Parameters: { } parameters, ImportSignature: { } method }
+                    || active >= parameters.Count
+                )
+                    continue;
+                Add(
+                    call.Name,
+                    method,
+                    parameters.Select(
+                        (parameter, index) =>
                         {
-                            ["label"] = labelOffsets ? new JsonArray(from, label.Length) : JsonValue.Create(parameter.Label),
-                            ["documentation"] = $"{role} · {parameter.Label} → {parameter.ClrType}",
+                            var role = index == parameters.Count - 1 ? "Return value" : "Input";
+                            return (parameter.Label, $"{role} · {parameter.Label} → {parameter.ClrType}");
                         }
+                    )
                 );
             }
-            signatures.Add(
-                (JsonNode)
-                    new JsonObject
-                    {
-                        ["label"] = label.Append(')').ToString(),
-                        ["documentation"] = method,
-                        ["parameters"] = arguments,
-                    }
-            );
         }
         return signatures.Count == 0
             ? null
@@ -68,5 +68,35 @@ internal static class DocumentSignatureHelp
                 ["activeSignature"] = 0,
                 ["activeParameter"] = active,
             };
+
+        void Add(Token name, string description, IEnumerable<(string Label, string Documentation)> parameters)
+        {
+            var label = new StringBuilder().Append(outline.Text, name.Span.Start, name.Span.Length).Append('(');
+            JsonArray arguments = [];
+            foreach (var parameter in parameters)
+            {
+                if (arguments.Count > 0)
+                    label.Append(", ");
+                var from = label.Length;
+                label.Append(parameter.Label);
+                arguments.Add(
+                    (JsonNode)
+                        new JsonObject
+                        {
+                            ["label"] = labelOffsets ? new JsonArray(from, label.Length) : JsonValue.Create(parameter.Label),
+                            ["documentation"] = parameter.Documentation,
+                        }
+                );
+            }
+            signatures.Add(
+                (JsonNode)
+                    new JsonObject
+                    {
+                        ["label"] = label.Append(')').ToString(),
+                        ["documentation"] = description,
+                        ["parameters"] = arguments,
+                    }
+            );
+        }
     }
 }

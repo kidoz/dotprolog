@@ -29,6 +29,12 @@ The format follows
   and nested fields in shared records.
 - VS Code suggests matching variables, record constructors and literals for
   imported CLR arguments, including nested fields and collection elements.
+  Signature help inside a record constructor highlights the active field and
+  shows its mapped CLR property and type.
+  Go to Definition on a constructor in a typed import or export opens its
+  `clr_record` declaration in the corresponding `.dpli` or `.dplmap` file.
+  Hovering over the constructor shows the CLR type and its properties in
+  argument order, including for inline mappings.
 - The editor, CLI lint and SDK builds suggest visible CLR signatures with
   `DPL3057` when a call has too few or too many arguments. Each signature
   includes the final argument for the method result. When only that argument

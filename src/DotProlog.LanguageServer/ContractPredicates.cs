@@ -16,7 +16,8 @@ internal sealed class ContractPredicates
         PrologDefinitionSite Site,
         string Description,
         string? ImportSignature = null,
-        IReadOnlyList<Parameter>? Parameters = null
+        IReadOnlyList<Parameter>? Parameters = null,
+        ContractExport? Export = null
     );
 
     private readonly Dictionary<PredicateIndicator, PrologSourceSymbol?> _imports = [];
@@ -122,7 +123,7 @@ internal sealed class ContractPredicates
                 IsDefinition = false,
                 IsDeclaration = true,
             };
-            yield return new Binding(declaration, hover.DescribeExport(declaration, module, method));
+            yield return new Binding(declaration, hover.DescribeExport(declaration, module, method), Export: method);
         }
     }
 }

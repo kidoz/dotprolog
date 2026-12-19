@@ -30,8 +30,48 @@ def change(session, uri, version, text):
         "uri": uri, "version": version}, "contentChanges": [{"text": text}]}})
 
 
+def check_constructors(command, links):
+    root = Path(__file__).resolve().parents[2] / "samples/MultilingualShop/Shop.Rules"
+    session = smoke.Session(command + ["--project", str(root / "Shop.Rules.dplproj")])
+    try:
+        initialize(session, links)
+        mapping = root / "models.dplmap"
+        for file, goal in [
+                ("inventory", "available_units(product(sku, 8, 3, 249), _)"),
+                ("checkout", "calculate_price(product(sku, 8, 3, 249), 2, 0, quote(sku, 2, 0, 498))")]:
+            path = root / (file + ".pl")
+            source = path.read_text(encoding="utf-8").rstrip()
+            line = "probe :- write('😀'), " + goal + "."
+            row = len(source.splitlines())
+            session.open(path.as_uri(), source + "\r\n" + line)
+            product_column = len(line[:line.index("product")].encode("utf-16-le")) // 2
+            for name, target_row in [("product", 0), ("quote", 4)]:
+                if name not in line:
+                    continue
+                column = len(line[:line.index(name)].encode("utf-16-le")) // 2
+                target, = definition(session, file + name, path.as_uri(), row, column + 1)
+                assert target["targetUri" if links else "uri"] == mapping.as_uri(), target
+                selection = target["targetSelectionRange" if links else "range"]
+                assert selection["start"] == {"line": target_row, "character": len(":- clr_record(")}, target
+                assert selection["end"]["character"] == len(":- clr_record(" + name), target
+                if links:
+                    assert target["originSelectionRange"] == {
+                        "start": {"line": row, "character": column},
+                        "end": {"line": row, "character": column + len(name)}}, target
+                    assert target["targetRange"]["end"]["line"] == target_row + 2, target
+            session.open(mapping.as_uri(), mapping.read_text(encoding="utf-8").replace(", product,", ", changed,"))
+            assert definition(session, file + "edit", path.as_uri(), row, product_column) == []
+            session.close_document(mapping.as_uri())
+            assert len(definition(session, file + "restore", path.as_uri(), row, product_column)) == 1
+            session.close_document(path.as_uri())
+        session.finish()
+    finally:
+        session.close()
+
+
 def main(command):
     for links in (False, True):
+        check_constructors(command, links)
         session = smoke.Session(command)
         try:
             initialize(session, links)
@@ -91,7 +131,7 @@ def main(command):
             session.finish()
         finally:
             session.close()
-    print("PASS: definition links/locations, UTF-16 ranges, multiple clauses, DCGs, reexports, target overlays, disk changes and close cleanup")
+    print("PASS: definition links/locations, constructor definitions, UTF-16 ranges, multiple clauses, DCGs, reexports, target overlays, disk changes and close cleanup")
 
 
 if __name__ == "__main__":

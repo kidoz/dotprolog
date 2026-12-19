@@ -21,6 +21,9 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - See expected signatures when a CLR call has too few or too many arguments.
 - See input type warnings on CLR calls, including nested record fields and list elements.
 - Signature help highlights the current input or return value while you type a CLR call.
+- Inside a mapped record constructor, signature help highlights the current field and its CLR property type.
+- Hover over a record constructor to see the CLR type and its properties in argument order.
+- Press **F12** on a record constructor in a parsed clause to open its `clr_record` declaration.
 - CLR directive completion and record name completion, definitions and references.
 - Hover on shared and local records to inspect field types, nested records and source locations.
 - Rename Symbol for shared record mappings across a selected project.
@@ -37,9 +40,21 @@ Problems panel for every contract that uses it.
 With a project selected, type `(`, `,` or `[` in a CLR call or press **Ctrl+Space**.
 For example, the first argument of `available_units(` in the MultilingualShop sample
 accepts `Item` or the `product/4` constructor. Select the constructor and press **Tab**
-to move through `Sku`, `OnHand`, `Reserved` and `UnitCents`. The final argument offers
+to move through `Sku`, `OnHand`, `Reserved` and `UnitCents`. On the second field,
+signature help highlights `OnHand: int32` and shows `Shop.Models.Product.OnHand`
+as a CLR `int`. Closing the record restores the method signature. The final argument offers
 variables and `_` to discard the result. Variables whose types are unknown remain
 available. Selecting a suggestion does not execute the method.
+
+After completing the clause, hover over `product` in
+`available_units(product(notebook, 8, 3, 249), Units)`. The popup lists the
+properties of `Shop.Models.Product` in order, so you can see that `8` is
+`OnHand` and `3` is `Reserved`. Inline mappings show the same field details.
+
+Press **F12** on `product` to open its declaration in `models.dplmap`. Go to Definition
+also follows local mappings in `.dpli` files, including named records inside
+other records, lists and arrays. The enclosing import or export must identify
+one signature and the constructor must match its functor and field count.
 
 For example, if `units/2` declares `[in(atom), out(integer)]`, the editor underlines
 `42` in `units(42, N)` with warning `DPL3056`. Use an atom such as `units(book, N)`.

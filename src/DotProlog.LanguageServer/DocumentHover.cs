@@ -4,13 +4,9 @@ namespace DotProlog.LanguageServer;
 
 internal static class DocumentHover
 {
-    internal static JsonObject? Convert(SourceOutline? outline, int line, int character, bool markdown)
+    internal static JsonObject? Convert(SourceOutline outline, SourcePositions positions, int offset, bool markdown)
     {
-        if (outline is null)
-            return null;
-        var positions = new SourcePositions(outline.Text);
-        var offset = positions.Offset(line, character);
-        if (offset is null || !NavigationSites.ContainsInEveryContext(outline, offset.Value))
+        if (!NavigationSites.ContainsInEveryContext(outline, offset))
             return null;
         var matches = outline
             .Hovers.Where(site => offset >= site.Range.Start && offset < site.Range.Start + site.Range.Length)

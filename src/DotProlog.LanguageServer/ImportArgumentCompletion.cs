@@ -18,35 +18,11 @@ internal static class ImportArgumentCompletion
         bool snippets
     )
     {
-        if (call.Arities.Count != 1 || contracts.Import(call.Name.Text, call.Arities[0])?.Parameters is not { } parameters)
-            return null;
-
         var tokens = outline.CompletionText.Tokens;
-        var active = call.Path[0].Parameter;
-        if (active >= parameters.Count)
+        var (type, _) = call.ResolveArgument(contracts, tokens);
+        if (type is null)
             return null;
-        var type = parameters[active].Type;
-        var output = active == parameters.Count - 1;
-
-        // Only descend through constructors that agree with the declared term shape.
-        for (var index = 1; index < call.Path.Count; index++)
-        {
-            var parent = call.Path[index - 1];
-            var frame = call.Path[index];
-            if (frame.Index == parent.Slot && frame.Close == "]" && type.Element is { } element)
-                type = element;
-            else if (
-                frame.Index == parent.Slot + 1
-                && tokens[frame.Index].OpensArgumentList
-                && tokens[parent.Slot].Kind == TokenKind.Atom
-                && tokens[parent.Slot].Text == type.Functor
-                && frame.Parameter < type.Fields.Count
-            )
-                type = type.Fields[frame.Parameter].Type;
-            else
-                return null;
-        }
-
+        var output = call.IsResult;
         var slot = call.Path[^1].Slot;
         if (slot < tokens.Count && tokens[slot].Span.Start < prefix.Range.Start)
             return null;

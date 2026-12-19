@@ -20,7 +20,8 @@ public static class PrologSourceDefinitions
         PrologLintProgramModel model,
         CancellationToken cancellationToken,
         IReadOnlyDictionary<PredicateIndicator, PrologSourceSymbol?>? foreign = null,
-        ICollection<PrologCallSite>? unresolvedCalls = null
+        ICollection<PrologCallSite>? unresolvedCalls = null,
+        ICollection<(PrologDefinitionSite Site, CompoundTerm Term)>? compounds = null
     )
     {
         var symbols = PrologSourceSymbols.Analyze(model, cancellationToken);
@@ -28,10 +29,7 @@ public static class PrologSourceDefinitions
             .GroupBy(symbol => (symbol.Module, symbol.Name, Arity: symbol.Arity + (symbol.IsNonterminal ? 2 : 0)))
             .ToDictionary(group => group.Key, group => group.Distinct().ToArray());
         List<PrologDefinitionSite> result = [];
-        var contexts = model
-            .Clauses.Where(clause => clause.Clause is not CompoundTerm { Name: ":-", Arity: 1 })
-            .Select(clause => model.ContextOf(clause.Clause))
-            .ToArray();
+        var clauses = model.Clauses.Where(clause => clause.Clause is not CompoundTerm { Name: ":-", Arity: 1 }).ToArray();
         for (var index = 0; index < symbols.Count; index++)
         {
             var symbol = symbols[index];
@@ -45,12 +43,18 @@ public static class PrologSourceDefinitions
                     symbol.Name,
                     arity,
                     definitions[(symbol.Module, symbol.Name, arity)],
-                    contexts[index]
+                    model.ContextOf(clauses[index].Clause)
                 )
                 {
                     IsDefinition = true,
                 }
             );
+            if (
+                compounds is not null
+                && !symbol.IsNonterminal
+                && LintSyntax.ClauseHead(clauses[index].Clause) is CompoundTerm head
+            )
+                compounds.Add((result[^1], head));
         }
         foreach (var site in PrologCallSites.Analyze(model, PrologLanguageMode.Modern, cancellationToken))
         {
@@ -68,6 +72,8 @@ public static class PrologSourceDefinitions
                 targets = [declaration];
             }
             result.Add(new(site.FileName, site.Range, owner, site.Predicate.Name, site.Predicate.Arity, targets, site.Context));
+            if (owner is not null && !site.Grammar && site.Goal is { } goal)
+                compounds?.Add((result[^1], goal));
         }
         return result;
     }

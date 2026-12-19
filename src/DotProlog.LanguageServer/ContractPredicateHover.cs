@@ -20,13 +20,10 @@ internal sealed partial class ContractHover
         bindings.Add((site, description));
     }
 
-    internal JsonObject? Predicate(SourceOutline? outline, int line, int character, bool markdown)
+    internal JsonObject? Predicate(SourceOutline outline, SourcePositions positions, int offset, bool markdown)
     {
-        if (outline is null || _predicates.Count == 0)
-            return null;
-        var positions = new SourcePositions(outline.Text);
         if (
-            positions.Offset(line, character) is not { } offset
+            _predicates.Count == 0
             || NavigationSites.At(outline, offset) is not { } origin
             || !_predicates.TryGetValue((origin.Module!, origin.Name, origin.Arity), out var bindings)
         )
