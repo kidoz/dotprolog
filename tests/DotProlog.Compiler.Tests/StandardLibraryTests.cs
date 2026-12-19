@@ -12,6 +12,29 @@ public sealed class StandardLibraryTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void PatchingBundledCodeAndChangingMetadataStayLocalToTheEngine(PrologLanguageMode mode)
+    {
+        using var original = new PrologEngine(mode);
+        using var changed = new PrologEngine(mode);
+        var program = changed.Program;
+        var findAll = program.Symbols.InternFunctor("findall", 3);
+        program.Patch(program.EntryPointOf(findAll), (int)OpCode.Fail);
+        var indicator = new ModulePredicateIndicator("findall", 3);
+        program.Modules.Declare("user").Predicate(indicator).Exported = true;
+
+        using var later = new PrologEngine(mode);
+        const string goal = "findall(X, (X = a ; X = b ; X = a), [a,b,a])";
+        Assert.False(changed.Query(goal).Prove());
+        foreach (var engine in new[] { original, later })
+        {
+            Assert.False(engine.Program.Modules.Declare("user").Predicate(indicator).Exported);
+            Assert.True(engine.Query(goal).Prove());
+        }
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void BundledLibrariesPreserveSourceRegistrationOrder(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);

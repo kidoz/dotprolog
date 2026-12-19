@@ -748,7 +748,7 @@ public sealed class Machine : IDisposable
                     var point = _choicePoints[_b - 1];
                     var table = _program.StaticIndex(point.IndexTable);
                     var current = point.IndexNext;
-                    var following = table.NextMatch(current + 1, point.IndexKey);
+                    var following = table.NextAlternative(current, point.IndexKey);
 
                     if (following < 0)
                     {
@@ -1838,7 +1838,7 @@ public sealed class Machine : IDisposable
             return false;
         }
 
-        var following = table.NextMatch(first + 1, callKey);
+        var following = table.NextAlternative(first, callKey);
         if (following >= 0)
         {
             PushChoicePoint(BytecodeProgram.NextStaticClauseAddress);
@@ -2384,16 +2384,8 @@ public sealed class Machine : IDisposable
         _callGeneration = _program.Generation;
     }
 
-    private bool TryEntryPoint(int functorId, out int entry)
-    {
-        entry = _program.EntryPointOf(functorId);
-        if (_program.IsDefined(functorId))
-        {
-            return true;
-        }
-
-        return UndefinedProcedure(functorId);
-    }
+    private bool TryEntryPoint(int functorId, out int entry) =>
+        _program.TryGetEntryPoint(functorId, out entry) || UndefinedProcedure(functorId);
 
     internal bool UndefinedProcedure(int functorId)
     {

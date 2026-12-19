@@ -9,6 +9,87 @@ namespace DotProlog.Runtime.Tests;
 public sealed class MachineTests
 {
     [Theory]
+    [InlineData((int)short.MinValue)]
+    [InlineData((int)short.MaxValue)]
+    [InlineData((int)short.MinValue - 1)]
+    [InlineData((int)short.MaxValue + 1)]
+    [InlineData(int.MinValue)]
+    [InlineData(int.MaxValue)]
+    public void LibraryImagePreservesEveryOperandAcrossCopies(int operand)
+    {
+        var source = new BytecodeProgram();
+        // Exercise complete vectors and a trailing word, including negative values.
+        for (var i = 0; i < 64; i++)
+            source.Emit(OpCode.Jump, i - 32);
+        var last = source.Emit(OpCode.Jump, operand);
+        var expected = source.Code[..source.CodeLength];
+        var image = new BytecodeProgram.LibraryImage(source);
+        source.Patch(last + 1, 0);
+
+        var target = new BytecodeProgram(PrologLanguageMode.Modern, null, new int[8]);
+        image.Install(target);
+        Assert.Equal(expected, target.Code[..target.CodeLength]);
+        target.Patch(last + 1, 0);
+
+        var later = new BytecodeProgram();
+        image.Install(later);
+        Assert.Equal(expected, later.Code[..later.CodeLength]);
+    }
+
+    [Fact]
+    public void LibraryImageInstallsOnlyDefinedPredicatesInSourceOrder()
+    {
+        var source = new BytecodeProgram();
+        var user = source.Modules.User;
+        var first = new ModulePredicateIndicator("a", 0);
+        var last = new ModulePredicateIndicator("b", 1);
+        user.Predicate(first).Defined = true;
+        user.Predicate(new ModulePredicateIndicator("declaration", 1)).Exported = true;
+        user.Predicate(last).Defined = true;
+
+        var target = new BytecodeProgram();
+        new BytecodeProgram.LibraryImage(source).Install(target);
+        Assert.Equal(new[] { first, last }, target.Modules.User.Predicates.Select(p => p.Indicator));
+        Assert.All(target.Modules.User.Predicates, p => Assert.True(p.Defined));
+    }
+
+    [Fact]
+    public void LibraryImageKeepsOriginalInstructionsConstantsAndSymbolIds()
+    {
+        var source = new BytecodeProgram();
+        var symbols = source.Symbols;
+        var id = symbols.InternFunctor("number", 1);
+        var big = System.Numerics.BigInteger.One << 80;
+        var floating = source.AddConstant(Cell.Float(symbols.InternFloat(1.5)));
+        var integer = source.AddConstant(Cell.Big(symbols.InternBig(big)));
+        var rational = source.AddConstant(Cell.Rational(symbols.InternRational(2, 3)));
+        var entry = source.Emit(OpCode.GetConstant, rational, 0);
+        source.Emit(OpCode.Proceed);
+        source.DefinePredicate(id, entry, userDefined: false);
+        var image = new BytecodeProgram.LibraryImage(source);
+
+        source.Patch(entry, (int)OpCode.Fail);
+        source.Constants[rational] = Cell.Integer60(0);
+        symbols.InternAtom("private");
+
+        // Even a target that must grow during installation owns its mutable arrays.
+        var target = new BytecodeProgram(PrologLanguageMode.Modern, null, new int[8]);
+        image.Install(target);
+        Assert.Equal(id, target.Symbols.InternFunctor("number", 1));
+        Assert.Equal(symbols.AtomCount - 1, target.Symbols.AtomCount);
+        Assert.Equal(1.5, target.Symbols.GetFloat(target.Constants[floating].Index));
+        Assert.Equal(big, target.Symbols.GetBig(target.Constants[integer].Index));
+        using var machine = new Machine(target);
+        machine.BeginCall();
+        Assert.Equal(RunResult.Success, machine.Call(id, [machine.CreateVariable()]));
+        var answer = machine.Argument(0);
+        Assert.Equal(CellTag.Rational, answer.Tag);
+        var fraction = target.Symbols.GetRational(answer.Index);
+        Assert.Equal(2, fraction.Numerator);
+        Assert.Equal(3, fraction.Denominator);
+    }
+
+    [Theory]
     [InlineData(32, 1)]
     [InlineData(64, 8)]
     [InlineData(64, 9)]
@@ -188,9 +269,12 @@ public sealed class MachineTests
                     if (!key.IsReference && !Key(i).IsReference && Key(i) != key)
                         continue;
                     Assert.Equal(i, table.NextMatch(from, key));
+                    if (from > 0)
+                        Assert.Equal(i, table.NextAlternative(from - 1, key));
                     from = i + 1;
                 }
                 Assert.Equal(-1, table.NextMatch(from, key));
+                Assert.Equal(-1, table.NextAlternative(from - 1, key));
             }
         }
 
@@ -207,6 +291,8 @@ public sealed class MachineTests
     [Theory]
     [InlineData(1, false, RunResult.Success)]
     [InlineData(1, true, RunResult.Success)]
+    [InlineData(2, false, RunResult.Success)]
+    [InlineData(2, true, RunResult.Success)]
     [InlineData(3, false, RunResult.Failure)]
     [InlineData(3, true, RunResult.Failure)]
     public void BoundCompiledIndexDoesNotResolveUnusedFallbackTargets(int argument, bool aliased, RunResult expected)
@@ -437,6 +523,36 @@ public sealed class MachineTests
 
         Assert.Equal(RunResult.Halted, machine.Solve(p));
         Assert.Equal(7, machine.ExitCode);
+    }
+
+    [Fact]
+    public void ExecuteTracksMissingCompiledAndBytecodeDefinitionsAcrossTableGrowth()
+    {
+        var program = new BytecodeProgram();
+        program.Flags.Unknown = UnknownProcedureAction.Fail;
+        using var machine = new Machine(program);
+        for (var i = 0; i < 128; i++)
+            program.Symbols.InternFunctor($"padding{i}", 0);
+        var target = program.Symbols.InternFunctor("target", 0);
+        var caller = program.Emit(OpCode.Execute, target, 0);
+        Assert.Equal(RunResult.Failure, machine.Run(caller));
+
+        // Compiled targets also have negative addresses. Only the undefined sentinel means missing.
+        var compiled = program.RegisterCompiledBlock(
+            static (ref Machine.CompiledExecution execution, CompiledProgram _) => execution.Proceed(),
+            new CompiledProgram([], [], [], 0)
+        );
+        program.DefinePredicate(target, compiled);
+        Assert.Equal(RunResult.Success, machine.Run(caller));
+        program.DefinePredicate(target, program.Emit(OpCode.Fail));
+        Assert.Equal(RunResult.Failure, machine.Run(caller));
+        program.DefinePredicate(target, program.Emit(OpCode.Proceed));
+        Assert.Equal(RunResult.Success, machine.Run(caller));
+
+        program.RemoveStaticDefinition(target);
+        Assert.Equal(RunResult.Failure, machine.Run(caller));
+        Assert.Equal(-1, program.EntryPointOf(-1));
+        Assert.Equal(-1, program.EntryPointOf(int.MaxValue));
     }
 
     [Fact]

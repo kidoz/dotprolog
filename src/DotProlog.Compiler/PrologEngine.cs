@@ -17,19 +17,16 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 {
     private const int ControlGoalCacheLimit = 1024;
 
-    // Loading the bundled libraries emits about 27,000 words in either mode.
-    private const int LibraryCodeCapacity = 32 * 1024;
+    // Both modes emit about 27,000 library words. Leave room for the first
+    // NaturalLanguage reload, including its temporary code (about 32,020 words).
+    private const int LibraryCodeCapacity = 32_256;
+    private const int MaxValidationCodeRequest = 32 * 1024;
 
     internal const int MaxSourceChainDepth = 64;
     internal const string SourceChainDepthExceeded = "DPL1020";
 
-    // The bundled sources are fixed. Each engine still owns its symbols, catalog and bytecode.
-    private static readonly Lazy<ProgramLoader.BundledLibrary> Bootstrap = new(static () =>
-        new(BootstrapLibrary.Source, "bootstrap")
-    );
-    private static readonly Lazy<ProgramLoader.BundledLibrary> Standard = new(static () =>
-        new(StandardLibrary.Source, "library")
-    );
+    private static readonly LibraryCache ModernLibrary = new();
+    private static readonly LibraryCache StrictLibrary = new();
 
     private readonly ModuleTable _modules;
     private readonly List<int> _pendingDirectives = [];
@@ -81,10 +78,41 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
         // The bundled sources use codes regardless of the host's reader settings.
         Program.Flags.DoubleQuotes = DoubleQuotesMode.Codes;
-        Bootstrap.Value.Load(Program, Machine, _modules);
-        Standard.Value.Load(Program, Machine, _modules);
+        var library = languageMode == PrologLanguageMode.StrictIso ? StrictLibrary : ModernLibrary;
+        library.Load(Program, Machine, _modules);
         Program.PrepareLibraryExtensions();
         Program.Flags.DoubleQuotes = Program.InitialDoubleQuotes;
+    }
+
+    // Only the constructor has a pristine program with the same core registrations.
+    // A library loaded into an existing program must resolve that program's imports and definitions.
+    private sealed class LibraryCache
+    {
+        private readonly Lock _gate = new();
+        private BytecodeProgram.LibraryImage? _image;
+
+        internal void Load(BytecodeProgram program, Machine machine, ModuleTable modules)
+        {
+            var image = Volatile.Read(ref _image);
+            if (image is null)
+            {
+                lock (_gate)
+                {
+                    image = _image;
+                    if (image is null)
+                    {
+                        var bootstrap = new ProgramLoader.BundledLibrary(BootstrapLibrary.Source, "bootstrap");
+                        var standard = new ProgramLoader.BundledLibrary(StandardLibrary.Source, "library");
+                        bootstrap.Load(program, machine, modules);
+                        standard.Load(program, machine, modules);
+                        if (bootstrap.HasOnlyStaticClauses && standard.HasOnlyStaticClauses)
+                            Volatile.Write(ref _image, new BytecodeProgram.LibraryImage(program));
+                        return;
+                    }
+                }
+            }
+            image.Install(program);
+        }
     }
 
     // Compile a replacement without executing its directives or publishing
@@ -416,7 +444,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 ParseResult parsed;
                 // Estimate one word per three source characters. Includes and dense
                 // clauses can grow into a private array.
-                var code = ArrayPool<int>.Shared.Rent(Math.Clamp(text.Length / 3, 512, LibraryCodeCapacity));
+                var code = ArrayPool<int>.Shared.Rent(Math.Clamp(text.Length / 3, 512, MaxValidationCodeRequest));
                 try
                 {
                     using var check = new PrologEngine(this, code);

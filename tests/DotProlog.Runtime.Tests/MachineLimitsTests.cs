@@ -27,6 +27,26 @@ public sealed class MachineLimitsTests
     }
 
     [Fact]
+    public void BytecodeGrowthPreservesASplitJumpAndRejoinsPowerOfTwoCapacities()
+    {
+        var program = new BytecodeProgram(PrologLanguageMode.Modern, null, new int[63]);
+        while (program.CodeLength < 62)
+            program.Emit(OpCode.Fail);
+
+        // The opcode occupies the last slot and its operand triggers the first resize.
+        var entry = program.Emit(OpCode.Jump, 0);
+        var grown = program.Code;
+        while (program.CodeLength < 127)
+            program.Emit(OpCode.Fail);
+        var target = program.Emit(OpCode.Proceed);
+        program.Patch(entry + 1, target);
+
+        Assert.Same(grown, program.Code);
+        using var machine = new Machine(program);
+        Assert.Equal(RunResult.Success, machine.Run(entry));
+    }
+
+    [Fact]
     public void NextCapacityReturnsNegativeOneWhenRequestExceedsConfiguredLimit()
     {
         Assert.Equal(-1, MachineLimits.NextCapacity(1_000_000, 1_000_001, 1_000_000));

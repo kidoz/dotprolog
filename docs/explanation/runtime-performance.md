@@ -2458,6 +2458,263 @@ and validation from 646 to 578 ns. Both walks allocated zero bytes
 after warmup. These isolated timings do not establish a general
 speedup.
 
+### Sizing the initial bytecode buffer
+
+The bundled libraries emit 27,059 words in either mode. The first
+NaturalLanguage load reached 30,067 words. Its first reload finished
+at 31,979 but temporarily needed 32,019. The second reload peaked
+at 32,899. These peaks include instructions discarded during reload.
+
+A new engine now reserves 32,256 words, down from 32,768. That
+keeps the first reload in the original array. On growth the program
+rounds the doubled capacity up to a power of two within the runtime
+array limit. Doubling 32,256 directly would have triggered another
+resize at 64,513 words and moved each later resize forward. The
+first replacement instead holds 65,536 words, as before. Standalone
+programs still start at 1,024 words. Replacement validation still
+requests at most 32,768 words from the array pool.
+
+A Release probe on macOS Arm64 with .NET 10.0.16 and tiered
+compilation disabled compared this change with `288ad5b`. It
+appended one-word instructions to fresh engines, checked the
+library prefix after growth and patched and restored `findall/3`
+while another engine retained its own definition. The table shows
+median managed bytes allocated on the calling thread, including
+construction, over 32 Modern engines per size after five warmups.
+StrictIso allocated 4,632 fewer bytes per engine on both builds,
+so the savings were the same.
+
+| Peak words | Allocated bytes before → after | Net bytes saved |
+| ---: | ---: | ---: |
+| 27,059–32,256 | 340,040 → 337,992 | 2,048 |
+| 32,257–32,768 | 340,040 → 600,160 | −260,120 |
+| 32,769–65,536 | 602,208 → 600,160 | 2,048 |
+| 65,537–131,072 | 1,126,520 → 1,124,472 | 2,048 |
+
+Only the second row incurs an extra resize. Once both builds have
+grown, they retain the same array size. Runs of `--profile-churn`
+with 20 batches of 1,000 updates each passed memory checks for
+facts and rules and the storage check with a suspended reader.
+All three finished with 65,536 words of capacity on both builds.
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs
+reproduced the 2,048-byte reduction over 256 warm constructions per
+build. Four pairs of `--measure-reload-gc` runs covered 160 fresh
+cycles per workload. Median first-load and reload allocations were
+unchanged for all five workloads. Generation-two collections fell
+from eight to four each for Pricing, TextGrammar and NaturalLanguage,
+rose from 20 to 24 for Greymere and held at 24 for the ISO corpus.
+
+After the integration builds finished, eight alternating pairs of
+`--measure-startup Engine 1 32 128` runs reproduced the same saving
+over 1,024 warm constructions per build. Median construction time
+moved from 536 to 535 µs. Both builds recorded 40 generation-zero
+and 40 generation-two collections.
+
+Each `Reverse30` batch ran 500 successful calls. Median allocation
+held at 15,840 bytes per call on both paths. The two comparisons
+gave different directions for the change in bytecode time.
+
+| Median µs per call | Bytecode before → after | Direct IL before → after |
+| --- | ---: | ---: |
+| Separate processes, 16 pairs of 11 batches | 25.54 → 25.01 | 25.13 → 25.07 |
+| Same process, 10 runs of 24 paired batches | 25.76 → 25.91 | 24.90 → 24.92 |
+
+### Reusing compiled libraries within each language mode
+
+The previous loader kept the parsed library clauses and compiled them
+again for each engine. Now the first engine in a mode compiles the
+libraries and saves the result before extension visibility is applied.
+Later engines copy the instructions and constants, recreate symbol IDs
+and register predicates locally. They share the 163 immutable clause
+indexes. Reserving the original index list capacity avoids a 2,632-byte
+resize when the first user predicate adds an index.
+
+Release probes on macOS Arm64 with .NET 10.0.16 and tiered compilation
+disabled compared the 32,256-word buffer above with the same build
+plus library caching. Each of eight fresh processes per build and
+starting mode constructed six engines, alternating modes. The table
+gives median managed bytes allocated on the calling thread, starting
+in Modern mode.
+
+| Construction | Before | After |
+| --- | ---: | ---: |
+| First Modern engine | 1,397,776 | 1,539,656 |
+| First StrictIso engine | 333,360 | 1,305,368 |
+| Later Modern engine | 337,992 | 290,600 |
+| Later StrictIso engine | 333,360 | 285,968 |
+
+Each warm construction saves 47,392 bytes. The first engine creates
+a private copy for the cache. First use of the other mode also incurs
+parsing and compilation because the cache releases the syntax trees.
+Starting in StrictIso gave the same warm allocations. Weak references
+confirmed that the engines, machines, programs, symbols, module
+catalogs and writable buffers were collectible after disposal.
+
+A separate probe compared 216 constructions per build across both
+mode orders, parallel startup and every accepted double-quote
+override. Instructions, constants, symbol order, builtin IDs, predicate
+entry points, module metadata, index keys and clause addresses matched.
+Patching `findall/3` and changing a constant and module definition
+in one engine left other engines unaffected.
+
+Four alternating pairs of `--measure-reload-gc` runs covered 160 fresh
+cycles per workload per build. Median first-load and reload allocations
+were unchanged for Pricing, TextGrammar, NaturalLanguage, Greymere and
+the ISO corpus.
+
+After integration builds finished, eight alternating pairs of
+`--measure-startup Engine 1 32 128` runs measured 1,024 warm
+constructions per build. Median time fell from 496 to 55 µs and
+allocation from 337,992 to 290,600 bytes (14.0%). Both builds
+recorded 40 generation-zero and 40 generation-two collections.
+For the eight first constructions per build, median time rose from
+96.5 to 101.7 ms and allocation from 1,396,792 to 1,541,768 bytes.
+At those allocation rates, a process that uses only Modern mode
+recovers the initial cost on the fifth construction.
+
+Each `Reverse30` batch ran 500 calls, alternating build order. Both
+execution paths allocated 15,840 bytes per call on both builds.
+The first two same-process runs used the first engine for bytecode.
+The last constructed a separate engine first to populate the cache.
+
+| Median µs per call | Bytecode before → after | Direct IL before → after |
+| --- | ---: | ---: |
+| Separate processes, 16 pairs of 11 batches | 23.95 → 23.84 | 23.73 → 23.88 |
+| Same process, 240 paired batches | 23.85 → 24.64 | 23.63 → 23.68 |
+| Same process, 240 more paired batches | 24.01 → 24.73 | 23.59 → 23.89 |
+| Same process after warmup, 240 paired batches | 24.07 → 24.38 | 23.96 → 24.07 |
+
+In the same process, median bytecode execution took about 3% longer
+on the first engine and 1.3% longer after warming the cache. The
+separate-process comparison showed a 0.4% decrease. The observed
+speedup applies to repeated engine construction.
+
+### Predicate lookup and the last indexed clause
+
+A repeat of the same-process `Reverse30` comparison above showed
+24.99 µs per bytecode call before library caching and 26.01 µs after
+it, across 192 paired batches. In separate controls, two copies of
+the same build differed by 2.1% for the earlier build and 1.5% for
+the cached build. The generated ARM64 dispatch instructions matched
+after accounting for address constants. The timing difference alone
+does not identify the library cache as the cause.
+
+Two sources of repeated work were present in both builds. Dispatch
+read the predicate entry point and then looked it up again to check
+whether the predicate was defined. An indexed call also searched for
+a later match when it had already selected the last clause. A local
+counter in the cached build measured the following calls. The last
+two columns count selections of the final clause on entry and retry.
+
+| Workload | Indexed calls | Final on entry | Final on retry |
+| --- | ---: | ---: | ---: |
+| `Reverse30` | 527 | 495 | 0 |
+| `Countdown10000` | 10,001 | 10,000 | 0 |
+| `FactScan20` | 1 | 0 | 1 |
+| 604 ISO cases | 3,073 | 1,774 | 673 |
+
+The machine now checks the address it just read and skips those
+empty searches. A later call still sees any intervening redefinition.
+The same clause keys, table order and retry positions apply to
+bytecode and direct IL.
+
+The follow-up used Release builds on macOS Arm64 with .NET 10.0.16
+and tiered compilation disabled. Every row compares a baseline
+with the cached build after both dispatch changes. The first three
+use the cached build before those changes as the baseline. The last
+two start from the earlier build without caching.
+
+Same-process tests used both load orders across ten runs of 24
+paired batches each. The warm-cache test created an extra engine
+before measurement. Separate-process tests rotated all six build
+orders twice, with 11 batches per process. Each batch ran 500
+successful `Reverse30` calls. Both paths allocated 15,840 bytes
+per call on all three builds.
+
+| Median µs per call | Bytecode before → after | Direct IL before → after |
+| --- | ---: | ---: |
+| Cached baseline, first engine, same process | 25.14 → 24.08 | 24.97 → 24.51 |
+| Cached baseline, warm cache, same process | 24.72 → 24.67 | 24.75 → 23.83 |
+| Cached baseline, separate processes | 24.54 → 23.88 | 24.56 → 24.16 |
+| Uncached baseline, first engine, same process | 24.90 → 25.41 | 24.54 → 24.44 |
+| Uncached baseline, separate processes | 24.50 → 23.88 | 24.56 → 24.16 |
+
+Against the cached baseline, first-engine bytecode time fell in
+all ten paired runs. Median CPU time per call fell from 25.14 to
+24.06 µs. With the cache warm, six runs were faster and four
+were slower.
+
+A separate control used one copy of the runtime to alternate
+between the first and second engines. Their instructions matched
+byte for byte and their median times differed by less than 0.1%
+after the dispatch changes. The comparison with the uncached
+build still showed a 2.0% slowdown in the same process, concentrated
+in the runs that loaded the uncached build first. The direction
+reversed in separate processes. Background load varied between
+runs, so compare values within a row. These measurements do not
+establish a general speedup.
+
+Eight processes per build ran `--measure-startup Engine 1 32 128`.
+Across 1,024 warm constructions per build, median time was 551 µs
+before caching, 61 µs with caching and 61 µs after the dispatch
+changes. Both cached builds allocated 290,600 bytes per warm engine
+and 1,541,768 bytes on first construction. The uncached build
+allocated 337,992 and 1,396,792 bytes respectively.
+
+### Reducing the first engine's cache allocation
+
+The first engine stores 27,059 instruction and operand words per
+language mode. They range from 0 to 27,001 in the bundled libraries.
+The cache now stores them as signed 16-bit integers after checking
+the entire range. If any word falls outside that range, it keeps a
+32-bit copy. Installation widens the compact stream directly into
+the engine's writable 32-bit array. It uses hardware vectors where
+available and a scalar loop for the remaining words.
+
+Capturing defined module predicates in a single pass removes the
+intermediate LINQ query. When installing the cache, the engine checks
+the existing builtin atom and functor IDs in order and interns only
+the remaining names and functors. A mismatched ID still fails
+installation.
+
+Release probes on macOS Arm64 with .NET 10.0.16 used the same
+compiler and benchmark assemblies with each runtime. Eight pairs of
+`--measure-startup Engine 1 32 128` runs alternated build order per
+configuration. The table shows median managed bytes allocated on the
+calling thread and median elapsed time for eight first constructions
+and 1,024 warm constructions per build.
+
+| Configuration | First bytes before → after | Warm bytes on both | First ms before → after | Warm µs before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Tiered compilation | 1,597,240 → 1,533,560 | 351,432 | 49.44 → 49.45 | 255 → 248 |
+| Tiering off | 1,541,768 → 1,478,088 | 290,600 | 107.4 → 105.2 | 56.4 → 54.3 |
+| Tiering and hardware intrinsics off | 1,541,712 → 1,478,032 | 290,600 | 138.1 → 133.6 | 52.8 → 55.2 |
+
+A separate probe alternated modes in both starting orders. The
+first engine allocated 63,680 fewer bytes in either mode and first
+use of the other mode saved another 54,248 bytes. The cached
+instruction array alone saves 54,120 bytes per mode including
+alignment. Engine-owned instruction arrays are unchanged.
+
+The second engine is the first to restore the cache. To measure it
+without warmup, 16 alternating pairs of `--measure-startup Engine 1 0 4`
+runs recorded the first five constructions in each process. The
+second construction took 0.56 → 0.82 ms with tiering and 1.21 → 2.02 ms
+without it. The first construction with tiering took 50.6 → 50.7 ms.
+Background load varied between runs. The consistent first-engine
+saving was in allocated bytes. The scalar path also costs a few
+extra microseconds per warm construction.
+
+With tiering off, both `Reverse30` execution paths still allocated
+15,840 bytes per call. Each batch ran 500 successful calls. Median
+bytecode time changed by less than 1% in both comparisons.
+
+| Median µs per call | Bytecode before → after | Direct IL before → after |
+| --- | ---: | ---: |
+| Same process, 240 paired batches | 24.19 → 24.21 | 24.51 → 24.02 |
+| Separate processes, 16 pairs of 11 batches | 24.04 → 24.22 | 24.11 → 24.07 |
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

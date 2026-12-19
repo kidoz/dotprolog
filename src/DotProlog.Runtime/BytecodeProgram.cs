@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace DotProlog.Runtime;
@@ -254,6 +255,89 @@ public sealed class BytecodeProgram
 
     internal Cell[] Constants => _constants;
 
+    // Captured after compiling the fixed libraries, before applying extension visibility.
+    // Only compiler-owned, immutable clause indexes can be referenced by multiple programs.
+    internal sealed class LibraryImage(BytecodeProgram source)
+    {
+        private readonly SymbolTable.LibrarySymbols _symbols = new(source.Symbols);
+        private readonly Array _code = CaptureCode(source._code.AsSpan(0, source.CodeLength));
+        private readonly Cell[] _constants = source._constants[..source.ConstantCount];
+        private readonly int[] _entries = [.. source._entryPoints];
+        private readonly StaticClauseIndex[] _indexes = [.. source._staticIndexes];
+        private readonly int _indexCapacity = source._staticIndexes.Capacity;
+        private readonly ModulePredicateIndicator[] _definitions = CaptureDefinitions(source.Modules.User);
+
+        private static ModulePredicateIndicator[] CaptureDefinitions(ModuleDefinition user)
+        {
+            var definitions = new ModulePredicateIndicator[user.Predicates.Count];
+            var count = 0;
+            foreach (var predicate in user.Predicates)
+                if (predicate.Defined)
+                    definitions[count++] = predicate.Indicator;
+            Array.Resize(ref definitions, count);
+            return definitions;
+        }
+
+        // Only the private cache uses narrower words. Preserve full-width operands
+        // if the bundled code grows beyond the compact range.
+        private static Array CaptureCode(ReadOnlySpan<int> words)
+        {
+            if (words.ContainsAnyExceptInRange((int)short.MinValue, (int)short.MaxValue))
+                return words.ToArray();
+
+            var compact = new short[words.Length];
+            for (var i = 0; i < words.Length; i++)
+                compact[i] = (short)words[i];
+            return compact;
+        }
+
+        private void CopyCode(int[] destination)
+        {
+            if (_code is int[] full)
+            {
+                full.CopyTo(destination, 0);
+                return;
+            }
+
+            var compact = (short[])_code;
+            var i = 0;
+            if (Vector.IsHardwareAccelerated)
+            {
+                for (; i <= compact.Length - Vector<short>.Count; i += Vector<short>.Count)
+                {
+                    Vector.Widen(new Vector<short>(compact, i), out var lower, out var upper);
+                    lower.CopyTo(destination, i);
+                    upper.CopyTo(destination, i + Vector<int>.Count);
+                }
+            }
+            for (; i < compact.Length; i++)
+                destination[i] = compact[i];
+        }
+
+        internal void Install(BytecodeProgram target)
+        {
+            _symbols.Install(target.Symbols);
+            var user = target.Modules.User;
+            user.EnsurePredicateCapacity(_definitions.Length);
+            foreach (var indicator in _definitions)
+                user.Predicate(indicator).Defined = true;
+
+            if (_code.Length > target._code.Length)
+                target.GrowCode(_code.Length);
+            CopyCode(target._code);
+            target.CodeLength = _code.Length;
+            foreach (var constant in _constants)
+                target.AddConstant(constant);
+            // Preserve space for the first indexed predicate in user code.
+            target._staticIndexes.EnsureCapacity(_indexCapacity);
+            target._staticIndexes.AddRange(_indexes);
+            target.EnsureEntryPoints(_entries.Length);
+            for (var id = 0; id < _entries.Length; id++)
+                if (_entries[id] != Undefined)
+                    target.DefinePredicate(id, _entries[id], userDefined: false);
+        }
+    }
+
     /// <summary>Registers a statically generated C# block and returns its machine target.</summary>
     public int RegisterCompiledBlock(CompiledPredicateBlock block, CompiledProgram program)
     {
@@ -339,8 +423,13 @@ public sealed class BytecodeProgram
     }
 
     /// <summary>Returns the entry address of <paramref name="functorId"/>, or -1 if it is undefined.</summary>
-    public int EntryPointOf(int functorId) =>
-        functorId >= 0 && functorId < _entryPoints.Length ? _entryPoints[functorId] : Undefined;
+    public int EntryPointOf(int functorId) => (uint)functorId < (uint)_entryPoints.Length ? _entryPoints[functorId] : Undefined;
+
+    internal bool TryGetEntryPoint(int functorId, out int entry)
+    {
+        entry = EntryPointOf(functorId);
+        return entry != Undefined;
+    }
 
     /// <summary>Whether <paramref name="functorId"/> has a definition.</summary>
     public bool IsDefined(int functorId) => EntryPointOf(functorId) != Undefined;
@@ -619,6 +708,9 @@ public sealed class BytecodeProgram
 
         internal ReadOnlySpan<int> Addresses => _addresses.AsSpan(_start, _count);
         internal ReadOnlySpan<Cell> Keys => _keys.AsSpan(_start, _count);
+
+        // Once the last clause is selected there is no remaining range to search.
+        internal int NextAlternative(int current, Cell key) => current + 1 < _count ? NextMatch(current + 1, key) : -1;
 
         internal int NextMatch(int from, Cell key)
         {
@@ -1016,19 +1108,27 @@ public sealed class BytecodeProgram
     {
         if (CodeLength == _code.Length)
         {
-            var capacity = MachineLimits.NextCapacity(_code.Length, (long)CodeLength + 1, Array.MaxLength);
-            if (capacity < 0)
-            {
-                throw new InvalidOperationException("Program bytecode buffer reached the runtime array limit.");
-            }
-
-            Array.Resize(ref _code, capacity);
+            GrowCode((long)CodeLength + 1);
         }
 
         var address = CodeLength;
         _code[address] = word;
         CodeLength = address + 1;
         return address;
+    }
+
+    private void GrowCode(long required)
+    {
+        var capacity = MachineLimits.NextCapacity(_code.Length, required, Array.MaxLength);
+        if (capacity < 0)
+        {
+            throw new InvalidOperationException("Program bytecode buffer reached the runtime array limit.");
+        }
+
+        // A smaller initial library buffer must not bring every later resize forward.
+        // Round in unsigned arithmetic because the next power of two can be 2^31.
+        var rounded = BitOperations.RoundUpToPowerOf2((uint)capacity);
+        Array.Resize(ref _code, (int)Math.Min(rounded, (uint)Array.MaxLength));
     }
 
     private void EnsureEntryPoints(int required)

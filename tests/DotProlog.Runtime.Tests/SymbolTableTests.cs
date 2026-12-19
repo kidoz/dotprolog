@@ -4,6 +4,25 @@ namespace DotProlog.Runtime.Tests;
 
 public sealed class SymbolTableTests
 {
+    [Theory]
+    [InlineData("other", 1)]
+    [InlineData("builtin", 2)]
+    public void LibrarySymbolsRejectMismatchedBuiltinIds(string name, int arity)
+    {
+        var source = new SymbolTable();
+        source.InternFunctor("builtin", 1);
+        source.InternFunctor("library", 2);
+        var symbols = new SymbolTable.LibrarySymbols(source);
+        var target = new SymbolTable();
+        target.InternFunctor(name, arity);
+        var atoms = target.AtomCount;
+        var functors = target.FunctorCount;
+
+        Assert.Throws<InvalidOperationException>(() => symbols.Install(target));
+        Assert.Equal(atoms, target.AtomCount);
+        Assert.Equal(functors, target.FunctorCount);
+    }
+
     [Fact]
     public void ReservingAndOutgrowingCapacityPreservesDenseSymbolIds()
     {

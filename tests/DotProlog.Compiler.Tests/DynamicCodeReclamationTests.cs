@@ -800,6 +800,31 @@ public sealed class DynamicCodeReclamationTests
         }
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void DynamicRetryAndNewCallsSeeTheirOwnClausesAcrossBytecodeGrowth(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- dynamic(item/1).
+            :- dynamic(data/1).
+            item(first).
+            item(old).
+            grow(0) :- !.
+            grow(N) :- assertz(data(N)), M is N - 1, grow(M).
+            replace :- retract(item(old)), grow(1536), assertz((item(new) :- data(1))), item(new).
+            visit(X) :- item(X), (X == first -> replace ; true).
+
+            """,
+            "bytecode_growth.pl"
+        );
+
+        // The new rule runs from the grown buffer before retrying the retired clause.
+        Assert.True(engine.Query("findall(X, visit(X), [first,old]), findall(Y, item(Y), [first,new])").Prove());
+    }
+
     [Fact]
     public void SuspendedReaderProtectsSourceClauseCodeAndConstantsAcrossRetractionAndReplacement()
     {

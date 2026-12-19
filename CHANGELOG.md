@@ -80,6 +80,20 @@ The format follows
 
 ### Changed
 
+- Predicate calls read the entry address once. Indexed calls and
+  retries skip the search for another match after selecting the
+  last clause.
+
+- Engines reuse compiled bootstrap and standard library code within
+  each language mode. Storing the bundled bytecode in 16-bit words
+  saves about 54 KB per mode compared with a 32-bit cache copy.
+  Later engines allocate about 47 KB less at startup on macOS Arm64
+  and keep their own writable code and predicate definitions.
+
+- New engines reserve 512 fewer bytecode words, saving 2 KiB at
+  startup. Programs that peak between 32,257 and 32,768 words
+  now grow their buffer one step earlier.
+
 - Engines allocate the unification and callable validation stacks
   on first use, saving 4,144 bytes at startup on macOS Arm64. Each
   stack that grows past 48 cells allocates 528 extra bytes once.
@@ -109,10 +123,6 @@ The format follows
 
 - Registering builtins allocates about 28 KB less per engine and
   validating a reload allocates about 30 KB less on macOS Arm64.
-
-- Engines reuse the predicate names, arities, normalized clauses and
-  clause group boundaries of the bundled libraries. Together these
-  changes save about 90 KB per warm engine construction on macOS Arm64.
 
 - The compiler uses a small local buffer to scan branch variables and
   tracks disjunction exits in the bytecode as it builds it. Warm engine
@@ -145,11 +155,6 @@ The format follows
   clause compiler within a source unit and keeping a single list of
   resolved clauses per predicate. Directives still see clauses in source
   order.
-
-- Engines reuse the parsed bootstrap and standard libraries. After the
-  first engine, construction allocates about 780 KB less per engine.
-  The shared syntax stays in memory. Each engine still compiles its own
-  predicates and can replace library definitions independently.
 
 - New engines allocate about 803 KB less memory up front. The heap,
   environment stack and choice-point stack grow as needed. A deep query

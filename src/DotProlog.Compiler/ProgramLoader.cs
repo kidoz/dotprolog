@@ -2181,7 +2181,6 @@ public sealed class ProgramLoader
     }
 
     // Only the two fixed libraries have a first pass independent of the engine.
-    // Keep the input collections private and read-only after construction.
     internal sealed class BundledLibrary
     {
         private readonly string _name;
@@ -2223,6 +2222,9 @@ public sealed class ProgramLoader
             }
             _groupStarts?.Add(_clauses.Count);
         }
+
+        // Directives and grammar expansion can change state beyond static predicates.
+        internal bool HasOnlyStaticClauses => _source is null;
 
         internal void Load(BytecodeProgram program, Machine machine, ModuleTable modules)
         {

@@ -131,11 +131,17 @@ registers in a small frame, runs the recorded goals through the library's `'$wak
 returns through a reserved instruction that runs the interrupted instruction again, on the bytecode
 and the generated-C# paths alike.
 
+The machine reads a predicate's current entry point once per call.
+Only the undefined sentinel takes the unknown-procedure path.
+Compiled targets also have negative addresses.
+
 Static clause indexes retain source-ordered addresses and keys. Small tables use linear filtering.
 During named reloads, they share fixed-size pages. Each table owns a permanent slice with its own
 zero-based clause ordinals, so an old entry point or suspended retry still selects the original
 clauses. Tables with at least 32 clauses use hash buckets. Bound entry and redo select the
 earlier of the next matching and wildcard ordinals. Unbound calls advance directly.
+Entry and retry skip the alternative lookup at the final ordinal of
+the current table, even when more tables follow on the same page.
 
 Large static tables count bucket sizes before allocating storage. With up to eight
 entries per bucket, each bucket holds a clause ordinal and lookup checks the full
@@ -238,17 +244,38 @@ The standard library is split by what requires direct machine access. Term sorti
 because it depends on the runtime's standard-order comparison; list relations such as `append/3`
 are Prolog because their declarative definitions are clearer.
 
-The compiler embeds the bootstrap and standard library Prolog sources. On
-first use, the engine parses them with the default Modern reader, normalizes
-quoted text as character codes and keeps the predicate indicators and clause
-head/body pairs for later engines. When each predicate occupies a single
-run of clauses, the engine also records where each run starts. Each engine
-registers definitions in its own module catalog, resolves goals in source
-order and emits its own bytecode. Rewritten clauses stay private to that
-engine. Interleaved predicates and existing dynamic or multifile declarations
-use ordinary grouping. Directives and grammar rules also require the ordinary
-first pass. A deployed NativeAOT application needs no separate standard-library
-files.
+The compiler embeds the bootstrap and standard library Prolog sources.
+The first engine in each language mode reads them with the default
+Modern reader, normalizes quoted text as character codes and compiles
+the clauses in source order. Before applying extension visibility, it
+saves the compiled library for later engines in that mode. Engines
+starting concurrently wait for the first successful compilation.
+The cache keeps no engine, machine or parsed clause tree.
+
+The cache stores the instruction stream in signed 16-bit words when
+every opcode and operand fits. A single word outside that range keeps
+the entire stream in 32-bit form. Each engine executes its own writable
+32-bit copy, with the original word offsets and operand values.
+
+After registering core builtins, each later engine checks the existing
+atom and functor IDs against the cache in order. It interns the remaining
+symbols, copies the constants and installs entry points and module
+definitions locally. Engines share the immutable first-argument indexes.
+Each engine keeps its own list for later additions, applies its mode's
+extension visibility and restores the host's reader settings.
+
+This reuse applies only to the fixed libraries during engine construction.
+A library loaded into an existing program resolves that program's imports,
+dynamic declarations and multifile predicates. Directives and grammar
+rules require the ordinary first pass and disable caching. Deployed
+NativeAOT applications need no separate standard-library files.
+
+Each engine owns a writable bytecode array for its libraries and
+user code. The initial allocation leaves room for small programs.
+The first resize returns to power-of-two capacities. Growth copies
+instructions at the same offsets, so existing calls and suspended
+alternatives keep their addresses. A replacement validator borrows
+a separate array and returns it before publication.
 
 ## SDK and generated facades
 

@@ -84,6 +84,51 @@ public sealed class SymbolTable
         _functors.EnsureCapacity(listCapacity);
     }
 
+    // Bytecode and index keys contain dense IDs. Recreate them in the original order,
+    // including the numeric tables, without retaining a reference to the first engine.
+    internal sealed class LibrarySymbols(SymbolTable source)
+    {
+        private readonly string[] _atoms = [.. source._atomNames];
+        private readonly Functor[] _functors = [.. source._functors];
+        private readonly double[] _floats = [.. source._floats];
+        private readonly BigInteger[] _bigs = [.. source._bigs];
+        private readonly (BigInteger Numerator, BigInteger Denominator)[] _rationals = [.. source._rationals];
+
+        internal void Install(SymbolTable target)
+        {
+            // Core builtins have already interned a common prefix. Check their IDs
+            // in order without looking each name and functor up in a dictionary.
+            var atoms = Math.Min(target.AtomCount, _atoms.Length);
+            var functors = Math.Min(target.FunctorCount, _functors.Length);
+            for (var i = 0; i < atoms; i++)
+                if (target.AtomName(i) != _atoms[i])
+                    throw RegistrationOrderMismatch();
+            for (var i = 0; i < functors; i++)
+                if (target.GetFunctor(i) != _functors[i])
+                    throw RegistrationOrderMismatch();
+
+            for (var i = atoms; i < _atoms.Length; i++)
+                CheckId(i, target.InternAtom(_atoms[i]));
+            for (var i = functors; i < _functors.Length; i++)
+                CheckId(i, target.InternFunctor(_functors[i].NameAtom, _functors[i].Arity));
+            for (var i = 0; i < _floats.Length; i++)
+                CheckId(i, target.InternFloat(_floats[i]));
+            for (var i = 0; i < _bigs.Length; i++)
+                CheckId(i, target.InternBig(_bigs[i]));
+            for (var i = 0; i < _rationals.Length; i++)
+                CheckId(i, target.InternRational(_rationals[i].Numerator, _rationals[i].Denominator));
+        }
+
+        private static void CheckId(int expected, int actual)
+        {
+            if (actual != expected)
+                throw RegistrationOrderMismatch();
+        }
+
+        private static InvalidOperationException RegistrationOrderMismatch() =>
+            new("The bundled library requires the original symbol registration order.");
+    }
+
     /// <summary>
     /// Returns the identifier for <paramref name="name"/>, interning it if necessary. When characters
     /// are code points, interned text is well-formed: an unpaired surrogate becomes U+FFFD, and the
