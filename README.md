@@ -47,11 +47,16 @@ conflict checks. DotProlog's CLI and SDK consume the same restored graph. See th
 [package guide](docs/how-to/manage-packages.md) and `samples/PortablePackages` for a runnable
 transitive dependency example.
 
-The published standalone tool is 0.17.2. Install it with
-`dotnet tool install --global DotProlog.Packages.Cli --version 0.17.2`.
-That version ignores `propack.policy.json`. This checkout builds the
-[0.18.0 candidate](CHANGELOG.md#propack-0180--unreleased) with policy checks, offline restore
-and shared dependency fixes. Propack releases are independent of DotProlog releases.
+[Propack 0.18.0](CHANGELOG.md#propack-0180--2026-12-19) adds policy checks and offline
+restore, and fixes shared dependency resolution. Propack has its own release schedule.
+
+```sh
+dotnet tool install --global DotProlog.Packages.Cli --version 0.18.0
+propack --version
+```
+
+If you already installed the global tool, use `dotnet tool update` with the same options.
+Version 0.17.2 ignores `propack.policy.json`.
 
 ## Hello, world
 

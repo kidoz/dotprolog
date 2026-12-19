@@ -1,6 +1,6 @@
 # Portable package format, schema 1
 
-This reference describes the [propack 0.18.0 candidate](https://github.com/kidoz/dotprolog/blob/main/CHANGELOG.md#propack-0180--unreleased).
+This reference describes [Propack 0.18.0](https://github.com/kidoz/dotprolog/blob/main/CHANGELOG.md#propack-0180--2026-12-19).
 Standalone 0.17.2 reads schema 1 but ignores policy files, rejects HTTPS redirects and lacks
 offline restore.
 

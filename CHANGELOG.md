@@ -45,11 +45,11 @@ The format follows
   select non-default branches by short name. Restore rejects a root
   manifest that excludes its default engine.
 
-## [Propack 0.18.0] — Unreleased
+## [Propack 0.18.0] — 2026-12-19
 
-Propack keeps schema 1 and its independent version number. Existing valid locks can be
-verified with `propack restore --locked`. If two parents selected different sources for the
-same dependency, choose one source in both manifests and run `propack update`.
+Propack 0.18.0 keeps schema 1. Run `propack restore --locked` to verify an existing lock.
+If two parents selected different sources for the same dependency, choose one source
+in both manifests and run `propack update`.
 
 The reader accepts project-relative local paths and the parent-relative paths written by
 DotProlog 0.18.0 and 0.19.0. Those older consumers can reject newly written transitive paths
@@ -1780,7 +1780,7 @@ binary: a published executable can consult a `.pl` file it has never seen and ru
 **Full Changelog**: https://github.com/kidoz/dotprolog/commits/v0.1.0
 
 [Unreleased]: https://github.com/kidoz/dotprolog/compare/v0.19.0...HEAD
-[Propack 0.18.0]: https://github.com/kidoz/dotprolog/compare/propack-v0.17.2...HEAD
+[Propack 0.18.0]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.18.0
 [Propack 0.17.2]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.17.2
 [Propack 0.17.1]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.17.1
 [Propack 0.17.0]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.17.0

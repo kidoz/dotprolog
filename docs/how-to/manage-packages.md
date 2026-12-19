@@ -3,24 +3,38 @@
 The `propack` tool restores pure Prolog source packages independently of a Prolog
 engine. The same manifest and lock work with SWI-Prolog, `dotnet prolog`, and DotProlog SDK projects.
 
-**Choose the standalone tool version before relying on policy checks.** Published propack
-0.17.2 ignores `propack.policy.json` and has no `check` or `restore --offline` command.
-This guide describes the [0.18.0 candidate](https://github.com/kidoz/dotprolog/blob/main/CHANGELOG.md#propack-0180--unreleased) built from this checkout.
-Both use [schema 1](../reference/propack-format.md). The [policy guide](check-package-policy.md)
-explains advisory and license checks. DotProlog tools and the SDK ship their own copies of
-the package library. Installing propack does not upgrade those tools.
+This guide covers [Propack 0.18.0](https://github.com/kidoz/dotprolog/blob/main/CHANGELOG.md#propack-0180--2026-12-19).
+It keeps [schema 1](../reference/propack-format.md) and adds
+[advisory and license checks](check-package-policy.md) and offline restore.
+DotProlog tools and the SDK ship their own copies of the package library.
+Installing Propack does not upgrade those tools.
 
-## Install propack 0.17.2
+## Install Propack 0.18.0
+
+For a new installation with the .NET 10 SDK, run the following command.
 
 ```sh
-dotnet tool install --global DotProlog.Packages.Cli --version 0.17.2
-propack --help
+dotnet tool install --global DotProlog.Packages.Cli --version 0.18.0
 ```
 
-Native binaries and checksums are available from the
-[propack 0.17.2 release](https://github.com/kidoz/dotprolog/releases/tag/propack-v0.17.2).
+To upgrade an existing global installation, use the update command instead.
 
-## Build and verify the 0.18.0 candidate
+```sh
+dotnet tool update --global DotProlog.Packages.Cli --version 0.18.0
+```
+
+Run `propack --version` and expect `propack 0.18.0`. If your shell cannot find
+`propack`, add the tools directory printed by the installer to `PATH`.
+
+Version 0.17.2 ignores
+`propack.policy.json` and lacks `check` and `restore --offline`.
+Run `propack restore --locked` to verify an existing project before updating dependencies.
+
+For a native installation, download the ZIP for your platform and `SHA256SUMS` from the
+[Propack 0.18.0 release](https://github.com/kidoz/dotprolog/releases/tag/propack-v0.18.0).
+Verify the archive checksum, extract it, and put the executable on `PATH`.
+
+## Build and verify Propack from source
 
 Requires Python 3, .NET 10, and the host platform's NativeAOT prerequisites:
 
@@ -161,7 +175,7 @@ Only the root project's catalog is used. This version has no hosted discovery se
   "schema": 1,
   "name": "example/words",
   "version": "1.0.0",
-  "engines": { "dotprolog": "^0.16.0", "swi": "*" },
+  "engines": { "dotprolog": "^0.19.0", "swi": "*" },
   "modules": { "portable_words": "src/portable_words.pl" }
 }
 ```
