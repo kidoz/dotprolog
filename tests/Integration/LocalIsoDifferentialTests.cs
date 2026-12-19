@@ -34,7 +34,8 @@ public sealed partial class LocalIsoConformanceTests
                 or "arithmetic"
                 or "database"
                 or "control"
-                or "collection",
+                or "collection"
+                or "terms",
                 var digits,
             ]
         && uint.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var seed)

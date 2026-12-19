@@ -352,9 +352,9 @@ and `just iso-group --suite all` keep their existing plans and baselines.
 
 ### Generate property tests
 
-Run `just iso-properties --family all` for eight families of generated
-Prolog programs. With the default 16 seeds, this runs 128 programs in
-StrictIso and Modern for 256 comparisons. The default `matrix` route
+Run `just iso-properties --family all` for nine families of generated
+Prolog programs. With the default 16 seeds, this runs 144 programs in
+StrictIso and Modern for 288 comparisons. The default `matrix` route
 uses all four execution paths and requires NativeAOT build tools. Use
 `--route vm-il` for a faster comparison on bytecode and direct IL.
 
@@ -373,6 +373,7 @@ Neither generation nor replay requires SWI-Prolog.
 | `database` | Each successful edit exposes the ordered facts, including duplicates. Active calls retain their original view. Database edits survive backtracking and exceptions. |
 | `control` | Cuts prune only the choices in their scope. Negation restores bindings, `once/1` commits to one success, and exceptions transfer control to the matching handler. |
 | `collection` | Collection preserves the required order, variable sharing and free-variable groups. Sorting respects duplicate policies and keeps equal keys in input order. |
+| `terms` | Term construction and decomposition preserve structure and variable identity. Copies use fresh variables. Comparisons follow standard term order. |
 
 For example, the sharing model labels variables by first occurrence.
 When two bindings refer to the same variable they both show `$0`.
@@ -435,6 +436,25 @@ before `end` in the collection oracle carry the `StrictIso` and
 `Modern` prefixes. Replay selects the matching line, and reduction
 and promotion preserve both expectations even for a single-mode failure.
 
+The terms family checks finite atoms, integers and nested compounds with
+up to three arguments. `functor/3` reads each name and arity, then builds
+a new term with independent unbound slots. `arg/3` tries positions 0–4
+on compounds. Only the valid one-based positions may yield answers.
+`=../2` exposes the parts and rebuilds a term that must be identical
+to the input under `==/2`.
+
+Seed 0 includes `node(pair(B,A),C,leaf(A,B))`. The first occurrences
+reported by `term_variables/2` must be `[B,A,C]`. In the answer trace
+these variables are `$0`, `$1` and `$2`. The result of `copy_term/2` must
+be `node(pair($3,$4),$5,leaf($4,$3))` in the same answer. The next four
+seeds vary which of the three positions share a variable.
+
+The order checks compare integers, atoms and ground compounds by arity,
+name and then arguments recursively. They check `compare/3` against
+`@</2`, `==/2` and `@>/2`. A separate comparison chain spans an unbound
+variable, a float, an integer, an atom and a compound. No check depends
+on which of two distinct variables was allocated first.
+
 ```sh
 just iso-properties --family all --list
 just iso-properties --family unification --seed 6 --mode Modern
@@ -444,6 +464,7 @@ just iso-properties --family arithmetic --seed 0 --mode StrictIso
 just iso-properties --family database --seed 0 --count 2 --route vm-il
 just iso-properties --family control --seed 0 --count 8 --route vm-il
 just iso-properties --family collection --seed 0 --route vm-il
+just iso-properties --family terms --seed 0 --count 5 --route vm-il
 just iso-case 'property#sharing_v1_0'
 just iso-failed --list
 ```
@@ -677,7 +698,7 @@ runs. A retry never supplies full-suite coverage evidence.
 Keep all three files together when moving a run. For differential comparisons,
 keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
 filtered core group, all six named suites, both differential routes
-and all eight property families under `iso-replays-linux-x64`.
+and all nine property families under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.

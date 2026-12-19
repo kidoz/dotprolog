@@ -13,6 +13,7 @@ GROUPS = {
     "database": ("8.9.3", "retract"),
     "control": ("7.8.4", "!"),
     "collection": ("8.10.2", "bagof"),
+    "terms": ("8.5.1", "functor"),
     "all": ("8.6.1", "is"), "cycle": ("8.2.1", "="), "first": ("7.8.4", "!"), "no_return": ("8.15.1", "\\+"),
 }
 

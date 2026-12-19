@@ -6,7 +6,7 @@ from itertools import product
 
 MAX_SEED = 2**32 - 1
 MAX_COUNT = 32
-FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control", "collection")
+FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control", "collection", "terms")
 CASE = re.compile(r"property#(" + "|".join(FAMILIES) + r")_v1_(0|[1-9][0-9]{0,9})")
 
 
@@ -395,6 +395,81 @@ class Collection(FactProgram):
         yield "end"
 
 
+def term_text(term, labels=None):
+    """Render a finite term as Prolog source or number variables in first-occurrence order."""
+    if isinstance(term, tuple):
+        name, *args = term
+        return name + "(" + ",".join(term_text(arg, labels) for arg in args) + ")"
+    if labels is not None and isinstance(term, str) and term[0].isupper():
+        return labels.setdefault(term, "$" + str(len(labels)))
+    return str(term)
+
+
+def ground_order_key(term):
+    # Compounds compare by arity, then functor name, then their arguments recursively.
+    if isinstance(term, int):
+        return (0, term)
+    if isinstance(term, str):
+        return (1, term)
+    return (2, len(term) - 1, term[0], tuple(ground_order_key(arg) for arg in term[1:]))
+
+
+@dataclass(frozen=True)
+class Terms(FactProgram):
+    facts: tuple[tuple[str, int | str | tuple, int | str | tuple], ...]
+    rule = "terms"
+
+    def arguments(self, fact):
+        kind, term, peer = fact
+        return f"{kind}, {term_text(term)}, {term_text(peer)}"
+
+    def body(self, predicate):
+        return f"""( {predicate}(keep, T, U), functor(T, F, N),
+      ( X = shape(T), Y = info(F, N)
+      ; X = skeleton(T), functor(Y, F, N)
+      ; compound(T), (I = 0 ; I = 1 ; I = 2 ; I = 3 ; I = 4),
+        arg(I, T, Y), X = argument(T, I)
+      ; X = parts(T), T =.. Y
+      ; T =.. Parts, Y =.. Parts, Y == T, X = rebuilt(T)
+      ; X = variables(T), term_variables(T, Y)
+      ; copy_term(T, Y), (T == Y -> X = identical(T) ; T \\== Y, X = fresh(T))
+      ; X = order(T, U), compare(Rel, T, U),
+        ( Rel == (<) -> T @< U, Y = less
+        ; Rel == (=) -> T == U, Y = equal
+        ; Rel == (>), T @> U, Y = greater ) )
+    ; V @< 0.5, 0.5 @< 1, 1 @< alpha, alpha @< nest(1), var(V),
+      X = ranks, Y = ordered )"""
+
+    def events(self):
+        for kind, term, peer in self.facts:
+            if kind != "keep":
+                continue
+            labels = {}
+            original = term_text(term, labels)
+            name, *args = term if isinstance(term, tuple) else (term,)
+            yield f"X=shape({original}) Y=info({name},{len(args)})"
+            # The output skeleton has one distinct, unbound slot per argument.
+            slots = ["$" + str(len(labels) + i) for i in range(len(args))]
+            skeleton = term_text((name, *slots)) if args else original
+            yield f"X=skeleton({original}) Y={skeleton}"
+            values = [term_text(arg, labels) for arg in args]
+            for index, value in enumerate(values, 1):
+                yield f"X=argument({original},{index}) Y={value}"
+            yield f"X=parts({original}) Y={list_term([name, *values])}"
+            yield f"X=rebuilt({original}) Y={original}"
+            yield f"X=variables({original}) Y={list_term(labels.values())}"
+            copied = {var: "$" + str(len(labels) + i) for i, var in enumerate(labels)}
+            identity = "fresh" if labels else "identical"
+            yield f"X={identity}({original}) Y={term_text(term, copied)}"
+            # Non-ground peers reuse the very same variables. No variable-age assumption.
+            relation = "equal"
+            if term != peer:
+                relation = "less" if ground_order_key(term) < ground_order_key(peer) else "greater"
+            yield f"X=order({original},{term_text(peer, labels)}) Y={relation}"
+        yield "X=ranks Y=ordered"
+        yield "end"
+
+
 def mode_events(answers, mode):
     """Resolve the mode-specific lines of a saved oracle without regenerating the program."""
     result = []
@@ -484,6 +559,23 @@ def generate(seed, family="walk"):
         facts = [("keep", key, value) for key, value in rows]
         facts.insert(next_int(len(facts) + 1), ("skip", a, atom))
         return Collection(tuple(facts))
+
+    if family == "terms":
+        low, high = -1 - next_int(100), 1 + next_int(100)
+        atom = f"v{next_int(31)}"
+        a, b, c = ("ABC", "ABA", "ABB", "AAB", "AAA")[seed % 5]
+        # Depth-first traversal sees the variables inside pair/2 before the shallow slot.
+        shared = ("node", ("pair", b, a), c, ("leaf", a, b))
+        pairs = [
+            (low, high), (atom, low),
+            (("z", high), ("a", low, low)),
+            (("f", high, atom), ("g", low, atom)),
+            (("tree", ("leaf", low), high), ("tree", ("leaf", high), low)),
+            (shared, shared),
+        ]
+        facts = [("keep", right, left) if next_int(2) else ("keep", left, right) for left, right in pairs]
+        facts.insert(next_int(7), ("skip", atom, atom))
+        return Terms(tuple(facts))
 
     if family != "walk":
         raise ValueError(f"Unknown property family {family!r}")
