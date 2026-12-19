@@ -93,7 +93,16 @@ format-check: tools
 
 # Replay one exact core ID on the VM and direct IL in both modes.
 iso-case id:
-    DOTPROLOG_ISO_CASE_ID={{quote(id)}} dotnet test --project tests/Integration/Integration.Tests.csproj -c Release --no-ansi --output Detailed --minimum-expected-tests 4 -- --filter-method 'Integration.Tests.LocalIsoConformanceTests.ReplayCoreCase' --fail-skips on
+    @python3 tests/conformance/iso_group.py --case {{quote(id)}}
+
+# Retry only failed case, mode and engine combinations from the latest replay or a saved directory.
+[positional-arguments]
+iso-failed *options:
+    @python3 tests/conformance/iso_group.py --failed "$@"
+
+# Compare saved replay directories and fail on newly failing executions.
+iso-compare baseline current:
+    @python3 tests/conformance/iso_history.py {{quote(baseline)}} {{quote(current)}}
 
 # Select core replays by clause, predicate, engine or mode. Use --groups to browse.
 [positional-arguments]

@@ -292,6 +292,14 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: python3 tests/conformance/iso_group.py --clause 8.14 --predicate char_conversion --engine il --mode Modern
 
+      - name: Preserve core replay history
+        if: "!cancelled() && matrix.os == 'ubuntu-latest'"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: iso-replays-${{ matrix.rid }}
+          path: artifacts/iso-replays/
+          if-no-files-found: ignore
+
       # Preserve the missing case and route list even when the test step failed.
       # The report also runs the existing Logtalk matrix validation on complete inputs.
       - name: Check mapped conformance executions

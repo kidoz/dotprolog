@@ -95,9 +95,12 @@ class GroupTests(unittest.TestCase):
             self.assertEqual(self.path.read_text(encoding="utf-8"), "7.8.1/succeed\tStrictIso\tvm\n7.8.1/succeed\tModern\tvm\n")
             return iso_group.subprocess.CompletedProcess(command, 7)
 
-        with patch.dict(os.environ, DOTPROLOG_ISO_CASE_ID="ignored", DOTPROLOG_EVIDENCE_DIRECTORY="unused"), \
-                patch.object(iso_group.subprocess, "run", side_effect=check), redirect_stdout(io.StringIO()):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(iso_group.history, "ROOT", Path(tmp)), \
+                patch.dict(os.environ, DOTPROLOG_ISO_CASE_ID="ignored", DOTPROLOG_EVIDENCE_DIRECTORY="unused"), \
+                patch.object(iso_group.subprocess, "run", side_effect=check), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(iso_group.main(["--clause", "7.8.1", "--engine", "vm"]), 7)
+            self.assertFalse((self.path.parent / "report.json").exists())
         self.assertFalse(self.path.exists())
 
 

@@ -244,9 +244,11 @@ selects exactly one declaration and checks its goal with the same outcome
 comparison as the full run. A malformed, unknown or duplicate ID fails the
 command. A mismatch shows the goal, expected outcome and observed outcome.
 
-The recipe sets `DOTPROLOG_ISO_CASE_ID` for the `ReplayCoreCase` test only.
-Without a case or group selection the test exercises `8.14.5/enable_disable`. Replay never
-writes coverage evidence. Use `just iso-coverage` for a complete report.
+The recipe uses Python 3.10+ and the .NET 10 SDK. It is equivalent to
+`just iso-group --case 8.14.2/numbervars_27` for this example. Invoking the
+xUnit test directly still accepts `DOTPROLOG_ISO_CASE_ID` and defaults to
+`8.14.5/enable_disable`. Use the recipes to [track replay results](#track-core-regressions).
+Use `just iso-coverage` for a complete coverage report.
 
 Keep new goals self-contained. If a case needs state left by an earlier goal,
 recreate it in `prepare_replay/1` in `tests/conformance/iso_conformance.pl`.
@@ -286,10 +288,63 @@ selected route. Unknown names and empty intersections fail before the build.
   For example, `--predicate sin` selects `8.6.1/sin` through its arithmetic
   mapping. Quote shell operators, as in `--predicate '=..'`.
 
-The command passes a temporary list to xUnit, reports each result and returns
+The command passes the execution plan to xUnit, reports each result and returns
 a failing exit status for a mismatch or skipped test. It leaves coverage
 evidence untouched. Use `python3 tests/conformance/iso_group.py` with the same
 options to run without `just`.
+
+### Track core regressions
+
+Each `just iso-case` or `just iso-group` run prints its directory under
+`artifacts/iso-replays/`. Run the same selection again after a change. The
+runner automatically compares it with the most recent complete run for that
+set of case IDs, modes and engines. A smaller group cannot replace the
+baseline for the full selection. Preview commands leave history untouched.
+
+| Result | Meaning |
+|---|---|
+| `regression` | A previously passing execution failed |
+| `still-failing` | The same execution failed again |
+| `fixed` | A previously failing execution passed |
+| `uncompared-failure` | An execution failed on the first run for this selection |
+
+Use the directory printed by the runner to repeat a specific comparison.
+For example, set `before` and `after` to two saved directory paths, then run
+`just iso-compare "$before" "$after"`. This compares identical selections
+offline. The exit code is 1 for a new regression, 0 for no new regression
+and 2 for invalid or incompatible reports. An actual test run still fails
+for **any** failed execution, including a known failure.
+
+To pin a baseline while running tests, add `--baseline "$before"` to
+`just iso-group`. The baseline may be larger if it covers every selected
+execution. For example, `just iso-group --predicate call --baseline "$before"`
+can use a complete 2,416-execution run. Only selected executions are compared.
+
+### Retry failed executions
+
+```sh
+just iso-failed --list
+just iso-failed
+```
+
+The first command previews the failures from the latest run. The second runs
+only those exact combinations of case, mode and engine, and compares them
+with their source run. For example, a failure confined to Modern direct IL
+causes one retry. A clean run leaves nothing to retry and starts no tests.
+Use `just iso-failed "$after"` to return to a particular run after other
+tests have run. Append `--list` to preview it.
+
+Each run saves `plan.tsv` and requests `xunit.xml`. The runner publishes
+`report.json` only when every planned execution has one result and the
+process exit agrees with the XML. Missing, duplicate, unexpected or skipped
+results prevent publication. If the latest run is incomplete, a retry stops
+and asks for a complete run. The automatic baseline search skips unfinished
+runs. A retry never supplies full-suite coverage evidence.
+
+Keep all three files together when moving a run. Linux CI uploads the
+filtered group under `iso-replays-linux-x64`. Download and extract two such
+artifacts to compare their run directories offline. History is local to
+each workspace. Removing old run directories removes those baselines.
 
 ### Mutation checks
 
