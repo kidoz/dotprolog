@@ -724,7 +724,7 @@ internal static class Program
         output.WriteLine("Usage:");
         output.WriteLine($"  dotnet prolog run [--mode {LanguageModeNames}] [--flag name=value] <file.pl>");
         output.WriteLine("      consult a file and run its goals; --packages DIR uses a verified package lock");
-        output.WriteLine("  dotnet prolog restore [--locked] [--project DIR]");
+        output.WriteLine("  dotnet prolog restore [--locked] [--offline] [--project DIR]");
         output.WriteLine("  dotnet prolog package <command> (init, add, remove, restore, update, check, tree, run)");
         output.WriteLine($"  dotnet prolog lint [--mode {LanguageModeNames}] [--flag name=value] [--profile {LintProfileNames}]");
         output.WriteLine(

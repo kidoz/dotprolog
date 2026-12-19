@@ -167,8 +167,9 @@ The cache location is not part of the lock. `PROPACK_CACHE` or `--cache` can sel
 which must be outside the root project. On Linux and macOS a cache directory that propack creates is
 accessible to its owner only, because cached content is trusted after it is verified; a directory that
 already exists keeps its permissions. A complete cache permits locked restore without contacting
-Git/archive origins or reading the catalog. There is no separate offline mode that forbids fetching
-missing content. Compilation and graph inspection never fetch packages.
+Git/archive origins or reading the catalog. `restore --offline` requires a lock and a complete
+cache. It validates local sources, all snapshots and policy without acquisition or writes.
+It accepts `--locked` as well. Compilation and graph inspection never fetch packages.
 
 ## Vulnerability and license policy
 

@@ -35,9 +35,10 @@ public static partial class PackageCommands
                 output.WriteLine(
                     "propack init owner/name | add owner/name [--version ^1.2.3] [--path DIR | --git URL --rev REV | --archive ZIP --sha256 HASH]"
                 );
-                output.WriteLine("propack remove owner/name | restore [--locked] | update | check");
+                output.WriteLine("propack remove owner/name | restore [--locked] [--offline] | update | check");
                 output.WriteLine("propack tree | run main.pl [--engine swi|dotprolog]");
                 output.WriteLine("propack --version");
+                output.WriteLine("Offline restore requires a lock and a complete cache. It never acquires packages.");
                 output.WriteLine(
                     "All commands accept --project DIR and --cache DIR. Run requires an installed engine; restore does not."
                 );
@@ -83,8 +84,12 @@ public static partial class PackageCommands
                     return 0;
                 case "restore":
                     var locked = args.Remove("--locked");
+                    var offline = args.Remove("--offline");
                     RequireCount(args, 0);
-                    workspace.Restore(locked);
+                    if (offline)
+                        workspace.RestoreOffline();
+                    else
+                        workspace.Restore(locked);
                     output.WriteLine("Packages restored and verified.");
                     return 0;
                 case "update":

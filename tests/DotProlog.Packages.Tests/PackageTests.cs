@@ -510,6 +510,34 @@ public sealed class PackageTests : IDisposable
     }
 
     [Fact]
+    public void Offline_restore_needs_a_lock_and_never_reacquires_a_missing_snapshot()
+    {
+        var lib = Package("lib", "demo/lib", "1.0.0", "lib", "ok.");
+        UseCatalog(Source(lib, "zip") with { Version = "1.0.0" });
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        int Run(params string[] args) => PackageCommands.Execute([.. args, "--project", Root, "--cache", Cache], output, error);
+        var path = Path.Combine(Root, "propack.lock.json");
+        Assert.Equal(65, Run("restore", "--offline"));
+        Assert.False(File.Exists(path));
+        Workspace.Restore();
+        var original = File.ReadAllText(path);
+        File.Delete(Path.Combine(Root, "catalog.json"));
+        Assert.Equal(0, Run("restore", "--offline", "--locked"));
+        Assert.Equal(64, Run("update", "--offline"));
+        Directory.Delete(Cache, true);
+        Assert.Equal(65, Run("restore", "--offline"));
+        Assert.Contains("Missing cached package", error.ToString(), StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Cache));
+        Assert.Equal(original, File.ReadAllText(path));
+        Workspace.Restore(locked: true);
+        Assert.Equal(0, Run("restore", "--offline"));
+        File.AppendAllText(Workspace.GetLibraries()["lib"], "changed.");
+        Assert.Equal(65, Run("restore", "--offline"));
+        Assert.Contains("Corrupt cached package", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Conflicting_versions_report_dependency_chain()
     {
         PortableGraph();

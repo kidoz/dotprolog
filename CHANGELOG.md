@@ -8,6 +8,9 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Added
 
+- `dotnet prolog restore --offline` verifies an existing lock, local sources,
+  cache and policy without fetching packages.
+
 - Modern Prolog projects can call public static methods in referenced .NET
   libraries through `clr_import/4` in a `.dpli` contract. The SDK checks
   scalar, text, array, read-only list and record signatures at build time and

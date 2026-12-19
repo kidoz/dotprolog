@@ -13,6 +13,18 @@ public sealed class PackageWorkflowTests : IDisposable
     public void Dispose() => Directory.Delete(_directory, true);
 
     [Fact]
+    public void PortableExampleRestoresFromItsCommittedLockWithAnEmptyCache()
+    {
+        var app = Path.Combine(RepositoryLayout.Root, "samples", "PortablePackages", "app");
+        var workspace = new DotProlog.Packages.PackageWorkspace(app, Path.Combine(_directory, "cache"));
+        workspace.Restore(locked: true);
+        workspace.RestoreOffline();
+        var libraries = workspace.GetLibraries("dotprolog");
+        Assert.Contains("portable_greeting", libraries.Keys);
+        Assert.Contains("portable_words", libraries.Keys);
+    }
+
+    [Fact]
     public async Task LockedPackagesBuildIncrementallyAndUpdateOnlyExplicitly()
     {
         Assert.SkipUnless(

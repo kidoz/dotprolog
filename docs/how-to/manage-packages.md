@@ -199,6 +199,7 @@ propack init example/app
 propack add example/words --path ../words --version '^1.0.0'
 propack update
 propack restore --locked
+propack restore --offline
 propack tree
 propack remove example/words
 propack update
@@ -227,7 +228,9 @@ macOS, a cache directory that propack creates is accessible to its owner only; a
 already exists keeps its permissions. Cache
 snapshots are checked before use; missing snapshots can be restored from locked sources. With
 all required snapshots present, locked restore does not contact Git/archive origins or the catalog.
-There is no separate `--offline` switch yet; a missing remote snapshot requires its origin.
+Use `propack restore --offline` to forbid acquisition. This requires an existing lock and every
+cached snapshot, even for local origins. It checks local directories and policy without changing
+the lock or cache. Add `--locked` if desired. To fill a missing cache, run `propack restore --locked`.
 
 Package hashes include regular files, excluding `.git`, `bin`, `obj`, `.propack`, and
 `propack.lock.json`. Symbolic links, archive traversal, and non-regular archive entries are rejected.

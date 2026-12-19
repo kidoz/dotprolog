@@ -194,6 +194,19 @@ public sealed class PropackReleaseTests
                 }
                 await Success(cli, ["restore", "--project", app, "--cache", cache], consumer);
                 await Success(cli, ["restore", "--locked", "--project", app, "--cache", cache], consumer);
+                await Success(cli, ["restore", "--offline", "--project", app, "--cache", cache], consumer);
+                var policy = Path.Combine(app, "propack.policy.json");
+                await Write(
+                    policy,
+                    """{"advisories":[{"id":"HEAPS-TEST","package":"swi/heaps","versions":"^1.0.0","summary":"Release test."}]}"""
+                );
+                foreach (string[] command in new string[][] { ["check"], ["restore", "--offline"], ["restore", "--locked"] })
+                {
+                    var denied = await ChildProcess.RunAsync(cli, [.. command, "--project", app, "--cache", cache], consumer);
+                    Assert.Equal(65, denied.ExitCode);
+                    Assert.Contains("HEAPS-TEST", denied.Log, StringComparison.Ordinal);
+                }
+                File.Delete(policy);
                 await Write(
                     Path.Combine(app, "main.pl"),
                     """

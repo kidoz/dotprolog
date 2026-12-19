@@ -33,6 +33,8 @@ public sealed partial class PackageWorkspace
     }
 
     /// <summary>Verifies an existing lock and its snapshots without acquiring packages or changing the workspace.</summary>
+    public void RestoreOffline() => ValidateLock(ReadManifest(_root), acquire: false);
+
     /// <summary>Restores dependencies, preserving an existing lock unless update is requested.</summary>
     public void Restore(bool locked = false, bool update = false)
     {
