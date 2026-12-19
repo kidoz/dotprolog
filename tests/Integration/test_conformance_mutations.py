@@ -39,7 +39,7 @@ class MutationTests(unittest.TestCase):
                                 self.assertEqual(len(failures), 2)
                         else:
                             self.assertTrue(any(message for name, message in rows.items() if f"mode: {mode}" in name))
-        self.assertEqual(len(names), 19)
+        self.assertEqual(len(names), 31)
 
     def setUp(self):
         self.fault = next(f for f in mutations.FAULTS[mutations.ANSWERS] if f.name == "vm-cut")
@@ -154,8 +154,20 @@ class StandaloneMutationTests(unittest.TestCase):
         self.cases.remove(self.cases[1])
         self.assertEqual(self.classify("plc-mode"), "invalid")
 
+    def test_halt_status_requires_both_hosts_and_modes(self):
+        error = "stop_status expected exit 37, got 0"
+        for index in (0, 1):
+            self.mismatch(index, error, error)
+        self.assertEqual(self.classify("plc-halt-status"), "killed")
+        self.mismatch(1, "", error)
+        self.assertEqual(self.classify("plc-halt-status"), "invalid")
+
     def test_native_error_must_be_isolated_from_managed_il(self):
-        error = "direct_cut expected [a] got [a,a,b,other]"
+        first = "direct_cut expected [a] got [a,a,b,other]"
+        error = first + "; then_cut expected [a,again] got [a,again,outside]"
+        for index in (0, 1):
+            self.mismatch(index, first, first)
+        self.assertEqual(self.classify("plc-cut"), "invalid")
         for index in (0, 1):
             self.mismatch(index, "", error)
         self.assertEqual(self.classify("plc-native-only-cut"), "killed")

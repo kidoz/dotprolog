@@ -57,9 +57,12 @@ NATIVE_CUT = Fault("native-only-cut", "Runtime/Machine.cs", COMPILED_CUT,
                    "            {\n                " + COMPILED_CUT + "\n            }", CUT, True, native_only=True)
 IL_CONDITION = Fault("il-condition", "CodeGen.IL/IlAssemblyEmitter.cs", "op.ToString(),",
                      "op == OpCode.CutTo ? nameof(OpCode.SoftCut) : op.ToString(),", CONDITION, True)
-PLC_CUT = "direct_cut expected [a] got [a,a,b,other]"
+PLC_CUT = ("direct_cut expected [a] got [a,a,b,other]; "
+           "then_cut expected [a,again] got [a,again,outside]")
 PLC_FAULTS = {
     PLC: [
+        Fault("plc-halt-status", "CodeGen.IL/IlProgramHost.cs", "RunResult.Halted => engine.Machine.ExitCode,",
+              "RunResult.Halted => 0,", "stop_status expected exit 37, got 0"),
         Fault("plc-mode", "Compiler.Cli/Program.cs", "assembly, libraryFiles, mode, overrides, symbols);",
               "assembly, libraryFiles, PrologLanguageMode.Modern, overrides, symbols);",
               "profile expected [strict_iso] got [modern]", strict_only=True),
@@ -93,6 +96,32 @@ FAULTS = {
               '"asserta", 1, static machine => Assert(machine, atEnd: true)', "database_order"),
     ],
     ANSWERS: [
+        Fault("large-arity", "Runtime/TermBuiltins.cs", ': PrologErrors.Representation(machine, "max_arity");',
+              ': PrologErrors.Representation(machine, "integer");',
+              "arity_limit answer 3 expected large, got exhaustion."),
+        Fault("flag-culprit", "Runtime/PrologFlagBuiltins.cs",
+              '_ => throw PrologErrors.Domain(machine, "prolog_flag", flag),',
+              '_ => throw PrologErrors.Domain(machine, "prolog_flag", value),',
+              "date_flag answer 1 expected rejected, got exhaustion."),
+        Fault("memory-culprit", "Runtime/Machine.cs", '_memoryAtom = _symbols.InternAtom("memory");',
+              '_memoryAtom = _symbols.InternAtom("other");', "heap_bound expected one memory, got [unexpected]."),
+        Fault("number-syntax", "Runtime/TextBuiltins.cs", 'SyntaxErrorTerm(machine, "illegal_number")',
+              'SyntaxErrorTerm(machine, "other")', "bad_number answer 1 expected chars, got exhaustion."),
+        Fault("system-error", "Runtime/PrologErrors.cs", 'machine.Symbols.InternAtom("system_error")',
+              'machine.Symbols.InternAtom("other_error")', "input_fault expected one system, got [unexpected]."),
+        Fault("halt-status", "Runtime/CoreBuiltins.cs", "machine.RequestHalt(status);",
+              "machine.RequestHalt(status + 1);", "stop_status expected Halted(37), got Halted(38)."),
+        Fault("clause-generation", "Runtime/DatabaseBuiltins.cs",
+              "machine.BuiltinCursor, (int)state, erase: false",
+              "machine.BuiltinCursor, machine.Program.Generation, erase: false",
+              "clause_view answer 2 expected removed, got kept."),
+        Fault("utf16-order", "Runtime/TermOrder.cs",
+              "unit >= 0xE000 ? unit - 0x800 : unit + 0x2000", "unit",
+              "atom_order answer 1 expected scalars, got exhaustion."),
+        # bagof/3 calls keysort/2 before the direct key_order query runs.
+        Fault("unstable-keys", "Runtime/SortBuiltins.cs",
+              "left.Position.CompareTo(right.Position)", "right.Position.CompareTo(left.Position)",
+              "witness_groups answer 1 expected left, got unexpected."),
         Fault("binary-peek-position", "Runtime/PrologStream.cs",
               "position = BinaryStream.Position - (_binaryPeek >= 0 ? 1 : 0);",
               "position = BinaryStream.Position;",
@@ -110,6 +139,13 @@ FAULTS = {
         IL_CONDITION,
     ],
     PROGRAMS: [
+        Fault("profile-flag", "Runtime/PrologFlagBuiltins.cs",
+              "PrologLanguageMode.StrictIso ? IsoFlagCount : IsoFlagCount + 1;",
+              "PrologLanguageMode.Modern ? IsoFlagCount : IsoFlagCount + 1;",
+              "iso_profile_flags failed in user:verify/1."),
+        Fault("empty-discontiguous", "Compiler/ProgramLoader.cs",
+              "unit.Multifile.Concat(unit.Discontiguous)", "unit.Multifile",
+              "iso_load_declarations failed in user:verify/0."),
         Fault("grammar-pushback", "Compiler/DcgTranslator.cs",
               "TryTranslateSemicontext(pushback, end, middle,", "TryTranslateSemicontext(pushback, middle, end,",
               "iso_grammar_preparation failed in grammar_client:verify/1."),

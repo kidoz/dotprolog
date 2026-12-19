@@ -208,9 +208,9 @@ with Python 3.10+ and the .NET 10 SDK.
 
 | Command | Scope | Limit per build and test invocation |
 |---|---|---|
-| `just mutations` | Eleven checks on managed bytecode and direct IL | 180 seconds |
+| `just mutations` | Twenty-two checks on managed bytecode and direct IL | 180 seconds |
 | `just mutations-generated` | Four checks on managed and NativeAOT builds of generated C#. Requires the platform NativeAOT toolchain. | 600 seconds |
-| `just mutations-plc` | Four checks on standalone IL and NativeAOT programs built by `plc --aot`. Requires the platform NativeAOT toolchain. | 600 seconds |
+| `just mutations-plc` | Five checks on standalone IL and NativeAOT programs built by `plc --aot`. Requires the platform NativeAOT toolchain. | 600 seconds |
 
 All three commands copy the current working sources into a temporary directory,
 including uncommitted changes. Each run writes a fresh directory
@@ -230,12 +230,23 @@ in the CLI build directory.
 |---|---|
 | Reverse the `mod` sign adjustment for machine integers or big integers | `signed_division` fails. For example, `-(2^64) mod 5` must produce 4 and `2^64 mod -5` must produce −4. |
 | Retain duplicates in `sort/2` | `existential_set` fails when `setof/3` retains a repeated value. |
+| Resume `clause/2` at the current database generation | The second `clause_view` answer is `kept` instead of `removed` on all eight managed combinations. |
+| Change the resource named in a memory error | `heap_bound` reports `unexpected` instead of `memory`. |
+| Change the syntax error for an illegal number | `bad_number` loses its first answer, `chars`. |
+| Translate a host I/O exception to another atom | `input_fault` reports `unexpected` instead of `system`. |
+| Add one to the requested halt status | `stop_status` observes 38 instead of 37. |
+| Report an oversized integer arity as an integer representation error | `arity_limit` loses its third answer, `large`. |
+| Blame the value instead of the name of an unknown flag | `date_flag` loses its `rejected` answer. |
 | Append clauses in `asserta/1` | `database_order` fails on the order of retracted clauses. |
+| Compare UTF-16 code units directly | `atom_order` loses its `scalars` answer because U+10000 sorts before U+E000. |
+| Reverse the original positions used to break ties in sorting | `witness_groups` returns `unexpected` for its first group. The standard library calls `keysort/2` inside `bagof/3` before the direct `key_order` check runs. |
 | Save the binary file offset without accounting for a peeked byte | `binary_input` loses its `replayed` answer on all four caller and provider combinations in both modes. |
 | Let `2.0 ** (-1100)` return zero on underflow | `float_limits` loses its second answer, `underflow`, on all four caller and provider combinations in both modes. |
 | Ignore a cut in the interpreter | Consulted callers give a second `direct_cut` answer. Compiled callers reach the bytecode cut in the standard library's `once/1` and give `a` instead of `outside` on the third `once_scope` answer. |
 | Ignore a cut in the compiled runtime | Only compiled callers give a second `direct_cut` answer. |
 | Emit a soft cut for a hard conditional in the compiler or the IL emitter | `conditional` returns a duplicate instead of the fallback on the third answer. The IL-only fault leaves interpreted callers unaffected. |
+| Swap which mode lists `occurs_check` | `iso_profile_flags` fails in both modes on consultation and direct IL. |
+| Drop empty procedures declared only with `discontiguous/1` | `iso_load_declarations` fails on bytecode and direct IL in both modes. |
 | Exchange the two list arguments when translating grammar pushback | `iso_grammar_preparation` fails on bytecode and direct IL. |
 
 #### Generated C# and NativeAOT
@@ -267,16 +278,17 @@ executable published from that same IL. Each must exit successfully before
 the runner compares its answers. A compiler error, failed publish, IL warning
 or missing trace terminator invalidates the run.
 
-The 53 shared queries have the same expected answers in both modes. To detect a
+The 112 shared queries have the same expected answers in both modes. To detect a
 lost `--mode` option, the program also checks whether `*->` is an initial operator
 with priority 1050 and specifier `xfy`. Only Modern supplies that operator.
 
 | Injected fault | Required observation |
 |---|---|
 | Always pass Modern to the IL emitter | Both StrictIso programs report the Modern profile. Both Modern controls pass. |
-| Emit a jump instead of a cut | Both programs return `[a,a,b,other]` for `direct_cut` in each mode. |
+| Return zero when the engine halts | Both programs print the expected marker but exit with 0 instead of 37 in both modes. |
+| Emit a jump instead of a cut | Both programs return `[a,a,b,other]` for `direct_cut` and `[a,again,outside]` for `then_cut` in each mode. |
 | Emit a soft cut for a hard conditional | Both programs return `[a,then_again,a,then_again,b,then_again,fallback]` in each mode. |
-| Require dynamic code support for a compiled cut | Only the native programs return extra answers for `direct_cut`. Both managed IL runs pass. |
+| Require dynamic code support for a compiled cut | Only the native programs return extra answers for `direct_cut` and `then_cut`. Both managed IL runs pass. |
 
 #### Interpreting mutation results
 
@@ -287,7 +299,7 @@ build failures and timeouts invalidate the run. Any survivor or invalid result
 fails the command.
 
 CI checks the source targets and the result classifier offline. The three
-mutation runs are opt-in. The 19 checks include faults repeated on different
+mutation runs are opt-in. The 21 checks include faults repeated on different
 execution paths. They measure detection of the selected faults only.
 
 ### Managed direct IL
