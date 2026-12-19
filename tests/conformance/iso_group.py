@@ -10,7 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import iso_history as history
-from iso_history import DIFFERENTIAL_REPLAY, ENGINES, MODES, READER_REPLAY, READER_ROUTES, REPLAY, SUITES
+from iso_history import COMPARISONS, DIFFERENTIAL_REPLAY, ENGINES, MODES, READER_REPLAY, READER_ROUTES, REPLAY, SUITES
 
 HERE = Path(__file__).resolve().parent
 PROJECT = "tests/Integration/Integration.Tests.csproj"
@@ -146,7 +146,7 @@ def run(rows, baseline=None):
         methods.append(REPLAY)
     if any(route in READER_ROUTES for _, _, route in rows):
         methods.append(READER_REPLAY)
-    if any(route == "vm-il" for _, _, route in rows):
+    if any(route in COMPARISONS for _, _, route in rows):
         methods.append(DIFFERENTIAL_REPLAY)
     command = [
         "dotnet", "test", "--project", PROJECT, "-c", "Release", "--no-ansi", "--output", "Detailed",
@@ -199,8 +199,8 @@ def main(argv=None):
     parser.add_argument("--failed", nargs="?", const="latest", metavar="DIR", help="retry failed routes from DIR or the latest run")
     parser.add_argument("--clause", action="append", help="ISO clause and its descendants, e.g. 8.14 (repeatable)")
     parser.add_argument("--predicate", action="append", help="mapped name across arities, e.g. open (repeatable)")
-    parser.add_argument("--route", "--engine", action="append", choices=(*ENGINES, *READER_ROUTES, "vm-il"),
-                        help="execution route (repeatable, default: all applicable routes)")
+    parser.add_argument("--route", "--engine", action="append", choices=(*ENGINES, *READER_ROUTES, *COMPARISONS),
+                        help="execution route (repeatable, matrix requires explicit selection and NativeAOT tools)")
     parser.add_argument("--mode", action="append", choices=MODES, help="language mode (default: both)")
     preview = parser.add_mutually_exclusive_group()
     preview.add_argument("--groups", action="store_true", help="show group names and case counts without running")
@@ -241,8 +241,9 @@ def main(argv=None):
         return 0
 
     modes = [mode for mode in MODES if not args.mode or mode in args.mode]
+    requested = args.route or (*ENGINES, *READER_ROUTES, "vm-il")
     rows = [(case, mode, route) for case in cases for mode in modes for route in history.routes(case)
-            if not args.route or route in args.route]
+            if route in requested]
     if args.list:
         for row in rows:
             print(*row, sep="\t")

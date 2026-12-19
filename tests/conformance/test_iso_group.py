@@ -63,6 +63,16 @@ class GroupTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     iso_group.inventory(directory, ("differential",))
 
+    def test_matrix_requires_an_explicit_route_and_keeps_filters(self):
+        pairs = self.preview("--suite", "differential", "--list")
+        self.assertEqual(self.preview("--suite", "all", "--route", "matrix", "--list"),
+                         [[case, mode, "matrix"] for case, mode, _ in pairs])
+        filters = ["--suite", "differential", "--case", "throw_late", "--mode", "Modern", "--list"]
+        row = ["differential#throw_late", "Modern", "matrix"]
+        self.assertEqual(self.preview(*filters, "--route", "matrix"), [row])
+        self.assertEqual(self.preview(*filters, "--route", "matrix", "--route", "vm-il", "--route", "matrix"),
+                         [[*row[:2], "vm-il"], row])
+
     def test_reader_preserves_encoded_ids_and_only_runs_applicable_routes(self):
         for case in ("bad-term.f%20%28a%29", "bad-term.%7C", "integer.rational", "quoted-name."):
             key = "reader#" + case
@@ -89,8 +99,11 @@ class GroupTests(unittest.TestCase):
         reader = ("reader#integer.rational", "Modern", "stream")
         core = ("8.2.1/bind", "StrictIso", "il")
         pair = ("differential#alias", "StrictIso", "vm-il")
+        matrix = (*pair[:2], "matrix")
         for rows, methods in (([reader], [iso_group.READER_REPLAY]),
                               ([pair], [iso_group.DIFFERENTIAL_REPLAY]),
+                              ([matrix], [iso_group.DIFFERENTIAL_REPLAY]),
+                              ([pair, matrix], [iso_group.DIFFERENTIAL_REPLAY]),
                               ([core, reader, pair], [iso_group.REPLAY, iso_group.READER_REPLAY, iso_group.DIFFERENTIAL_REPLAY]),
                               ([core, reader], [iso_group.REPLAY, iso_group.READER_REPLAY])):
             with self.subTest(rows=rows), tempfile.TemporaryDirectory() as tmp, \
@@ -154,6 +167,7 @@ class GroupTests(unittest.TestCase):
                      ["--suite", "reader", "--engine", "vm"], ["--route", "stream"], ["--case", "reader#bad-term.|"],
                      ["--case", "reader#bad-term.%257C"], ["--case", "reader#integer.rational", "--route", "il"],
                      ["--case", "differential#alias", "--route", "il"], ["--suite", "core", "--route", "vm-il"],
+                     ["--suite", "reader", "--route", "matrix"],
                      ["--suite", "core", "--case", "review#xor_value"], ["--case", "review#xor_value),halt("]):
             with self.subTest(args=args), patch.object(iso_group, "run") as run, redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as error:

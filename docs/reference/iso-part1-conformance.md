@@ -318,6 +318,35 @@ its name, clause, predicate family and one field per expected event. The
 fixtures use finite terms and controlled streams. These additional checks
 do not increase the mapped ISO requirement counts.
 
+### Compare all four execution paths
+
+Run `just iso-matrix` on a machine with the .NET 10 SDK and the platform's
+NativeAOT compiler and linker prerequisites. Previewing a selection with
+`--list` only requires Python. The full run compares 26 cases in StrictIso
+and Modern, giving 52 test results across 208 executions.
+
+```sh
+just iso-matrix
+just iso-matrix --case throw_late --mode Modern
+just iso-group --suite differential --route matrix --predicate throw --list
+```
+
+Each comparison checks bytecode, direct IL, generated C# running under
+.NET and a NativeAOT executable built from that same generated C#.
+The runner emits the fixture once per selected mode and builds both
+hosts once per test process. Each case starts with a fresh engine. The
+query calls the installed predicate and verifies its dispatch path.
+
+The `matrix` route adds `route`, `csharp` and `nativeaot` to `traces.tsv`.
+If you also select `--route vm-il`, the two generated columns are empty
+for those paired rows. A failed comparison identifies the first differing
+event. `just iso-failed` retries all four paths for the affected case and
+mode. A build failure or a missing host trace prevents publication of a
+complete report.
+
+The matrix requires explicit selection. Ordinary test runs, `just iso-diff`
+and `just iso-group --suite all` keep their existing plans and baselines.
+
 ### Replay a group of cases
 
 Use `just iso-group` from the repository root with Python 3.10+ and the
@@ -335,7 +364,7 @@ suite by default. With one named suite, you can omit the prefix.
 
 | Command | Selection |
 |---|---|
-| `just iso-group --suite all` | All seven suites on their applicable routes in both modes |
+| `just iso-group --suite all` | All seven suites on their default routes in both modes |
 | `just iso-group --suite reader` | All 2,328 source and stream executions |
 | `just iso-group --suite reader --mode StrictIso --route stream` | 582 StrictIso checks through `read_term/3` |
 | `just iso-group --suite reader --case integer.rational --route source --list` | Preview both modes for a dialect-sensitive input |
@@ -350,7 +379,7 @@ suite by default. With one named suite, you can omit the prefix.
 
 Add `--list` to preview one tab-separated row per execution with the case ID,
 mode and route. Remove it to run the selection. Use `--route` with `vm`,
-`il`, `source`, `stream` or `vm-il`. The existing `--engine` option is an alias.
+`il`, `source`, `stream`, `vm-il` or `matrix`. The existing `--engine` option is an alias.
 For example, `--suite all --route stream` selects only reader inputs.
 Use `--mode StrictIso` or `--mode Modern` to narrow the modes.
 Repeat a filter to include either value. Different filters must all match.
@@ -386,7 +415,7 @@ set of case IDs, modes and routes. A smaller group cannot replace the
 baseline for the full selection. Older reports remain valid. To repeat the
 previous five-suite selection, use `--suite all --route vm --route il`.
 To reproduce the six-suite plan, also add `--route source --route stream`.
-The JSON field `engine` records the route, including `source`, `stream` and `vm-il`. Named
+The JSON field `engine` records the route, including `source`, `stream`, `vm-il` and `matrix`. Named
 cases keep the suite prefix in saved plans, comparisons and retries, so
 identical names from different suites remain distinct. Preview commands
 leave history untouched.
@@ -431,9 +460,10 @@ results prevent publication. If the latest run is incomplete, a retry stops
 and asks for a complete run. The automatic baseline search skips unfinished
 runs. A retry never supplies full-suite coverage evidence.
 
-Keep all three files together when moving a run. For paired comparisons,
+Keep all three files together when moving a run. For differential comparisons,
 keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
-filtered core group and all six named suites under `iso-replays-linux-x64`.
+filtered core group and all six named suites, including both differential
+routes, under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.

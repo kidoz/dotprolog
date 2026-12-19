@@ -33,8 +33,12 @@ def xml(directory, results, errors="0"):
                     f'mode: {mode}, directIl: {engine == "il"})')
         test = ET.SubElement(assembly, "test", name=name, result=status)
         if case.startswith("differential#"):
-            result = "il X=a Y=a\nil end" if status == "Pass" else "il end"
-            ET.SubElement(test, "output").text = f"expected X=a Y=a\nexpected end\nvm X=a Y=a\nvm end\n{result}\n"
+            labels = ["expected", "vm", "il"]
+            if engine == "matrix":
+                labels.extend(["csharp", "nativeaot"])
+            ET.SubElement(test, "output").text = "".join(
+                f"{label} end\n" if status == "Fail" and label == labels[-1]
+                else f"{label} X=a Y=a\n{label} end\n" for label in labels)
         if status == "Fail":
             ET.SubElement(ET.SubElement(test, "failure"), "message").text = "wrong outcome"
     ET.ElementTree(root).write(directory / "xunit.xml", encoding="utf-8")
@@ -139,6 +143,47 @@ class HistoryTests(unittest.TestCase):
             path.write_text(path.read_text().replace("il X=a Y=a\nil end", bad))
             with self.assertRaises(ValueError):
                 history.load(directory)
+
+    def test_matrix_has_a_distinct_baseline_and_retries_only_the_failed_route(self):
+        pair = ("differential#alias", "Modern", "vm-il")
+        matrix = (*pair[:2], "matrix")
+        self.save(["Pass"], [pair])
+        self.assertIsNone(history.previous([matrix]))
+        before = self.save(["Pass", "Pass"], [pair, matrix])
+        after = self.save(["Pass", "Fail"], [pair, matrix], before)
+        self.assertEqual(history.main([str(before), str(after)]), 1)
+        traces = (after / "traces.tsv").read_text().splitlines()
+        self.assertEqual(traces[0], "case\tmode\troute\tevent\texpected\tvm\til\tcsharp\tnativeaot")
+        self.assertEqual(len(traces), 5)
+        self.assertIn("\t".join((*matrix, "1", *["X=a Y=a"] * 4, "end")), traces)
+        self.assertIn("\t".join((*pair, "2", "end", "end", "end", "", "")), traces)
+        with patch.object(iso_group, "run", return_value=0) as run:
+            self.assertEqual(iso_group.main(["--failed"]), 0)
+            run.assert_called_once_with([matrix], after)
+
+    def test_invalid_matrix_output_cannot_be_published(self):
+        row = ("differential#alias", "Modern", "matrix")
+        for bad in ("", "nativeaot end", "nativeaot X=b Y=a\nnativeaot end",
+                    "nativeaot X=a Y=a\nnativeaot end\nnativeaot end", "csharp end", "unknown end"):
+            with self.subTest(bad=bad):
+                directory = history.start([row])
+                xml(directory, [(row, "Pass")])
+                path = directory / "xunit.xml"
+                path.write_text(path.read_text().replace("nativeaot X=a Y=a\nnativeaot end", bad))
+                with self.assertRaises(ValueError):
+                    history.finish(directory, [row], None, {}, 0)
+                self.assertFalse((directory / "report.json").exists())
+
+        # A failed publish produces no backend output. It cannot establish a regression baseline.
+        directory = history.start([row])
+        xml(directory, [(row, "Fail")])
+        path = directory / "xunit.xml"
+        tree = ET.parse(path)
+        tree.find(".//output").text = ""
+        tree.write(path)
+        with self.assertRaises(ValueError):
+            history.finish(directory, [row], None, {}, 2)
+        self.assertFalse((directory / "report.json").exists())
 
     def test_history_separates_same_name_in_different_suites(self):
         rows = [(suite + "#probe", "Modern", "vm") for suite in ("review", "boundary")]

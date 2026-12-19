@@ -114,6 +114,11 @@ iso-group *filters:
 iso-diff *filters:
     @python3 tests/conformance/iso_group.py --suite differential "$@"
 
+# Compare bytecode, direct IL, generated C# and its NativeAOT executable.
+[positional-arguments]
+iso-matrix *filters:
+    @python3 tests/conformance/iso_group.py --suite differential --route matrix "$@"
+
 # Run the mapped ISO suites with fresh evidence, then report any gaps.
 iso-coverage:
     #!/usr/bin/env bash

@@ -1,0 +1,109 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using DotProlog.Compiler;
+using DotProlog.Runtime;
+
+namespace Integration.Tests;
+
+/// <summary>One observation protocol for the test host and the two statically linked generated hosts.</summary>
+internal static class DifferentialRunner
+{
+    internal static void RunGenerated(PrologLanguageMode mode, string predicate, int limit, Func<PrologEngine, int[]> install)
+    {
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var engine = new PrologEngine(mode) { Input = TextReader.Null, Output = output };
+        if (engine.RunInitializers(install(engine)) != RunResult.Success)
+            throw new InvalidOperationException($"Initialization failed for {mode}/{predicate}.");
+        var host = RuntimeFeature.IsDynamicCodeSupported ? "csharp" : "nativeaot";
+        var events = Observe(engine, predicate, true, limit, output, CancellationToken.None);
+        Console.WriteLine($"matrix\t{host}\t{mode}\t{predicate}\t{string.Join('\t', events)}");
+    }
+
+    internal static string[] Observe(
+        PrologEngine engine,
+        string predicate,
+        bool compiled,
+        int limit,
+        StringWriter output,
+        CancellationToken token
+    )
+    {
+        var program = engine.Program;
+        var id = program.Symbols.InternFunctor(predicate, 2);
+        if (!program.IsDefined(id) || BytecodeProgram.IsCompiledTarget(program.EntryPointOf(id)) != compiled)
+            throw new InvalidOperationException($"Unexpected dispatch for {predicate}/2 (compiled={compiled}).");
+
+        using var input = new StringReader("f(a).\nb.\n");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        engine.Machine.CancellationToken = deadline.Token;
+        engine.Input = input;
+        List<string> events = [];
+        // Catch only Prolog balls. Host faults, timeouts and diagnostics must fail the test.
+        var query = engine.Query($"catch(({predicate}(X,Y), Kind = answer), Ball, Kind = thrown)");
+        foreach (var solution in query.Solutions())
+        {
+            FlushOutput();
+            var terms = new AnswerTerms();
+            events.Add(
+                solution["Kind"] switch
+                {
+                    PrologAtom { Name: "answer" } => $"X={terms.Format(solution["X"])} Y={terms.Format(solution["Y"])}",
+                    PrologAtom { Name: "thrown" } => "throw " + terms.Format(solution["Ball"]),
+                    _ => throw new InvalidOperationException("Missing differential answer tag."),
+                }
+            );
+            // Keep the first unexpected event even if a broken program produces answers forever.
+            if (events.Count > limit)
+                return events.ToArray();
+        }
+        FlushOutput();
+        events.Add("end");
+        foreach (var row in engine.Query("journal(Value)").Solutions())
+        {
+            events.Add("db " + new AnswerTerms().Format(row["Value"]));
+            if (events.Count > limit)
+                break;
+        }
+        return events.ToArray();
+
+        void FlushOutput()
+        {
+            var buffer = output.GetStringBuilder();
+            if (buffer.Length == 0)
+                return;
+            events.Add("out " + JsonEncodedText.Encode(buffer.ToString()).ToString());
+            buffer.Clear();
+        }
+    }
+
+    // One map per answer, shared by every binding and nested term. Heap addresses need not agree.
+    private sealed class AnswerTerms
+    {
+        private readonly Dictionary<string, int> _variables = new(StringComparer.Ordinal);
+
+        internal string Format(PrologValue value) =>
+            value switch
+            {
+                PrologVariable variable => Variable(variable.Name),
+                PrologCompound term => Name(term.Name) + "(" + string.Join(",", term.Arguments.Select(Format)) + ")",
+                PrologAtom atom => Name(atom.Name),
+                PrologString text => "string:" + Name(text.Value),
+                PrologFloat number => "float:" + number.Value.ToString("R", CultureInfo.InvariantCulture),
+                PrologInteger or PrologBigInteger or PrologRational => value.ToString()!,
+                _ => throw new InvalidOperationException("Unsupported differential term."),
+            };
+
+        private string Variable(string name)
+        {
+            _variables.TryAdd(name, _variables.Count);
+            return "$" + _variables[name].ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static string Name(string name) =>
+            name.Length > 0 && char.IsAsciiLetterLower(name[0]) && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')
+                ? name
+                : $"\"{JsonEncodedText.Encode(name)}\"";
+    }
+}

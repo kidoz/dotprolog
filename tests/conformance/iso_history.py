@@ -18,6 +18,7 @@ DIFFERENTIAL_REPLAY = "Integration.Tests.LocalIsoConformanceTests.ReplayDifferen
 MODES = ("StrictIso", "Modern")
 ENGINES = ("vm", "il")
 READER_ROUTES = ("source", "stream")
+COMPARISONS = ("vm-il", "matrix")
 SUITES = ("core", "review", "boundary", "host", "profile", "reader", "differential")
 CORE_CASE = re.compile(r"[0-9]+(?:\.[0-9]+)+/[a-z][a-z0-9_]*")
 NAMED_CASE = re.compile(r"[a-z][a-z0-9_]*")
@@ -26,7 +27,7 @@ READER_CASE = re.compile(r"[a-z][a-z0-9-]*\.(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})*")
 
 def routes(case):
     if case.startswith("differential#"):
-        return ("vm-il",)
+        return COMPARISONS
     return READER_ROUTES if case.startswith("reader#") else ENGINES
 
 
@@ -58,7 +59,7 @@ def plan(directory):
 
 
 def test_name(case, mode, route):
-    if route == "vm-il":
+    if route in COMPARISONS:
         return f"{DIFFERENTIAL_REPLAY} [{case} {mode} {route}]"
     if route in READER_ROUTES:
         return f"{READER_REPLAY} [{case} {mode} {route}]"
@@ -67,20 +68,24 @@ def test_name(case, mode, route):
 
 def paired_events(test, key, result):
     lines = (test.findtext("output") or "").splitlines()
-    # Compilation or a host assertion can fail before either trace exists.
-    if not lines and result == "Fail":
+    # A matrix build failure must not mark every selected case as a regression.
+    # Preserve the older two-backend format for historical failed replays.
+    if not lines and result == "Fail" and key[2] == "vm-il":
         return []
     traces = {"expected": [], "vm": [], "il": []}
+    if key[2] == "matrix":
+        traces.update(csharp=[], nativeaot=[])
     for line in lines:
         label, _, value = line.partition(" ")
         if label not in traces or not value:
             raise ValueError(f"Missing or invalid differential traces for {key}")
         traces[label].append(value)
-    expected, vm, il = traces.values()
-    if expected.count("end") != 1 or (result == "Pass" and (expected != vm or vm != il)):
+    expected = traces["expected"]
+    if (expected.count("end") != 1 or not all(traces.values())
+            or (result == "Pass" and any(trace != expected for trace in traces.values()))):
         raise ValueError(f"Differential traces disagree with the reported result for {key}")
-    return [(key[0], key[1], index, *values)
-            for index, values in enumerate(zip_longest(expected, vm, il), start=1)]
+    return [(*key, index, *values)
+            for index, values in enumerate(zip_longest(*traces.values()), start=1)]
 
 
 def observed(directory, rows, events=None):
@@ -103,7 +108,7 @@ def observed(directory, rows, events=None):
         result = test.get("result")
         if result not in ("Pass", "Fail") or (test.findtext("failure/message") or "").startswith("FAIL_SKIP"):
             raise ValueError(f"Skipped or invalid replay result for {name}")
-        if key[2] == "vm-il":
+        if key[2] in COMPARISONS:
             trace = paired_events(test, key, result)
             if events is not None:
                 events.extend(trace)
@@ -175,8 +180,13 @@ def finish(directory, rows, baseline, prior, exit_code):
     if events:
         with (directory / "traces.tsv").open("w", encoding="utf-8", newline="") as stream:
             writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
-            writer.writerow(("case", "mode", "event", "expected", "vm", "il"))
-            writer.writerows(sorted(events))
+            if any(row[2] == "matrix" for row in events):
+                writer.writerow(("case", "mode", "route", "event", "expected", "vm", "il", "csharp", "nativeaot"))
+                for row in sorted(events):
+                    writer.writerow(row if row[2] == "matrix" else (*row, "", ""))
+            else:
+                writer.writerow(("case", "mode", "event", "expected", "vm", "il"))
+                writer.writerows((case, mode, *values) for case, mode, _, *values in sorted(events))
     summary = dict(version=1, baseline=str(baseline) if baseline else None, results=records(results), changes=changes)
     pending = directory / "report.tmp"
     pending.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

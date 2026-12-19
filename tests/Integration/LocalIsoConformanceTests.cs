@@ -87,11 +87,11 @@ public sealed partial class LocalIsoConformanceTests
     private static string Read(string file) =>
         File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", file));
 
-    private static string[] ReplayRoutes(string id) =>
+    private static string[] ReplayRoutes(string id, bool includeMatrix = false) =>
         id.Split('#')[0] switch
         {
             "reader" => ["source", "stream"],
-            "differential" => ["vm-il"],
+            "differential" => includeMatrix ? ["vm-il", "matrix"] : ["vm-il"],
             _ => ["vm", "il"],
         };
 
@@ -105,7 +105,7 @@ public sealed partial class LocalIsoConformanceTests
                 if (
                     line.Split('\t') is not [var name, var mode, var route]
                     || mode is not ("StrictIso" or "Modern")
-                    || !ReplayRoutes(name).Contains(route, StringComparer.Ordinal)
+                    || !ReplayRoutes(name, includeMatrix: true).Contains(route, StringComparer.Ordinal)
                 )
                     throw new InvalidDataException($"Invalid ISO replay row in {path}.");
                 yield return (name, mode == "StrictIso" ? PrologLanguageMode.StrictIso : PrologLanguageMode.Modern, route);
