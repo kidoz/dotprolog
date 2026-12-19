@@ -36,15 +36,20 @@ class Fault:
     before: str
     after: str
     symptom: str
-    caller: bool | None = None  # Limit the expected failure to bytecode or compiled callers.
+    caller: bool | None = None  # Caller that sees the primary symptom, or both.
     native_only: bool = False
     strict_only: bool = False
+    other_caller_symptom: str | None = None
+
+    def symptom_for(self, caller):
+        return self.symptom if self.caller in (None, caller) else self.other_caller_symptom
 
 
 CUT = "direct_cut answer 2 expected exhaustion, got a."
 CONDITION = "conditional answer 3 expected fallback, got a."
+# Compiled callers reach the bytecode cut in the standard library's once/1.
 VM_CUT = Fault("vm-cut", "Runtime/Machine.cs", "CutTo((int)_stack[_e + FrameCutBarrier].Integer);",
-               "CutTo(_b);", CUT, False)
+               "CutTo(_b);", CUT, False, other_caller_symptom="once_scope answer 3 expected outside, got a.")
 COMPILED_CUT = "_machine.CutTo((int)_machine._stack[_machine._e + FrameCutBarrier].Integer);"
 # Simulate an incorrect assumption that statically compiled cuts require a JIT.
 NATIVE_CUT = Fault("native-only-cut", "Runtime/Machine.cs", COMPILED_CUT,
@@ -88,6 +93,14 @@ FAULTS = {
               '"asserta", 1, static machine => Assert(machine, atEnd: true)', "database_order"),
     ],
     ANSWERS: [
+        Fault("binary-peek-position", "Runtime/PrologStream.cs",
+              "position = BinaryStream.Position - (_binaryPeek >= 0 ? 1 : 0);",
+              "position = BinaryStream.Position;",
+              "binary_input answer 1 expected replayed, got exhaustion."),
+        Fault("power-underflow", "Runtime/ArithmeticEvaluator.cs",
+              "FloatResult(machine, Math.Pow(leftOperand, rightOperand), underflow: true)",
+              "FloatResult(machine, Math.Pow(leftOperand, rightOperand))",
+              "float_limits answer 2 expected underflow, got undefined."),
         VM_CUT,
         Fault("compiled-cut", "Runtime/Machine.cs", COMPILED_CUT,
               "_machine.CutTo(_machine._b);", CUT, True),
@@ -106,12 +119,13 @@ FAULTS = {
 
 def generated_trace(host, fault):
     # One xUnit row per host. The child reports the complete ordered matrix even
-    # when the first route fails. The other caller must still pass in both modes.
+    # when the first route fails. Include every unaffected route as well.
     lines = [f"System.InvalidOperationException : behavior/{host}"]
     for mode in MODES:
         for caller, provider in ((False, False), (True, True), (True, False), (False, True)):
             route = "-to-".join("compiled" if flag else "consulted" for flag in (caller, provider))
-            suffix = "/" + fault.symptom if caller == fault.caller else ""
+            symptom = fault.symptom_for(caller)
+            suffix = "/" + symptom if symptom else ""
             lines.append(f"behavior/{mode}/{route}{suffix}")
     return "\n".join(lines)
 
@@ -147,10 +161,8 @@ def expected(method, fault=None):
                 for provider in (True, False):
                     name = f"{prefix}, compiledCaller: {caller}, compiledProvider: {provider})"
                     route = "-to-".join("compiled" if flag else "consulted" for flag in (caller, provider))
-                    rows[name] = (
-                        f"System.InvalidOperationException : behavior/{mode}/{route}/{fault.symptom}"
-                        if fault and fault.caller in (None, caller) else None
-                    )
+                    symptom = fault.symptom_for(caller) if fault else None
+                    rows[name] = f"System.InvalidOperationException : behavior/{mode}/{route}/{symptom}" if symptom else None
     return rows
 
 

@@ -186,7 +186,7 @@ with Python 3.10+ and the .NET 10 SDK.
 
 | Command | Scope | Limit per build and test invocation |
 |---|---|---|
-| `just mutations` | Nine checks on managed bytecode and direct IL | 180 seconds |
+| `just mutations` | Eleven checks on managed bytecode and direct IL | 180 seconds |
 | `just mutations-generated` | Four checks on managed and NativeAOT builds of generated C#. Requires the platform NativeAOT toolchain. | 600 seconds |
 | `just mutations-plc` | Four checks on standalone IL and NativeAOT programs built by `plc --aot`. Requires the platform NativeAOT toolchain. | 600 seconds |
 
@@ -209,7 +209,10 @@ in the CLI build directory.
 | Reverse the `mod` sign adjustment for machine integers or big integers | `signed_division` fails. For example, `-(2^64) mod 5` must produce 4 and `2^64 mod -5` must produce −4. |
 | Retain duplicates in `sort/2` | `existential_set` fails when `setof/3` retains a repeated value. |
 | Append clauses in `asserta/1` | `database_order` fails on the order of retracted clauses. |
-| Ignore a cut in the interpreter or the compiled runtime | `direct_cut` gives a second answer only for callers using the changed implementation. |
+| Save the binary file offset without accounting for a peeked byte | `binary_input` loses its `replayed` answer on all four caller and provider combinations in both modes. |
+| Let `2.0 ** (-1100)` return zero on underflow | `float_limits` loses its second answer, `underflow`, on all four caller and provider combinations in both modes. |
+| Ignore a cut in the interpreter | Consulted callers give a second `direct_cut` answer. Compiled callers reach the bytecode cut in the standard library's `once/1` and give `a` instead of `outside` on the third `once_scope` answer. |
+| Ignore a cut in the compiled runtime | Only compiled callers give a second `direct_cut` answer. |
 | Emit a soft cut for a hard conditional in the compiler or the IL emitter | `conditional` returns a duplicate instead of the fallback on the third answer. The IL-only fault leaves interpreted callers unaffected. |
 | Exchange the two list arguments when translating grammar pushback | `iso_grammar_preparation` fails on bytecode and direct IL. |
 
@@ -230,7 +233,7 @@ before recording a pass.
 |---|---|
 | Emit a jump in place of a cut | Compiled callers give a second `direct_cut` answer on both hosts. |
 | Emit a soft cut for a hard conditional | Compiled callers return `a` instead of `fallback` on the third answer on both hosts. |
-| Repeat the interpreter cut mutation | Only consulted callers give a second `direct_cut` answer on both hosts. |
+| Repeat the interpreter cut mutation | On both hosts, consulted callers fail at `direct_cut` and compiled callers fail at `once_scope`. |
 | Incorrectly require dynamic code support for a compiled cut | Only compiled callers on NativeAOT give a second answer. Every managed route must pass. |
 
 #### Standalone direct IL and NativeAOT
@@ -262,7 +265,7 @@ build failures and timeouts invalidate the run. Any survivor or invalid result
 fails the command.
 
 CI checks the source targets and the result classifier offline. The three
-mutation runs are opt-in. The 17 checks include faults repeated on different
+mutation runs are opt-in. The 19 checks include faults repeated on different
 execution paths. They measure detection of the selected faults only.
 
 ### Managed direct IL

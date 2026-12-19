@@ -39,7 +39,7 @@ class MutationTests(unittest.TestCase):
                                 self.assertEqual(len(failures), 2)
                         else:
                             self.assertTrue(any(message for name, message in rows.items() if f"mode: {mode}" in name))
-        self.assertEqual(len(names), 17)
+        self.assertEqual(len(names), 19)
 
     def setUp(self):
         self.fault = next(f for f in mutations.FAULTS[mutations.ANSWERS] if f.name == "vm-cut")
@@ -49,13 +49,13 @@ class MutationTests(unittest.TestCase):
             for caller in (True, False):
                 for provider in (True, False):
                     name = f"{mutations.ANSWERS}(mode: {mode}, compiledCaller: {caller}, compiledProvider: {provider})"
-                    test = ET.SubElement(self.cases, "test", name=name, result="Pass" if caller else "Fail")
-                    if not caller:
-                        route = "consulted-to-compiled" if provider else "consulted-to-consulted"
-                        ET.SubElement(ET.SubElement(test, "failure"), "message").text = (
-                            f"System.InvalidOperationException : behavior/{mode}/{route}/direct_cut "
-                            "answer 2 expected exhaustion, got a."
-                        )
+                    test = ET.SubElement(self.cases, "test", name=name, result="Fail")
+                    route = ("compiled" if caller else "consulted") + ("-to-compiled" if provider else "-to-consulted")
+                    failure = ("once_scope answer 3 expected outside, got a." if caller
+                               else "direct_cut answer 2 expected exhaustion, got a.")
+                    ET.SubElement(ET.SubElement(test, "failure"), "message").text = (
+                        f"System.InvalidOperationException : behavior/{mode}/{route}/{failure}"
+                    )
 
     def classify(self, code=2, baseline=False):
         return mutations.classify(io.BytesIO(ET.tostring(self.report)), code, mutations.ANSWERS,
@@ -68,8 +68,22 @@ class MutationTests(unittest.TestCase):
         self.cases.find(".//message").text = "fixture failed to load"
         self.assertEqual(self.classify(), "invalid")
 
-    def test_unaffected_caller_must_pass(self):
-        self.cases[0].set("result", "Fail")
+    def test_compiled_caller_must_detect_the_bytecode_cut_in_once(self):
+        self.cases[0].set("result", "Pass")
+        self.cases[0][:] = []
+        self.assertEqual(self.classify(), "invalid")
+
+    def test_compiled_cut_must_leave_consulted_callers_unaffected(self):
+        self.fault = next(f for f in mutations.FAULTS[mutations.ANSWERS] if f.name == "compiled-cut")
+        for case in self.cases:
+            if "compiledCaller: False" in case.get("name"):
+                case.set("result", "Pass")
+                case[:] = []
+            else:
+                message = case.find("failure/message")
+                message.text = message.text.split("/once_scope")[0] + "/direct_cut answer 2 expected exhaustion, got a."
+        self.assertEqual(self.classify(), "killed")
+        self.cases[2].set("result", "Fail")
         self.assertEqual(self.classify(), "invalid")
 
     def test_skipped_duplicate_and_missing_rows_invalidate_the_run(self):
@@ -177,6 +191,23 @@ class GeneratedMutationTests(unittest.TestCase):
 
     def classify(self, name="csharp-cut"):
         return mutations.classify(io.BytesIO(ET.tostring(self.report)), 2, mutations.GENERATED, self.faults[name])
+
+    def test_vm_cut_requires_both_symptoms_on_both_hosts(self):
+        for case, host in zip(self.cases, ("managed", "nativeaot")):
+            message = case.find("failure/message")
+            lines = [f"System.InvalidOperationException : behavior/{host}"]
+            for mode in ("StrictIso", "Modern"):
+                lines.extend([
+                    f"behavior/{mode}/consulted-to-consulted/direct_cut answer 2 expected exhaustion, got a.",
+                    f"behavior/{mode}/compiled-to-compiled/once_scope answer 3 expected outside, got a.",
+                    f"behavior/{mode}/compiled-to-consulted/once_scope answer 3 expected outside, got a.",
+                    f"behavior/{mode}/consulted-to-compiled/direct_cut answer 2 expected exhaustion, got a.",
+                ])
+            message.text = "\n".join(lines)
+        self.assertEqual(self.classify("generated-vm-cut"), "killed")
+        message = self.cases[1].find("failure/message")
+        message.text = message.text.replace("/once_scope answer 3 expected outside, got a.", "", 1)
+        self.assertEqual(self.classify("generated-vm-cut"), "invalid")
 
     def test_exact_emitter_failure_requires_both_hosts_and_the_right_fault(self):
         self.assertEqual(self.classify(), "killed")
