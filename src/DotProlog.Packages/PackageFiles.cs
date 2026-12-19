@@ -320,8 +320,24 @@ internal static class PackageFiles
                 source.Git!,
                 staging,
             ]);
-            var commit = GitOutput(["-C", staging, "rev-parse", "--verify", "--end-of-options", source.Revision + "^{commit}"])
+            // Clone only creates a local branch for the default branch. Prefer ordinary Git revision lookup
+            // (including tags) before trying the exact remote-tracking branch for a short name.
+            var revision = source.Revision!;
+            var commit = GitOutput(
+                    ["-C", staging, "rev-parse", "--verify", "--quiet", "--end-of-options", revision + "^{commit}"],
+                    allowMissing: true
+                )
                 .Trim();
+            if (commit.Length == 0)
+                commit = GitOutput([
+                        "-C",
+                        staging,
+                        "rev-parse",
+                        "--verify",
+                        "--end-of-options",
+                        "refs/remotes/origin/" + revision + "^{commit}",
+                    ])
+                    .Trim();
             if (commit.Length is not (40 or 64) || commit.Any(c => c is not (>= '0' and <= '9' or >= 'a' and <= 'f')))
                 throw new InvalidDataException("Git did not resolve the revision to a hexadecimal commit id.");
             GitOutput(["-C", staging, "checkout", "--quiet", "--detach", "--no-recurse-submodules", commit]);
@@ -329,7 +345,7 @@ internal static class PackageFiles
                 throw new InvalidDataException("Git submodules are not supported.");
             return commit;
 
-            string GitOutput(string[] arguments)
+            string GitOutput(string[] arguments, bool allowMissing = false)
             {
                 var start = ProcessStart(
                     "git",
@@ -365,7 +381,7 @@ internal static class PackageFiles
                 start.Environment["GIT_CONFIG_GLOBAL"] = config;
                 start.Environment["GIT_ATTR_NOSYSTEM"] = "1";
                 start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-                return ProcessOutput(start);
+                return ProcessOutput(start, allowMissing);
             }
         }
         finally
@@ -599,7 +615,7 @@ internal static class PackageFiles
         return start;
     }
 
-    private static string ProcessOutput(ProcessStartInfo start)
+    private static string ProcessOutput(ProcessStartInfo start, bool allowMissing = false)
     {
         using var process = Process.Start(start) ?? throw new IOException($"Could not start {start.FileName}.");
         var stdout = ReadBoundedAsync(process.StandardOutput.BaseStream);
@@ -612,6 +628,8 @@ internal static class PackageFiles
         }
         var output = stdout.GetAwaiter().GetResult();
         var error = stderr.GetAwaiter().GetResult();
+        if (allowMissing && process.ExitCode == 1)
+            return "";
         if (process.ExitCode != 0)
             throw new IOException(EscapeControl($"{start.FileName} failed: {error.Trim()}"));
         return output;

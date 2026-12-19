@@ -28,7 +28,7 @@ A root application and a dependency package use the same manifest format.
 | `dependencies` | object of dependency specifications | `{}` | Package identity to version/source specification |
 
 An empty `engines` object means support is unspecified, not independently verified. Resolution
-checks whether the default engine is declared when a package restricts its engines. Execution checks
+checks the root and every dependency against the root default engine when they restrict their engines. Execution checks
 the installed engine version. The lock does not pin an installed engine, compiler, OS, or language
 flags; consumers must pin their build environment separately.
 
@@ -37,8 +37,10 @@ The file starts with `:- module(identifier, Exports).`, after optional whitespac
 non-nested block comments. Schema 1 does not support quoted module identifiers in this header.
 The header through the module name and following comma must occur within the first 64 KiB;
 leading comments and whitespace count toward this limit. Header validation scans this prefix linearly.
-Paths must remain inside the package. Every `.pl` file in a dependency package is declared in
-`modules`; textual include fragments can use another extension. Root applications can have
+Paths must remain inside the package. Each dependency declares its own `.pl` files in
+`modules`. A declared path dependency nested within a package owns its subtree and declares
+its modules separately. The parent tree hash still covers these files. Textual include
+fragments can use another extension. Root applications can have
 non-module entry files. Duplicate declared module names are errors across the whole graph,
 including the root. Imports can see the whole graph, including transitive packages.
 Module paths cannot contain the excluded segments `.git`, `bin`, `obj`, `.propack` or
@@ -122,7 +124,10 @@ Each package contains `name`, its exact `version`, `source`, `requestedRevision`
 `source.version`. Git sources record the resolved commit in `source.revision` and the original
 request in `requestedRevision`. Archive sources record their actual archive digest in `source.sha256`.
 Local source locations in a generated lock are relative to the root project, including those
-originally declared by dependencies. Transport objects use the same field spellings as dependencies.
+originally declared by dependencies. A bundled child inside a Git or archive snapshot instead
+uses a path relative to its containing package so the lock can move between caches. Each
+explicit request is resolved from its own manifest and compared with the same selected source.
+Transport objects use the same field spellings as dependencies.
 
 A tree hash is SHA-256 of the concatenation of records, ordered by relative path using ordinal
 comparison. Each record is UTF-8 encoding of:

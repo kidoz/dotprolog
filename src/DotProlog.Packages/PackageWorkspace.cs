@@ -32,6 +32,7 @@ public sealed partial class PackageWorkspace
             throw new ArgumentException("The package cache must be outside the project.", nameof(cacheDirectory));
     }
 
+    /// <summary>Verifies an existing lock and its snapshots without acquiring packages or changing the workspace.</summary>
     /// <summary>Restores dependencies, preserving an existing lock unless update is requested.</summary>
     public void Restore(bool locked = false, bool update = false)
     {
@@ -46,6 +47,7 @@ public sealed partial class PackageWorkspace
         }
         if (locked)
             throw new InvalidDataException("Missing propack.lock.json; run restore first.");
+        CheckEngine(manifest, manifest.Engine, null);
         var catalog = ReadCatalog(manifest);
         Dictionary<string, Candidate> selected = new(StringComparer.Ordinal);
         Dictionary<string, Candidate> acquired = new(StringComparer.Ordinal);
@@ -61,7 +63,10 @@ public sealed partial class PackageWorkspace
         {
             ManifestHash = PackageFiles.HashFile(ManifestPath),
             Engine = manifest.Engine,
-            Packages = selected.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Value.Locked).ToList(),
+            Packages = selected
+                .OrderBy(p => p.Key, StringComparer.Ordinal)
+                .Select(p => p.Value.Locked with { Source = Portable(p.Value.Locked.Source, p.Value.BundleRoot ?? _root) })
+                .ToList(),
         };
         ValidateGraph(manifest, result);
         EnforcePolicy(manifest, result);
@@ -159,7 +164,7 @@ public sealed partial class PackageWorkspace
                         }
                         var (directory, pinned) = fetched;
                         var package = ReadManifest(directory);
-                        ValidatePackageFiles(directory, package);
+                        ValidatePackageFiles(directory, package, source.Path ?? directory);
                         if (package.Name != request.Name)
                             throw new InvalidDataException($"Expected package {request.Name}, source declares {package.Name}.");
                         if (!frame.Explicit && package.Version != source.Version)
@@ -171,7 +176,7 @@ public sealed partial class PackageWorkspace
                             {
                                 Name = package.Name,
                                 Version = package.Version,
-                                Source = Portable(pinned, frame.Explicit ? request.BaseDirectory : _root),
+                                Source = pinned,
                                 RequestedRevision = source.Revision,
                                 Hash = PackageFiles.HashTree(directory, requireSnapshot: true),
                             },
@@ -191,6 +196,9 @@ public sealed partial class PackageWorkspace
                         failure = $"{request.Name} does not declare support for {manifest.Engine}.";
                         continue;
                     }
+                    // Preserve absolute source identity throughout the solve. Only the serialized lock uses relative paths.
+                    if (!request.AllowLocalSources && source.Path is not null)
+                        candidate = candidate with { BundleRoot = request.BaseDirectory };
                     graph.Add(request.Name, candidate);
                     // The dependencies come first; the rest of this frame's requests follow them unchanged.
                     stack.Push(
@@ -269,6 +277,7 @@ public sealed partial class PackageWorkspace
             ?? throw new InvalidDataException("Empty lockfile.");
         if (locked.Schema != 1 || locked.ManifestHash != PackageFiles.HashFile(ManifestPath) || locked.Engine != manifest.Engine)
             throw new InvalidDataException("Manifest changed or unsupported lock schema; run update explicitly.");
+        CheckEngine(manifest, manifest.Engine, null);
         ValidateGraph(manifest, locked, acquire);
         EnforcePolicy(manifest, locked);
         return locked;
@@ -294,16 +303,17 @@ public sealed partial class PackageWorkspace
         }
         Dictionary<string, string> modules = new(StringComparer.Ordinal);
         AddModules(root, _root, modules);
+        Dictionary<string, LockedPackage> resolved = new(StringComparer.Ordinal);
         HashSet<(string Name, bool AllowLocalSources)> visited = [];
         HashSet<string> active = new(StringComparer.Ordinal);
         Visit(root, _root, allowLocalSources: true);
-        if (visited.Select(item => item.Name).Distinct(StringComparer.Ordinal).Count() != graph.Count)
+        if (resolved.Count != graph.Count)
             throw new InvalidDataException("Lockfile contains unreachable packages.");
         foreach (var package in locked.Packages)
         {
             var directory = CachePath(package.Hash);
             var manifest = ReadManifest(directory);
-            ValidatePackageFiles(directory, manifest);
+            ValidatePackageFiles(directory, manifest, resolved[package.Name].Source.Path ?? directory);
             if (manifest.Name != package.Name || manifest.Version != package.Version)
                 throw new InvalidDataException($"Locked identity mismatch: {package.Name}.");
             CheckEngine(manifest, root.Engine, null);
@@ -317,29 +327,38 @@ public sealed partial class PackageWorkspace
             {
                 var request = new Request(name, source, baseDirectory, manifest.Name, allowLocalSources);
                 ValidateSourcePolicy(source, allowLocalSources, baseDirectory);
-                if (!graph.TryGetValue(name, out var child) || !Satisfies(child, request))
+                if (!graph.TryGetValue(name, out var entry))
                     throw new InvalidDataException($"Dependency conflict: {manifest.Name} requires {name} {source.Version}.");
-                ValidateSourcePolicy(child.Source, allowLocalSources, HasSource(source) ? baseDirectory : null);
+                ValidateSourcePolicy(entry.Source, allowLocalSources, HasSource(source) ? baseDirectory : null);
+                if (!resolved.TryGetValue(name, out var child))
+                {
+                    // A bundle moves with its verified parent. Other schema 1 origins are project-relative.
+                    var origin = !allowLocalSources && source.Path is not null ? baseDirectory : _root;
+                    child = entry with { Source = Normalize(entry.Source, origin) };
+                    // Earlier development builds also recorded local sources relative to the first declaring manifest.
+                    if (allowLocalSources && baseDirectory != _root && HasSource(source) && !Satisfies(child, request))
+                        child = entry with { Source = Normalize(entry.Source, baseDirectory) };
+                    resolved.Add(name, child);
+                }
+                if (!Satisfies(child, request))
+                    throw new InvalidDataException($"Dependency conflict: {manifest.Name} requires {name} {source.Version}.");
                 if (active.Contains(name))
                     throw new InvalidDataException($"Dependency cycle at {name}.");
                 var childAllowsLocal = allowLocalSources && child.Source.Path is not null;
                 if (visited.Add((name, childAllowsLocal)))
                 {
-                    var directory = ValidatePackage(child, request, acquire);
-                    var sourceBase = HasSource(request.Source) ? baseDirectory : _root;
-                    var childBase = Normalize(child.Source, sourceBase).Path ?? directory;
-                    Visit(ReadManifest(directory), childBase, childAllowsLocal);
+                    var directory = ValidatePackage(child, acquire);
+                    Visit(ReadManifest(directory), child.Source.Path ?? directory, childAllowsLocal);
                 }
             }
             active.Remove(manifest.Name);
         }
     }
 
-    private string ValidatePackage(LockedPackage package, Request request, bool acquire)
+    private string ValidatePackage(LockedPackage package, bool acquire)
     {
         var directory = CachePath(package.Hash);
-        var sourceBase = HasSource(request.Source) ? request.BaseDirectory : _root;
-        var source = Normalize(package.Source, sourceBase);
+        var source = package.Source;
         if (source.Path is not null && PackageFiles.HashTree(source.Path) != package.Hash)
             throw new InvalidDataException($"Local package {package.Name} changed; run update explicitly.");
         if (!Directory.Exists(directory) && acquire)
@@ -362,7 +381,7 @@ public sealed partial class PackageWorkspace
         if (!HasSource(request.Source))
             return true;
         var expected = Normalize(request.Source, request.BaseDirectory);
-        var actual = Normalize(package.Source, request.BaseDirectory);
+        var actual = package.Source;
         return expected.Path == actual.Path
             && expected.Git == actual.Git
             && expected.Archive == actual.Archive
@@ -445,16 +464,33 @@ public sealed partial class PackageWorkspace
         }
     }
 
-    private static void ValidatePackageFiles(string directory, PackageManifest manifest)
+    private static void ValidatePackageFiles(string directory, PackageManifest manifest, string sourceRoot)
     {
         var declared = manifest.Modules.Values.Select(p => PackageFiles.Inside(directory, p)).ToHashSet(StringComparer.Ordinal);
+        // The child's own manifest accounts for its sources. Keep them in the parent's snapshot and tree hash.
+        var bundles = manifest
+            .Dependencies.Values.Select(s => s.Path)
+            .OfType<string>()
+            .Where(path => !Path.IsPathRooted(path))
+            .Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path, sourceRoot)))
+            .Where(path => path.StartsWith(sourceRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .Select(path => PackageFiles.Inside(directory, Path.GetRelativePath(sourceRoot, path)))
+            .ToHashSet(StringComparer.Ordinal);
         foreach (var file in PackageFiles.Files(directory).Where(p => p.EndsWith(".pl", StringComparison.OrdinalIgnoreCase)))
-            if (!declared.Contains(PackageFiles.Inside(directory, file)))
+        {
+            var full = PackageFiles.Inside(directory, file);
+            if (declared.Contains(full))
+                continue;
+            var owner = Path.GetDirectoryName(full);
+            while (owner != directory && owner is not null && !bundles.Contains(owner))
+                owner = Path.GetDirectoryName(owner);
+            if (owner == directory || owner is null)
                 throw new InvalidDataException(
                     PackageFiles.EscapeControl(
                         $"Package {manifest.Name} contains undeclared Prolog source {file}; declare each module explicitly."
                     )
                 );
+        }
     }
 
     private static void CheckEngine(PackageManifest manifest, string engine, string? version)
@@ -465,7 +501,9 @@ public sealed partial class PackageWorkspace
             !manifest.Engines.TryGetValue(engine, out var requirement)
             || version is not null && !PackageVersions.Matches(version, requirement)
         )
-            throw new InvalidDataException($"Package {manifest.Name} does not support {engine} {version}.");
+            throw new InvalidDataException(
+                $"Package {manifest.Name} does not support {engine}{(version is null ? "" : " " + version)}."
+            );
     }
 
     private static void AddModules(PackageManifest manifest, string directory, Dictionary<string, string> modules)
@@ -545,7 +583,9 @@ public sealed partial class PackageWorkspace
         }
         return source with
         {
-            Path = source.Path is null ? null : Path.GetFullPath(Path.Combine(directory, source.Path)),
+            Path = source.Path is null
+                ? null
+                : Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(directory, source.Path))),
             Git = source.Git is null ? null : Location(source.Git),
             Archive = source.Archive is null ? null : Location(source.Archive),
         };
@@ -574,7 +614,12 @@ public sealed partial class PackageWorkspace
         bool AllowLocalSources = true
     );
 
-    private sealed record Candidate(PackageManifest Manifest, LockedPackage Locked, string BaseDirectory);
+    private sealed record Candidate(
+        PackageManifest Manifest,
+        LockedPackage Locked,
+        string BaseDirectory,
+        string? BundleRoot = null
+    );
 
     // One dependency resolution step: the requests a recursive call received, how far they are consumed, and
     // where the candidate loop of the request at that position stands.

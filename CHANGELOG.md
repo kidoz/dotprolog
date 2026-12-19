@@ -31,6 +31,15 @@ All notable changes to DotProlog are recorded here. The format follows
   can allocate more on its first run, and the engine keeps the enlarged
   buffers for later calls. Configured memory limits still apply.
 
+### Fixed
+
+- Package restore compares shared dependencies by resolved source across
+  manifests. It accepts different relative paths to the same package and
+  rejects conflicting sources during resolution and locked restore.
+- Bundled packages can declare their own modules. Git dependencies can
+  select non-default branches by short name. Restore rejects a root
+  manifest that excludes its default engine.
+
 ## [0.19.0] — 2026-12-18
 
 ### Added

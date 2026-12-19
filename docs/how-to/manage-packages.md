@@ -130,6 +130,10 @@ A dependency specifies exactly one source, or omits the source to use a catalog:
 | ZIP archive | `archive`, optional `sha256` | Local file or HTTPS URL; manifest must be at the archive root. An HTTPS URL may redirect, but only to another HTTPS URL |
 | Catalog | `version` only | Candidates come from the root project's `catalog` file |
 
+Git revisions can name a tag, commit or branch. For example, `--rev topic/next` selects
+the remote branch if ordinary Git revision lookup finds no match. The lock keeps the
+commit until an explicit update.
+
 A root manifest can set `"catalog": "catalog.json"`. The local catalog maps package identities
 to candidate arrays; source paths are relative to the catalog:
 
@@ -172,7 +176,9 @@ Consumers use:
 :- use_module(library(portable_words)).
 ```
 
-Every `.pl` file in a dependency package must be declared in `modules`. Schema 1 requires a simple
+Declare every `.pl` file in the `modules` map of its owning package. A bundled child
+declares its own modules. The parent lists the child as a path dependency and includes
+the child's files in its snapshot. Schema 1 requires a simple
 unquoted module identifier and a matching `<module>.pl` basename. It rejects duplicate module
 names across the root's declared modules and dependencies. Additional textual include fragments
 should use a different extension. Module validation checks the declaration header, not the behavior
@@ -204,9 +210,16 @@ explicit `update`. `restore --locked` fails if the lock is missing or stale. Com
 `propack.lock.json` together. Catalog changes alone do not alter an existing lock.
 
 The lock records the manifest hash, selected engine default, exact package versions, source
-locations, requested Git revisions, resolved commits, and SHA-256 tree hashes. Local source paths
-are relative to the root project, so equivalent checkouts can reuse the lock. Local dependencies
-must remain present and unchanged even when their snapshot is cached.
+locations, requested Git revisions, resolved commits, and SHA-256 tree hashes. Local paths are
+relative to the project in the lock. A bundled path inside a Git or ZIP snapshot stays relative
+to its parent. In manifests, paths are relative to the declaring package. All explicit references
+to one identity must resolve to the same source. Local dependencies must remain present
+and unchanged even when their snapshot is cached.
+
+DotProlog 0.18.0 and 0.19.0 wrote explicit transitive locations relative to the declaring
+manifest. Propack 0.18.0 can read those locks. Older DotProlog consumers may reject a newly
+generated project-relative path if the parent is in a different directory. For such graphs,
+use the matching CLI, compiler and SDK from this checkout.
 
 The shared cache lives under the platform's local application data directory in `propack/cache-v1`.
 Override it with `PROPACK_CACHE` or `--cache DIR`. The cache must be outside the project. On Linux and

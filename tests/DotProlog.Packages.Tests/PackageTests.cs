@@ -422,6 +422,94 @@ public sealed class PackageTests : IDisposable
     }
 
     [Fact]
+    public void Shared_sources_are_compared_from_their_declaring_directories()
+    {
+        var left = Package("left/a", "demo/a", "1.0.0", "a", "ok.");
+        var right = Package("right/b", "demo/b", "1.0.0", "b", "ok.");
+        Package("left/common", "demo/common", "1.0.0", "common", "left.");
+        Package("right/common", "demo/common", "2.0.0", "common", "right.");
+        Write(
+            Root,
+            new PackageManifest
+            {
+                Name = "demo/app",
+                Dependencies = new()
+                {
+                    ["demo/a"] = new() { Path = "../left/a" },
+                    ["demo/b"] = new() { Path = "../right/b" },
+                },
+            }
+        );
+        var a = PackageWorkspace.ReadManifest(left);
+        a.Dependencies["demo/common"] = new() { Path = "../common" };
+        Write(left, a);
+        var b = PackageWorkspace.ReadManifest(right);
+        b.Dependencies["demo/common"] = new() { Path = "../../left/common" };
+        Write(right, b);
+        Workspace.Restore();
+        var path = Path.Combine(Root, "propack.lock.json");
+        var locked = JsonSerializer.Deserialize(File.ReadAllText(path), PackageJsonContext.Default.PackageLock)!;
+        var shared = locked.Packages.Single(p => p.Name == "demo/common");
+        Assert.Equal("../left/common", shared.Source.Path);
+        Directory.Delete(Cache, true);
+        Workspace.Restore(locked: true);
+        Assert.Equal(3, Workspace.GetLibraries().Count);
+
+        // DotProlog 0.19.0 wrote the first request's spelling into schema 1 locks.
+        shared.Source.Path = "../common";
+        File.WriteAllText(path, JsonSerializer.Serialize(locked, PackageJsonContext.Default.PackageLock));
+        Workspace.Restore(locked: true);
+        b.Dependencies["demo/common"].Path = "../common";
+        Write(right, b);
+        var changed = PackageFiles.Acquire(new PackageSource { Path = right }, Cache);
+        locked.Packages.Single(p => p.Name == "demo/b").Hash = PackageFiles.HashTree(changed.Directory);
+        var conflicting = JsonSerializer.Serialize(locked, PackageJsonContext.Default.PackageLock);
+        File.WriteAllText(path, conflicting);
+        Assert.Contains(
+            "Dependency conflict",
+            Assert.Throws<InvalidDataException>(() => Workspace.Restore(locked: true)).Message,
+            StringComparison.Ordinal
+        );
+        Assert.Throws<InvalidDataException>(() => Workspace.GetLibraries());
+        Assert.Contains(
+            "Dependency conflict",
+            Assert.Throws<InvalidDataException>(() => Workspace.Restore(update: true)).Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(conflicting, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Root_must_support_its_default_engine_before_resolution_or_locked_restore()
+    {
+        var root = new PackageManifest
+        {
+            Name = "demo/app",
+            Engines = new() { ["swi"] = "*" },
+        };
+        Write(Root, root);
+        Assert.Contains(
+            "demo/app does not support dotprolog",
+            Assert.Throws<InvalidDataException>(() => Workspace.Restore()).Message,
+            StringComparison.Ordinal
+        );
+        var path = Path.Combine(Root, "propack.lock.json");
+        Assert.False(File.Exists(path));
+        var old = new PackageLock
+        {
+            Engine = "dotprolog",
+            ManifestHash = PackageFiles.HashFile(Path.Combine(Root, "propack.json")),
+        };
+        File.WriteAllText(path, JsonSerializer.Serialize(old, PackageJsonContext.Default.PackageLock));
+        Assert.Throws<InvalidDataException>(() => Workspace.Restore(locked: true));
+        Assert.Throws<InvalidDataException>(() => Workspace.Check());
+        root.Engine = "swi";
+        Write(Root, root);
+        Workspace.Restore(update: true);
+        Assert.Empty(Workspace.GetLibraries());
+    }
+
+    [Fact]
     public void Conflicting_versions_report_dependency_chain()
     {
         PortableGraph();
@@ -890,6 +978,44 @@ public sealed class PackageTests : IDisposable
     }
 
     [Fact]
+    public void Non_default_git_branch_is_resolved_and_pinned()
+    {
+        var source = Package("git-source", "demo/lib", "1.0.0", "lib", "first.");
+        Git("init", "--quiet", "-b", "main", source);
+        Commit(source);
+        Git("-C", source, "checkout", "--quiet", "-b", "topic/next");
+        File.AppendAllText(Path.Combine(source, "lib.pl"), "second.");
+        Commit(source);
+        Git("-C", source, "checkout", "--quiet", "main");
+        Write(
+            Root,
+            new PackageManifest
+            {
+                Name = "demo/app",
+                Dependencies = new()
+                {
+                    ["demo/lib"] = new() { Git = source, Revision = "topic/next" },
+                },
+            }
+        );
+        Workspace.Restore();
+        var locked = JsonSerializer.Deserialize(
+            File.ReadAllText(Path.Combine(Root, "propack.lock.json")),
+            PackageJsonContext.Default.PackageLock
+        )!;
+        var package = Assert.Single(locked.Packages);
+        Assert.Equal("topic/next", package.RequestedRevision);
+        Assert.Equal(
+            PackageFiles.ProcessOutput("git", ["-C", source, "rev-parse", "topic/next"]).Trim(),
+            package.Source.Revision
+        );
+        Git("-C", source, "branch", "-f", "topic/next", "main");
+        Assert.Contains("second.", File.ReadAllText(Workspace.GetLibraries()["lib"]), StringComparison.Ordinal);
+        Workspace.Restore(update: true);
+        Assert.DoesNotContain("second.", File.ReadAllText(Workspace.GetLibraries()["lib"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Git_revision_is_pinned_and_new_commits_do_not_change_locked_restore()
     {
         var source = Package("git-source", "demo/lib", "1.0.0", "lib", "ok.");
@@ -935,14 +1061,37 @@ public sealed class PackageTests : IDisposable
     }
 
     [Theory]
+    [InlineData("child", "demo/child")]
+    [InlineData("child-extra", "demo/parent")]
+    public void Bundled_module_ownership_still_rejects_undeclared_sources(string folder, string owner)
+    {
+        var parent = Package("source", "demo/parent", "1.0.0", "parent", "ok.");
+        Package("source/child", "demo/child", "1.0.0", "child", "ok.");
+        var manifest = PackageWorkspace.ReadManifest(parent);
+        manifest.Dependencies["demo/child"] = new() { Path = "./child/" };
+        Write(parent, manifest);
+        var extra = Directory.CreateDirectory(Path.Combine(parent, folder));
+        File.WriteAllText(Path.Combine(extra.FullName, "extra.pl"), "extra.");
+        Write(
+            Root,
+            new PackageManifest
+            {
+                Name = "demo/app",
+                Dependencies = new() { ["demo/parent"] = Source(parent, "zip") },
+            }
+        );
+        var error = Assert.Throws<InvalidDataException>(() => Workspace.Restore());
+        Assert.Contains(owner + " contains undeclared Prolog source", error.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(Root, "propack.lock.json")));
+    }
+
+    [Theory]
     [InlineData("git")]
     [InlineData("zip")]
     public void Locked_restore_reacquires_nested_path_dependencies_after_relocation(string transport)
     {
         var parent = Package("source", "demo/parent", "1.0.0", "parent", "ok.");
-        var child = Path.Combine(parent, "child");
-        Directory.CreateDirectory(child);
-        Write(child, new PackageManifest { Name = "demo/child" });
+        Package("source/child", "demo/child", "1.0.0", "child", "value(hello).", "value/1");
         var parentManifest = PackageWorkspace.ReadManifest(parent);
         parentManifest.Dependencies["demo/child"] = new PackageSource { Path = "child" };
         Write(parent, parentManifest);
@@ -967,7 +1116,11 @@ public sealed class PackageTests : IDisposable
         var workspace = new PackageWorkspace(relocated, relocatedCache);
         workspace.Restore(locked: true);
 
-        Assert.Single(workspace.GetLibraries());
+        var libraries = workspace.GetLibraries();
+        Assert.Equal(2, libraries.Count);
+        using var engine = new PrologEngine { LibraryFiles = libraries };
+        Assert.True(engine.ConsultText(":- use_module(library(child)).").Success);
+        Assert.True(engine.Query("value(hello)").Prove());
         Assert.Equal(original, File.ReadAllText(Path.Combine(relocated, "propack.lock.json")));
         Assert.DoesNotContain(Cache, original, StringComparison.Ordinal);
     }
