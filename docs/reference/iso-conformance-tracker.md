@@ -1059,11 +1059,14 @@ qualified controls. Both fixes use the same normalized rule for execution and in
 
 ### Reader corpus
 
-[`IsoReaderCorpusTests`](https://github.com/kidoz/dotprolog/blob/main/tests/DotProlog.Compiler.Tests/IsoReaderCorpusTests.cs)
+[`IsoReaderCorpus`](https://github.com/kidoz/dotprolog/blob/main/tests/DotProlog.Compiler.Tests/IsoReaderCorpus.cs)
 contains 582 original input configurations derived from Part 1 clause 6 and the three
 corrigenda. This suite is independent of the historical 365 inputs. Its IDs identify
 the family and example, such as `control.escaped-quote.n` or `declared.xfy`. Each
 case fixes the source text, terminator, quote flag and any operator declarations.
+The ordinary tests and [selective replay](iso-part1-conformance.md#replay-a-case-by-id)
+share the same corpus and expected terms. Use `just iso-group --suite reader`
+to record both input routes for regression comparisons.
 
 | Mode | Expected terms | Syntax errors | Representation errors | Total |
 |---|---:|---:|---:|---:|

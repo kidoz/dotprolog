@@ -91,11 +91,11 @@ format: tools
 format-check: tools
     dotnet csharpier check .
 
-# Replay one core ID or a qualified name such as 'review#xor_value'.
+# Replay a core ID or a qualified name such as 'reader#integer.rational'.
 iso-case id:
     @python3 tests/conformance/iso_group.py --case {{quote(id)}}
 
-# Retry only failed case, mode and engine combinations from the latest replay or a saved directory.
+# Retry only failed case, mode and route combinations from the latest replay or a saved directory.
 [positional-arguments]
 iso-failed *options:
     @python3 tests/conformance/iso_group.py --failed "$@"
@@ -104,10 +104,15 @@ iso-failed *options:
 iso-compare baseline current:
     @python3 tests/conformance/iso_history.py {{quote(baseline)}} {{quote(current)}}
 
-# Select ISO replays by suite, clause, predicate, engine or mode. Use --groups to browse.
+# Select ISO replays by suite, clause, predicate, route or mode. Use --groups to browse.
 [positional-arguments]
 iso-group *filters:
     @python3 tests/conformance/iso_group.py "$@"
+
+# Compare ordered answers, exceptions and effects from bytecode and direct IL.
+[positional-arguments]
+iso-diff *filters:
+    @python3 tests/conformance/iso_group.py --suite differential "$@"
 
 # Run the mapped ISO suites with fresh evidence, then report any gaps.
 iso-coverage:

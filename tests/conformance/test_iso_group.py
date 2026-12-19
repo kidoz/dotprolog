@@ -36,11 +36,70 @@ class GroupTests(unittest.TestCase):
     def test_all_preserves_core_and_runs_each_named_route_once(self):
         plan = self.preview("--suite", "all", "--suite", "review", "--list")
         self.assertEqual(plan[:2416], self.preview("--list"))
-        self.assertEqual(len(plan), 3128)
+        self.assertEqual(len(plan), 5508)
         self.assertEqual(len(set(map(tuple, plan))), len(plan))
         suites = Counter(case.split("#")[0] for case, _, _ in plan[2416:])
-        self.assertEqual(suites, {"review": 125*4, "boundary": 30*4, "host": 12*4, "profile": 11*4})
+        self.assertEqual(suites, {"review": 125*4, "boundary": 30*4, "host": 12*4, "profile": 11*4,
+                                  "reader": 582*4, "differential": 26*2})
         self.assertIn(["profile#goal_directive", "StrictIso", "il"], plan)
+        self.assertEqual(plan[:3128], self.preview("--suite", "all", "--engine", "vm", "--engine", "il", "--list"))
+        self.assertEqual(plan[3128:5456], self.preview("--suite", "reader", "--list"))
+        self.assertEqual(plan[5456:], self.preview("--suite", "differential", "--list"))
+
+    def test_comparisons_select_one_pair_per_mode(self):
+        self.assertEqual(self.preview("--case", "differential#throw_late", "--list"), [
+            ["differential#throw_late", "StrictIso", "vm-il"], ["differential#throw_late", "Modern", "vm-il"]])
+        self.assertEqual(self.preview("--suite", "all", "--route", "vm-il", "--mode", "Modern",
+                                      "--clause", "7.8.10", "--predicate", "throw", "--list"),
+                         [[f"differential#{name}", "Modern", "vm-il"]
+                          for name in ("throw_effect", "throw_first", "throw_late")])
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "evidence.tsv").write_text("area\tref\trequirement\tsuite\tcases\n")
+            header = "case\tclause\tpredicate\tevents\n"
+            row = "none\t7.8.2\tfail\tend\n"
+            for contents in (row * 2, row.replace("end", "missing"), row.replace("none", "bad/id")):
+                (directory / "differential.tsv").write_text(header + contents)
+                with self.assertRaises(ValueError):
+                    iso_group.inventory(directory, ("differential",))
+
+    def test_reader_preserves_encoded_ids_and_only_runs_applicable_routes(self):
+        for case in ("bad-term.f%20%28a%29", "bad-term.%7C", "integer.rational", "quoted-name."):
+            key = "reader#" + case
+            expected = [[key, mode, route] for mode in ("StrictIso", "Modern") for route in ("source", "stream")]
+            self.assertEqual(self.preview("--case", key, "--list"), expected)
+            self.assertEqual(self.preview("--suite", "reader", "--case", case, "--mode", "Modern",
+                                          "--route", "stream", "--route", "stream", "--list"), expected[-1:])
+        source = self.preview("--suite", "all", "--route", "source", "--mode", "StrictIso", "--list")
+        self.assertEqual(len(source), 582)
+        self.assertTrue(all(key.startswith("reader#") and route == "source" for key, _, route in source))
+        groups = self.preview("--suite", "all", "--route", "source", "--groups")
+        self.assertEqual(groups, self.preview("--suite", "reader", "--groups"))
+        self.assertIn(["clause", "6.4.4", "141"], groups)
+
+    def test_mixed_selection_filters_each_case_by_its_own_routes(self):
+        plan = self.preview("--suite", "reader", "--suite", "core", "--route", "stream", "--engine", "il",
+                            "--mode", "StrictIso", "--list")
+        self.assertEqual(len(plan), 604 + 582)
+        for key, mode, route in plan:
+            self.assertEqual(mode, "StrictIso")
+            self.assertEqual(route, "stream" if key.startswith("reader#") else "il")
+
+    def test_xunit_filter_includes_only_methods_with_selected_routes(self):
+        reader = ("reader#integer.rational", "Modern", "stream")
+        core = ("8.2.1/bind", "StrictIso", "il")
+        pair = ("differential#alias", "StrictIso", "vm-il")
+        for rows, methods in (([reader], [iso_group.READER_REPLAY]),
+                              ([pair], [iso_group.DIFFERENTIAL_REPLAY]),
+                              ([core, reader, pair], [iso_group.REPLAY, iso_group.READER_REPLAY, iso_group.DIFFERENTIAL_REPLAY]),
+                              ([core, reader], [iso_group.REPLAY, iso_group.READER_REPLAY])):
+            with self.subTest(rows=rows), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(iso_group.history, "ROOT", Path(tmp)), patch.object(iso_group.history, "finish"), \
+                    patch.object(iso_group.subprocess, "run") as process, redirect_stdout(io.StringIO()):
+                iso_group.run(rows)
+                command, = process.call_args.args
+                self.assertEqual(command[command.index("--filter-method") + 1:command.index("--fail-skips")], methods)
+                self.assertEqual(iso_group.history.plan(iso_group.history.runs()[0]), rows)
 
     def test_named_case_and_mixed_family_filters(self):
         self.assertEqual(self.preview("--case", "review#sqrt_zero", "--list"),
@@ -91,7 +150,10 @@ class GroupTests(unittest.TestCase):
         for args in (["--clause", "8.1"], ["--predicate", "call", "--predicate", "cal"],
                      ["--predicate", "call", "--clause", "8.16"], ["--engine", "native"],
                      ["--mode", "unknown"], ["--pred", "open"], ["--predicate", ""],
-                     ["--suite", "reader"], ["--case", "unknown#xor_value"], ["--case", "review#missing_case"],
+                     ["--suite", "unknown"], ["--case", "unknown#xor_value"], ["--case", "review#missing_case"],
+                     ["--suite", "reader", "--engine", "vm"], ["--route", "stream"], ["--case", "reader#bad-term.|"],
+                     ["--case", "reader#bad-term.%257C"], ["--case", "reader#integer.rational", "--route", "il"],
+                     ["--case", "differential#alias", "--route", "il"], ["--suite", "core", "--route", "vm-il"],
                      ["--suite", "core", "--case", "review#xor_value"], ["--case", "review#xor_value),halt("]):
             with self.subTest(args=args), patch.object(iso_group, "run") as run, redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as error:

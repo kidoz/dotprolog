@@ -1,0 +1,27 @@
+case	clause	predicate	events
+ordered	7.8.6	;	X=red Y=shade(red)	X=red Y=shade(red)	X=blue Y=shade(blue)	end
+product	7.8.5	,	X=a Y=1	X=a Y=2	X=b Y=1	X=b Y=2	end
+rollback	8.2.1	=	X=$0 Y=clean	end
+alias	8.2.1	=	X=$0 Y=$0	end
+distinct	8.3.1	var	X=$0 Y=$1	end
+nested	8.2.1	=	X=pair($0,$1) Y=pair($1,$0)	X=pair($0,$0) Y=pair($0,$1)	end
+open_tail	8.2.1	=	X="."(a,"."(b,$0)) Y=$0	end
+copied	8.5.4	copy_term	X=pair($0,$0) Y=pair($1,$1)	end
+typed	8.2.1	=	X=1 Y=float:1	X="1" Y=1	X="f(a)" Y=f(a)	end
+wide	9.1.1	+	X=1208925819614629174706176 Y=1208925819614629174706177	end
+cut_first	7.8.4	!	X=red Y=one	X=red Y=two	end
+opaque	7.8.3	call	X=red Y=kept	X=red Y=kept	X=blue Y=kept	X=last Y=outside	end
+committed	7.8.7	->	X=red Y=then	X=red Y=more	end
+negative	8.15.1	\+	X=$0 Y=clean	end
+none	7.8.2	fail	end
+throw_first	7.8.10	throw	throw packet($0,$0)	end
+throw_late	7.8.10	throw	X=first Y=ok	throw late(42)	end
+zero_on_redo	9.1.1	//	X=2 Y=4	throw error(evaluation_error(zero_divisor),$0)	end
+recovery	7.8.9	catch	X=$0 Y=a	X=$0 Y=b	end
+bad_argument	8.6.1	is	throw error(type_error(evaluable,"/"(bound,0)),$0)	end
+output_redo	8.14.2	write	out red	X=red Y=ok	out red	X=red Y=ok	out blue	X=blue Y=ok	out done	end
+failed_effect	8.9.2	assertz	out failed	end	db saved
+throw_effect	7.8.10	throw	out raising	throw stop	end	db before
+journal_order	8.9.1	asserta	X=red Y=added	X=red Y=added	X=blue Y=added	X=last Y=front	end	db front	db red	db red	db blue
+snapshot	8.9.3	retract	X=old Y=visible	X=next Y=visible	end	db old	db new
+input_redo	8.14.1	read_term	X=f(a) Y=one	X=b Y=two	X=end_of_file Y=three	end

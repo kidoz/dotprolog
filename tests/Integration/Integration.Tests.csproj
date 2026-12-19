@@ -44,7 +44,7 @@
 
     <!-- Only the managed test host loads freshly emitted assemblies. -->
     <ItemGroup Condition="'$(PublishAot)' == 'true' Or '$(PublishTrimmed)' == 'true'">
-        <Compile Remove="BehaviorConformanceTests.cs;IndexConformanceTests.cs;ModuleConformanceTests.cs;DirectIlConformance.cs;LocalIsoConformanceTests.cs;LocalIsoHostProfileTests.cs;IndependentPartsTests.cs;SwiGeneratedTests.cs;SwiReaderTests.cs;SwiArithmeticTests.cs;SwiRegressionTests.cs;SwiCompiledRegressionTests.cs;SwiModuleTests.cs;SwiGrammarTests.cs;SwiModuleGrammarTests.cs;SwiDynamicGrammarTests.cs" />
+        <Compile Remove="BehaviorConformanceTests.cs;IndexConformanceTests.cs;ModuleConformanceTests.cs;DirectIlConformance.cs;LocalIsoConformanceTests.cs;LocalIsoDifferentialTests.cs;LocalIsoHostProfileTests.cs;IndependentPartsTests.cs;SwiGeneratedTests.cs;SwiReaderTests.cs;SwiArithmeticTests.cs;SwiRegressionTests.cs;SwiCompiledRegressionTests.cs;SwiModuleTests.cs;SwiGrammarTests.cs;SwiModuleGrammarTests.cs;SwiDynamicGrammarTests.cs" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(CompiledConformanceSource)' != ''">
@@ -53,6 +53,7 @@
 
     <!-- Supply the same static NativeAOT project as plc for both IL indexing settings. -->
     <ItemGroup Condition="'$(PublishAot)' != 'true' And '$(PublishTrimmed)' != 'true'">
+        <Compile Include="../DotProlog.Compiler.Tests/IsoReaderCorpus.cs" Link="IsoReaderCorpus.cs" />
         <Compile Include="../DotProlog.Compiler.Tests/NativeExtensionCases.cs" Link="NativeExtensionCases.cs" />
         <Compile Include="../../src/DotProlog.Compiler.Cli/PublishingProject.cs" Link="PublishingProject.cs" />
     </ItemGroup>

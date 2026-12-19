@@ -1,26 +1,40 @@
 """Reconcile ISO replay plans with xUnit XML before publishing a comparison."""
 
 import argparse
+import csv
 import json
 import re
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import datetime, timezone
+from itertools import zip_longest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "artifacts" / "iso-replays"
 REPLAY = "Integration.Tests.LocalIsoConformanceTests.ReplayCoreCase"
+READER_REPLAY = "Integration.Tests.LocalIsoConformanceTests.ReplayReaderCase"
+DIFFERENTIAL_REPLAY = "Integration.Tests.LocalIsoConformanceTests.ReplayDifferentialCase"
 MODES = ("StrictIso", "Modern")
 ENGINES = ("vm", "il")
-SUITES = ("core", "review", "boundary", "host", "profile")
+READER_ROUTES = ("source", "stream")
+SUITES = ("core", "review", "boundary", "host", "profile", "reader", "differential")
 CORE_CASE = re.compile(r"[0-9]+(?:\.[0-9]+)+/[a-z][a-z0-9_]*")
 NAMED_CASE = re.compile(r"[a-z][a-z0-9_]*")
+READER_CASE = re.compile(r"[a-z][a-z0-9-]*\.(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})*")
+
+
+def routes(case):
+    if case.startswith("differential#"):
+        return ("vm-il",)
+    return READER_ROUTES if case.startswith("reader#") else ENGINES
 
 
 def valid_id(case):
     suite, separator, name = case.partition("#")
     if separator:
+        if suite == "reader":
+            return READER_CASE.fullmatch(name) is not None
         return suite in SUITES[1:] and NAMED_CASE.fullmatch(name) is not None
     return CORE_CASE.fullmatch(case) is not None
 
@@ -37,19 +51,42 @@ def start(rows):
 def plan(directory):
     rows = [tuple(line.split("\t")) for line in (directory / "plan.tsv").read_text(encoding="utf-8").splitlines()]
     if not rows or len(set(rows)) != len(rows) or any(
-        len(row) != 3 or not valid_id(row[0]) or row[1] not in MODES or row[2] not in ENGINES for row in rows
+        len(row) != 3 or not valid_id(row[0]) or row[1] not in MODES or row[2] not in routes(row[0]) for row in rows
     ):
         raise ValueError(f"Empty, duplicate or invalid replay plan in {directory}")
     return rows
 
 
-def observed(directory, rows):
+def test_name(case, mode, route):
+    if route == "vm-il":
+        return f"{DIFFERENTIAL_REPLAY} [{case} {mode} {route}]"
+    if route in READER_ROUTES:
+        return f"{READER_REPLAY} [{case} {mode} {route}]"
+    return f'{REPLAY}(id: "{case}", mode: {mode}, directIl: {route == "il"})'
+
+
+def paired_events(test, key, result):
+    lines = (test.findtext("output") or "").splitlines()
+    # Compilation or a host assertion can fail before either trace exists.
+    if not lines and result == "Fail":
+        return []
+    traces = {"expected": [], "vm": [], "il": []}
+    for line in lines:
+        label, _, value = line.partition(" ")
+        if label not in traces or not value:
+            raise ValueError(f"Missing or invalid differential traces for {key}")
+        traces[label].append(value)
+    expected, vm, il = traces.values()
+    if expected.count("end") != 1 or (result == "Pass" and (expected != vm or vm != il)):
+        raise ValueError(f"Differential traces disagree with the reported result for {key}")
+    return [(key[0], key[1], index, *values)
+            for index, values in enumerate(zip_longest(expected, vm, il), start=1)]
+
+
+def observed(directory, rows, events=None):
     # Match the entire emitted test name. An adapter or parameter change must
     # fail visibly instead of assigning an outcome to the wrong execution.
-    expected = {
-        f'{REPLAY}(id: "{case}", mode: {mode}, directIl: {engine == "il"})': (case, mode, engine)
-        for case, mode, engine in rows
-    }
+    expected = {test_name(*row): row for row in rows}
     try:
         tree = ET.parse(directory / "xunit.xml")
     except ET.ParseError as error:
@@ -66,6 +103,10 @@ def observed(directory, rows):
         result = test.get("result")
         if result not in ("Pass", "Fail") or (test.findtext("failure/message") or "").startswith("FAIL_SKIP"):
             raise ValueError(f"Skipped or invalid replay result for {name}")
+        if key[2] == "vm-il":
+            trace = paired_events(test, key, result)
+            if events is not None:
+                events.extend(trace)
         results[key] = "passed" if result == "Pass" else "failed"
     if expected:
         raise ValueError(f"Missing {len(expected)} replay results including {next(iter(expected))}")
@@ -125,11 +166,17 @@ def compare(prior, results):
 
 
 def finish(directory, rows, baseline, prior, exit_code):
-    results = observed(directory, rows)
+    events = []
+    results = observed(directory, rows, events)
     # Microsoft.Testing.Platform reports test failures with exit code 2.
     if exit_code != (2 if "failed" in results.values() else 0):
         raise ValueError(f"Test process exit {exit_code} disagrees with xUnit results")
     changes = compare(prior, results)
+    if events:
+        with (directory / "traces.tsv").open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
+            writer.writerow(("case", "mode", "event", "expected", "vm", "il"))
+            writer.writerows(sorted(events))
     summary = dict(version=1, baseline=str(baseline) if baseline else None, results=records(results), changes=changes)
     pending = directory / "report.tmp"
     pending.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -147,7 +194,7 @@ def main(argv=None):
     except ValueError as error:
         parser.error(str(error))
     if prior.keys() != current.keys():
-        parser.error("Replay selections differ. Compare runs with the same case IDs, modes and engines.")
+        parser.error("Replay selections differ. Compare runs with the same case IDs, modes and routes.")
     changes = compare(prior, current)
     return int(any(item["change"] == "regression" for item in changes))
 

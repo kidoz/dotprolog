@@ -1,4 +1,5 @@
 using DotProlog.Compiler;
+using DotProlog.Compiler.Tests;
 using DotProlog.Runtime;
 
 namespace Integration.Tests;
@@ -86,34 +87,92 @@ public sealed partial class LocalIsoConformanceTests
     private static string Read(string file) =>
         File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", file));
 
-    public static TheoryData<string, PrologLanguageMode, bool> CoreReplayCases()
+    private static string[] ReplayRoutes(string id) =>
+        id.Split('#')[0] switch
+        {
+            "reader" => ["source", "stream"],
+            "differential" => ["vm-il"],
+            _ => ["vm", "il"],
+        };
+
+    private static IEnumerable<(string Id, PrologLanguageMode Mode, string Route)> ReplayRows(IEnumerable<string> defaults)
     {
         var id = Environment.GetEnvironmentVariable("DOTPROLOG_ISO_CASE_ID");
         if (id is null && Environment.GetEnvironmentVariable("DOTPROLOG_ISO_GROUP") is { } path)
         {
-            TheoryData<string, PrologLanguageMode, bool> rows = [];
             foreach (var line in File.ReadLines(path))
             {
                 if (
-                    line.Split('\t') is not [var name, var mode, var engine]
+                    line.Split('\t') is not [var name, var mode, var route]
                     || mode is not ("StrictIso" or "Modern")
-                    || engine is not ("vm" or "il")
+                    || !ReplayRoutes(name).Contains(route, StringComparer.Ordinal)
                 )
                     throw new InvalidDataException($"Invalid ISO replay row in {path}.");
-                rows.Add(name, mode == "StrictIso" ? PrologLanguageMode.StrictIso : PrologLanguageMode.Modern, engine == "il");
+                yield return (name, mode == "StrictIso" ? PrologLanguageMode.StrictIso : PrologLanguageMode.Modern, route);
             }
-            return rows;
+            yield break;
         }
 
-        // Exercise a state-dependent case when no replay was requested.
-        id ??= "8.14.5/enable_disable";
-        return new()
+        foreach (var name in id is null ? defaults : [id])
+        foreach (var route in ReplayRoutes(name))
         {
-            { id, PrologLanguageMode.StrictIso, false },
-            { id, PrologLanguageMode.StrictIso, true },
-            { id, PrologLanguageMode.Modern, false },
-            { id, PrologLanguageMode.Modern, true },
-        };
+            yield return (name, PrologLanguageMode.StrictIso, route);
+            yield return (name, PrologLanguageMode.Modern, route);
+        }
+    }
+
+    public static TheoryData<string, PrologLanguageMode, bool> CoreReplayCases()
+    {
+        TheoryData<string, PrologLanguageMode, bool> rows = [];
+        foreach (var (id, mode, route) in ReplayRows(["8.14.5/enable_disable"]))
+            if (route is "vm" or "il")
+                rows.Add(id, mode, route == "il");
+        return rows;
+    }
+
+    public static TheoryData<string, PrologLanguageMode, string> ReaderReplayCases()
+    {
+        TheoryData<string, PrologLanguageMode, string> rows = [];
+        foreach (var (id, mode, route) in ReplayRows(["reader#integer.rational"]))
+            if (route is "source" or "stream")
+                // xUnit truncates string arguments after 50 characters. These labels must be lossless in XML.
+                rows.Add(
+                    new TheoryDataRow<string, PrologLanguageMode, string>(id, mode, route) { Label = $"{id} {mode} {route}" }
+                );
+        return rows;
+    }
+
+    [Fact]
+    public void ReaderReplayInventoryMatchesCorpus()
+    {
+        var mapped = Read("evidence.tsv")
+            .Split('\n')
+            .Select(line => line.Split('\t'))
+            .Where(fields => fields is [_, _, _, "reader", _])
+            .SelectMany(fields => fields[4].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            .Distinct(StringComparer.Ordinal);
+        Assert.Equal(
+            IsoReaderCorpus.Ids.Select(Uri.EscapeDataString).Order(StringComparer.Ordinal),
+            mapped.Order(StringComparer.Ordinal)
+        );
+    }
+
+    [Theory]
+    [MemberData(nameof(ReaderReplayCases))]
+    public void ReplayReaderCase(string id, PrologLanguageMode mode, string route)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        // Keep escaped IDs in plans and test names. Decode once, only for the corpus lookup.
+        Assert.StartsWith("reader#", id, StringComparison.Ordinal);
+        var key = Uri.UnescapeDataString(id["reader#".Length..]);
+        Assert.Equal(id, "reader#" + Uri.EscapeDataString(key));
+        if (route == "source")
+            IsoReaderCorpus.CheckSource(key, mode);
+        else
+        {
+            Assert.Equal("stream", route);
+            IsoReaderCorpus.CheckStream(key, mode);
+        }
     }
 
     [Theory]

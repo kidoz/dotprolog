@@ -10,7 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import iso_history as history
-from iso_history import ENGINES, MODES, REPLAY, SUITES
+from iso_history import DIFFERENTIAL_REPLAY, ENGINES, MODES, READER_REPLAY, READER_ROUTES, REPLAY, SUITES
 
 HERE = Path(__file__).resolve().parent
 PROJECT = "tests/Integration/Integration.Tests.csproj"
@@ -73,6 +73,22 @@ def inventory(directory=HERE, suites=("core",)):
                         name = name[1:-1]
                     predicates[name.strip("'")].update(cases)
 
+    # Paired comparisons have their own oracle and never count as independent coverage evidence.
+    if "differential" in suites:
+        with (directory / "differential.tsv").open(encoding="utf-8", newline="") as stream:
+            rows = csv.reader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
+            if next(rows, []) != ["case", "clause", "predicate", "events"]:
+                raise ValueError("Invalid differential manifest header")
+            for row in rows:
+                if len(row) < 4 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", row[1]) or not row[2] or row[3:].count("end") != 1:
+                    raise ValueError(f"Invalid differential manifest row {rows.line_num}")
+                key = "differential#" + row[0]
+                if key in mapped["differential"]:
+                    raise ValueError(f"Duplicate differential case: {key}")
+                mapped["differential"].add(key)
+                link(row[1], [key])
+                predicates[row[2]].add(key)
+
     ids = []
     for suite in SUITES:
         if suite not in suites:
@@ -88,7 +104,7 @@ def inventory(directory=HERE, suites=("core",)):
                                else ("iso_builtin_boundaries.pl", "boundary_case"))
             names = [f"{suite}#{name}" for name in declarations(directory, file, predicate, suite)]
         else:
-            # Host and profile cases are implemented by the embedding harness.
+            # The manifest supplies IDs for host, profile, reader and paired cases.
             names = sorted(mapped[suite])
         if not names or not all(history.valid_id(name) for name in names):
             raise ValueError(f"Missing or invalid {suite} case IDs")
@@ -125,10 +141,17 @@ def run(rows, baseline=None):
     env = dict(os.environ, DOTPROLOG_ISO_GROUP=str(directory / "plan.tsv"))
     env.pop("DOTPROLOG_ISO_CASE_ID", None)
     env.pop("DOTPROLOG_EVIDENCE_DIRECTORY", None)
+    methods = []
+    if any(route in ENGINES for _, _, route in rows):
+        methods.append(REPLAY)
+    if any(route in READER_ROUTES for _, _, route in rows):
+        methods.append(READER_REPLAY)
+    if any(route == "vm-il" for _, _, route in rows):
+        methods.append(DIFFERENTIAL_REPLAY)
     command = [
         "dotnet", "test", "--project", PROJECT, "-c", "Release", "--no-ansi", "--output", "Detailed",
         "--minimum-expected-tests", str(len(rows)), "--results-directory", str(directory),
-        "--", "--filter-method", REPLAY, "--fail-skips", "on",
+        "--", "--filter-method", *methods, "--fail-skips", "on",
         "--report-xunit-xml", "--report-xunit-xml-filename", "xunit.xml",
     ]
     code = subprocess.run(command, cwd=HERE.parents[1], env=env).returncode
@@ -176,7 +199,8 @@ def main(argv=None):
     parser.add_argument("--failed", nargs="?", const="latest", metavar="DIR", help="retry failed routes from DIR or the latest run")
     parser.add_argument("--clause", action="append", help="ISO clause and its descendants, e.g. 8.14 (repeatable)")
     parser.add_argument("--predicate", action="append", help="mapped name across arities, e.g. open (repeatable)")
-    parser.add_argument("--engine", action="append", choices=ENGINES, help="bytecode or direct IL (default: both)")
+    parser.add_argument("--route", "--engine", action="append", choices=(*ENGINES, *READER_ROUTES, "vm-il"),
+                        help="execution route (repeatable, default: all applicable routes)")
     parser.add_argument("--mode", action="append", choices=MODES, help="language mode (default: both)")
     preview = parser.add_mutually_exclusive_group()
     preview.add_argument("--groups", action="store_true", help="show group names and case counts without running")
@@ -184,7 +208,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.failed is not None:
-            if args.groups or args.baseline or args.case is not None or args.suite or args.clause or args.predicate or args.mode or args.engine:
+            if args.groups or args.baseline or args.case is not None or args.suite or args.clause or args.predicate or args.mode or args.route:
                 parser.error("--failed can only be combined with --list")
             return retry(args.failed, args.list)
         suites = list(dict.fromkeys(args.suite or ["core"]))
@@ -200,6 +224,10 @@ def main(argv=None):
                 parser.error(f"Unknown case in selected suites: {args.case!r}")
             ids = [args.case]
         cases = select(ids, clauses, predicates, args.clause, args.predicate)
+        if args.route:
+            cases = [case for case in cases if set(args.route).intersection(history.routes(case))]
+            if not cases:
+                parser.error("No cases match the selected routes.")
     except (ValueError, OSError) as error:
         parser.error(str(error))
 
@@ -213,13 +241,14 @@ def main(argv=None):
         return 0
 
     modes = [mode for mode in MODES if not args.mode or mode in args.mode]
-    engines = [engine for engine in ENGINES if not args.engine or engine in args.engine]
-    rows = [(case, mode, engine) for case in cases for mode in modes for engine in engines]
+    rows = [(case, mode, route) for case in cases for mode in modes for route in history.routes(case)
+            if not args.route or route in args.route]
     if args.list:
         for row in rows:
             print(*row, sep="\t")
         return 0
-    print(f"Selected {len(cases)} case{'s' if len(cases) != 1 else ''} on {', '.join(engines)} "
+    routes = dict.fromkeys(route for _, _, route in rows)
+    print(f"Selected {len(cases)} case{'s' if len(cases) != 1 else ''} on {', '.join(routes)} "
           f"in {', '.join(modes)} ({len(rows)} execution{'s' if len(rows) != 1 else ''}).", flush=True)
     try:
         return run(rows, args.baseline)

@@ -24,9 +24,17 @@ def xml(directory, results, errors="0"):
     root = ET.Element("assemblies")
     assembly = ET.SubElement(root, "assembly", errors=errors)
     for (case, mode, engine), status in results:
-        name = (f'Integration.Tests.LocalIsoConformanceTests.ReplayCoreCase(id: "{case}", '
-                f'mode: {mode}, directIl: {engine == "il"})')
+        if case.startswith("differential#"):
+            name = f"Integration.Tests.LocalIsoConformanceTests.ReplayDifferentialCase [{case} {mode} {engine}]"
+        elif case.startswith("reader#"):
+            name = f"Integration.Tests.LocalIsoConformanceTests.ReplayReaderCase [{case} {mode} {engine}]"
+        else:
+            name = (f'Integration.Tests.LocalIsoConformanceTests.ReplayCoreCase(id: "{case}", '
+                    f'mode: {mode}, directIl: {engine == "il"})')
         test = ET.SubElement(assembly, "test", name=name, result=status)
+        if case.startswith("differential#"):
+            result = "il X=a Y=a\nil end" if status == "Pass" else "il end"
+            ET.SubElement(test, "output").text = f"expected X=a Y=a\nexpected end\nvm X=a Y=a\nvm end\n{result}\n"
         if status == "Fail":
             ET.SubElement(ET.SubElement(test, "failure"), "message").text = "wrong outcome"
     ET.ElementTree(root).write(directory / "xunit.xml", encoding="utf-8")
@@ -85,6 +93,52 @@ class HistoryTests(unittest.TestCase):
         with patch.object(iso_group, "run", return_value=0) as run:
             self.assertEqual(iso_group.main(["--failed"]), 0)
             run.assert_called_once_with([rows[1]], after)
+
+    def test_retry_preserves_reader_path_mode_and_escaped_id_in_mixed_report(self):
+        key = "reader#bad-term.%7C"
+        rows = [ROWS[0], (key, "StrictIso", "source"), (key, "StrictIso", "stream"), (key, "Modern", "stream")]
+        before = self.save(["Pass"] * 4, rows)
+        after = self.save(["Pass", "Pass", "Fail", "Pass"], rows, before)
+        self.assertEqual(history.main([str(before), str(after)]), 1)
+        with patch.object(iso_group, "run", return_value=0) as run:
+            self.assertEqual(iso_group.main(["--failed"]), 0)
+            run.assert_called_once_with([rows[2]], after)
+        fixed = self.save(["Pass"], [rows[2]], after)
+        self.assertEqual(json.loads((fixed / "report.json").read_text())["changes"][0]["change"], "fixed")
+
+    def test_reader_history_rejects_bad_routes_and_truncated_results(self):
+        for key, route in (("reader#integer.0", "vm"), ("reader#integer.0", "il"), ("host#flush", "source"),
+                           ("7.8.2/fail", "stream"), ("reader#bad-term.%7", "stream"), ("reader#bad-term.|", "source")):
+            with self.subTest(key=key, route=route), self.assertRaises(ValueError):
+                history.plan(history.start([(key, "Modern", route)]))
+        key = "reader#negative.0b1" + "0" * 52 + "1"
+        after = self.save(["Pass"], [(key, "StrictIso", "stream")])
+        path = after / "xunit.xml"
+        path.write_text(path.read_text().replace(key, key[:50]))
+        with self.assertRaisesRegex(ValueError, "unexpected replay result"):
+            history.load(after)
+
+    def test_paired_results_keep_the_first_difference_and_retry_both_backends(self):
+        pair = ("differential#alias", "Modern", "vm-il")
+        before = self.save(["Pass", "Pass"], [ROWS[0], pair])
+        after = self.save(["Pass", "Fail"], [ROWS[0], pair], before)
+        self.assertEqual(history.main([str(before), str(after)]), 1)
+        traces = (after / "traces.tsv").read_text().splitlines()
+        self.assertEqual(traces[1:], ["differential#alias\tModern\t1\tX=a Y=a\tX=a Y=a\tend",
+                                      "differential#alias\tModern\t2\tend\tend\t"])
+        with patch.object(iso_group, "run", return_value=0) as run:
+            self.assertEqual(iso_group.main(["--failed"]), 0)
+            run.assert_called_once_with([pair], after)
+        with self.assertRaises(ValueError):
+            history.plan(history.start([(pair[0], pair[1], "vm")]))
+
+    def test_missing_or_different_trace_cannot_pass_as_a_matched_pair(self):
+        for bad in ("", "il end", "il X=b Y=a\nil end"):
+            directory = self.save(["Pass"], [("differential#alias", "Modern", "vm-il")])
+            path = directory / "xunit.xml"
+            path.write_text(path.read_text().replace("il X=a Y=a\nil end", bad))
+            with self.assertRaises(ValueError):
+                history.load(directory)
 
     def test_history_separates_same_name_in_different_suites(self):
         rows = [(suite + "#probe", "Modern", "vm") for suite in ("review", "boundary")]

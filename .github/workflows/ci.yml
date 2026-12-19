@@ -292,7 +292,8 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           python3 tests/conformance/iso_group.py --clause 8.14 --predicate char_conversion --engine il --mode Modern
-          python3 tests/conformance/iso_group.py --suite review --suite boundary --suite host --suite profile
+          python3 tests/conformance/iso_group.py --suite review --suite boundary --suite host --suite profile --suite reader
+          python3 tests/conformance/iso_group.py --suite differential
 
       - name: Preserve ISO replay history
         if: "!cancelled() && matrix.os == 'ubuntu-latest'"

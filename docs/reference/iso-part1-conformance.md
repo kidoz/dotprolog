@@ -48,7 +48,7 @@ Their counts always include every planned path. The **Review** menu isolates
 required rows with just one planned check, one named case or one execution
 path. For example, a single case on eight paths counts as eight checks.
 These filters identify candidates for additional testing without changing
-the pass criteria. For core, review, boundary, host and profile checks,
+the pass criteria. For core, review, boundary, host, profile and reader checks,
 [replay one scenario](#replay-a-case-by-id) or [select a group](#replay-a-group-of-cases).
 
 The inventory covers all three parts and the corrigenda. Every required executable
@@ -239,12 +239,23 @@ just iso-case 'review#xor_value'
 just iso-case 'boundary#integer_product'
 just iso-case 'host#flush'
 just iso-case 'profile#goal_directive'
+just iso-case 'reader#bad-term.%7C'
+just iso-case 'differential#throw_late'
 ```
 
-Expect four results, one per combination of StrictIso or Modern and bytecode
-(`directIl: False`) or direct IL (`directIl: True`). A malformed, unknown
-or duplicate ID fails the command.
+The six coverage suites produce four results per case. Each mode (StrictIso
+and Modern) runs both applicable routes. Reader cases use `source` and
+`stream`. The other five use bytecode (`vm`) and direct IL (`il`).
+The [differential suite](#compare-bytecode-with-direct-il) produces two
+results per case, one paired comparison per mode. A malformed, unknown or
+duplicate ID fails the command.
 
+- Reader cases use the escaped IDs from `executions.csv`. Keep the percent
+  escapes intact. In the example, `%7C` represents the vertical bar. The
+  `source` route checks the complete source including the terminator and
+  diagnostics. The `stream` route calls `read_term/3` and checks the expected
+  error or the resulting term followed by end of file. Both use the same
+  expected trees and variable sharing as `IsoReaderCorpusTests`.
 - Core cases use a fresh engine, private capture files and `double_quotes=codes`.
   The runner checks the selected goal with the same outcome comparison as
   the full run. A mismatch shows the goal, expected outcome and observed outcome.
@@ -256,15 +267,56 @@ or duplicate ID fails the command.
   The IL check requires the compiler to report the violation and emit no assembly.
 
 The recipe uses Python 3.10+ and the .NET 10 SDK. The first example is
-equivalent to `just iso-group --case 8.14.2/numbervars_27`. Invoking the
-xUnit test directly still accepts `DOTPROLOG_ISO_CASE_ID` and defaults to
-`8.14.5/enable_disable`. Use the recipes to [track replay results](#track-replay-regressions).
+equivalent to `just iso-group --case 8.14.2/numbervars_27`. When running
+xUnit directly, set `DOTPROLOG_ISO_CASE_ID` and target
+`ReplayReaderCase` for reader IDs, `ReplayDifferentialCase` for comparisons
+or `ReplayCoreCase` for the other suites. Without a selection they exercise
+`reader#integer.rational`, all paired cases and `8.14.5/enable_disable`,
+respectively. Use the recipes to [track replay results](#track-replay-regressions).
 Use `just iso-coverage` for a complete coverage report.
 
 Keep new core goals self-contained. If a case needs state left by an earlier goal,
 recreate it in `prepare_replay/1` in `tests/conformance/iso_conformance.pl`.
 For example, the conversion toggle starts with character conversion off.
 Replay sets that flag directly so no other test goal needs to run.
+
+### Compare bytecode with direct IL
+
+Run `just iso-diff` for 26 programs in both language modes. Each comparison
+loads the same source into two fresh engines. The runner checks the entry
+point of the selected predicate before calling it, then compares the two
+event sequences with each other and with the expected events in
+`tests/conformance/differential.tsv`. This catches a wrong result even
+when the backends agree.
+
+```sh
+just iso-diff --case throw_late --mode Modern
+just iso-diff --predicate throw --list
+just iso-group --suite all --route vm-il
+```
+
+Open `traces.tsv` in the printed replay directory to compare the expected,
+VM and IL columns by event number. For example, `throw_late` first returns
+`X=first Y=ok`, throws `late(42)` on redo and then reaches `end`.
+The runner reports the first differing event. A retry of a failed
+`vm-il` comparison runs both backends in the affected mode.
+
+- Answers preserve order and duplicates. Each answer numbers unbound
+  variables from `$0` in first-occurrence order across both bindings and
+  their subterms. This preserves sharing across different heap layouts.
+  Floats carry a `float:` prefix and atoms such as `"1"` stay distinct from numbers.
+- `throw` records the full Prolog term caught around the query. A host
+  exception, diagnostic or timeout fails the test. The query has a
+  cooperative ten-second deadline per backend and an event count guard.
+- `out` records the output accumulated before the next answer, exception
+  or exhaustion. `end` marks exhaustion, including ordinary failure with
+  no answers. Subsequent `db` events list surviving `journal/1` facts in order.
+
+To add a case, define a two-argument predicate in
+`tests/conformance/differential.pl`. Add one tab-separated row containing
+its name, clause, predicate family and one field per expected event. The
+fixtures use finite terms and controlled streams. These additional checks
+do not increase the mapped ISO requirement counts.
 
 ### Replay a group of cases
 
@@ -273,15 +325,20 @@ Use `just iso-group` from the repository root with Python 3.10+ and the
 in both modes on both engines, for 2,416 executions. Each execution uses
 the same isolated runner as `just iso-case`.
 
-Use `--suite all` for the five replayable suites. This adds 125 review,
-30 boundary, 12 host and 11 profile cases for a total of 782 cases and
-3,128 executions. Reader and external corpus checks use separate runners.
+Use `--suite all` for the seven replayable suites. The 604 core, 125 review,
+30 boundary, 12 host and 11 profile cases contribute 3,128 executions.
+The 582 reader cases add 2,328 executions. The 26 differential cases add
+52 paired comparisons for a total of 1,390 cases and 5,508 test results.
+External corpus checks use separate runners.
 Repeat `--suite` to combine suites. A qualified `--case` selects its own
 suite by default. With one named suite, you can omit the prefix.
 
 | Command | Selection |
 |---|---|
-| `just iso-group --suite all` | All five suites on both engines in both modes |
+| `just iso-group --suite all` | All seven suites on their applicable routes in both modes |
+| `just iso-group --suite reader` | All 2,328 source and stream executions |
+| `just iso-group --suite reader --mode StrictIso --route stream` | 582 StrictIso checks through `read_term/3` |
+| `just iso-group --suite reader --case integer.rational --route source --list` | Preview both modes for a dialect-sensitive input |
 | `just iso-group --suite review --case xor_value` | The same four executions as `just iso-case 'review#xor_value'` |
 | `just iso-group --suite core --suite review --predicate xor --list` | Preview 16 executions across two suites |
 | `just iso-group --suite host --suite profile --mode StrictIso --engine il` | 23 StrictIso compiler checks |
@@ -292,8 +349,10 @@ suite by default. With one named suite, you can omit the prefix.
 | `just iso-group --clause 8.15 --predicate call --engine il --mode StrictIso --list` | Preview six executions without starting .NET |
 
 Add `--list` to preview one tab-separated row per execution with the case ID,
-mode and engine. Remove it to run the selection. Use `--engine vm` or
-`--engine il` and `--mode StrictIso` or `--mode Modern` to narrow the routes.
+mode and route. Remove it to run the selection. Use `--route` with `vm`,
+`il`, `source`, `stream` or `vm-il`. The existing `--engine` option is an alias.
+For example, `--suite all --route stream` selects only reader inputs.
+Use `--mode StrictIso` or `--mode Modern` to narrow the modes.
 Repeat a filter to include either value. Different filters must all match.
 For example, `--predicate atom_chars --predicate atom_codes --engine vm`
 runs both families on bytecode. Overlapping groups run each case once per
@@ -302,14 +361,16 @@ selected route. Unknown names and empty intersections fail before the build.
 - **Clause** uses the numeric components of the stable core case ID. `8.14.2`
   includes `8.14.2.5`, while `7.8.1` excludes `7.8.10`. Secondary tracker
   references do not change a core case's ID. For named suites, the runner
-  uses numeric references in `tests/conformance/evidence.tsv`, expanding
+  uses numeric references in `tests/conformance/evidence.tsv` or, for
+  paired comparisons, `tests/conformance/differential.tsv`, expanding
   ranges such as `9.4.1.4–9.4.4.4`.
 - **Predicate** uses the bare name across arities. Groups come from the named
   control, predicate and arithmetic requirements in Part 1 clauses 7–9 of
   `tests/conformance/evidence.tsv`. A shared requirement gives each listed
   operator the same cases. A goal can also support several requirements.
   For example, `--predicate sin` selects `8.6.1/sin` through its arithmetic
-  mapping. Quote shell operators, as in `--predicate '=..'`.
+  mapping. Differential cases use the predicate column of their own manifest.
+  Quote shell operators, as in `--predicate '=..'`.
 
 The command passes the execution plan to xUnit, reports each result and returns
 a failing exit status for a mismatch or skipped test. It leaves coverage
@@ -321,8 +382,11 @@ options to run without `just`.
 Each `just iso-case` or `just iso-group` run prints its directory under
 `artifacts/iso-replays/`. Run the same selection again after a change. The
 runner automatically compares it with the most recent complete run for that
-set of case IDs, modes and engines. A smaller group cannot replace the
-baseline for the full selection. Older core reports remain valid. Named
+set of case IDs, modes and routes. A smaller group cannot replace the
+baseline for the full selection. Older reports remain valid. To repeat the
+previous five-suite selection, use `--suite all --route vm --route il`.
+To reproduce the six-suite plan, also add `--route source --route stream`.
+The JSON field `engine` records the route, including `source`, `stream` and `vm-il`. Named
 cases keep the suite prefix in saved plans, comparisons and retries, so
 identical names from different suites remain distinct. Preview commands
 leave history untouched.
@@ -354,7 +418,7 @@ just iso-failed
 ```
 
 The first command previews the failures from the latest run. The second runs
-only those exact combinations of case, mode and engine, and compares them
+only those exact combinations of case, mode and route, and compares them
 with their source run. For example, a failure confined to Modern direct IL
 causes one retry. A clean run leaves nothing to retry and starts no tests.
 Use `just iso-failed "$after"` to return to a particular run after other
@@ -367,8 +431,9 @@ results prevent publication. If the latest run is incomplete, a retry stops
 and asks for a complete run. The automatic baseline search skips unfinished
 runs. A retry never supplies full-suite coverage evidence.
 
-Keep all three files together when moving a run. Linux CI uploads the
-filtered core group and the four named suites under `iso-replays-linux-x64`.
+Keep all three files together when moving a run. For paired comparisons,
+keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
+filtered core group and all six named suites under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.
