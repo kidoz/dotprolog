@@ -1499,6 +1499,46 @@ allocation for construction, loading and the first query increased by
 213,088 bytes. The second query allocated the same 3,807,176 bytes on
 both builds. Both runs returned the two expected answers in order.
 
+### Parsing the bundled libraries once
+
+A probe separated reading the bundled Prolog clauses from compiling
+them into each engine. Over 32 warm constructions in each language
+mode, the four bootstrap clauses took 5,184 bytes to read and 26,448
+bytes to compile at the median. The 689 standard library clauses took
+774,776 bytes to read and 774,088 bytes to compile.
+
+The engine now keeps one set of parsed clauses for the two fixed
+sources. The first engine initializes them with the default Modern
+reader. Host overrides, user files and compiled program state stay
+local to each engine. In a separate lifetime probe, the live managed
+heap after a compacting collection grew by 740,560 bytes, measured
+as heap size minus fragmentation. The difference stayed constant as
+more engines were created and disposed. Weak references confirmed
+that the engines themselves were collectible.
+
+On 2026-12-18, eight alternating pairs of Release runs compared
+`b81aa5f` plus the smaller machine buffers (`Machine.cs` blob
+`a6572af`) with that baseline plus shared library syntax on macOS
+Arm64, .NET 10.0.16. Each process ran `--measure-startup Engine 1 12 32`
+with tiered compilation disabled. Every engine emitted 27,059 words.
+
+| Construction | Samples per build | Median bytes before → after | Median ms before → after |
+| --- | ---: | ---: | ---: |
+| First in process | 8 | 2,336,464 → 2,357,928 | 724.29 → 768.01 |
+| Warm | 256 | 2,100,448 → 1,320,488 | 7.97 → 3.94 |
+
+Warm allocations fell by 37.1%. Across those samples, generation-zero
+collections fell from 64 to 48 and generation-two collections stayed
+at eight. Other builds were active on the host. Warm median time fell
+in every pair, while first-use timing included JIT work and varied
+too much to draw a conclusion.
+
+Four alternating pairs of `--measure-reload-gc` runs covered 160 fresh
+ISO cycles per build. Generation-zero collections fell from 100 to
+72. Both builds recorded 12 generation-two collections in construction,
+12 during the first file load and none during reload. Median allocation
+for the first load and reload stayed at 1,318,272 and 1,522,024 bytes.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

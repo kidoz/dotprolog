@@ -22,6 +22,15 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     internal const int MaxSourceChainDepth = 64;
     internal const string SourceChainDepthExceeded = "DPL1020";
 
+    // Both sources are fixed, directive-free implementation clauses. Share only the
+    // reader output. Each engine still lowers it into its own symbols and bytecode.
+    private static readonly Lazy<IReadOnlyList<SyntaxTerm>> BootstrapClauses = new(static () =>
+        ReadLibrary(BootstrapLibrary.Source, "bootstrap")
+    );
+    private static readonly Lazy<IReadOnlyList<SyntaxTerm>> StandardClauses = new(static () =>
+        ReadLibrary(StandardLibrary.Source, "library")
+    );
+
     private readonly ModuleTable _modules;
     private readonly List<int> _pendingDirectives = [];
     private readonly List<int> _pendingInitialization = [];
@@ -67,20 +76,12 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         Machine = new Machine(Program);
         Program.RuntimeCompiler = this;
 
-        // The bundled libraries are processor implementation, not user source, so they are read under
-        // codes and Modern's operand reading whatever mode or override the host chose; no dialect
-        // can reinterpret them.
-        var isoReading = Program.Flags.IsoReading;
-        var digitSeparators = Program.Flags.DigitSeparators;
+        // The loader normalizes quoted literals under the source unit's double_quotes flag.
         Program.Flags.DoubleQuotes = DoubleQuotesMode.Codes;
-        Program.Flags.IsoReading = false;
-        Program.Flags.DigitSeparators = true;
-        LoadLibrary(BootstrapLibrary.Source, "bootstrap");
-        LoadLibrary(StandardLibrary.Source, "library");
+        LoadLibrary(BootstrapClauses.Value, "bootstrap");
+        LoadLibrary(StandardClauses.Value, "library");
         Program.PrepareLibraryExtensions();
         Program.Flags.DoubleQuotes = Program.InitialDoubleQuotes;
-        Program.Flags.IsoReading = isoReading;
-        Program.Flags.DigitSeparators = digitSeparators;
     }
 
     // Compile a replacement without executing its directives or publishing
@@ -128,9 +129,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     }
 
     /// <summary>Compiles one of the built-in libraries, which must not fail.</summary>
-    private void LoadLibrary(string source, string name)
+    private void LoadLibrary(IReadOnlyList<SyntaxTerm> clauses, string name)
     {
-        var loaded = new ProgramLoader(Program, Machine, _modules, userPredicates: false).Load(ReadOrThrow(source, name), name);
+        var loaded = new ProgramLoader(Program, Machine, _modules, userPredicates: false).Load(clauses, name);
 
         if (!loaded.Success)
         {
@@ -138,9 +139,10 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         }
     }
 
-    private IReadOnlyList<SyntaxTerm> ReadOrThrow(string source, string fileName)
+    private static IReadOnlyList<SyntaxTerm> ReadLibrary(string source, string fileName)
     {
-        var parsed = TermReader.ReadProgram(source, fileName, Program.Operators, Program.CharacterConversions, Program.Flags);
+        // Use the reader's default Modern syntax regardless of which host constructs the first engine.
+        var parsed = TermReader.ReadProgram(source, fileName);
         if (!parsed.Success)
         {
             throw new PrologException($"The {fileName} library failed to parse: {string.Join("; ", parsed.Diagnostics)}");

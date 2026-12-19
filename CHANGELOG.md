@@ -15,6 +15,11 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Engines reuse the parsed bootstrap and standard libraries. After the
+  first engine, construction allocates about 780 KB less per engine.
+  The shared syntax stays in memory. Each engine still compiles its own
+  predicates and can replace library definitions independently.
+
 - New engines allocate about 803 KB less memory up front. The heap,
   environment stack and choice-point stack grow as needed. A deep query
   can allocate more on its first run, and the engine keeps the enlarged

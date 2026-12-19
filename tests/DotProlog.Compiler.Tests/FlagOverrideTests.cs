@@ -68,6 +68,21 @@ public sealed class FlagOverrideTests
     }
 
     [Fact]
+    public void BundledClausesKeepDefinitionsAndReaderSettingsLocalToEachEngine()
+    {
+        using var first = Engine(PrologLanguageMode.Modern, DoubleQuotesMode.Atom);
+        Assert.True(first.ConsultText("member(mine, _).\n", "replacement.pl").Success);
+
+        using var strict = Engine(PrologLanguageMode.StrictIso, DoubleQuotesMode.Codes);
+        using var second = Engine(PrologLanguageMode.Modern, DoubleQuotesMode.Chars);
+
+        Assert.True(strict.Query("findall(X, (X = a ; X = b), [a,b]), \"ab\" == [97,98]").Prove());
+        Assert.True(strict.Query("catch(call(member(_, [])), error(existence_error(procedure, member/2), _), true)").Prove());
+        Assert.True(second.Query("findall(X, member(X, \"aba\"), [a,b,a])").Prove());
+        Assert.True(first.Query("findall(X, member(X, [a,b]), [mine]), \"ab\" == ab").Prove());
+    }
+
+    [Fact]
     public void BundledLibrariesAreUnaffectedByAnOverride()
     {
         // Constructing the engine consults the bootstrap and standard libraries; a misread there

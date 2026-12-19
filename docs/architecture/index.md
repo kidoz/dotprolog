@@ -194,8 +194,12 @@ The standard library is split by what requires direct machine access. Term sorti
 because it depends on the runtime's standard-order comparison; list relations such as `append/3`
 are Prolog because their declarative definitions are clearer.
 
-Both portions are embedded source compiled when an engine is created. A deployed NativeAOT
-application therefore needs no separate standard-library files.
+The compiler embeds the bootstrap and standard library Prolog sources. On first
+use, the engine parses them with the default Modern reader and keeps the syntax
+trees for later engines. Each engine compiles those clauses under the
+`double_quotes` convention `codes` into its own symbol table and bytecode before
+loading user source. Replacing a predicate affects only that engine. A deployed
+NativeAOT application needs no separate standard-library files.
 
 ## SDK and generated facades
 
