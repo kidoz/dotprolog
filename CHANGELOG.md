@@ -24,6 +24,9 @@ The format follows
   across modules in one project. Use `dotnet prolog lint --mapping FILE` to
   check shared declarations alone or with contracts.
 
+- The `MultilingualShop` sample uses Prolog to check stock through F# and price
+  orders through VB.NET. A C# console calls both rules using shared C# records.
+
 ### Changed
 
 - Engine startup and source loading allocate less memory by reusing the

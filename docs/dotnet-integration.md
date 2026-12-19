@@ -296,6 +296,9 @@ properties and constructors at each import or export.
 
 ## Call a static .NET method from Prolog
 
+[Run the multilingual shop](how-to/multilingual-shop.md) to see a C# console use both
+F# and VB.NET providers through two Prolog modules.
+
 In a Modern `.dplproj`, add a reference to the library that supplies the method.
 The library can be written in C#, F# or Visual Basic. It needs no DotProlog dependency.
 

@@ -1,0 +1,4 @@
+:- clr_module('Inventory').
+:- clr_import('Shop.Inventory.Stock', 'AvailableUnits', available_units/2,
+              [in(record(product)), out(integer)]).
+:- clr_export(available/2, det, [in(item, record(product)), out(units, integer)]).

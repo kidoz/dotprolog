@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace Integration.Tests;
 
@@ -227,6 +228,53 @@ public sealed class ProjectReferenceTests
     {
         var output = await BuildAndRunSample(sample);
         Assert.Equal(expected, OutputLines(output));
+    }
+
+    [Fact]
+    public async Task MultilingualShopQuotesTheSameOrdersManagedAndNative()
+    {
+        var sample = Path.Combine("MultilingualShop", "Shop.Console");
+        string[] expected =
+        [
+            "notebook has 5 units available",
+            "4 x notebook at 0% off = 996 cents",
+            "5 x notebook at 10% off = 1121 cents",
+            "Cannot order 6 x notebook",
+            "Cannot order 0 x notebook",
+        ];
+        Assert.Equal(expected, OutputLines(await BuildAndRunSample(sample)));
+
+        var output = Directory.CreateTempSubdirectory("dotprolog-shop-");
+        try
+        {
+            var project = Path.Combine(RepositoryLayout.Root, "samples", sample);
+            (var exit, var log) = await Run(
+                "dotnet",
+                [
+                    "publish",
+                    "-nodereuse:false",
+                    project,
+                    "-c",
+                    "Release",
+                    "-r",
+                    RuntimeInformation.RuntimeIdentifier,
+                    "-o",
+                    output.FullName,
+                ]
+            );
+            Assert.True(exit == 0, $"Publishing the shop failed:\n{log}");
+            Assert.DoesNotContain("warning IL", log, StringComparison.Ordinal);
+            Assert.Empty(output.GetFiles("*.dll"));
+
+            var executable = Path.Combine(output.FullName, OperatingSystem.IsWindows() ? "Shop.Console.exe" : "Shop.Console");
+            (var runExit, var result) = await ChildProcess.RunAsync(executable, [], output.FullName);
+            Assert.True(runExit == 0, $"Running the native shop failed:\n{result}");
+            Assert.Equal(expected, OutputLines(result));
+        }
+        finally
+        {
+            output.Delete(recursive: true);
+        }
     }
 
     [Theory]

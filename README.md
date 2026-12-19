@@ -263,6 +263,7 @@ The native publishing timeout is 15 minutes; Ctrl+C terminates the child process
 | `samples/HelloProlog` | The Hello World sample |
 | `samples/PricingRules` | A `.dplproj`: Prolog rules plus their `.dpli` contract |
 | `samples/PricingConsole`, `samples/PricingFSharp`, `samples/PricingVisualBasic` | C#, F#, and VB apps referencing it |
+| [`samples/MultilingualShop`](docs/how-to/multilingual-shop.md) | C# requests a quote from Prolog rules that call F# and VB.NET |
 | `samples/GreetingApp` | A Prolog application built from a `.dplproj` |
 | `samples/GreymereAdventure` | A complete fantasy text adventure written in Prolog |
 | `samples/PricingTests` | Prolog tests in a `.dplproj`, run by `DotProlog.Testing` |

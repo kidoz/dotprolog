@@ -1,0 +1,92 @@
+# Call F# and VB.NET from Prolog in a C# shop
+
+A shop has eight notebooks and has already reserved three. Can a customer buy five?
+What will they pay? In `samples/MultilingualShop`, a C# application asks Prolog for a
+quote. The rules call F# to check stock and VB.NET to calculate the price.
+
+## Run the shop
+
+Use the .NET 10 SDK from the repository root. The sample uses the SDK and compiler
+from this checkout. Its default Modern language mode enables CLR imports and shared mappings.
+
+```console
+dotnet run --project samples/MultilingualShop/Shop.Console
+```
+
+Expect these five lines.
+
+```text
+notebook has 5 units available
+4 x notebook at 0% off = 996 cents
+5 x notebook at 10% off = 1121 cents
+Cannot order 6 x notebook
+Cannot order 0 x notebook
+```
+
+Each request uses the same stock snapshot. A quote does not reserve stock.
+
+## Follow one order
+
+1. **Start in C#.** `Shop.Console/Program.cs` creates a `Product` from `Shop.Models`.
+   It calls the generated `InventoryModule` to display the available quantity and
+   `CheckoutModule` to request each quote. Both factories create disposable facades.
+2. **Check stock in F#.** In `Shop.Rules/checkout.pl`, `use_module/2` brings in
+   `available/2` from `inventory.pl`. Its `available_units/2` goal invokes
+   `Shop.Inventory/Stock.fs`. The F# function subtracts reserved stock and clamps the
+   result to zero. The compiled method name `AvailableUnits` matches `inventory.dpli`.
+3. **Choose the discount in Prolog.** The checkout rule accepts positive quantities
+   up to the available count. At five units it selects 10% off. For six or zero,
+   the rule fails before pricing and the generated `TryQuote` returns `false`.
+4. **Calculate the price in VB.NET.** `Shop.Discounts/Pricing.vb` multiplies five by
+   249 cents and applies the discount. It rounds the final 1120.5 cents to 1121,
+   with ties away from zero. The VB project sets `Shop.Discounts` as its root namespace,
+   so the public module's full name is `Shop.Discounts.Pricing`.
+5. **Read the typed result in C#.** VB.NET returns a `Shop.Models.Quote` to Prolog.
+   The generated facade converts the resulting term back into a C# `Quote` for the
+   caller. On a rejected request the console ignores the output parameter.
+
+## Inspect the bindings
+
+Open `Shop.Rules/Shop.Rules.dplproj`. Ordinary project references bring the two
+providers and the C# models into the build. The provider projects reference only
+`Shop.Models`. Neither needs a handwritten adapter or a DotProlog dependency.
+
+Both contracts use the [shared mappings](../dotnet-integration.md#share-record-mappings-across-modules)
+in `Shop.Rules/models.dplmap`. The product in the console becomes
+`product(notebook, 8, 3, 249)`. The order of the fields matches the C# constructor.
+In `checkout.dpli`, the import's last argument represents the VB return value.
+
+```prolog
+:- clr_import('Shop.Discounts.Pricing', 'Calculate', calculate_price/4,
+              [in(record(product)), in(integer), in(int32), out(record(quote))]).
+:- clr_export(quote/3, semidet,
+              [in(item, record(product)), in(quantity, integer), out(result, record(quote))]).
+```
+
+Here `integer` maps to VB `Long` and C# `long`. The percentage uses `int32` for
+VB `Integer`. The `semidet` export generates the following method in
+`Shop.Rules/obj/prolog/CheckoutModule.g.cs`.
+
+```csharp
+bool TryQuote(Product item, long quantity, out Quote result);
+```
+
+## Change the policy
+
+In `Shop.Rules/checkout.pl`, change `Quantity >= 5` to `Quantity >= 4`. Rerun the
+console. The four-unit quote now costs 896 cents, and the five-unit quote stays
+at 1121 cents. Restore the threshold to five before running the integration test.
+
+## Publish a native executable
+
+Install the [NativeAOT prerequisites](publish-nativeaot.md) for your host.
+For example, on an Apple Silicon Mac run the following commands.
+
+```console
+dotnet publish samples/MultilingualShop/Shop.Console -c Release -r osx-arm64 -o artifacts/shop
+./artifacts/shop/Shop.Console
+```
+
+Use the matching runtime identifier on other hosts, such as `linux-x64` or
+`win-x64`. On Windows run `artifacts\shop\Shop.Console.exe`. The console project
+enables NativeAOT. The executable should print the same five lines.

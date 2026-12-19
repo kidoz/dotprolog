@@ -1,0 +1,7 @@
+:- clr_record(product, 'Shop.Models.Product', product,
+              [field('Sku', atom), field('OnHand', int32),
+               field('Reserved', int32), field('UnitCents', int32)]).
+
+:- clr_record(quote, 'Shop.Models.Quote', quote,
+              [field('Sku', atom), field('Quantity', integer),
+               field('DiscountPercent', int32), field('TotalCents', integer)]).

@@ -37,6 +37,7 @@ adventure, available in English and [Russian](book/ru/index.md).
 - [Embed Prolog in C#](how-to/embed-engine.md).
 - [Create a typed Prolog library](how-to/create-library.md).
 - [Reference Prolog from another .NET language](how-to/reference-project.md).
+- [Call F# and VB.NET from Prolog in a C# shop](how-to/multilingual-shop.md).
 - [Configure language modes and flags](how-to/configure-language.md).
 - [Lint source locally and in CI](how-to/lint-source.md).
 - [Run Prolog tests](how-to/run-tests.md).

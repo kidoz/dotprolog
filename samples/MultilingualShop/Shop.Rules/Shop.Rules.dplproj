@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="$(RepositoryRoot)src\DotProlog.Sdk\Sdk\Sdk.props" />
+
+    <ItemGroup>
+        <ProjectReference Include="..\Shop.Models\Shop.Models.csproj" />
+        <ProjectReference Include="..\Shop.Inventory\Shop.Inventory.fsproj" />
+        <ProjectReference Include="..\Shop.Discounts\Shop.Discounts.vbproj" />
+    </ItemGroup>
+
+    <!-- Build the compiler and SDK task from this checkout. -->
+    <PropertyGroup>
+        <DotPrologTasksAssembly>$(RepositoryRoot)src\DotProlog.Build.Tasks\bin\$(Configuration)\net10.0\DotProlog.Build.Tasks.dll</DotPrologTasksAssembly>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="$(RepositoryRoot)src\DotProlog.Compiler\DotProlog.Compiler.csproj" />
+        <ProjectReference Include="$(RepositoryRoot)src\DotProlog.Build.Tasks\DotProlog.Build.Tasks.csproj" ReferenceOutputAssembly="false" />
+    </ItemGroup>
+
+    <Import Project="$(RepositoryRoot)src\DotProlog.Sdk\Sdk\Sdk.targets" />
+</Project>

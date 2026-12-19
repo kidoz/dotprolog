@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <ItemGroup>
+        <Compile Include="Stock.fs" />
+        <ProjectReference Include="..\Shop.Models\Shop.Models.csproj" />
+    </ItemGroup>
+</Project>

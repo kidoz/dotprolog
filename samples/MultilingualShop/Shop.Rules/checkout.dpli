@@ -1,0 +1,5 @@
+:- clr_module('Checkout').
+:- clr_import('Shop.Discounts.Pricing', 'Calculate', calculate_price/4,
+              [in(record(product)), in(integer), in(int32), out(record(quote))]).
+:- clr_export(quote/3, semidet,
+              [in(item, record(product)), in(quantity, integer), out(result, record(quote))]).

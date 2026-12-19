@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <PublishAot>true</PublishAot>
+        <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\Shop.Models\Shop.Models.csproj" />
+        <ProjectReference Include="..\Shop.Rules\Shop.Rules.dplproj" />
+    </ItemGroup>
+</Project>

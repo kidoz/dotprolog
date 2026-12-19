@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <RootNamespace>Shop.Discounts</RootNamespace>
+        <OptionStrict>On</OptionStrict>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\Shop.Models\Shop.Models.csproj" />
+    </ItemGroup>
+</Project>
