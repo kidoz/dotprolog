@@ -97,6 +97,26 @@ public readonly ref struct ClrImportContext
         return value.Tag == tag ? _machine.Symbols.AtomName(value.Index) : throw PrologErrors.Type(_machine, expected, value);
     }
 
+    /// <summary>Checks the compound name and arity before exposing its field terms in order.</summary>
+    public void ReadRecord(Cell term, string functor, scoped Span<Cell> fields)
+    {
+        var value = Input(term);
+        if (value.Tag != CellTag.Structure)
+            throw PrologErrors.Type(_machine, "compound", value);
+        if (_machine.HeapAt(value.Index).Index != _machine.Symbols.InternFunctor(functor, fields.Length))
+            throw PrologErrors.Domain(_machine, FormattableString.Invariant($"{functor}/{fields.Length}"), value);
+
+        for (var i = 0; i < fields.Length; i++)
+            fields[i] = _machine.HeapAt(value.Index + i + 1);
+    }
+
+    /// <summary>Builds a compound term after all property values have been converted.</summary>
+    public Cell WriteRecord(string functor, scoped ReadOnlySpan<Cell> fields) =>
+        _machine.CreateStructure(_machine.Symbols.InternFunctor(functor, fields.Length), fields);
+
+    /// <summary>Converts a null record or provider failure to a catchable system error.</summary>
+    public PrologException ProviderError() => PrologErrors.System(_machine);
+
     /// <summary>Copies a proper list into a new array in source order.</summary>
     public T[] ReadArray<T>(Cell term, Func<ClrImportContext, Cell, T> convert)
     {

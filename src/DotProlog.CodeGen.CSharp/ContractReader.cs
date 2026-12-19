@@ -370,7 +370,7 @@ public static class ContractReader
             var kind = ReadImportType(typeTerm, 0);
             if (kind is null)
                 return Invalid(
-                    "Expected int32, integer, float, boolean, atom, string, list(T) or array(T), with at most eight collection layers.",
+                    "Expected int32, integer, float, boolean, atom, string, list(T), array(T) or record(Type, Functor, Fields). Use 1 to 255 distinct field(Property, T) entries and at most eight nesting layers.",
                     typeTerm
                 );
             signature.Add(kind);
@@ -394,12 +394,41 @@ public static class ContractReader
             AtomTerm { Name: "boolean" } => ImportType.Boolean,
             AtomTerm { Name: "atom" } => ImportType.Atom,
             AtomTerm { Name: "string" } => ImportType.String,
+            CompoundTerm { Name: "record", Arguments: [AtomTerm type, AtomTerm functor, var fields] } when depth < 8 =>
+                ReadRecordType(type.Name, functor.Name, fields, depth + 1),
             CompoundTerm { Name: "list" or "array", Arguments: [var item] } collection
                 when depth < 8 && ReadImportType(item, depth + 1) is { } element => collection.Name == "list"
                 ? ImportType.List(element)
                 : ImportType.Array(element),
             _ => null,
         };
+
+    private static ImportType? ReadRecordType(string type, string functor, SyntaxTerm fields, int depth)
+    {
+        if (!type.Contains('.') || !SyntaxFacts.IsDottedIdentifierSequence(type) || !IsName(functor))
+            return null;
+
+        HashSet<string> properties = new(StringComparer.Ordinal);
+        List<(string, ImportType)> mapping = [];
+        while (fields is CompoundTerm { Name: ".", Arguments: [var head, var tail] })
+        {
+            if (
+                mapping.Count >= 255
+                || head is not CompoundTerm { Name: "field", Arguments: [AtomTerm property, var fieldType] }
+                || !IsName(property.Name)
+                || !properties.Add(property.Name)
+                || ReadImportType(fieldType, depth) is not { } field
+            )
+                return null;
+            mapping.Add((property.Name, field));
+            fields = tail;
+        }
+        return fields is AtomTerm { Name: "[]" } && mapping.Count != 0
+            ? ImportType.Record(type, functor, mapping.AsReadOnly())
+            : null;
+
+        static bool IsName(string name) => SyntaxFacts.IsIdentifier(name) || SyntaxFacts.IsKeyword(name);
+    }
 
     private static ContractExport? ReadExport(
         CompoundTerm export,

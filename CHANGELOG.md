@@ -10,8 +10,9 @@ All notable changes to DotProlog are recorded here. The format follows
 
 - Modern Prolog projects can call public static methods in referenced .NET
   libraries through `clr_import/4` in a `.dpli` contract. The SDK checks
-  scalar, text, array and read-only list signatures at build time and generates
-  direct calls. Modern typed exports also support string terms alongside atoms.
+  scalar, text, array, read-only list and record signatures at build time and
+  generates direct calls. Compound terms can map to C# records, F# records and
+  VB.NET classes. Modern typed exports also support string terms alongside atoms.
 
 ### Changed
 

@@ -177,6 +177,7 @@ selects the return value. The predicate arity includes that result.
 | `string` | `System.String` | Modern string term |
 | `list(T)` | `IReadOnlyList<T>` | Proper list of values of type `T` |
 | `array(T)` | `T[]` | Proper list of values of type `T` |
+| `record(Type, Functor, Fields)` | Named class | Compound term with one argument per field |
 
 The declaration determines the Prolog text kind in both directions. Use
 `atom_string(apple, S)` to construct a string regardless of the `double_quotes`
@@ -212,16 +213,67 @@ From C#, `rules.Decorate("★", new[] { "apple", "梨" })` returns the strings
 includes both provider implementations and the C# caller.
 
 Collection types select exact overloads. For example, `list(array(int32))`
-selects `IReadOnlyList<int[]>`. Imports support up to eight collection layers.
+selects `IReadOnlyList<int[]>`. Imports support up to eight layers of records, lists and arrays combined.
 Each call copies lists in order. An unbound tail or element raises
 `instantiation_error`. An improper or cyclic list raises `type_error(list, X)`.
 A null result, a null element or an exception reading the returned collection
 raises `system_error` under the same exception rules as a provider call.
 
+### Map a compound term to a record or class
+
+Suppose an F# library defines a product and a function that adds three units.
+
+```fsharp
+namespace Shop.FSharp
+
+type Product =
+    { Name: string; Units: int }
+    override this.ToString() = this.Name
+
+module Stock =
+    [<CompiledName("Restock")>]
+    let restock (item: Product) = { item with Units = item.Units + 3 }
+```
+
+Declare the input and result shapes in the Modern `.dpli` file.
+
+```prolog
+:- clr_module('Rules').
+:- clr_import('Shop.FSharp.Stock', 'Restock', restock/2,
+    [in(record('Shop.FSharp.Product', product, [field('Name', atom), field('Units', int32)])),
+     out(record('Shop.FSharp.Product', product, [field('Name', atom), field('Units', int32)]))]).
+```
+
+The query `restock(product(apple, 4), Updated)` binds `Updated` to `product(apple, 7)`.
+The generated adapter calls the constructor with `"apple"` and `4`, invokes `Restock`,
+then reads the result's `Name` and `Units` properties in declaration order. A second
+import can use the same `product/2` term for a C# positional record or a VB.NET
+class by naming its CLR type and properties in that import.
+
+- Use a public, top-level, non-generic class in a referenced assembly. Specify 1–255
+  distinct, directly declared public instance properties with public getters.
+  Use exact case and a simple identifier for the functor and each property.
+- For inputs, list fields in the order of the public constructor's parameters.
+  Their types must match exactly. Check the order carefully when two fields have
+  the same type. Outputs need only the getters.
+- Each field accepts any import type, including another record. An array of records
+  maps to a list of compound terms. The `record` form applies to imports only.
+- An unbound input raises `instantiation_error`. An atomic input raises
+  `type_error(compound, X)`. The wrong functor or arity in this example raises
+  `domain_error('product/2', X)`. Nulls and ordinary constructor or getter
+  exceptions raise `system_error`. Keep constructors and getters free of side effects.
+
+For NativeAOT, the example overrides `ToString()` to return the product name.
+The default F# record formatter pulled reflection into the test application and
+triggered trimming warnings. The generated mapping accesses properties directly.
+
+### Check the binding and handle errors
+
 The SDK checks signatures at build time. `DPL2017`–`DPL2019` report malformed imports,
 StrictIso use and conflicts with existing Prolog predicates. `DPL4003` reports duplicate
 registrations. `DPL4005`–`DPL4007` report missing types, signature mismatches and ambiguous
-bindings. Running `dotnet prolog lint --contract pricing.dpli pricing.pl` checks the declaration
+bindings. `DPL4008` identifies an incompatible record class, constructor or property.
+Running `dotnet prolog lint --contract pricing.dpli pricing.pl` checks the declaration
 and recognizes the predicate without loading the library. Build the project to check the CLR method.
 
 Inputs are checked left to right. An unbound input raises `instantiation_error`, a wrong

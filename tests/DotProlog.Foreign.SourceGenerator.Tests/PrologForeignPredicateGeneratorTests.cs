@@ -149,6 +149,68 @@ public sealed class PrologForeignPredicateGeneratorTests
         );
     }
 
+    [Theory]
+    [InlineData("public class Product { public int Units { get; } }")]
+    [InlineData("public class Product(long units) { public int Units => (int)units; }")]
+    [InlineData("public class Product(int units = 0) { public int Units => units; }")]
+    [InlineData("public class Product(int units) { public static int Units => 1; }")]
+    [InlineData("public class Product(int units) { public long Units => units; }")]
+    [InlineData("public class Product(int units) { public int Units { private get; set; } = units; }")]
+    [InlineData("public class Product(int units) { public int unitsField = units; }")]
+    [InlineData("public class Product(int units) { public int Units => units; public required int Other { get; init; } }")]
+    [InlineData("public abstract class Product(int units) { public int Units => units; }")]
+    [InlineData("public record struct Product(int Units);")]
+    [InlineData(
+        "public class Product { public int Units => 1; public Product(int n) {} [System.Runtime.CompilerServices.OverloadResolutionPriority(1)] public Product(long n) {} }"
+    )]
+    public void RejectsUnusableRecordInputsAtTheContractLocation(string definition)
+    {
+        var source = Import.Replace(
+            "Double,Int32,Double",
+            "Record:Business.Product:product:1:Units:Int32,Int32",
+            StringComparison.Ordinal
+        );
+        var provider = Compilation(
+            $"namespace Business; {definition} public static class Pricing {{ public static int Discount(Product p) => 0; }}"
+        );
+        Assert.DoesNotContain(
+            provider.GetDiagnostics(TestContext.Current.CancellationToken),
+            d => d.Severity == DiagnosticSeverity.Error
+        );
+        var compilation = Compilation(source).AddReferences(provider.ToMetadataReference());
+        var result = Driver().RunGenerators(compilation, TestContext.Current.CancellationToken).GetRunResult();
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("DPL4008", diagnostic.Id);
+        Assert.Equal("rules.dpli", diagnostic.Location.GetLineSpan().Path);
+        Assert.DoesNotContain("RegisterImports", Assert.Single(result.GeneratedTrees).ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OutputOnlyRecordUsesEscapedPropertiesWithoutRequiringAPublicConstructor()
+    {
+        var source = Import.Replace("Double,Int32,Double", "Record:Business.class:item:1:event:Atom", StringComparison.Ordinal);
+        var provider = Compilation(
+            """
+            namespace Business;
+            public sealed class @class
+            {
+                private @class() {}
+                public string @event => "ok";
+                public static @class Create() => new();
+            }
+            public static class Pricing { public static @class Discount() => @class.Create(); }
+            """
+        );
+        var compilation = Compilation(source).AddReferences(provider.ToMetadataReference());
+        var token = TestContext.Current.CancellationToken;
+        Driver().RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics, token);
+        Assert.Empty(diagnostics);
+        Assert.DoesNotContain(
+            output.GetDiagnostics(token),
+            d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning
+        );
+    }
+
     [Fact]
     public void ResolutionRequiresOneVisibleProviderAndRejectsShadowing()
     {

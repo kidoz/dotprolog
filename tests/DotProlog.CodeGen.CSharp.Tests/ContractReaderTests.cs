@@ -105,6 +105,49 @@ public sealed class ContractReaderTests
     }
 
     [Fact]
+    public void RecordPropertiesKeepTheirDeclaredOrderAndNestedTypes()
+    {
+        var contract = ReadValid(
+            """
+            :- clr_module('Rules').
+            :- clr_import('A.B', 'Load', load/1,
+                [out(record('Shop.Cart', cart, [field('Owner', string),
+                    field('Items', list(record('Shop.Item', item, [field('Name', atom)])))]))]).
+            """
+        );
+        var type = Assert.Single(Assert.Single(contract.Imports).Signature);
+        Assert.Equal("Shop.Cart", type.TypeName);
+        Assert.Equal("cart", type.Functor);
+        Assert.Equal(["Owner", "Items"], type.Fields.Select(field => field.Property));
+        Assert.Equal("Record:Shop.Cart:cart:2:Owner:String:Items:List:Record:Shop.Item:item:1:Name:Atom", type.ToString());
+    }
+
+    [Theory]
+    [InlineData("'Cart', cart, [field('Name', atom)]")]
+    [InlineData("'Shop.Cart', 'a:b', [field('Name', atom)]")]
+    [InlineData("'Shop.Cart', cart, []")]
+    [InlineData("'Shop.Cart', cart, [field('Name', atom)|Tail]")]
+    [InlineData("'Shop.Cart', cart, [field('Name', atom),field('Name', int32)]")]
+    [InlineData("'Shop.Cart', cart, [field('Name()', atom)]")]
+    [InlineData("'Shop.Cart', cart, [field('Name', term)]")]
+    [InlineData("'Shop.Cart', cart, [field('Name', list(list(list(list(list(list(list(list(atom)))))))))]")]
+    public void RejectsInvalidRecordDeclarations(string arguments)
+    {
+        Assert.Equal("DPL2017", ErrorId($":- clr_module('M').\n:- clr_import('A.B', 'F', f/1, [out(record({arguments}))])."));
+    }
+
+    [Fact]
+    public void RecordArityRespectsMachineLimit()
+    {
+        var fields = string.Join(",", Enumerable.Range(1, 255).Select(i => $"field(p{i}, atom)"));
+        ReadValid(Contract(fields));
+        Assert.Equal("DPL2017", ErrorId(Contract(fields + ",field(extra, atom)")));
+
+        static string Contract(string fields) =>
+            $":- clr_module('M').\n:- clr_import('A.B', 'F', f/1, [out(record('A.B', b, [{fields}]))]).";
+    }
+
+    [Fact]
     public void ImportCollectionDepthIsBounded()
     {
         var element = "string";

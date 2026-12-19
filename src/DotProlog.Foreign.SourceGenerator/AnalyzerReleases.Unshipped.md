@@ -12,3 +12,4 @@ DPL4004 | DotProlog.Foreign | Error | Unsupported foreign predicate determinism
 DPL4005 | DotProlog.Foreign | Error | CLR import type not found
 DPL4006 | DotProlog.Foreign | Error | CLR import signature mismatch
 DPL4007 | DotProlog.Foreign | Error | Ambiguous CLR import
+DPL4008 | DotProlog.Foreign | Error | Invalid CLR record mapping

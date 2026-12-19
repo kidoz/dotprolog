@@ -1,6 +1,6 @@
 namespace DotProlog.CodeGen.CSharp;
 
-/// <summary>A scalar or nested collection in a static import signature.</summary>
+/// <summary>A scalar, record or collection in a static import signature.</summary>
 public sealed record ImportType
 {
     private ImportType(string name, ImportType? element = null)
@@ -41,6 +41,31 @@ public sealed record ImportType
     public static ImportType Array(ImportType element) =>
         new(nameof(Array), element ?? throw new ArgumentNullException(nameof(element)));
 
+    /// <summary>The namespace-qualified CLR class for a record mapping.</summary>
+    public string? TypeName { get; private init; }
+
+    /// <summary>The Prolog compound name for a record mapping.</summary>
+    public string? Functor { get; private init; }
+
+    /// <summary>Mapped properties in term and constructor order.</summary>
+    public IReadOnlyList<(string Property, ImportType Type)> Fields { get; private init; } = [];
+
+    internal static ImportType Record(string type, string functor, IReadOnlyList<(string Property, ImportType Type)> fields) =>
+        new(nameof(Record))
+        {
+            TypeName = type,
+            Functor = functor,
+            Fields = fields,
+        };
+
     /// <inheritdoc />
-    public override string ToString() => Element is null ? Name : $"{Name}:{Element}";
+    public override string ToString()
+    {
+        if (TypeName is null)
+            return Element is null ? Name : $"{Name}:{Element}";
+
+        // Identifiers cannot contain the descriptor separators. Field counts delimit nested records.
+        var count = Fields.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return $"Record:{TypeName}:{Functor}:{count}:" + string.Join(':', Fields.Select(f => $"{f.Property}:{f.Type}"));
+    }
 }

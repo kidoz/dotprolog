@@ -3,26 +3,66 @@ using Microsoft.CodeAnalysis;
 namespace DotProlog.Foreign.SourceGenerator;
 
 /// <summary>One checked descriptor from the SDK, including its Prolog text representation.</summary>
-internal sealed class ImportShape(string name, ImportShape? element = null)
+internal sealed class ImportShape(string name, ImportShape? element = null, ImportRecord? record = null)
 {
-    internal static ImportShape? Parse(string descriptor, int depth = 0)
+    internal static ImportShape? Parse(string descriptor)
     {
-        if (descriptor is "Int32" or "Int64" or "Boolean" or "Double" or "Atom" or "String")
-            return new ImportShape(descriptor);
+        var parts = descriptor.Split(':');
+        var position = 0;
+        var shape = ParsePart(0);
+        return position == parts.Length ? shape : null;
 
-        var separator = descriptor.IndexOf(':');
-        if (separator <= 0 || depth >= 8)
-            return null;
-        var kind = descriptor.Substring(0, separator);
-        if (kind is not ("Array" or "List"))
-            return null;
-        var item = Parse(descriptor.Substring(separator + 1), depth + 1);
-        return item is null ? null : new ImportShape(kind, item);
+        ImportShape? ParsePart(int depth)
+        {
+            if (position == parts.Length)
+                return null;
+            var kind = parts[position++];
+            if (kind is "Int32" or "Int64" or "Boolean" or "Double" or "Atom" or "String")
+                return new ImportShape(kind);
+            if (depth >= 8)
+                return null;
+            if (kind is "Array" or "List")
+                return ParsePart(depth + 1) is { } item ? new ImportShape(kind, item) : null;
+            if (kind != "Record" || parts.Length - position < 3)
+                return null;
+
+            var type = parts[position++];
+            var functor = parts[position++];
+            if (
+                !int.TryParse(
+                    parts[position++],
+                    System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var count
+                ) || count is < 1 or > 255
+            )
+                return null;
+            var fields = new (string Property, ImportShape Type)[count];
+            for (var i = 0; i < count; i++)
+            {
+                if (position == parts.Length)
+                    return null;
+                var property = parts[position++];
+                if (ParsePart(depth + 1) is not { } field)
+                    return null;
+                fields[i] = (property, field);
+            }
+            return new ImportShape(kind, record: new ImportRecord(type, functor, fields));
+        }
+    }
+
+    // Children bind first so the enclosing constructor can use their exact CLR types.
+    internal IEnumerable<ImportRecord> Records()
+    {
+        if (element is not null)
+            return element.Records();
+        return record is null ? [] : record.Fields.SelectMany(f => f.Type.Records()).Append(record);
     }
 
     internal bool Matches(ITypeSymbol symbol) =>
         name switch
         {
+            "Record" => SymbolEqualityComparer.Default.Equals(record!.Symbol, symbol),
             "Array" => symbol is IArrayTypeSymbol { IsSZArray: true } vector && element!.Matches(vector.ElementType),
             "List" => symbol is INamedTypeSymbol list
                 && list.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IReadOnlyList_T
@@ -41,6 +81,7 @@ internal sealed class ImportShape(string name, ImportShape? element = null)
         var nullable = result ? "?" : "";
         return name switch
         {
+            "Record" => record!.ClrType + nullable,
             "Array" => element!.ClrType(result) + "[]" + nullable,
             "List" => "global::System.Collections.Generic.IReadOnlyList<" + element!.ClrType(result) + ">" + nullable,
             "Atom" or "String" => "global::System.String" + nullable,
@@ -50,6 +91,8 @@ internal sealed class ImportShape(string name, ImportShape? element = null)
 
     internal string Read(string context, string value)
     {
+        if (record is not null)
+            return $"{record.Converter}({context}, {value})";
         if (element is null)
             return $"{context}.Read{name}({value})";
         var item = element.Read("reader", "item");
@@ -58,6 +101,8 @@ internal sealed class ImportShape(string name, ImportShape? element = null)
 
     internal string Write(string context, string value)
     {
+        if (record is not null)
+            return $"{record.Converter}({context}, {value})";
         if (element is null)
         {
             var conversion = name is "Int32" or "Int64" ? "Integer" : name;

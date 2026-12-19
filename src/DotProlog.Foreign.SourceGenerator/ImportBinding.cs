@@ -38,6 +38,15 @@ internal sealed class ImportBinding(string name, string target, ImportShape[] si
         true
     );
 
+    private static readonly DiagnosticDescriptor InvalidRecord = new(
+        "DPL4008",
+        "Invalid CLR record mapping",
+        "Cannot bind {0}: {1}",
+        "DotProlog.Foreign",
+        DiagnosticSeverity.Error,
+        true
+    );
+
     internal static Candidate[] Read(Compilation compilation, CancellationToken token)
     {
         var marker = compilation.Assembly.GetTypeByMetadataName(Marker);
@@ -139,6 +148,17 @@ internal sealed class ImportBinding(string name, string target, ImportShape[] si
             return Diagnostic.Create(Ambiguous, location, indicator, type, string.Join(", ", identities));
         }
 
+        var converter = 0;
+        for (var i = 0; i < signature.Length; i++)
+        {
+            foreach (var record in signature[i].Records())
+            {
+                var error = record.Bind(model, position, converter++, input: i < signature.Length - 1);
+                if (error is not null)
+                    return Diagnostic.Create(InvalidRecord, location, indicator, error);
+            }
+        }
+
         var overloads = provider.GetMembers(method).OfType<IMethodSymbol>().Where(m => Matches(m, signature)).ToArray();
         if (overloads.Length > 1)
             return Diagnostic.Create(
@@ -173,7 +193,7 @@ internal sealed class ImportBinding(string name, string target, ImportShape[] si
         return null;
     }
 
-    private static bool IsGlobalReference(Compilation compilation, IAssemblySymbol assembly)
+    internal static bool IsGlobalReference(Compilation compilation, IAssemblySymbol assembly)
     {
         var reference = compilation.GetMetadataReference(assembly);
         return reference is not null
@@ -222,6 +242,8 @@ internal sealed class ImportBinding(string name, string target, ImportShape[] si
             .Append(signature.Length.ToString(CultureInfo.InvariantCulture))
             .AppendLine(", static machine =>");
         text.AppendLine("            {");
+        foreach (var record in signature.SelectMany(shape => shape.Records()))
+            record.AppendConverter(text);
         text.AppendLine("                var context = new global::DotProlog.Runtime.ClrImportContext(machine);");
         for (var i = 0; i < count; i++)
         {

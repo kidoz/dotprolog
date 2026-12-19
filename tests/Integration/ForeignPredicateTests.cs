@@ -90,6 +90,14 @@ public sealed class ForeignPredicateTests
             var pricing = Path.Combine(provider, "Pricing.cs");
             const string pricingSource = """
                 namespace Business;
+                public sealed record Product(string Name, int Units);
+                public sealed record Cart(Product[] Items);
+                public sealed class Guarded
+                {
+                    private readonly int _units;
+                    public Guarded(int units) => _units = units < 0 ? throw new System.ArgumentException() : units;
+                    public int Units => _units == 0 ? throw new System.InvalidOperationException() : _units;
+                }
                 public static class Pricing
                 {
                     public static double Discount(double price, int percent) => price * (100 - percent) / 100;
@@ -101,6 +109,9 @@ public sealed class ForeignPredicateTests
                     public static string Kind(string[] values) => "array";
                     public static string Kind(System.Collections.Generic.IReadOnlyList<string> values) => "list";
                     public static System.Collections.Generic.IReadOnlyList<int[]> Rows(System.Collections.Generic.IReadOnlyList<int[]> rows) => rows;
+                    public static Cart Echo(Cart cart) => cart;
+                    public static Guarded Check(Guarded value) => value.Units == 1 ? null : value;
+                    public static Guarded Broken() => new Guarded(0);
                     public static string[] Missing() => new string[] { null };
                 }
                 """;
@@ -151,7 +162,24 @@ public sealed class ForeignPredicateTests
                     catch(decorate(tag, [], _), error(type_error(string, _), _), E = ok), E == ok,
                     catch(array_kind([First], _), error(type_error(atom, _), _), F = ok), F == ok,
                     catch(missing_text(_), error(system_error, _), G = ok), G == ok,
+                    check_records,
                     foreign_double(21, X), foreign_write(X).
+                check_records :-
+                    echo_cart(cart([product(a,1), product(b,2)]), cart([product(a,1), product(b,2)])),
+                    \+ echo_cart(cart([]), cart([product(a,1)])),
+                    stock(apple, 4, 6),
+                    catch(restock(item(a,1), _), error(domain_error('product/2', _), _), A = ok), A == ok,
+                    catch(restock(product(a), _), error(domain_error('product/2', _), _), B = ok), B == ok,
+                    catch(reserve(product(a,_), _), error(instantiation_error, _), C = ok), C == ok,
+                    catch(reserve(product(a,b), _), error(type_error(integer, b), _), D = ok), D == ok,
+                    catch(guarded(units(-1), _), error(system_error, _), E = ok), E == ok,
+                    catch(broken_getter(_), error(system_error, _), F = ok), F == ok,
+                    catch(guarded(units(1), _), error(system_error, _), G = ok), G == ok,
+                    guarded(units(2), units(2)).
+                stock(Name, In, Out) :-
+                    echo_cart(cart([product(Name, In)]), cart([Item])),
+                    restock(Item, Updated),
+                    reserve(Updated, product(Name, Out)).
                 decorate(Label, Items, Result) :- prefix_labels(Label, Items, Text), reverse_labels(Text, Result).
                 final_price(P, N, X) :- discount(P, N, X).
                 double(X, Y) :- foreign_double(X, Y).
@@ -172,6 +200,23 @@ public sealed class ForeignPredicateTests
                 :- clr_import('Business.Pricing', 'Kind', list_kind/2, [in(list(atom)), out(atom)]).
                 :- clr_import('Business.Pricing', 'Rows', rows/2, [in(list(array(int32))), out(list(array(int32)))]).
                 :- clr_import('Business.Pricing', 'Missing', missing_text/1, [out(array(string))]).
+                :- clr_import('Business.Pricing', 'Echo', echo_cart/2,
+                    [in(record('Business.Cart', cart, [field('Items', array(record('Business.Product', product,
+                        [field('Name', atom), field('Units', int32)])))])),
+                     out(record('Business.Cart', cart, [field('Items', array(record('Business.Product', product,
+                        [field('Name', atom), field('Units', int32)])))]))]).
+                :- clr_import('Shop.FSharp.Stock', 'Restock', restock/2,
+                    [in(record('Shop.FSharp.Product', product, [field('Name', atom), field('Units', int32)])),
+                     out(record('Shop.FSharp.Product', product, [field('Name', atom), field('Units', int32)]))]).
+                :- clr_import('Shop.VisualBasic.Stock', 'Reserve', reserve/2,
+                    [in(record('Shop.VisualBasic.Product', product, [field('Name', atom), field('Units', int32)])),
+                     out(record('Shop.VisualBasic.Product', product, [field('Name', atom), field('Units', int32)]))]).
+                :- clr_import('Business.Pricing', 'Check', guarded/2,
+                    [in(record('Business.Guarded', units, [field('Units', int32)])),
+                     out(record('Business.Guarded', units, [field('Units', int32)]))]).
+                :- clr_import('Business.Pricing', 'Broken', broken_getter/1,
+                    [out(record('Business.Guarded', units, [field('Units', int32)]))]).
+                :- clr_export(stock/3, det, [in(name, atom), in(initial, integer), out(result, integer)]).
                 :- clr_export(decorate/3, det, [in(label, string), in(items, list(atom)), out(result, list(string))]).
                 :- clr_export(final_price/3, det, [in(price, float), in(percent, integer), out(result, float)]).
                 :- clr_export(double/2, det, [in(value, integer), out(result, integer)]).
@@ -188,6 +233,15 @@ public sealed class ForeignPredicateTests
             var changed = await Run(work, environment, "build", Path.Combine(rules, "ForeignRules.dplproj"), "--no-restore");
             Assert.NotEqual(0, changed.ExitCode);
             Assert.Contains("rules.dpli(2,4): error DPL4006", changed.Log, StringComparison.Ordinal);
+            // A property rename leaves the constructor signature and CLR method unchanged.
+            await Write(
+                pricing,
+                pricingSource.Replace("string Name, int Units", "string Title, int Units", StringComparison.Ordinal)
+            );
+            var renamed = await Run(work, environment, "build", Path.Combine(rules, "ForeignRules.dplproj"), "--no-restore");
+            Assert.NotEqual(0, renamed.ExitCode);
+            Assert.Contains("error DPL4008", renamed.Log, StringComparison.Ordinal);
+            Assert.Contains("Business.Product.Name", renamed.Log, StringComparison.Ordinal);
             await Write(pricing, pricingSource);
 
             var strict = await Run(
@@ -231,7 +285,9 @@ public sealed class ForeignPredicateTests
                 var labels = rules.Decorate("★", new[] { "apple", "梨" });
                 if (labels.Count != 2 || labels[0] != "★梨" || labels[1] != "★apple")
                     throw new System.InvalidOperationException("Unexpected labels");
-                engine.ConsultOrThrow("runtime_double(Y) :- discount(100.0, 15, 85.0), atom_string(a, S), prefix_labels(S, [b], L), reverse_labels(L, [T]), atom_string(ab, T), foreign_double(42, Y).", "runtime.pl");
+                if (rules.Stock("梨", 4) != 6)
+                    throw new System.InvalidOperationException("Unexpected stock");
+                engine.ConsultOrThrow("runtime_double(Y) :- restock(product(a,1), product(a,4)), discount(100.0, 15, 85.0), atom_string(a, S), prefix_labels(S, [b], L), reverse_labels(L, [T]), atom_string(ab, T), foreign_double(42, Y).", "runtime.pl");
                 var host = new PrologHost(engine.Machine);
                 PrologValue[] result = host.CallOnce(host.Bind("runtime_double", 1), PrologInput.Output)!;
                 System.Console.WriteLine(PrologMarshal.ToInteger(result[0]));
@@ -295,6 +351,15 @@ public sealed class ForeignPredicateTests
             """
             namespace Shop.FSharp
 
+            type Product =
+                { Name: string; Units: int }
+                // Keep the default F# structural formatter out of the NativeAOT application.
+                override this.ToString() = this.Name
+
+            module Stock =
+                [<CompiledName("Restock")>]
+                let restock (item: Product) = { item with Units = item.Units + 3 }
+
             module Labels =
                 [<CompiledName("Prefix")>]
                 let prefix (label: string) (items: string array) : string array =
@@ -319,6 +384,22 @@ public sealed class ForeignPredicateTests
             Path.Combine(vb, "Labels.vb"),
             """
             Imports System.Collections.Generic
+
+            Public Class Product
+                Public ReadOnly Property Name As String
+                Public ReadOnly Property Units As Integer
+
+                Public Sub New(name As String, units As Integer)
+                    Me.Name = name
+                    Me.Units = units
+                End Sub
+            End Class
+
+            Public Module Stock
+                Public Function Reserve(item As Product) As Product
+                    Return New Product(item.Name, item.Units - 1)
+                End Function
+            End Module
 
             Public Module Labels
                 Public Function Reverse(items As IReadOnlyList(Of String)) As IReadOnlyList(Of String)

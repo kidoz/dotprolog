@@ -34,6 +34,48 @@ public sealed class ClrImportTests
     }
 
     [Fact]
+    public void RecordFieldsFollowTermOrderAndDereferenceBindings()
+    {
+        using var machine = new Machine(new BytecodeProgram());
+        var context = new ClrImportContext(machine);
+        var units = machine.CreateVariable();
+        var item = context.WriteRecord("item", [context.WriteAtom("apple"), units]);
+        Assert.True(machine.Unify(units, context.WriteInteger(42)));
+        var input = machine.CreateVariable();
+        Assert.True(machine.Unify(input, item));
+        Span<Cell> fields = stackalloc Cell[2];
+        context.ReadRecord(input, "item", fields);
+        Assert.Equal("apple", context.ReadAtom(fields[0]));
+        Assert.Equal(42, context.ReadInt32(fields[1]));
+    }
+
+    [Fact]
+    public void RecordShapeIsCheckedBeforeReadingFields()
+    {
+        using var machine = new Machine(new BytecodeProgram());
+        var context = new ClrImportContext(machine);
+        Assert.Equal("instantiation_error", ReadError(machine.CreateVariable()));
+        Assert.Equal("type_error(compound, apple)", ReadError(context.WriteAtom("apple")));
+        Assert.StartsWith(
+            "domain_error(item/2,",
+            ReadError(context.WriteRecord("item", [machine.CreateVariable()])),
+            StringComparison.Ordinal
+        );
+        Assert.StartsWith(
+            "domain_error(item/2,",
+            ReadError(context.WriteRecord("other", [context.WriteInteger(1), context.WriteInteger(2)])),
+            StringComparison.Ordinal
+        );
+
+        string ReadError(Cell term)
+        {
+            var error = Assert.Throws<PrologException>(() => new ClrImportContext(machine).ReadRecord(term, "item", new Cell[2]));
+            Assert.True(error.HasBall);
+            return error.Message;
+        }
+    }
+
+    [Fact]
     public void InvalidInputsAndResultsRaiseCatchableErrors()
     {
         using var machine = new Machine(new BytecodeProgram());
