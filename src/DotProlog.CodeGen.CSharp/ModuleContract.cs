@@ -4,4 +4,8 @@ namespace DotProlog.CodeGen.CSharp;
 /// <param name="ClrTypeName">The type name to generate, without the leading <c>I</c> or namespace.</param>
 /// <param name="Namespace">The namespace to generate into.</param>
 /// <param name="Exports">The predicates the module exposes.</param>
-public sealed record ModuleContract(string ClrTypeName, string Namespace, IReadOnlyList<ContractExport> Exports);
+public sealed record ModuleContract(string ClrTypeName, string Namespace, IReadOnlyList<ContractExport> Exports)
+{
+    /// <summary>Static CLR functions available to the project as deterministic predicates.</summary>
+    public IReadOnlyList<ContractImport> Imports { get; init; } = [];
+}

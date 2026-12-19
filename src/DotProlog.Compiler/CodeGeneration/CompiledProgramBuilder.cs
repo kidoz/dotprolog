@@ -83,10 +83,12 @@ internal static class CompiledProgramBuilder
         IReadOnlyList<(string Name, string Text)> sources,
         PrologLanguageMode languageMode,
         PrologFlagOverrides flagOverrides,
-        IReadOnlyDictionary<string, string>? libraryFiles
+        IReadOnlyDictionary<string, string>? libraryFiles,
+        Action<BytecodeProgram>? inspect = null
     )
     {
         using var engine = LoadSources(sources, languageMode, flagOverrides, [], libraryFiles);
+        inspect?.Invoke(engine.Program);
         return ReadBeyondSources(engine, sources);
     }
 

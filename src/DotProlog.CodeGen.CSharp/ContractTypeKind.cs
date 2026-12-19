@@ -17,4 +17,7 @@ public enum ContractTypeKind
 
     /// <summary>A list, mapped to <see cref="IReadOnlyList{T}"/>.</summary>
     List,
+
+    /// <summary>A Modern string term, mapped to <see cref="string"/>.</summary>
+    String,
 }

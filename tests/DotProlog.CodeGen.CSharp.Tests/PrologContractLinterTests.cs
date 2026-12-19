@@ -72,6 +72,8 @@ public sealed class PrologContractLinterTests : IDisposable
     }
 
     [Theory]
+    [InlineData("ok", "string", "atom")]
+    [InlineData("[ok]", "list(string)", "list")]
     [InlineData("ok", "integer", "atom")]
     [InlineData("1", "atom", "integer")]
     [InlineData("9223372036854775808", "integer", "big_integer")]
@@ -108,6 +110,7 @@ public sealed class PrologContractLinterTests : IDisposable
     }
 
     [Theory]
+    [InlineData("ok", "string")]
     [InlineData("1", "atom")]
     [InlineData("1.0", "integer")]
     [InlineData("1", "float")]

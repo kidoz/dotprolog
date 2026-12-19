@@ -7,16 +7,48 @@ namespace DotProlog.Runtime;
 public sealed class BuiltinRegistry
 {
     private readonly SymbolTable _symbols;
+    private readonly BytecodeProgram? _program;
+
     private readonly List<PrologBuiltin> _implementations = [];
     private readonly List<PrologRetry?> _retries = [];
     private readonly List<string> _names = [];
     private readonly Dictionary<int, int> _idByFunctor = [];
+
+    internal BuiltinRegistry(BytecodeProgram program)
+        : this(program.Symbols) => _program = program;
 
     /// <summary>Creates a registry over <paramref name="symbols"/>.</summary>
     public BuiltinRegistry(SymbolTable symbols)
     {
         ArgumentNullException.ThrowIfNull(symbols);
         _symbols = symbols;
+    }
+
+    /// <summary>Installs a generated set of static imports after checking every indicator for conflicts.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public void RegisterImports(ReadOnlySpan<(string Name, int Arity, PrologBuiltin Implementation)> imports)
+    {
+        HashSet<int> seen = [];
+        foreach (var (name, arity, implementation) in imports)
+        {
+            ArgumentNullException.ThrowIfNull(implementation);
+            var functor = _symbols.InternFunctor(name, arity);
+            if (
+                !seen.Add(functor)
+                || _program?.IsDefined(functor) == true
+                || _program?.IsDynamic(functor) == true
+                || (_idByFunctor.TryGetValue(functor, out var existing) && _implementations[existing] != implementation)
+            )
+            {
+                throw new InvalidOperationException($"Cannot import {name}/{arity} because the predicate is already registered.");
+            }
+        }
+
+        foreach (var (name, arity, implementation) in imports)
+        {
+            if (!_idByFunctor.ContainsKey(_symbols.InternFunctor(name, arity)))
+                Register(name, arity, implementation);
+        }
     }
 
     /// <summary>Registers <paramref name="implementation"/> as <c>name/arity</c> and returns its identifier.</summary>

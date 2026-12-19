@@ -378,7 +378,7 @@ public static class FacadeGenerator
     }
 
     private static bool IsReferenceType(ContractType type) =>
-        type.Kind is ContractTypeKind.Atom or ContractTypeKind.List or ContractTypeKind.Term;
+        type.Kind is ContractTypeKind.Atom or ContractTypeKind.String or ContractTypeKind.List or ContractTypeKind.Term;
 
     private static string Signature(ContractExport export)
     {

@@ -9,6 +9,10 @@ public static class PrologMarshal
     /// <summary>Reads an atom as a string.</summary>
     public static string ToAtom(PrologValue value) => value as PrologAtom is { } atom ? atom.Name : throw Mismatch(value, "atom");
 
+    /// <summary>Reads the text of a Modern string term.</summary>
+    public static string ToStringValue(PrologValue value) =>
+        value is PrologString text ? text.Value : throw Mismatch(value, "string");
+
     /// <summary>Reads an integer in the CLR <see cref="long"/> range from either integer representation.</summary>
     public static long ToInteger(PrologValue value) =>
         value switch

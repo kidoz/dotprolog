@@ -499,7 +499,7 @@ internal static class Program
                 continue;
             }
 
-            var result = ContractReader.Read(text, "DotProlog", absolute);
+            var result = ContractReader.Read(text, "DotProlog", absolute, languageMode);
             foreach (var diagnostic in result.Diagnostics)
             {
                 error.WriteLine(diagnostic.ToString());
@@ -559,6 +559,15 @@ internal static class Program
             }
         }
 
+        lintOptions = lintOptions with
+        {
+            ForeignPredicates =
+            [
+                .. contracts
+                    .SelectMany(item => item.Contract.Imports)
+                    .Select(import => new PredicateIndicator(import.PredicateName, import.Signature.Count)),
+            ],
+        };
         foreach (var diagnostic in PrologLinter.AnalyzeProgram(sources, lintOptions))
         {
             error.WriteLine(diagnostic.ToString());

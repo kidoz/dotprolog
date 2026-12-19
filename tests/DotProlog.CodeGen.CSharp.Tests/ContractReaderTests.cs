@@ -22,6 +22,109 @@ public sealed class ContractReaderTests
     }
 
     [Fact]
+    public void ImportsPreserveTheExactSignatureAndContractPosition()
+    {
+        var contract = ReadValid(
+            """
+            :- clr_module('Rules').
+            :- clr_import('Business.class', 'event', discount/4, [in(float), in(int32), in(integer), out(boolean)]).
+            :- clr_import('Business.Clock', 'Now', now/1, [out(integer)]).
+            """
+        );
+        Assert.Empty(contract.Exports);
+        Assert.Equal(2, contract.Imports.Count);
+        var import = contract.Imports[0];
+        Assert.Equal("Business.class", import.TypeName);
+        Assert.Equal("event", import.MethodName);
+        Assert.Equal("discount", import.PredicateName);
+        Assert.Equal([ImportType.Double, ImportType.Int32, ImportType.Int64, ImportType.Boolean], import.Signature);
+        Assert.Equal((2, 4), (import.Span.Line, import.Span.Column));
+    }
+
+    [Theory]
+    [InlineData("'Bad; Code.X', 'F', f/1, [out(integer)]")]
+    [InlineData("'A.B', 'F()', f/1, [out(integer)]")]
+    [InlineData("'A.B', 'F', f/0, []")]
+    [InlineData("'A.B', 'F', f/256, []")]
+    [InlineData("'A.B', 'F', 'a:b'/1, [out(float)]")]
+    [InlineData("'A.B', 'F', f/2, [out(boolean)]")]
+    [InlineData("'A.B', 'F', f/1, [in(integer)]")]
+    [InlineData("'A.B', 'F', f/1, [out(text)]")]
+    [InlineData("'A.B', 'F', f/1, [out(list(term))]")]
+    [InlineData("'A.B', 'F', f/1, [out(array)]")]
+    [InlineData("'A.B', 'F', f/1, [out(array(int32, atom))]")]
+    [InlineData("'A.B', 'F', f/2, [out(integer),out(integer)]")]
+    [InlineData("'A.B', 'F', f/2, [in(integer)|Tail]")]
+    [InlineData("'A.B', 'F', f/2")]
+    public void RejectsMalformedImports(string arguments)
+    {
+        var result = Read($":- clr_module('M').\n:- clr_import({arguments}).");
+        Assert.Null(result.Contract);
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("DPL2017", diagnostic.Id);
+        Assert.Equal(2, diagnostic.Span.Line);
+    }
+
+    [Theory]
+    [InlineData("discount", "discount(_,_,_).")]
+    [InlineData("discount", ":- dynamic(discount/3).")]
+    [InlineData("arg", "other.")]
+    public void ImportsCannotReplaceDeclaredOrPredefinedPredicates(string name, string source)
+    {
+        var contract = ReadValid(
+            $":- clr_module('M').\n:- clr_import('Business.Pricing', 'Discount', {name}/3, [in(float),in(int32),out(float)])."
+        );
+        var generator = new ImportGenerator();
+        generator.Add(contract, "rules.dpli");
+        List<Diagnostic> diagnostics = [];
+        generator.InspectSources(
+            [("rules.pl", source)],
+            Runtime.PrologLanguageMode.Modern,
+            Runtime.PrologFlagOverrides.None,
+            null,
+            diagnostics.Add
+        );
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("DPL2019", diagnostic.Id);
+        Assert.Equal("rules.dpli", diagnostic.FileName);
+    }
+
+    [Fact]
+    public void ImportsPreserveTextKindsAndCollectionShapes()
+    {
+        var contract = ReadValid(
+            """
+            :- clr_module('Rules').
+            :- clr_import('A.B', 'Convert', convert/2, [in(list(array(atom))), out(array(list(string)))]).
+            """
+        );
+        Assert.Equal(
+            [ImportType.List(ImportType.Array(ImportType.Atom)), ImportType.Array(ImportType.List(ImportType.String))],
+            Assert.Single(contract.Imports).Signature
+        );
+    }
+
+    [Fact]
+    public void ImportCollectionDepthIsBounded()
+    {
+        var element = "string";
+        for (var i = 0; i < 8; i++)
+            element = $"list({element})";
+        ReadValid($":- clr_module('M').\n:- clr_import('A.B', 'F', f/1, [out({element})]).");
+        Assert.Equal("DPL2017", ErrorId($":- clr_module('M').\n:- clr_import('A.B', 'F', f/1, [out(array({element}))])."));
+    }
+
+    [Fact]
+    public void StringExportsRequireModernMode()
+    {
+        const string contract = ":- clr_module('M').\n:- clr_export(p/1, det, [out(v, list(string))]).";
+        ReadValid(contract);
+        var strict = ContractReader.Read(contract, "Fallback", "test.dpli", Runtime.PrologLanguageMode.StrictIso);
+        Assert.Equal("DPL2006", Assert.Single(strict.Diagnostics).Id);
+        Assert.Equal("DPL2006", ErrorId(":- clr_module('M').\n:- clr_export(p/1, det, [out(v, array(atom))])."));
+    }
+
+    [Fact]
     public void ReadsTheModuleAndItsExports()
     {
         var contract = ReadValid(
@@ -54,6 +157,7 @@ public sealed class ContractReaderTests
 
     [Theory]
     [InlineData("atom", "string")]
+    [InlineData("string", "string")]
     [InlineData("integer", "long")]
     [InlineData("float", "double")]
     [InlineData("term", "global::DotProlog.Runtime.PrologValue")]

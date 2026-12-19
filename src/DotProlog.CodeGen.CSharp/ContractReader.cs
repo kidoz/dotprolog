@@ -1,3 +1,4 @@
+using DotProlog.Runtime;
 using DotProlog.Syntax;
 
 namespace DotProlog.CodeGen.CSharp;
@@ -21,7 +22,11 @@ public static class ContractReader
     /// <param name="text">The contract's contents.</param>
     /// <param name="defaultNamespace">Namespace used when the contract does not declare one.</param>
     /// <param name="fileName">File name used in diagnostics, when known.</param>
-    public static ContractReadResult Read(string text, string defaultNamespace, string? fileName = null)
+    public static ContractReadResult Read(string text, string defaultNamespace, string? fileName = null) =>
+        Read(text, defaultNamespace, fileName, PrologLanguageMode.Modern);
+
+    /// <summary>Reads a contract and checks whether its declarations are available in the target language mode.</summary>
+    public static ContractReadResult Read(string text, string defaultNamespace, string? fileName, PrologLanguageMode languageMode)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(defaultNamespace);
@@ -37,6 +42,7 @@ public static class ContractReader
         string? typeName = null;
         string? declaredNamespace = null;
         List<ContractExport> exports = [];
+        List<ContractImport> imports = [];
 
         foreach (var clause in parsed.Clauses)
         {
@@ -84,9 +90,26 @@ public static class ContractReader
                     declaredNamespace = name.Name;
                     break;
 
+                case CompoundTerm { Name: "clr_import" } import:
+                    if (languageMode == PrologLanguageMode.StrictIso)
+                    {
+                        Report(
+                            diagnostics,
+                            CodeGenDiagnosticIds.ImportInStrictIso,
+                            "CLR imports require Modern mode.",
+                            import.Span,
+                            fileName
+                        );
+                    }
+                    else if (ReadImport(import, diagnostics, fileName) is { } binding)
+                    {
+                        imports.Add(binding);
+                    }
+                    break;
+
                 case CompoundTerm { Name: "clr_export", Arity: 3 or 4 } export:
                 {
-                    var read = ReadExport(export, diagnostics, fileName);
+                    var read = ReadExport(export, diagnostics, fileName, languageMode);
                     if (read is not null)
                     {
                         exports.Add(read);
@@ -99,7 +122,7 @@ public static class ContractReader
                     Report(
                         diagnostics,
                         CodeGenDiagnosticIds.UnknownDirective,
-                        "Expected clr_module/1, clr_namespace/1, or clr_export/3.",
+                        "Expected clr_module/1, clr_namespace/1, clr_export/3-4, or clr_import/4.",
                         directive.Span,
                         fileName
                     );
@@ -122,7 +145,7 @@ public static class ContractReader
 
         RejectClashingSignatures(typeName, exports, diagnostics, fileName);
 
-        var contract = new ModuleContract(typeName, declaredNamespace ?? defaultNamespace, exports);
+        var contract = new ModuleContract(typeName, declaredNamespace ?? defaultNamespace, exports) { Imports = imports };
         return new ContractReadResult(
             diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) ? null : contract,
             diagnostics
@@ -302,7 +325,88 @@ public static class ContractReader
         );
     }
 
-    private static ContractExport? ReadExport(CompoundTerm export, List<Diagnostic> diagnostics, string? fileName)
+    private static ContractImport? ReadImport(CompoundTerm import, List<Diagnostic> diagnostics, string? fileName)
+    {
+        ContractImport? Invalid(string message, SyntaxTerm term)
+        {
+            Report(diagnostics, CodeGenDiagnosticIds.InvalidImport, message, term.Span, fileName);
+            return null;
+        }
+
+        if (
+            import.Arguments is not [AtomTerm type, AtomTerm method, var indicator, var modes]
+            || !type.Name.Contains('.')
+            || !SyntaxFacts.IsDottedIdentifierSequence(type.Name)
+            || !(SyntaxFacts.IsIdentifier(method.Name) || SyntaxFacts.IsKeyword(method.Name))
+        )
+        {
+            return Invalid("Expected clr_import('Namespace.Type', 'Method', Name/Arity, Modes).", import);
+        }
+
+        if (
+            indicator is not CompoundTerm { Name: "/", Arguments: [AtomTerm name, IntegerTerm { Value: >= 1 and <= 255 } arity] }
+            || name.Name.Length == 0
+            || name.Name.StartsWith('$')
+            || name.Name.Contains(':')
+            || name.Name.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029')
+        )
+        {
+            return Invalid("Expected an unqualified predicate name with arity 1 through 255.", indicator);
+        }
+
+        List<ImportType> signature = [];
+        while (modes is CompoundTerm { Name: ".", Arguments: [var head, var tail] })
+        {
+            var direction = signature.Count == arity.Value - 1 ? "out" : "in";
+            if (
+                signature.Count >= arity.Value
+                || head is not CompoundTerm { Arguments: [var typeTerm] } mode
+                || mode.Name != direction
+            )
+            {
+                return Invalid("Use zero or more in(Type) arguments and one final out(Type) matching the predicate arity.", head);
+            }
+
+            var kind = ReadImportType(typeTerm, 0);
+            if (kind is null)
+                return Invalid(
+                    "Expected int32, integer, float, boolean, atom, string, list(T) or array(T), with at most eight collection layers.",
+                    typeTerm
+                );
+            signature.Add(kind);
+            modes = tail;
+        }
+
+        if (modes is not AtomTerm { Name: "[]" } || signature.Count != arity.Value)
+        {
+            return Invalid("Expected a proper list of modes matching the predicate arity.", import.Arguments[3]);
+        }
+
+        return new ContractImport(type.Name, method.Name, name.Name, signature, import.Span);
+    }
+
+    private static ImportType? ReadImportType(SyntaxTerm term, int depth) =>
+        term switch
+        {
+            AtomTerm { Name: "int32" } => ImportType.Int32,
+            AtomTerm { Name: "integer" } => ImportType.Int64,
+            AtomTerm { Name: "float" } => ImportType.Double,
+            AtomTerm { Name: "boolean" } => ImportType.Boolean,
+            AtomTerm { Name: "atom" } => ImportType.Atom,
+            AtomTerm { Name: "string" } => ImportType.String,
+            CompoundTerm { Name: "list" or "array", Arguments: [var item] } collection
+                when depth < 8 && ReadImportType(item, depth + 1) is { } element => collection.Name == "list"
+                ? ImportType.List(element)
+                : ImportType.Array(element),
+            _ => null,
+        };
+
+    private static ContractExport? ReadExport(
+        CompoundTerm export,
+        List<Diagnostic> diagnostics,
+        string? fileName,
+        PrologLanguageMode languageMode
+    )
     {
         if (
             export.Arguments[0] is not CompoundTerm { Name: "/", Arity: 2 } indicator
@@ -345,7 +449,7 @@ public static class ContractReader
 
         while (list is CompoundTerm { Name: ".", Arity: 2 } pair)
         {
-            var argument = ReadArgument(pair.Arguments[0], diagnostics, fileName);
+            var argument = ReadArgument(pair.Arguments[0], diagnostics, fileName, languageMode);
             if (argument is null)
             {
                 return null;
@@ -443,7 +547,12 @@ public static class ContractReader
         return new ContractExport(name.Name, (int)arity.Value, determinism, arguments, clrName);
     }
 
-    private static ContractArgument? ReadArgument(SyntaxTerm term, List<Diagnostic> diagnostics, string? fileName)
+    private static ContractArgument? ReadArgument(
+        SyntaxTerm term,
+        List<Diagnostic> diagnostics,
+        string? fileName,
+        PrologLanguageMode languageMode
+    )
     {
         if (
             term is not CompoundTerm { Arity: 2 } specification
@@ -474,7 +583,7 @@ public static class ContractReader
             return null;
         }
 
-        var type = ReadType(specification.Arguments[1], diagnostics, fileName);
+        var type = ReadType(specification.Arguments[1], diagnostics, fileName, languageMode);
         if (type is null)
         {
             return null;
@@ -483,10 +592,18 @@ public static class ContractReader
         return new ContractArgument(specification.Name == "in" ? ArgumentMode.In : ArgumentMode.Out, name.Name, type);
     }
 
-    private static ContractType? ReadType(SyntaxTerm term, List<Diagnostic> diagnostics, string? fileName)
+    private static ContractType? ReadType(
+        SyntaxTerm term,
+        List<Diagnostic> diagnostics,
+        string? fileName,
+        PrologLanguageMode languageMode
+    )
     {
         switch (term)
         {
+            case AtomTerm { Name: "string" } when languageMode == PrologLanguageMode.Modern:
+                return new ContractType(ContractTypeKind.String);
+
             case AtomTerm { Name: "atom" }:
                 return new ContractType(ContractTypeKind.Atom);
 
@@ -501,7 +618,7 @@ public static class ContractReader
 
             case CompoundTerm { Name: "list", Arity: 1 } list:
             {
-                var element = ReadType(list.Arguments[0], diagnostics, fileName);
+                var element = ReadType(list.Arguments[0], diagnostics, fileName, languageMode);
                 return element is null ? null : new ContractType(ContractTypeKind.List, element);
             }
 
@@ -509,7 +626,9 @@ public static class ContractReader
                 Report(
                     diagnostics,
                     CodeGenDiagnosticIds.UnknownType,
-                    "Expected atom, integer, float, term, or list(Type).",
+                    languageMode == PrologLanguageMode.Modern
+                        ? "Expected atom, string, integer, float, term, or list(Type)."
+                        : "Expected atom, integer, float, term, or list(Type).",
                     term.Span,
                     fileName
                 );

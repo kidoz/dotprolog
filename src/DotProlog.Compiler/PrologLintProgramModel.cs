@@ -41,6 +41,7 @@ internal sealed class PrologLintProgramModel
     internal PrologLanguageMode? ModeOf(SyntaxTerm clause) => _scopeByClause.GetValueOrDefault(clause).Mode;
 
     internal bool HasUnresolvedImports => _unresolvedImportModules.Count > 0 || _unresolvedImportPredicates.Count > 0;
+    internal IReadOnlySet<PredicateIndicator>? ForeignPredicates { get; set; }
     internal ModuleTable Modules { get; }
     internal List<ClauseContext> Clauses { get; } = [];
     internal List<DeclarationSite> Declarations { get; } = [];
@@ -143,7 +144,7 @@ internal sealed class PrologLintProgramModel
             return LintResolution.Defined(ModuleTable.UserModule);
         }
 
-        if (LintBuiltinCatalog.IsPredefinedCall(predicate))
+        if (LintBuiltinCatalog.IsPredefinedCall(predicate) || ForeignPredicates?.Contains(predicate) == true)
         {
             return _unboundedImports.Contains(module) || _unresolvedImportPredicates.Contains((module, predicate))
                 ? LintResolution.Unknown

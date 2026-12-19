@@ -175,7 +175,7 @@ public sealed class BytecodeProgram
         Flags.IsoReading = languageMode == PrologLanguageMode.StrictIso;
         Flags.DigitSeparators = languageMode != PrologLanguageMode.StrictIso;
         Symbols = new SymbolTable(Flags.CodePointCharacters);
-        Builtins = new BuiltinRegistry(Symbols);
+        Builtins = new BuiltinRegistry(this);
         Array.Fill(_entryPoints, Undefined);
         _code = initialCode ?? new int[1024];
         _code[TopLevelReturnAddress] = (int)OpCode.Stop;

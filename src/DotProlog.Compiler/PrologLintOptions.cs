@@ -61,6 +61,9 @@ public sealed record PrologLintOptions
     /// </summary>
     public PrologLanguageMode DefaultLanguageMode { get; init; } = PrologLanguageMode.Modern;
 
+    /// <summary>Host-provided predicates available to the supplied program during call analysis.</summary>
+    public IReadOnlyCollection<PredicateIndicator> ForeignPredicates { get; init; } = [];
+
     /// <summary>Diagnostic identifiers of additional opt-in semantic rules.</summary>
     public IReadOnlyCollection<string> EnabledRules { get; init; } = [];
 

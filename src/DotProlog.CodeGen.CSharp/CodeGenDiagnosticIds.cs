@@ -50,4 +50,13 @@ public static class CodeGenDiagnosticIds
 
     /// <summary>Two or more emitted C# identifiers collide after normalization.</summary>
     public const string EmittedNameCollision = "DPL2016";
+
+    /// <summary>Malformed import declaration or unsupported signature.</summary>
+    public const string InvalidImport = "DPL2017";
+
+    /// <summary>CLR imports require Modern mode.</summary>
+    public const string ImportInStrictIso = "DPL2018";
+
+    /// <summary>An imported indicator is already defined by the program or processor.</summary>
+    public const string ImportConflict = "DPL2019";
 }

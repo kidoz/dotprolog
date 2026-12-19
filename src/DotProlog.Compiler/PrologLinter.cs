@@ -138,6 +138,8 @@ public static class PrologLinter
             .. sources.GroupBy(source => source.FileName, PathComparer).Select(group => group.First()),
         ];
         var model = PrologLintProgramModel.Build(distinct, options?.DefaultLanguageMode);
+        if (options?.ForeignPredicates.Count > 0)
+            model.ForeignPredicates = options.ForeignPredicates.ToHashSet();
         var localOptions = options is null ? null : options with { EnabledRules = [] };
         List<Diagnostic> diagnostics = [];
         foreach (var source in distinct)

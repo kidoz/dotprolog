@@ -438,6 +438,21 @@ public sealed class ToolCommandTests : IDisposable
     }
 
     [Fact]
+    public void LintRecognizesDeclaredImportsWithoutLoadingTheProvider()
+    {
+        var source = Source("imports.pl", "rule(X) :- provider(X).\n");
+        var contract = Source(
+            "imports.dpli",
+            ":- clr_module('M').\n:- clr_import('Absent.Library', 'F', provider/1, [out(integer)]).\n"
+        );
+        (var exit, _, var error) = Execute("lint", "--contract", contract, source);
+        Assert.Equal(0, exit);
+        Assert.DoesNotContain("DPL3029", error, StringComparison.Ordinal);
+        (_, _, var strict) = Execute("lint", "--mode", "strict-iso", "--contract", contract, source);
+        Assert.Contains("DPL2018", strict, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ContractOutputRuleIsDefaultAndHonorsWarningsAsErrorsWithoutExecution()
     {
         var source = Source("contract-rules.pl", ":- module(m, [p/1]). p(wrong).\n");

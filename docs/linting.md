@@ -398,8 +398,9 @@ each fully ground output that the runtime marshaller definitely cannot convert t
 The warning is located at that output and names the module-qualified predicate, output name, expected
 type, actual runtime shape, and contract file.
 
-Output compatibility follows the actual marshaller: `atom` accepts only atoms, `integer` accepts only
-the fixnum representation, `float` accepts every numeric representation, `term` accepts every ground
+Output compatibility follows the runtime marshaller. The `atom` type accepts only atoms and Modern
+`string` accepts only string terms. The `integer` type accepts signed 64-bit integers,
+`float` accepts every numeric representation, `term` accepts every ground
 term, and `list(T)` requires a proper list with recursively compatible elements. Input compatibility
 follows façade construction instead, so input `float` requires a float and does not inherit the output
 numeric coercions. Source integers are classified after fixnum widening.

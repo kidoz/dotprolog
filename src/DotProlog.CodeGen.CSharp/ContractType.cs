@@ -13,7 +13,7 @@ public sealed record ContractType(ContractTypeKind Kind, ContractType? Element =
     public string ClrTypeName =>
         Kind switch
         {
-            ContractTypeKind.Atom => "string",
+            ContractTypeKind.Atom or ContractTypeKind.String => "string",
             ContractTypeKind.Integer => "long",
             ContractTypeKind.Float => "double",
             ContractTypeKind.Term => "global::DotProlog.Runtime.PrologValue",
@@ -27,6 +27,7 @@ public sealed record ContractType(ContractTypeKind Kind, ContractType? Element =
     public string ToInputExpression(string value) =>
         Kind switch
         {
+            ContractTypeKind.String => $"global::DotProlog.Runtime.PrologInput.String({value})",
             ContractTypeKind.Atom => $"global::DotProlog.Runtime.PrologInput.Atom({value})",
             ContractTypeKind.Integer => $"global::DotProlog.Runtime.PrologInput.Integer({value})",
             ContractTypeKind.Float => $"global::DotProlog.Runtime.PrologInput.Float({value})",
@@ -39,6 +40,7 @@ public sealed record ContractType(ContractTypeKind Kind, ContractType? Element =
     public string ToOutputExpression(string value) =>
         Kind switch
         {
+            ContractTypeKind.String => $"global::DotProlog.Runtime.PrologMarshal.ToStringValue({value})",
             ContractTypeKind.Atom => $"global::DotProlog.Runtime.PrologMarshal.ToAtom({value})",
             ContractTypeKind.Integer => $"global::DotProlog.Runtime.PrologMarshal.ToInteger({value})",
             ContractTypeKind.Float => $"global::DotProlog.Runtime.PrologMarshal.ToFloat({value})",
@@ -51,6 +53,7 @@ public sealed record ContractType(ContractTypeKind Kind, ContractType? Element =
         ArgumentNullException.ThrowIfNull(value);
         return Kind switch
         {
+            ContractTypeKind.String => value is global::DotProlog.Runtime.PrologString,
             ContractTypeKind.Atom => value is global::DotProlog.Runtime.PrologAtom,
             ContractTypeKind.Integer => CanMarshalInteger(value),
             ContractTypeKind.Float => value

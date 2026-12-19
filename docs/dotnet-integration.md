@@ -120,6 +120,122 @@ double result = pricing.Discount(100.0, 15);
 bool found = pricing.InCatalogue("widget");
 ```
 
+## Call a static .NET method from Prolog
+
+In a Modern `.dplproj`, add a reference to the library that supplies the method.
+The library can be written in C#, F# or Visual Basic. It needs no DotProlog dependency.
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="../Business/Business.csproj" />
+</ItemGroup>
+```
+
+For example, the referenced C# library could define this method.
+
+```csharp
+namespace Business;
+
+public static class Pricing
+{
+    public static double Discount(double price, int percent) =>
+        price * (100 - percent) / 100;
+}
+```
+
+Declare the binding in `pricing.dpli` alongside the rule's export.
+
+```prolog
+:- clr_module('Rules').
+:- clr_import('Business.Pricing', 'Discount', discount/3,
+              [in(float), in(int32), out(float)]).
+:- clr_export(final_price/3, det,
+              [in(price, float), in(percent, integer), out(result, float)]).
+```
+
+Use the imported predicate in `pricing.pl`. The query `final_price(100.0, 15, X)`
+now binds `X` to `85.0` once.
+
+```prolog
+final_price(Price, Percent, Amount) :- discount(Price, Percent, Amount).
+```
+
+The first two atoms give the exact, case-sensitive CLR type and method names. Include
+the Visual Basic root namespace or the compiled F# name where applicable. Use a public
+top-level class or struct and a public static synchronous method. The method and type
+must be non-generic. Arguments must be passed by value, with no optional or parameter-array
+arguments. Each `in(Type)` selects one parameter in order. The single final `out(Type)`
+selects the return value. The predicate arity includes that result.
+
+| Import type | CLR type | Required Prolog value |
+|---|---|---|
+| `int32` | `System.Int32` | Signed 32-bit integer |
+| `integer` | `System.Int64` | Signed 64-bit integer |
+| `float` | `System.Double` | Finite float, such as `100.0` |
+| `boolean` | `System.Boolean` | Atom `true` or `false` |
+| `atom` | `System.String` | Atom, such as `apple` |
+| `string` | `System.String` | Modern string term |
+| `list(T)` | `IReadOnlyList<T>` | Proper list of values of type `T` |
+| `array(T)` | `T[]` | Proper list of values of type `T` |
+
+The declaration determines the Prolog text kind in both directions. Use
+`atom_string(apple, S)` to construct a string regardless of the `double_quotes`
+flag. Modern exports also accept `string` and `list(string)`. The `array(T)`
+form is specific to imports.
+
+For example, reference `FsProvider.fsproj` and `VbProvider.vbproj` in the same
+way as the C# project above. Suppose the F# module exposes a compiled method
+`Prefix(string, string[])` returning `string[]` and the Visual Basic module
+exposes `Reverse(IReadOnlyList(Of String))` returning the same list interface.
+Their declarations can share a contract.
+
+```prolog
+:- clr_module('Rules').
+:- clr_import('Shop.FSharp.Labels', 'Prefix', prefix_labels/3,
+              [in(string), in(array(atom)), out(array(string))]).
+:- clr_import('Shop.VisualBasic.Labels', 'Reverse', reverse_labels/2,
+              [in(list(string)), out(list(string))]).
+:- clr_export(decorate/3, det,
+              [in(label, string), in(items, list(atom)), out(result, list(string))]).
+```
+
+The Prolog rule passes the F# result directly to Visual Basic.
+
+```prolog
+decorate(Label, Items, Result) :-
+    prefix_labels(Label, Items, Text),
+    reverse_labels(Text, Result).
+```
+
+From C#, `rules.Decorate("★", new[] { "apple", "梨" })` returns the strings
+`★梨` and `★apple`, in that order. The [packed SDK test](https://github.com/kidoz/dotprolog/blob/main/tests/Integration/ForeignPredicateTests.cs)
+includes both provider implementations and the C# caller.
+
+Collection types select exact overloads. For example, `list(array(int32))`
+selects `IReadOnlyList<int[]>`. Imports support up to eight collection layers.
+Each call copies lists in order. An unbound tail or element raises
+`instantiation_error`. An improper or cyclic list raises `type_error(list, X)`.
+A null result, a null element or an exception reading the returned collection
+raises `system_error` under the same exception rules as a provider call.
+
+The SDK checks signatures at build time. `DPL2017`–`DPL2019` report malformed imports,
+StrictIso use and conflicts with existing Prolog predicates. `DPL4003` reports duplicate
+registrations. `DPL4005`–`DPL4007` report missing types, signature mismatches and ambiguous
+bindings. Running `dotnet prolog lint --contract pricing.dpli pricing.pl` checks the declaration
+and recognizes the predicate without loading the library. Build the project to check the CLR method.
+
+Inputs are checked left to right. An unbound input raises `instantiation_error`, a wrong
+term kind raises `type_error/2` and an out-of-range integer raises `representation_error/1`.
+The method runs once per entry. Its result unifies with the last argument, so a mismatching
+bound result fails normally and a boolean `false` can be a successful answer. Ordinary provider
+exceptions become catchable `error(system_error, _)` terms. Cancellation and fatal runtime
+errors propagate to the host. Backtracking cannot undo .NET side effects.
+
+Imported predicates are available throughout the project and to code consulted on the same
+engine. Only expose functions you trust that code to call. The SDK generates direct calls
+before publication. Check the provider's own NativeAOT compatibility when publishing.
+Standalone `plc` and `dotnet prolog run` do not load these contracts.
+
 ## Write a C# foreign predicate
 
 A `.dplproj` automatically includes the foreign-predicate incremental generator; no additional

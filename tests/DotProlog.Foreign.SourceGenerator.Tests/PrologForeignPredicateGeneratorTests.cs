@@ -74,6 +74,135 @@ public sealed class PrologForeignPredicateGeneratorTests
         Assert.Equal("customer(42)" + Environment.NewLine, output.ToString());
     }
 
+    private const string Import = """
+        [assembly: DotProlog.Generated.ClrImportAttribute("Business.Pricing", "Discount", "discount", "Double,Int32,Double", "rules.dpli", 40, 3, 4)]
+        namespace DotProlog.Generated
+        {
+            [System.AttributeUsage(System.AttributeTargets.Assembly, AllowMultiple = true)]
+            internal sealed class ClrImportAttribute : System.Attribute
+            {
+                public ClrImportAttribute(string type, string method, string name, string signature, string path, int offset, int line, int column) { }
+            }
+        }
+        """;
+
+    private static CompilationReference Provider(string members) =>
+        Compilation($"namespace Business; public class Pricing {{ {members} }}").ToMetadataReference();
+
+    private const string Discount = "public static double Discount(double price, int percent) => 85;";
+
+    [Theory]
+    [InlineData("public double Discount(double price, int percent) => 0;")]
+    [InlineData("public static double Discount(double price, long percent) => 0;")]
+    [InlineData("public static int Discount(double price, int percent) => 0;")]
+    [InlineData("public static double Discount(double price, int percent = 0) => 0;")]
+    [InlineData("public static double Discount(double price, ref int percent) => 0;")]
+    [InlineData("public static double Discount<T>(double price, int percent) => 0;")]
+    [InlineData("internal static double Discount(double price, int percent) => 0;")]
+    public void RejectsInexactImportsAtTheContractLocation(string members)
+    {
+        var compilation = Compilation(Import).AddReferences(Provider(members));
+        var result = Driver().RunGenerators(compilation, TestContext.Current.CancellationToken).GetRunResult();
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("DPL4006", diagnostic.Id);
+        var span = diagnostic.Location.GetLineSpan();
+        Assert.Equal("rules.dpli", span.Path);
+        Assert.Equal(new LinePosition(2, 3), span.StartLinePosition);
+        Assert.DoesNotContain("RegisterImports", Assert.Single(result.GeneratedTrees).ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("List:Atom", "string[]")]
+    [InlineData("List:String", "System.Collections.Generic.List<string>")]
+    [InlineData("List:Int32", "System.Collections.Generic.IReadOnlyList<long>")]
+    [InlineData("Array:String", "string[,]")]
+    [InlineData("Array:Int32", "int[][]")]
+    [InlineData("Array:List:Atom", "System.Collections.Generic.IReadOnlyList<int>[]")]
+    public void RejectsInexactCollectionShapes(string descriptor, string type)
+    {
+        var source = Import.Replace("Double,Int32,Double", descriptor + ",Atom", StringComparison.Ordinal);
+        var compilation = Compilation(source)
+            .AddReferences(Provider($"public static string Discount({type} items) => string.Empty;"));
+        var result = Driver().RunGenerators(compilation, TestContext.Current.CancellationToken).GetRunResult();
+        Assert.Equal("DPL4006", Assert.Single(result.Diagnostics).Id);
+    }
+
+    [Fact]
+    public void BindsNestedTextCollectionsIncludingNullableResults()
+    {
+        const string signature = "Array:List:Atom,List:Array:String";
+        var source = Import.Replace("Double,Int32,Double", signature, StringComparison.Ordinal);
+        var provider = Provider(
+            """
+
+            #nullable enable
+            public static System.Collections.Generic.IReadOnlyList<string?[]?>? Discount(System.Collections.Generic.IReadOnlyList<string>[] items) => null;
+            """
+        );
+        var compilation = Compilation(source).AddReferences(provider);
+        var token = TestContext.Current.CancellationToken;
+        Driver().RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics, token);
+        Assert.Empty(diagnostics);
+        Assert.DoesNotContain(
+            output.GetDiagnostics(token),
+            d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning
+        );
+    }
+
+    [Fact]
+    public void ResolutionRequiresOneVisibleProviderAndRejectsShadowing()
+    {
+        var compilation = Compilation(Import);
+        var reference = Provider(Discount);
+        var valid = compilation.AddReferences(reference);
+        var token = TestContext.Current.CancellationToken;
+        GeneratorDriver driver = Driver();
+        driver = driver.RunGenerators(compilation, token);
+        Assert.Equal("DPL4005", Assert.Single(driver.GetRunResult().Diagnostics).Id);
+        driver = driver.RunGeneratorsAndUpdateCompilation(valid, out var output, out var diagnostics, token);
+        Assert.Empty(diagnostics);
+        Assert.DoesNotContain(output.GetDiagnostics(token), d => d.Severity == DiagnosticSeverity.Error);
+        var duplicate = valid.AddReferences(Provider(Discount));
+        Assert.Equal("DPL4007", Assert.Single(driver.RunGenerators(duplicate, token).GetRunResult().Diagnostics).Id);
+        var shadow = valid.AddSyntaxTrees(Parse("namespace Business; public class Pricing { }"));
+        Assert.Equal("DPL4007", Assert.Single(driver.RunGenerators(shadow, token).GetRunResult().Diagnostics).Id);
+    }
+
+    [Fact]
+    public void RejectsAnOverloadPriorityThatWouldRedirectTheGeneratedCall()
+    {
+        var provider = Provider(
+            Discount
+                + """
+                [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+                public static double Discount(double price, long percent) => -1;
+                """
+        );
+        var compilation = Compilation(Import).AddReferences(provider);
+        var result = Driver().RunGenerators(compilation, TestContext.Current.CancellationToken).GetRunResult();
+        Assert.Equal("DPL4007", Assert.Single(result.Diagnostics).Id);
+    }
+
+    [Fact]
+    public void RejectsDuplicateImportedAndAttributedPredicates()
+    {
+        var compilation = Compilation(
+                Import
+                    + """
+                    internal static class Local
+                    {
+                        [DotProlog.Runtime.PrologPredicate(Name = "discount", Arity = 3)]
+                        public static bool Call(ref DotProlog.Runtime.PrologContext c, DotProlog.Runtime.Cell a, DotProlog.Runtime.Cell b, DotProlog.Runtime.Cell d) => true;
+                    }
+                    """
+            )
+            .AddReferences(Provider(Discount));
+        var result = Driver().RunGenerators(compilation, TestContext.Current.CancellationToken).GetRunResult();
+        Assert.Equal(2, result.Diagnostics.Length);
+        Assert.All(result.Diagnostics, d => Assert.Equal("DPL4003", d.Id));
+        Assert.DoesNotContain("discount", Assert.Single(result.GeneratedTrees).ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void EmptyInputStillEmitsTheHostRegistryContract()
     {

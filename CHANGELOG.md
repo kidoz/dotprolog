@@ -4,6 +4,15 @@ All notable changes to DotProlog are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Modern Prolog projects can call public static methods in referenced .NET
+  libraries through `clr_import/4` in a `.dpli` contract. The SDK checks
+  scalar, text, array and read-only list signatures at build time and generates
+  direct calls. Modern typed exports also support string terms alongside atoms.
+
 ## [0.19.0] — 2026-12-18
 
 ### Added

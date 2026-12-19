@@ -192,6 +192,7 @@ public sealed class GeneratePrologFacade : Task
             }
         }
 
+        var imports = new ImportGenerator();
         Dictionary<string, string> outputOwners = new(PathComparer);
         foreach (var contractItem in Contracts)
         {
@@ -202,7 +203,7 @@ public sealed class GeneratePrologFacade : Task
                 continue;
             }
 
-            var result = ContractReader.Read(File.ReadAllText(contractPath), RootNamespace, contractPath);
+            var result = ContractReader.Read(File.ReadAllText(contractPath), RootNamespace, contractPath, languageMode);
             ReportDiagnostics(result.Diagnostics, contractPath);
 
             if (!result.Success)
@@ -210,6 +211,7 @@ public sealed class GeneratePrologFacade : Task
                 continue;
             }
 
+            imports.Add(result.Contract!, contractPath);
             var target = Path.Combine(OutputPath, $"{result.Contract!.ClrTypeName}Module.g.cs");
             if (outputOwners.TryGetValue(target, out var existingContract))
             {
@@ -251,7 +253,13 @@ public sealed class GeneratePrologFacade : Task
 
         if (!Log.HasLoggedErrors)
         {
-            RecordAdditionalInputs(sources, languageMode, flagOverrides, libraryFiles);
+            RecordAdditionalInputs(sources, languageMode, flagOverrides, libraryFiles, imports);
+            if (imports.HasImports && !Log.HasLoggedErrors)
+            {
+                var descriptors = Path.Combine(OutputPath, "DotPrologImports.g.cs");
+                WriteIfChanged(descriptors, imports.Generate());
+                generated.Add(new TaskItem(descriptors));
+            }
         }
 
         RemoveStaleOutputs(generated);
@@ -289,13 +297,24 @@ public sealed class GeneratePrologFacade : Task
         List<(string Name, string Text)> sources,
         PrologLanguageMode languageMode,
         PrologFlagOverrides flagOverrides,
-        IReadOnlyDictionary<string, string>? libraryFiles
+        IReadOnlyDictionary<string, string>? libraryFiles,
+        ImportGenerator imports
     )
     {
         List<string> read = [];
         try
         {
-            read.AddRange(PrologSourceDependencies.FilesRead(sources, languageMode, flagOverrides, libraryFiles));
+            read.AddRange(
+                imports.HasImports
+                    ? imports.InspectSources(
+                        sources,
+                        languageMode,
+                        flagOverrides,
+                        libraryFiles,
+                        diagnostic => ReportDiagnostics([diagnostic], string.Empty)
+                    )
+                    : PrologSourceDependencies.FilesRead(sources, languageMode, flagOverrides, libraryFiles)
+            );
         }
         catch (Exception exception)
             when (exception
@@ -306,6 +325,11 @@ public sealed class GeneratePrologFacade : Task
                         or InvalidOperationException
             )
         {
+            if (imports.HasImports)
+            {
+                Error($"Could not check CLR import conflicts: {exception.Message}");
+                return;
+            }
             Log.LogWarning(
                 BuildLogText.SingleLine(
                     $"Could not determine which files the Prolog sources read: {exception.Message} "

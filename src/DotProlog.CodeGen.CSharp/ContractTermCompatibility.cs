@@ -23,6 +23,7 @@ internal static class ContractTermCompatibility
         return type.Kind switch
         {
             ContractTypeKind.Atom => term is AtomTerm,
+            ContractTypeKind.String => term is StringValueTerm,
             ContractTypeKind.Integer => term is IntegerTerm
                 || term is BigIntegerTerm big && big.Value >= long.MinValue && big.Value <= long.MaxValue,
             ContractTypeKind.Float => term is FloatTerm,
