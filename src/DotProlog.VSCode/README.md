@@ -12,18 +12,36 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Builtin hover, predicate Outline, predicate and clause-local variable completion.
 - Definitions, references and conservative predicate rename across analyzed sources.
 - One explicitly selected `.dplproj` per window, with evaluated mode, flags and source items.
+- Live project diagnostics for `.dpli` contracts and shared `.dplmap` files.
+- Outline for CLR modules, imports, exports, records and fields in the selected project.
+- Go to Definition and Find All References across Prolog clauses and CLR contracts.
+- Hover on an imported or exported predicate to see its CLR signature and argument mappings.
+- Complete imported CLR predicates with type information and editable argument placeholders.
+- See input type warnings on CLR calls, including nested record fields and list elements.
+- Signature help highlights the current input or return value while you type a CLR call.
+- CLR directive completion and record name completion, definitions and references.
+- Hover on shared and local records to inspect field types, nested records and source locations.
+- Rename Symbol for shared record mappings across a selected project.
 - Server restart, output and bounded automatic recovery after server crashes.
-- Highlighting for `.dpli` contracts and XML editing for `.dplproj` files.
+- Highlighting for CLR directives, argument modes, types and fields in both declaration formats.
+- XML editing for `.dplproj` files.
 
 ![Prolog syntax highlighting and predicate outline in VS Code](images/editor.jpg)
 
-Diagnostics update as you type, including changes in unsaved included files.
+Prolog diagnostics update as you type, including changes in unsaved included files.
+With a project selected, renaming a shared record in an unsaved mapping also updates the
+Problems panel for every contract that uses it.
+
+For example, if `units/2` declares `[in(atom), out(integer)]`, the editor underlines
+`42` in `units(42, N)` with warning `DPL3056`. Use an atom such as `units(book, N)`.
+Variables may be bound by earlier goals, so the editor leaves them unchecked. The
+final argument receives the method result through unification.
 
 ![Parser diagnostics in the editor and Problems panel](images/diagnostics.jpg)
 
 Analysis does not execute Prolog goals. Rename only covers the analyzed snapshot and can refuse
 operations when the server cannot prove an unambiguous static edit. Formatting, debugging, running
-queries and contract diagnostics are not provided by this release.
+queries and CLR method binding are outside the editor's analysis. Build the project to verify CLR bindings.
 
 ## Install and use
 
@@ -44,9 +62,62 @@ Open a `.pl` file. If another extension owns the suffix, select **DotProlog** in
 or configure `"files.associations": { "*.pl": "dotprolog" }`.
 
 Use **DotProlog: Select Project** to select a workspace project or choose **Loose files**. The
-selected project supplies its mode and flags; unrelated files in a project session use Modern mode.
+selected project supplies its mode, flags and file membership. Unrelated Prolog sources use Modern mode.
 One client owns all Prolog buffers in the window. Simultaneous independent project contexts are
 not supported.
+
+Open a `.dpli` or `.dplmap` file in **DotProlog Contract** mode. In a selected project, edits
+to these files update diagnostics before you save. For example, in the repository select
+`samples/MultilingualShop/Shop.Rules/Shop.Rules.dplproj`. In `models.dplmap`, change the first
+argument of `clr_record(product, ...)` to `goods`. Both `checkout.dpli` and `inventory.dpli`
+report `DPL2021` at each `record(product)`. Undo the edit to clear the errors.
+Loose or excluded declarations retain syntax highlighting without project diagnostics.
+
+Try these commands in the same project with the original mapping restored.
+
+- In **Explorer → Outline**, expand `product` in `models.dplmap`. Select `UnitCents` to
+  jump to its field declaration. In `inventory.dpli`, expand `Inventory` to see the
+  `available_units/2` import and the `available/2` export. The outline follows unsaved edits.
+- In `inventory.dpli`, press **F12** on `available` in `clr_export` to open its clauses in
+  `inventory.pl`. Press **Shift+F12** on the clause head to find the export and the call
+  from `checkout.pl`.
+- In `inventory.pl`, press **F12** on `available_units` to see the F# binding in
+  `inventory.dpli`. Try the same on `calculate_price` in `checkout.pl` for the VB.NET
+  binding. **Shift+F12** on either import finds its Prolog calls. Navigation stops at
+  the contract. The build verifies the CLR method.
+- In `checkout.pl`, start a new rule with `probe :- calculate_pr` and press **Ctrl+Space**.
+  Select `calculate_price/4` to insert `calculate_price(Arg1, Arg2, Arg3, Result)`.
+  Press **Tab** to move through the inputs and the returned value. Undo the edit after
+  trying it. Completing a name before existing parentheses keeps the arguments intact.
+- In the same file, type `probe :- calculate_price(Item, Quantity, ` to see the third
+  parameter, `in(int32)`. It maps to the VB.NET `Integer` discount percentage. Type
+  `Percent, ` to highlight `out(record(quote))`, which receives the returned
+  `Shop.Models.Quote`. Use **Trigger Parameter Hints** to reopen the hints inside a call.
+  Undo the probe when you finish.
+- Hover over `calculate_price` in `checkout.pl` or `checkout.dpli` to see the static
+  `Shop.Discounts.Pricing.Calculate` signature. Its last Prolog argument receives the
+  returned `Shop.Models.Quote`. Hover over `quote` in `clr_export` to see the generated
+  `TryQuote` method. The `semidet` declaration allows a quote request to fail.
+- In `inventory.dpli`, shorten `record(product)` to `record(pro)` and press **Ctrl+Space**
+  after `pro`. Accept `product` to restore the name. You can also complete directives after `:- clr_`.
+- Hover over `product` inside `record(product)` to see `Shop.Models.Product`, its Prolog
+  functor `product/4`, the four fields in constructor order and the declaration in
+  `models.dplmap`. Try changing `UnitCents` from `int32` to `integer` in the mapping.
+  The hover changes from `int` to `long` before you save. Undo the edit to keep the
+  contract consistent with the C# model.
+- Press **F12** on `product` inside `record(product)` to open its declaration in `models.dplmap`.
+- Press **Shift+F12** on the declared name to find the four uses across both contracts.
+- Press **F2** on the declaration or any use of `product`. Enter `goods` to update the
+  declaration and all four uses together. The CLR type `Shop.Models.Product` and the Prolog
+  functor `product` stay the same. Undo the rename to restore the sample.
+
+Shared names are visible throughout the selected project. Local records are visible only in
+their own contract. Hover shows the mapping declared in the project. Build to verify it
+against the CLR type. Ambiguous names have no completion or navigation target in the affected
+scope. Record rename requires a shared declaration and valid contracts and mappings in
+the selected Modern project. Enter an identifier without quotes. VS Code adds quotes when
+needed, for example `StockItem` becomes `'StockItem'`. A name already declared anywhere
+in the project, even in a local mapping, blocks the rename.
 
 The extension runs beside source files in the local or remote workspace Node host, including SSH,
 WSL, containers and Codespaces. Browser-only and virtual workspaces are unsupported. Restricted Mode

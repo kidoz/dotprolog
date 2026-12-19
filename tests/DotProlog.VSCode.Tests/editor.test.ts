@@ -418,21 +418,367 @@ suite("DotProlog in VS Code", () => {
         }
     });
 
-    test("contracts and project XML retain separate language identities", async () => {
-        const contract = vscode.Uri.file(path.join(folder, "example.dpli"));
-        await fs.writeFile(contract.fsPath, ":- module(example, []).\n");
-        assert.equal(
-            (await vscode.workspace.openTextDocument(contract)).languageId,
-            "dotprolog-contract",
+    test("unsaved mappings support shared record rename and diagnostics across restarts", async () => {
+        const project = vscode.Uri.file(path.join(folder, "Shop.dplproj"));
+        const mapping = vscode.Uri.file(
+            path.join(folder, "shared models.dplmap"),
+        );
+        const contract = vscode.Uri.file(path.join(folder, "stock.dpli"));
+        const model =
+            ":- clr_record(item, 'Shop.Item', item, [field('Units', int32)]).\n";
+        const api =
+            ":- clr_module('Stock').\n" +
+            ":- clr_import('Shop.Stock', 'Units', units/2, [in(atom), out(integer)]).\n" +
+            ":- clr_export(stock/1, det, [out(value, record(item))]).\n";
+        await fs.writeFile(mapping.fsPath, model);
+        await fs.writeFile(contract.fsPath, api);
+        await fs.writeFile(
+            path.join(folder, "stock.pl"),
+            ":- module(stock, [stock/1]).\nstock(item(N)) :- units(book, N).\n",
+        );
+        await fs.writeFile(
+            project.fsPath,
+            `<Project>
+            <PropertyGroup><TargetFramework>net10.0</TargetFramework><DotPrologLanguageMode>modern</DotPrologLanguageMode></PropertyGroup>
+            <ItemGroup>
+                <PrologCompile Include="stock.pl"/>
+                <PrologContract Include="stock.dpli"/>
+                <PrologMapping Include="shared models.dplmap"/>
+            </ItemGroup>
+        </Project>`,
         );
         assert.equal(
-            (
-                await vscode.workspace.openTextDocument(
-                    vscode.Uri.file(path.join(folder, "Editor.dplproj")),
-                )
-            ).languageId,
+            (await vscode.workspace.openTextDocument(project)).languageId,
             "xml",
         );
+        const models = await vscode.workspace.openTextDocument(mapping);
+        assert.equal(models.languageId, "dotprolog-contract");
+        await vscode.window.showTextDocument(models, { preview: false });
+        await replace(
+            models,
+            model.replace("clr_record(item", "clr_record(product"),
+        );
+        const config = vscode.workspace.getConfiguration("dotprolog");
+        const check = (uri: vscode.Uri, code?: string) =>
+            eventually(
+                () => vscode.languages.getDiagnostics(uri),
+                (items) =>
+                    code
+                        ? items.some((item) => item.code === code)
+                        : items.length === 0,
+            );
+        try {
+            // Opening the project must pick up the existing dirty buffer and update a closed contract.
+            await config.update(
+                "project",
+                project.fsPath,
+                vscode.ConfigurationTarget.Workspace,
+            );
+            await check(contract, "DPL2021");
+            const stock = await vscode.workspace.openTextDocument(contract);
+            assert.equal(stock.languageId, "dotprolog-contract");
+            await vscode.window.showTextDocument(stock, { preview: false });
+            const partial =
+                api.slice(0, api.indexOf("record(item)") + "record(".length) +
+                "pro";
+            await replace(stock, partial);
+            const choices =
+                await vscode.commands.executeCommand<vscode.CompletionList>(
+                    "vscode.executeCompletionItemProvider",
+                    contract,
+                    stock.positionAt(partial.length),
+                );
+            assert.ok(choices.items.some((item) => item.label === "product"));
+            await replace(
+                stock,
+                api.replace("record(item)", "record(product)"),
+            );
+            await check(contract);
+
+            const use = stock.positionAt(stock.getText().indexOf("product"));
+            const outline = (uri: vscode.Uri) =>
+                vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+                    "vscode.executeDocumentSymbolProvider",
+                    uri,
+                );
+            const [module] = await outline(contract);
+            assert.equal(module.name, "Stock");
+            assert.deepEqual(
+                module.children.map((symbol) => symbol.name),
+                ["units/2", "stock/1"],
+            );
+            assert.equal(
+                module.children[0].detail,
+                "Import · Shop.Stock.Units",
+            );
+            assert.equal(module.children[1].detail, "Export · det");
+            const source = await vscode.workspace.openTextDocument(
+                path.join(folder, "stock.pl"),
+            );
+            const checkDefinition = async (
+                from: vscode.TextDocument,
+                position: vscode.Position,
+                to: vscode.TextDocument,
+                name: string,
+            ) => {
+                const definitions = await vscode.commands.executeCommand<
+                    Array<vscode.Location | vscode.LocationLink>
+                >("vscode.executeDefinitionProvider", from.uri, position);
+                assert.equal(definitions.length, 1);
+                const [target] = definitions;
+                const destination =
+                    "targetUri" in target ? target.targetUri : target.uri;
+                const selection =
+                    "targetUri" in target
+                        ? target.targetSelectionRange
+                        : target.range;
+                assert.equal(destination.fsPath, to.uri.fsPath);
+                assert.ok(selection);
+                assert.equal(to.getText(selection), name);
+                return selection;
+            };
+            const hoverText = async (
+                document: vscode.TextDocument,
+                position: vscode.Position,
+                token: string,
+            ) => {
+                const hovers = await vscode.commands.executeCommand<
+                    vscode.Hover[]
+                >("vscode.executeHoverProvider", document.uri, position);
+                const hover = hovers.find(
+                    (candidate) =>
+                        candidate.range &&
+                        document.getText(candidate.range) === token,
+                );
+                assert.ok(hover);
+                return hover.contents
+                    .map((part) =>
+                        typeof part === "string" ? part : part.value,
+                    )
+                    .join("\n");
+            };
+            const checkPredicates = async () => {
+                const head = await checkDefinition(
+                    stock,
+                    module.children[1].selectionRange.start,
+                    source,
+                    "stock",
+                );
+                assert.equal(head.start.line, 1);
+                const goal = source.positionAt(
+                    source.getText().indexOf("units("),
+                );
+                const imported = await checkDefinition(
+                    source,
+                    goal,
+                    stock,
+                    "units",
+                );
+                const method = await hoverText(source, goal, "units");
+                assert.ok(
+                    method.includes("static long Shop.Stock.Units(string)"),
+                );
+                assert.equal(
+                    method,
+                    await hoverText(stock, imported.start, "units"),
+                );
+                const facade = await hoverText(source, head.start, "stock");
+                assert.ok(facade.includes("Export stock/1 · det"));
+                assert.ok(facade.includes("Shop.Item Stock()"));
+                assert.equal(
+                    facade,
+                    await hoverText(
+                        stock,
+                        module.children[1].selectionRange.start,
+                        "stock",
+                    ),
+                );
+                const sites = await vscode.commands.executeCommand<
+                    vscode.Location[]
+                >("vscode.executeReferenceProvider", contract, imported.start);
+                assert.ok(
+                    sites.some(
+                        (site) =>
+                            site.uri.fsPath === source.uri.fsPath &&
+                            site.range.start.isEqual(goal),
+                    ),
+                );
+            };
+            await checkPredicates();
+            const editor = await vscode.window.showTextDocument(source, {
+                preview: false,
+            });
+            const original = source.getText();
+            await replace(source, original.replace("units(book", "units(42"));
+            const warning = (await check(source.uri, "DPL3056")).find(
+                (item) => item.code === "DPL3056",
+            )!;
+            assert.equal(warning.severity, vscode.DiagnosticSeverity.Warning);
+            assert.equal(source.getText(warning.range), "42");
+            assert.match(warning.message, /units\/2 expects in\(atom\)/);
+            await replace(source, original);
+            await check(source.uri);
+            await replace(source, original + "probe :- uni");
+            const cursor = source.positionAt(source.getText().length);
+            const imports =
+                await vscode.commands.executeCommand<vscode.CompletionList>(
+                    "vscode.executeCompletionItemProvider",
+                    source.uri,
+                    cursor,
+                );
+            const units = imports.items.find(
+                (item) =>
+                    (typeof item.label === "string"
+                        ? item.label
+                        : item.label.label) === "units/2",
+            );
+            assert.ok(units);
+            assert.equal(
+                units.detail,
+                "CLR import · static long Shop.Stock.Units(string)",
+            );
+            assert.ok(units.insertText instanceof vscode.SnippetString);
+            assert.ok(units.range);
+            const range =
+                units.range instanceof vscode.Range
+                    ? units.range
+                    : units.range.replacing;
+            assert.equal(source.getText(range), "uni");
+            assert.ok(await editor.insertSnippet(units.insertText, range));
+            assert.equal(
+                source.getText(),
+                original + "probe :- units(Arg1, Result)",
+            );
+            const selected = () => source.getText(editor.selection);
+            const checkParameter = async (index: number, mapping: string) => {
+                const help =
+                    await vscode.commands.executeCommand<vscode.SignatureHelp>(
+                        "vscode.executeSignatureHelpProvider",
+                        source.uri,
+                        editor.selection.start,
+                    );
+                assert.ok(help);
+                assert.equal(help.activeParameter, index);
+                const signature = help.signatures[help.activeSignature];
+                assert.equal(signature.label, "units(in(atom), out(integer))");
+                const parameter = signature.parameters[index];
+                const label =
+                    typeof parameter.label === "string"
+                        ? parameter.label
+                        : signature.label.slice(...parameter.label);
+                assert.equal(label, index === 0 ? "in(atom)" : "out(integer)");
+                const info = parameter.documentation;
+                assert.equal(
+                    typeof info === "string" ? info : info?.value,
+                    mapping,
+                );
+            };
+            await eventually(selected, (value) => value === "Arg1");
+            await checkParameter(0, "Input · in(atom) → string");
+            await vscode.commands.executeCommand(
+                "jumpToNextSnippetPlaceholder",
+            );
+            await eventually(selected, (value) => value === "Result");
+            await checkParameter(1, "Return value · out(integer) → long");
+            await vscode.commands.executeCommand(
+                "jumpToNextSnippetPlaceholder",
+            );
+            await replace(source, original);
+            await vscode.window.showTextDocument(stock, { preview: false });
+            const checkMappingOutline = async (name: string) => {
+                const [record] = await outline(mapping);
+                assert.equal(record.name, name);
+                assert.equal(record.kind, vscode.SymbolKind.Class);
+                assert.equal(record.children.length, 1);
+                const [field] = record.children;
+                assert.equal(field.kind, vscode.SymbolKind.Field);
+                assert.equal(field.name, "Units");
+                assert.equal(field.detail, "int32");
+                assert.equal(models.getText(field.selectionRange), "'Units'");
+                assert.ok(record.range.contains(field.range));
+            };
+            await checkMappingOutline("product");
+            const checkRecordHover = async (name: string) => {
+                const text = await hoverText(stock, use, name);
+                assert.ok(text.includes(`Shared record ${name} → Shop.Item`));
+                assert.ok(text.includes("shared models.dplmap:1"));
+                assert.ok(text.includes("Units  int32 → int"));
+            };
+            await checkRecordHover("product");
+            const selection = await checkDefinition(
+                stock,
+                use,
+                models,
+                "product",
+            );
+            const references = await vscode.commands.executeCommand<
+                vscode.Location[]
+            >("vscode.executeReferenceProvider", mapping, selection.start);
+            assert.ok(
+                references.some(
+                    (site) =>
+                        site.uri.fsPath === contract.fsPath &&
+                        stock.getText(site.range) === "product",
+                ),
+            );
+
+            const rename =
+                await vscode.commands.executeCommand<vscode.WorkspaceEdit>(
+                    "vscode.executeDocumentRenameProvider",
+                    contract,
+                    use,
+                    "StockItem",
+                );
+            assert.equal(rename.size, 2);
+            assert.ok(await vscode.workspace.applyEdit(rename));
+            assert.equal(
+                models.getText(),
+                model.replace("clr_record(item", "clr_record('StockItem'"),
+            );
+            assert.equal(
+                stock.getText(),
+                api.replace("record(item)", "record('StockItem')"),
+            );
+            // Empty diagnostics can belong to the previous snapshot. Check the new
+            // reference range on both sides of the restart before editing again.
+            const checkRenamedUse = async () => {
+                const sites = await vscode.commands.executeCommand<
+                    vscode.Location[]
+                >("vscode.executeReferenceProvider", mapping, selection.start);
+                const reference = sites.find(
+                    (site) => site.uri.fsPath === contract.fsPath,
+                );
+                assert.ok(reference);
+                assert.equal(stock.getText(reference.range), "'StockItem'");
+            };
+            await checkRenamedUse();
+            await check(mapping);
+            await check(contract);
+
+            await vscode.commands.executeCommand("dotprolog.restartServer");
+            await checkRenamedUse();
+            await checkPredicates();
+            await checkRecordHover("'StockItem'");
+            await checkMappingOutline("StockItem");
+            await replace(models, model);
+            const errors = await check(contract, "DPL2021");
+            assert.equal(stock.getText(errors[0].range), "'StockItem'");
+            await replace(stock, api);
+            await check(contract);
+            await replace(models, model + model);
+            await check(mapping, "DPL2020");
+            await replace(models, model);
+            await check(mapping);
+            assert.equal(await fs.readFile(mapping.fsPath, "utf8"), model);
+            assert.equal(await fs.readFile(contract.fsPath, "utf8"), api);
+        } finally {
+            await config.update(
+                "project",
+                "",
+                vscode.ConfigurationTarget.Workspace,
+            );
+            await vscode.commands.executeCommand("dotprolog.restartServer");
+        }
     });
 
     test("a crashed server is replaced and unsaved buffers are restored", async () => {

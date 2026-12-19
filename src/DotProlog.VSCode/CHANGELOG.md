@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- Warn when a known Prolog input cannot be passed to an imported CLR method.
+  Follow warning `DPL3056` to the incompatible argument, record field or list element.
+- Show signature help for imported CLR predicates. Highlight the current input or
+  return value and show its Prolog and CLR types, including in unfinished calls.
+- Complete imported CLR predicates in Prolog files. Inspect the declared method signature,
+  then use Tab to fill the inputs and result without overwriting existing arguments.
+- Hover over a predicate in a project contract or its Prolog source to inspect the CLR
+  method, argument modes, mapped types, determinism and declaration location.
+- Follow CLR exports to Prolog clauses and imported calls to their contract declarations
+  with F12. Find references on either side with Shift+F12.
+- Navigate project contracts and shared mappings in Outline. Expand a module to see CLR
+  imports and exports, or expand a record to jump to its fields.
+- Hover over a shared or local record name to see its CLR type, Prolog functor,
+  fields, nested mappings and declaring file, including unsaved edits.
+- Rename a shared record with F2 across project mappings and contracts. Check for local
+  and shared name conflicts before offering edits.
+- Complete CLR directives and record names in project files. Use Go to Definition and
+  Find All References on shared and local record names, including unsaved edits.
+- Highlight CLR directives, argument modes and types in contracts and shared record mappings.
+- Refresh diagnostics across a selected project while editing `.dpli` and `.dplmap` files,
+  including unsaved edits restored after a server restart.
+
 ## 1.0.0
 
 - Release the extension on the Marketplace stable channel with no preview or pre-release flags.

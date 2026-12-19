@@ -58,9 +58,8 @@ const net11Sdk = sdkList.stdout
 
 // Windows TEMP can use an 8.3 alias (RUNNER~1). .NET expands that alias when
 // publishing unopened-file diagnostics, so give both processes the same physical path.
-const temp = await realpath(
-    await mkdtemp(path.join(os.tmpdir(), "dotprolog-vscode-")),
-);
+// Keep the prefix short so VS Code's profile socket fits under macOS temporary paths.
+const temp = await realpath(await mkdtemp(path.join(os.tmpdir(), "dpl-")));
 const workspace = path.join(temp, "workspace with spaces");
 const restricted = process.argv.includes("--restricted");
 await mkdir(workspace);

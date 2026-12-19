@@ -26,7 +26,8 @@
     "workspace"
   ],
   "activationEvents": [
-    "onLanguage:dotprolog"
+    "onLanguage:dotprolog",
+    "onLanguage:dotprolog-contract"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -61,7 +62,8 @@
           "DotProlog Contract"
         ],
         "extensions": [
-          ".dpli"
+          ".dpli",
+          ".dplmap"
         ],
         "configuration": "./language-configuration.json"
       },

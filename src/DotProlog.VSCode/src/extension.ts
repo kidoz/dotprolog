@@ -72,6 +72,10 @@ export function activate(context: vscode.ExtensionContext) {
                 documentSelector: [
                     { scheme: "file", language: "dotprolog" },
                     { scheme: "untitled", language: "dotprolog" },
+                    // Only the evaluated project knows which declarations belong together.
+                    ...(settings.project
+                        ? [{ scheme: "file", language: "dotprolog-contract" }]
+                        : []),
                 ],
                 outputChannel: output,
                 traceOutputChannel: output,

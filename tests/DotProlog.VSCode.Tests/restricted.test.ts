@@ -16,8 +16,18 @@ suite("DotProlog Restricted Mode", () => {
         const doc = await vscode.workspace.openTextDocument(uri);
         await vscode.window.showTextDocument(doc);
         assert.equal(doc.languageId, "dotprolog");
+        for (const name of ["stock.dpli", "models.dplmap"]) {
+            const file = vscode.Uri.file(
+                path.join(path.dirname(uri.fsPath), name),
+            );
+            await fs.writeFile(file.fsPath, "broken(.");
+            const declaration = await vscode.workspace.openTextDocument(file);
+            assert.equal(declaration.languageId, "dotprolog-contract");
+            assert.deepEqual(vscode.languages.getDiagnostics(file), []);
+        }
         // Restart must also honor trust rather than launching the bundled server.
         await vscode.commands.executeCommand("dotprolog.restartServer");
+        assert.equal(api.serverPid(), undefined);
         assert.deepEqual(vscode.languages.getDiagnostics(uri), []);
         assert.deepEqual(
             (await vscode.commands.executeCommand(

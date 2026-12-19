@@ -1,5 +1,27 @@
 {
   "scopeName": "source.dotprolog.contract",
   "name": "DotProlog Contract",
-  "patterns": [{ "include": "source.dotprolog" }]
+  "patterns": [
+    {
+      "name": "keyword.control.directive.dotprolog",
+      "match": "\\bclr_(?:module|namespace|import|export|record)\\b(?=\\s*\\()"
+    },
+    {
+      "name": "storage.modifier.dotprolog",
+      "match": "\\b(?:in|out)\\b(?=\\s*\\()"
+    },
+    {
+      "name": "support.function.field.dotprolog",
+      "match": "\\bfield\\b(?=\\s*\\()"
+    },
+    {
+      "name": "support.type.dotprolog",
+      "match": "\\b(?:record|list|array)\\b(?=\\s*\\()|\\b(?:atom|string|integer|int32|float|boolean|term)\\b"
+    },
+    {
+      "name": "storage.modifier.determinism.dotprolog",
+      "match": "\\b(?:det|semidet|multi|nondet)\\b"
+    },
+    { "include": "source.dotprolog" }
+  ]
 }
