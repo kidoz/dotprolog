@@ -983,8 +983,14 @@ suite("DotProlog in VS Code", () => {
             const mappingLenses = async (
                 record: string,
                 recordCount: string,
-                fieldCount: string,
+                uses: number,
             ) => {
+                const fieldCount =
+                    uses === 1 ? "1 reference" : `${uses} references`;
+                const constructorCount =
+                    uses === 1
+                        ? "1 constructor use"
+                        : `${uses} constructor uses`;
                 const lenses = await eventually(
                     () =>
                         vscode.commands.executeCommand<vscode.CodeLens[]>(
@@ -994,10 +1000,12 @@ suite("DotProlog in VS Code", () => {
                     (items) =>
                         items?.[0]?.command?.title ===
                             `record(${record}) · ${recordCount}` &&
-                        items[1]?.command?.title === `Units · ${fieldCount}`,
+                        items[1]?.command?.title ===
+                            `item/1 · ${constructorCount}` &&
+                        items[2]?.command?.title === `Units · ${fieldCount}`,
                 );
-                assert.equal(lenses.length, 2);
-                const [mappingLens, fieldLens] = lenses;
+                assert.equal(lenses.length, 3);
+                const [mappingLens, constructorLens, fieldLens] = lenses;
                 assert.equal(models.getText(mappingLens.range), record);
                 assert.equal(
                     mappingLens.command!.command,
@@ -1009,7 +1017,9 @@ suite("DotProlog in VS Code", () => {
                     record,
                 );
                 assert.ok(
-                    recordInfo.includes(`\n${recordCount}\n`),
+                    recordInfo.includes(
+                        `\n${recordCount}\n${constructorCount}\n`,
+                    ),
                     recordInfo,
                 );
                 assert.equal(await hoverText(stock, use, record), recordInfo);
@@ -1017,6 +1027,28 @@ suite("DotProlog in VS Code", () => {
                     source.getText().indexOf("item("),
                 );
                 assert.equal(await hoverText(source, item, "item"), recordInfo);
+                assert.equal(models.getText(constructorLens.range), "item");
+                assert.equal(
+                    constructorLens.command!.command,
+                    "dotprolog.showConstructorReferences",
+                );
+                const constructorSites = await vscode.commands.executeCommand<
+                    vscode.Location[]
+                >(
+                    "vscode.executeReferenceProvider",
+                    models.uri,
+                    constructorLens.range.start,
+                );
+                const occurrences = constructorSites.filter(
+                    (site) => site.uri.fsPath === source.uri.fsPath,
+                );
+                assert.equal(occurrences.length, uses);
+                assert.ok(occurrences[0].range.start.isEqual(item));
+                assert.ok(
+                    occurrences.every(
+                        (site) => source.getText(site.range) === "item",
+                    ),
+                );
                 assert.equal(
                     fieldLens.command!.command,
                     "dotprolog.showFieldReferences",
@@ -1034,14 +1066,15 @@ suite("DotProlog in VS Code", () => {
                     fieldInfo.includes(`${unitsLabel.tooltip}\n${fieldCount}`),
                     fieldInfo,
                 );
-                return [mappingLens.command!, fieldLens.command!];
+                return [
+                    mappingLens.command!,
+                    constructorLens.command!,
+                    fieldLens.command!,
+                ];
             };
-            const [showRecords, showFields] = await mappingLenses(
-                "product",
-                "2 references",
-                "2 references",
-            );
-            for (const command of [showRecords, showFields]) {
+            const [showRecords, showConstructors, showFields] =
+                await mappingLenses("product", "2 references", 2);
+            for (const command of [showRecords, showConstructors, showFields]) {
                 await vscode.window.showTextDocument(models, {
                     preview: false,
                 });
@@ -1060,7 +1093,7 @@ suite("DotProlog in VS Code", () => {
             assert.equal(hints[0].textEdits?.length ?? 0, 0);
             assert.equal(source.getText(), beforeHints);
             await replace(source, original);
-            await mappingLenses("product", "2 references", "1 reference");
+            await mappingLenses("product", "2 references", 1);
             await replace(stock, savedApi);
             await vscode.window.showTextDocument(stock, { preview: false });
             const checkMappingOutline = async (name: string) => {
@@ -1076,7 +1109,7 @@ suite("DotProlog in VS Code", () => {
                 assert.ok(record.range.contains(field.range));
             };
             await checkMappingOutline("product");
-            await mappingLenses("product", "1 reference", "1 reference");
+            await mappingLenses("product", "1 reference", 1);
             const checkRecordHover = async (name: string) => {
                 const text = await hoverText(stock, use, name);
                 assert.ok(text.includes(`Shared record ${name} → Shop.Item`));
@@ -1139,14 +1172,16 @@ suite("DotProlog in VS Code", () => {
             await checkPredicates();
             await checkRecordHover("'StockItem'");
             await checkMappingOutline("StockItem");
-            await mappingLenses("'StockItem'", "1 reference", "1 reference");
-            assert.equal(
-                await vscode.commands.executeCommand(
-                    showRecords.command,
-                    ...showRecords.arguments!,
-                ),
-                undefined,
-            );
+            await mappingLenses("'StockItem'", "1 reference", 1);
+            for (const command of [showRecords, showConstructors]) {
+                assert.equal(
+                    await vscode.commands.executeCommand(
+                        command.command,
+                        ...command.arguments!,
+                    ),
+                    undefined,
+                );
+            }
             await replace(models, model);
             const errors = await check(contract, "DPL2021");
             assert.equal(stock.getText(errors[0].range), "'StockItem'");

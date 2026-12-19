@@ -156,10 +156,10 @@ internal sealed partial class ContractIndex
         SourcePositions positions,
         int offset,
         bool markdown,
-        bool includeCount
+        ReferenceIndex? references
     ) =>
         ConstructorAt(outline, offset) is { } record
-            ? RecordHover(record.Mapping, positions, record.Name, markdown, includeCount)
+            ? RecordHover(record.Mapping, positions, record.Name, markdown, references)
             : null;
 
     private static SourceOutline.Constructor? ConstructorAt(SourceOutline outline, int offset) =>

@@ -147,6 +147,8 @@ internal sealed class LanguageServer(
                                 _lenses |= ReferenceLenses.Predicates;
                             if (Enabled(options["recordReferenceCodeLens"]))
                                 _lenses |= ReferenceLenses.Records;
+                            if (Enabled(options["constructorReferenceCodeLens"]))
+                                _lenses |= ReferenceLenses.Constructors;
                         }
                         _codeLensRefresh = SupportsRefresh(capabilities, "codeLens");
                         _versionedEdits =

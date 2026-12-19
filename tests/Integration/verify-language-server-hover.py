@@ -25,7 +25,8 @@ def check_shop(command, kind):
     try:
         session.send({"id": 1, "method": "initialize", "params": {"capabilities": {
             "textDocument": {"hover": {"contentFormat": [kind]}}}}})
-        assert session.reply(1)["result"]["capabilities"]["hoverProvider"] is True
+        providers = session.reply(1)["result"]["capabilities"]
+        assert providers["hoverProvider"] is True and "codeLensProvider" not in providers
         session.send({"method": "initialized", "params": {}})
         result = hover(session, "product", column, line, stock.as_uri())
         assert result["range"] == {"start": {"line": line, "character": column},
@@ -33,7 +34,7 @@ def check_shop(command, kind):
         contents = result["contents"]
         assert contents["kind"] == kind and contents["value"].startswith("```") == (kind == "markdown")
         fence = "\n```" if kind == "markdown" else ""
-        assert contents["value"].endswith("\n4 references" + fence), contents
+        assert contents["value"].endswith("\n4 references\n0 constructor uses" + fence), contents
         for expected in ("Shop.Models.Product", "product/4", "models.dplmap:1", "Sku  atom → string", "UnitCents  int32 → int"):
             assert expected in contents["value"], contents
 
@@ -103,7 +104,8 @@ def check_shop(command, kind):
         inventory = stock.with_suffix(".pl")
         property_hover(original, "Product", "Sku", "atom → string", "0 references")
         product, row, start = constructor(inventory, "available_units('product'(sku, 8, 3, 249), _)", "'product'")
-        assert product == contents
+        assert product["value"].endswith("\n4 references\n1 constructor use" + fence), product
+        assert hover(session, "one-product", column, line, stock.as_uri())["contents"] == product
         assert binding(stock, "available_units/2", "available_units", 2) == binding(
             inventory, "available_units(", "available_units", 2)
         property_hover(original, "Product", "Sku", "atom → string", "1 reference")
@@ -112,26 +114,30 @@ def check_shop(command, kind):
         positions = [product["value"].index(field) for field in fields]
         assert positions == sorted(positions), product
         sales = checkout.with_suffix(".pl")
-        result_info, _, _ = constructor(sales, "calculate_price(_, 2, 0, quote(sku, 2, 0, 498)), available(_, _), quote(_, 1, _)", "quote")
+        result_info, _, _ = constructor(sales, "calculate_price(product(sku, 8, 3, 249), 2, 0, quote(sku, 2, 0, 498)), "
+                                               "available(_, _), quote(_, 1, _)", "quote")
         assert binding(checkout, "calculate_price/4", "calculate_price", 2) == binding(
             sales, "calculate_price(", "calculate_price", 2)
         assert binding(stock, "available/2", "available", 2) == binding(sales, "available(Item", "available", 2)
         assert binding(checkout, "quote/3", "quote") == binding(sales, "quote(Item", "quote")
         for expected in ("Shared record quote → Shop.Models.Quote", "quote/4 · models.dplmap:5", "TotalCents  integer → long"):
             assert expected in result_info["value"], result_info
-        assert result_info["value"].endswith("\n2 references" + fence), result_info
+        assert result_info["value"].endswith("\n2 references\n1 constructor use" + fence), result_info
+        both = hover(session, "both-products", start, row, inventory.as_uri())["contents"]
+        assert both["value"].endswith("\n4 references\n2 constructor uses" + fence), both
 
         # An edit in the VB binding changes the shared count in the F# contract and its Prolog caller.
         edited = checkout.read_text(encoding="utf-8").replace("in(record(product))", "in(atom)", 1)
         session.open(checkout.as_uri(), edited)
         fewer = hover(session, "fewer", column, line, stock.as_uri())["contents"]
-        assert fewer["value"].endswith("\n3 references" + fence), fewer
+        assert fewer["value"].endswith("\n3 references\n1 constructor use" + fence), fewer
         assert hover(session, "record-declaration", original.index("product"), 0, models.as_uri())["contents"] == fewer
         assert hover(session, "record-constructor", start, row, inventory.as_uri())["contents"] == fewer
         session.close_document(checkout.as_uri())
-        assert hover(session, "restored-count", start, row, inventory.as_uri())["contents"] == product
+        assert hover(session, "restored-count", start, row, inventory.as_uri())["contents"] == both
 
         property_hover(original, "Quote", "Sku", "atom → string", "1 reference")
+        session.close_document(sales.as_uri())
         overlay = "% unsaved\n" + original.replace("field('UnitCents', int32)", "/* 😀 */ field('UnitCents', integer)")
         session.open(models.as_uri(), overlay)
         property_hover(overlay, "Product", "UnitCents", "integer → long", "1 reference")
@@ -141,12 +147,12 @@ def check_shop(command, kind):
         assert hover(session, "constructor-edit", start, row, inventory.as_uri())["contents"] == changed
         session.close_document(models.as_uri())
         property_hover(original, "Product", "UnitCents", "int32 → int", "1 reference")
-        assert hover(session, "restored", column, line, stock.as_uri()) == result
+        assert hover(session, "restored", column, line, stock.as_uri())["contents"] == product
         assert hover(session, "constructor-restored", start, row, inventory.as_uri())["contents"] == product
         session.close_document(inventory.as_uri())
         property_hover(original, "Product", "UnitCents", "int32 → int", "0 references")
         binding(stock, "available_units/2", "available_units")
-        session.close_document(sales.as_uri())
+        assert hover(session, "no-products", column, line, stock.as_uri()) == result
         assert binding(stock, "available/2", "available") == available
         assert binding(checkout, "quote/3", "quote", 0) == quote
         binding(checkout, "calculate_price/4", "calculate_price")
@@ -193,7 +199,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: builtin, record and contract predicate hover, Prolog call counts, constructor hover, record reference counts, mapped property hover, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
+    print("PASS: builtin, record and contract predicate hover, Prolog call counts, constructor hover, record reference counts, constructor use counts, mapped property hover, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
 
 
 if __name__ == "__main__":

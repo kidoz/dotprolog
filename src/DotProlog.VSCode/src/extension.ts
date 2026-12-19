@@ -118,6 +118,7 @@ export function activate(context: vscode.ExtensionContext) {
                     fieldReferenceCodeLens: !!settings.project,
                     predicateReferenceCodeLens: !!settings.project,
                     recordReferenceCodeLens: !!settings.project,
+                    constructorReferenceCodeLens: !!settings.project,
                 },
                 documentSelector: [
                     { scheme: "file", language: "dotprolog" },
@@ -178,6 +179,10 @@ export function activate(context: vscode.ExtensionContext) {
         ),
         vscode.commands.registerCommand(
             "dotprolog.showRecordReferences",
+            showContractReferences,
+        ),
+        vscode.commands.registerCommand(
+            "dotprolog.showConstructorReferences",
             showContractReferences,
         ),
         vscode.commands.registerCommand("dotprolog.restartServer", restart),

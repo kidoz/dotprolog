@@ -420,11 +420,12 @@ The query does not change record name references or rename behavior.
 ### Contract CodeLens
 
 In project mode, clients opt into the commands they implement through
-`initializationOptions`. VS Code enables all three options.
+`initializationOptions`. VS Code enables all four options.
 
 | Option | Client command |
 | --- | --- |
 | `recordReferenceCodeLens` | `dotprolog.showRecordReferences` |
+| `constructorReferenceCodeLens` | `dotprolog.showConstructorReferences` |
 | `fieldReferenceCodeLens` | `dotprolog.showFieldReferences` |
 | `predicateReferenceCodeLens` | `dotprolog.showPredicateReferences` |
 
@@ -438,6 +439,14 @@ It counts the resolved `record(Name)` uses that Find All References returns
 with `includeDeclaration` set to false. These include nested fields and
 collection elements. Local mappings are scoped to one contract. A matching
 CLR type or Prolog constructor name alone contributes no references.
+
+The constructor lens covers the functor in the third argument of `clr_record/4`.
+Its title includes the functor and arity. Find All References on this token
+selects each Prolog functor resolved to that mapping in a typed call or
+exported clause head, including constructors inside lists and nested records.
+The index distinguishes local and shared mappings even when they have the
+same functor, arity and CLR type. Whole-record variables and unrelated terms
+contribute no uses. The count excludes the declaration.
 
 Each property lens covers the property token. Its title includes the property
 name so fields on the same line can be distinguished. The argument index
@@ -579,13 +588,13 @@ CLR type, Prolog functor and arity. Named records also show the scope, declaring
 file and one-based line number. Field order matches the constructor.
 The displayed C# types come from the mapping. CLR binding still happens at build time.
 
-For a named record, the last line shows the same reference count as CodeLens.
-The count includes resolved `record(Name)` uses in contracts and mappings.
-It excludes the declaration and Prolog constructors. Only the record at the
-hovered token gets a count, even when the preview expands nested records.
-The server reserves space for the count when truncating a preview. It omits
-the count for inline layouts, incomplete declarations and failed project
-reevaluations.
+For a named record, the last two lines show the same counts as CodeLens,
+even when the client has disabled it. The first counts resolved `record(Name)`
+uses in contracts and mappings. The second counts explicit Prolog constructors
+bound to that mapping. Both exclude the declaration. Only the record at the
+hovered token gets counts, even when the preview expands nested records.
+The server reserves space for both lines when truncating a preview. It omits
+both for inline layouts, incomplete declarations and failed project reevaluations.
 
 In parsed clauses, hover uses the same constructor lookup as Go to Definition.
 The range covers the functor, including any quotes. Hovering over a nested

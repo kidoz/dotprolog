@@ -215,7 +215,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         if (positions.Offset(line, character) is not { } offset)
             return null;
         return contracts?.Hovers.Predicate(outline, positions, offset, markdown, references)
-            ?? contracts?.ConstructorHover(outline, positions, offset, markdown, references is not null)
+            ?? contracts?.ConstructorHover(outline, positions, offset, markdown, references)
             ?? DocumentHover.Convert(outline, positions, offset, markdown);
     }
 

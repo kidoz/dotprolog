@@ -13,7 +13,8 @@ internal enum ReferenceLenses
     Fields = 1,
     Predicates = 2,
     Records = 4,
-    All = Fields | Predicates | Records,
+    Constructors = 8,
+    All = Fields | Predicates | Records | Constructors,
 }
 
 // A project snapshot. Resolve only after collecting declarations, including forward references.
@@ -64,10 +65,13 @@ internal sealed partial class ContractIndex(string projectDirectory)
         internal Dictionary<string, Site?> Local { get; } = new(StringComparer.Ordinal);
         internal List<Site> Sites { get; } = [];
         internal List<Site> Fields { get; } = [];
+        internal List<Site> Functors { get; } = [];
 
         internal Site? At(int line, int character) => At(Sites, line, character);
 
         internal Site? FieldAt(int line, int character) => At(Fields, line, character);
+
+        internal Site? FunctorAt(int line, int character) => At(Functors, line, character);
 
         private Site? At(List<Site> sites, int line, int character) =>
             Positions.Offset(line, character) is { } offset
@@ -128,7 +132,8 @@ internal sealed partial class ContractIndex(string projectDirectory)
                     continue;
                 if (
                     index.Modern
-                    && directive is { Name: "clr_record", Arguments: [AtomTerm name, AtomTerm type, AtomTerm, var fields] }
+                    && directive
+                        is { Name: "clr_record", Arguments: [AtomTerm name, AtomTerm type, AtomTerm functor, var fields] }
                     && ContractMappingReader.IsName(name.Name)
                 )
                 {
@@ -137,7 +142,10 @@ internal sealed partial class ContractIndex(string projectDirectory)
                         Shape = records.GetValueOrDefault((path, name.Name)),
                     };
                     if (site.Shape is { } shape)
+                    {
                         index.Hovers.Add(shape, name.Name, path, name.Span.Line, document.Shared);
+                        document.Functors.Add(new Site(document, functor) { Shape = shape });
+                    }
                     document.Sites.Add(site);
                     if (duplicateFile || !scope.TryAdd(site.Key, site))
                         scope[site.Key] = null;
@@ -290,7 +298,12 @@ internal sealed partial class ContractIndex(string projectDirectory)
     internal readonly record struct Lens(string Label, SourceSpan Name, int Count, ReferenceLenses Kind)
     {
         internal string Title =>
-            $"{Label} · {(Kind == ReferenceLenses.Predicates ? PrologCallCount(Count) : ReferenceCount(Count))}";
+            Kind switch
+            {
+                ReferenceLenses.Constructors => $"{Label} · {ConstructorUseCount(Count)}",
+                ReferenceLenses.Predicates => $"{Label} · {PrologCallCount(Count)}",
+                _ => $"{Label} · {ReferenceCount(Count)}",
+            };
 
         internal string Command =>
             Kind switch
@@ -298,6 +311,7 @@ internal sealed partial class ContractIndex(string projectDirectory)
                 ReferenceLenses.Fields => "dotprolog.showFieldReferences",
                 ReferenceLenses.Predicates => "dotprolog.showPredicateReferences",
                 ReferenceLenses.Records => "dotprolog.showRecordReferences",
+                ReferenceLenses.Constructors => "dotprolog.showConstructorReferences",
                 _ => throw new InvalidOperationException("Expected a single reference lens kind."),
             };
     }
@@ -314,6 +328,18 @@ internal sealed partial class ContractIndex(string projectDirectory)
                     continue;
                 var name = document.Text.Substring(site.Name.Start, site.Name.Length);
                 yield return new Lens($"record({name})", site.Name, site.RecordUseCount, ReferenceLenses.Records);
+            }
+        if (enabled.HasFlag(ReferenceLenses.Constructors))
+            foreach (var functor in document.Functors)
+            {
+                var shape = functor.Shape!;
+                var name = document.Text.Substring(functor.Name.Start, functor.Name.Length);
+                yield return new Lens(
+                    $"{name}/{shape.Fields.Count}",
+                    functor.Name,
+                    references.ConstructorCount(shape),
+                    ReferenceLenses.Constructors
+                );
             }
         if (enabled.HasFlag(ReferenceLenses.Fields))
             foreach (var field in document.Fields)
@@ -332,6 +358,8 @@ internal sealed partial class ContractIndex(string projectDirectory)
     }
 
     internal static string ReferenceCount(int count) => $"{count} {(count == 1 ? "reference" : "references")}";
+
+    private static string ConstructorUseCount(int count) => $"{count} constructor {(count == 1 ? "use" : "uses")}";
 
     internal static string PrologCallCount(int count) => $"{count} Prolog {(count == 1 ? "call" : "calls")}";
 
@@ -366,6 +394,8 @@ internal sealed partial class ContractIndex(string projectDirectory)
             return null;
         if (document.FieldAt(line, character) is { } property)
             return references.FindField(document.FileName, property.Name, includeDeclaration ? property.Location() : null);
+        if (DeclarationsComplete && document.FunctorAt(line, character) is { Shape: { } shape } functor)
+            return references.FindConstructors(document.FileName, shape, includeDeclaration ? functor.Location() : null);
         JsonArray result = [];
         if (document.At(line, character) is not { } site)
             return document.HasPredicates ? null : [];
@@ -395,14 +425,23 @@ internal sealed partial class ContractIndex(string projectDirectory)
             return DocumentHover.Result(description, markdown, document.Positions.Range(field.Name));
         if (document.At(line, character) is not { } site || Resolve(document, site.Key)?.Shape is not { } shape)
             return null;
-        return RecordHover(shape, document.Positions, site.Name, markdown, references is not null);
+        return RecordHover(shape, document.Positions, site.Name, markdown, references);
     }
 
-    private JsonObject RecordHover(ImportType shape, SourcePositions positions, SourceSpan name, bool markdown, bool includeCount)
+    private JsonObject RecordHover(
+        ImportType shape,
+        SourcePositions positions,
+        SourceSpan name,
+        bool markdown,
+        ReferenceIndex? references
+    )
     {
         // Inline layouts have no mapping name. Look up named records by identity, not CLR type or functor.
-        var count = includeCount ? _records.GetValueOrDefault(shape)?.RecordUseCount : null;
-        return DocumentHover.Result(Hovers.Describe(shape, markdown, count), markdown, positions.Range(name));
+        var counts =
+            references is not null && _records.TryGetValue(shape, out var site)
+                ? $"{ReferenceCount(site.RecordUseCount)}\n{ConstructorUseCount(references.ConstructorCount(shape))}"
+                : null;
+        return DocumentHover.Result(Hovers.Describe(shape, markdown, counts), markdown, positions.Range(name));
     }
 
     private Site? RenameOrigin(string file, int line, int character)

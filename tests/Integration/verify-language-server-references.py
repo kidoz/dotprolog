@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify predicate, record and mapped field references through managed/native LSP sessions."""
+"""Verify predicate, record, constructor and mapped field references through managed/native LSP sessions."""
 import importlib.util
 from pathlib import Path
 import sys
@@ -135,6 +135,63 @@ def check_predicates(command):
         session.close()
 
 
+def append_probe(session, path, line):
+    source = path.read_text(encoding="utf-8").rstrip()
+    session.open(path.as_uri(), source + "\r\n" + line)
+
+    def location(value):
+        row = len(source.splitlines())
+        start = len(line[:line.index(value)].encode("utf-16-le")) // 2
+        end = start + len(value.encode("utf-16-le")) // 2
+        return {"uri": path.as_uri(), "range": {"start": {"line": row, "character": start},
+                                               "end": {"line": row, "character": end}}}
+    return location
+
+
+def check_constructors(command):
+    root = Path(__file__).resolve().parents[2] / "samples/MultilingualShop/Shop.Rules"
+    mapping = root / "models.dplmap"
+    checkout, inventory = root / "checkout.pl", root / "inventory.pl"
+    session = smoke.Session(command + ["--project", str(root / "Shop.Rules.dplproj")])
+    try:
+        initialize(session, "constructorReferenceCodeLens")
+        models = mapping.read_text(encoding="utf-8")
+        session.open(mapping.as_uri(), models)
+
+        def check(products, quotes):
+            lenses = code_lenses(session, mapping)
+            assert len(lenses) == 2, lenses
+            for lens, name, uses in zip(lenses, ("product", "quote"), (products, quotes)):
+                row, col = next((i, line.rindex(name)) for i, line in enumerate(models.splitlines())
+                                if "clr_record(" + name + "," in line)
+                start = {"line": row, "character": col}
+                assert lens["range"] == {"start": start, "end": {**start, "character": col + len(name)}}, lens
+                title = f"{name}/4 · {len(uses)} constructor use" + ("" if len(uses) == 1 else "s")
+                assert lens["command"] == {"title": title, "command": "dotprolog.showConstructorReferences",
+                                           "arguments": [mapping.as_uri(), 1, start]}, lens
+                actual = references(session, name, mapping.as_uri(), row, col)
+                assert actual == uses, actual
+
+        check([], [])
+        stock = append_probe(session, inventory, "probe :- write('😀'), available_units('product'(sku,8,3,249), _), write(product(decoy,1,2,3)).")
+        acknowledge(session)
+        check([stock("'product'")], [])
+        price = append_probe(session, checkout, "probe :- calculate_price(product(book,8,3,249), 2, 0, quote(Key,2,0,498)).")
+        acknowledge(session)
+        check([price("product"), stock("'product'")], [price("quote")])
+        session.close_document(inventory.as_uri())
+        acknowledge(session)
+        check([price("product")], [price("quote")])
+        session.close_document(checkout.as_uri())
+        acknowledge(session)
+        check([], [])
+        session.finish()
+        refreshes = [m["id"] for m in session.history if m.get("method") == "workspace/codeLens/refresh"]
+        assert len(refreshes) == len(set(refreshes)) == 4, refreshes
+    finally:
+        session.close()
+
+
 def check_fields(command):
     root = Path(__file__).resolve().parents[2] / "samples/MultilingualShop/Shop.Rules"
     mapping = root / "models.dplmap"
@@ -159,22 +216,10 @@ def check_fields(command):
 
         check_lenses((0, 0))
 
-        def append(path, line):
-            source = path.read_text(encoding="utf-8").rstrip()
-            session.open(path.as_uri(), source + "\r\n" + line)
-
-            def location(value):
-                row = len(source.splitlines())
-                start = len(line[:line.index(value)].encode("utf-16-le")) // 2
-                end = start + len(value.encode("utf-16-le")) // 2
-                return {"uri": path.as_uri(), "range": {"start": {"line": row, "character": start},
-                                                       "end": {"line": row, "character": end}}}
-            return location
-
-        stock = append(inventory, "probe :- available_units(product('blue 😀', 8, 3, 249), _), write(product(decoy,1,2,3)).")
+        stock = append_probe(session, inventory, "probe :- available_units(product('blue 😀', 8, 3, 249), _), write(product(decoy,1,2,3)).")
         acknowledge(session)
         check_lenses((1, 0))
-        price = append(checkout, "probe :- write('😀'), calculate_price(product(book, 8, 3, 249), 2, 0, quote(Key,2,0,498)).")
+        price = append_probe(session, checkout, "probe :- write('😀'), calculate_price(product(book, 8, 3, 249), 2, 0, quote(Key,2,0,498)).")
         acknowledge(session)
         check_lenses((2, 1))
         uses = [price("book"), stock("'blue 😀'")]
@@ -203,6 +248,7 @@ def check_fields(command):
 def main(command):
     check_records(command)
     check_predicates(command)
+    check_constructors(command)
     check_fields(command)
     session = smoke.Session(command)
     try:
@@ -263,7 +309,7 @@ def main(command):
             session.finish()
         finally:
             session.close()
-    print("PASS: references, mapped property references, field CodeLens, predicate CodeLens, record CodeLens, optional heads, UTF-16 locations, DCG/meta calls, loose-file isolation, reexports, overlays, disk updates and membership")
+    print("PASS: references, mapped property references, field CodeLens, predicate CodeLens, record CodeLens, constructor CodeLens, optional heads, UTF-16 locations, DCG/meta calls, loose-file isolation, reexports, overlays, disk updates and membership")
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Go to Definition and Find All References across Prolog clauses and CLR contracts.
 - Click the Prolog call count above a CLR import or export to open its call sites.
 - Click the reference count above a shared or local record to find its uses in contracts and mappings.
+- Click the constructor count to find Prolog terms that use that record layout.
 - Hover over an imported or exported predicate to see its CLR signature, argument mappings and Prolog call count.
 - Complete imported CLR predicates with type information and editable argument placeholders.
 - Get argument suggestions for CLR calls, including matching variables, mapped records and literals.
@@ -25,7 +26,7 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Signature help highlights the current input or return value while you type a CLR call.
 - Inside a mapped record constructor, signature help highlights the current field and its CLR property type.
 - Hover over a record constructor to see the CLR type and its properties in argument order.
-- Named record hovers show the current mapping reference count, even with CodeLens off.
+- Named record hovers show both mapping references and constructor uses, even with CodeLens off.
 - Inlay hints show CLR property names beside record arguments in a selected project.
 - Hover over a field label for its CLR type or follow the link to the field declaration.
 - Hover over a mapped property to see its qualified name, Prolog and CLR types, and reference count.
@@ -170,8 +171,8 @@ Try these commands in the same project with the original mapping restored.
   after `pro`. Accept `product` to restore the name. You can also complete directives after `:- clr_`.
 - Hover over `product` inside `record(product)` to see `Shop.Models.Product`, its Prolog
   functor `product/4`, the four fields in constructor order and the declaration in
-  `models.dplmap`. The last line shows **4 references**. Hovering over the declaration
-  or a mapped `product/4` constructor shows the same count.
+  `models.dplmap`. The last two lines show **4 references** and **0 constructor uses**.
+  The contracts use the mapping four times. The Prolog rules pass whole records as variables.
   Try changing `UnitCents` from `int32` to `integer` in the mapping.
   The hover changes from `int` to `long` before you save. Undo the edit to keep the
   contract consistent with the C# model.
@@ -180,6 +181,11 @@ Try these commands in the same project with the original mapping restored.
   on the declared name to find the four uses across both contracts. The count includes
   `record(product)` inside field types and collections. Prolog constructors such as
   `product(notebook, 8, 3, 249)` do not add a reference to the mapping name.
+- In the `calculate_price/4` call in `checkout.pl`, temporarily replace `Item` with
+  `product(notebook, 8, 3, 249)`. Hover over `product` to see **4 references** and
+  **1 constructor use**. In `models.dplmap`, click **product/4 · 1 constructor use**
+  or press **Shift+F12** on the third argument of `clr_record` to find the Prolog
+  constructor. Undo the edit to return the count to zero.
 - Press **F2** on the declaration or any use of `product`. Enter `goods` to update the
   declaration and all four uses together. The CLR type `Shop.Models.Product` and the Prolog
   functor `product` stay the same. Undo the rename to restore the sample.

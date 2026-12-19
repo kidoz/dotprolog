@@ -42,12 +42,12 @@ internal sealed partial class ContractHover(string projectDirectory)
         return FormatPreview(text, markdown, ContractIndex.ReferenceCount(references.FieldCount(file, name)));
     }
 
-    private static string FormatPreview(StringBuilder text, bool markdown, string? count = null, bool truncated = false)
+    private static string FormatPreview(StringBuilder text, bool markdown, string? counts = null, bool truncated = false)
     {
-        // Keep the live count visible even when the signature or list of aliases is truncated.
-        Limit(text, truncated, count is null ? MaxCharacters : MaxCharacters - count.Length - 1);
-        if (count is not null)
-            text.Append('\n').Append(count);
+        // Keep live counts visible even when the preview is truncated.
+        Limit(text, truncated, counts is null ? MaxCharacters : MaxCharacters - counts.Length - 1);
+        if (counts is not null)
+            text.Append('\n').Append(counts);
         return markdown ? $"```text\n{text}\n```" : text.ToString();
     }
 
@@ -64,7 +64,7 @@ internal sealed partial class ContractHover(string projectDirectory)
         return $"{path}:{line}";
     }
 
-    internal string Describe(ImportType shape, bool markdown, int? referenceCount)
+    internal string Describe(ImportType shape, bool markdown, string? counts)
     {
         StringBuilder text = new();
         if (_declarations.TryGetValue(shape, out var declaration))
@@ -77,8 +77,7 @@ internal sealed partial class ContractHover(string projectDirectory)
         HashSet<ImportType> expanded = new(ReferenceEqualityComparer.Instance);
         var remaining = MaxFields;
         var complete = AppendRecord(shape, "");
-        var count = referenceCount is { } uses ? ContractIndex.ReferenceCount(uses) : null;
-        return FormatPreview(text, markdown, count, truncated: !complete);
+        return FormatPreview(text, markdown, counts, truncated: !complete);
 
         // Resolved types have bounded depth. Expand a repeated layout just once per hover.
         bool AppendRecord(ImportType record, string indent)
