@@ -250,7 +250,7 @@ internal sealed partial class ContractIndex(string projectDirectory)
     internal JsonArray? Definition(string file, int line, int character, bool links, SourceOutline? source)
     {
         if (!_documents.TryGetValue(file, out var document))
-            return ConstructorDefinition(file, source, line, character, links);
+            return ConstructorDefinition(source, line, character, links);
         if (document.At(line, character) is not { } site)
             return document.HasPredicates ? null : [];
         return Definition(document.Positions, site.Name, Resolve(document, site.Key), links);

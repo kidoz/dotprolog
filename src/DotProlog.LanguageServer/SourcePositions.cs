@@ -38,7 +38,7 @@ internal sealed class SourcePositions
         return start + Math.Min(character, end - start);
     }
 
-    private JsonObject Position(int offset)
+    internal JsonObject Position(int offset)
     {
         offset = Math.Clamp(offset, 0, _text.Length);
         var line = _lines.BinarySearch(offset);

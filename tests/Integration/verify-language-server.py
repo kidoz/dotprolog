@@ -172,6 +172,7 @@ def feature_wire(command):
         "hover",
         "completion",
         "signatures",
+        "inlay-hints",
         "definition",
         "references",
         "rename",

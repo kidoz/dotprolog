@@ -866,6 +866,22 @@ suite("DotProlog in VS Code", () => {
                 constructorInfo.includes("item/1 · shared models.dplmap:1"),
             );
             assert.ok(constructorInfo.includes("Units  int32 → int"));
+            const beforeHints = source.getText();
+            const argument = source.positionAt(call.length + "item(".length);
+            const hintRange = new vscode.Range(
+                constructorPosition,
+                source.positionAt(beforeHints.length),
+            );
+            const hints = await vscode.commands.executeCommand<
+                vscode.InlayHint[]
+            >("vscode.executeInlayHintProvider", source.uri, hintRange);
+            assert.equal(hints.length, 1);
+            assert.equal(hints[0].label, "Units:");
+            assert.equal(hints[0].kind, vscode.InlayHintKind.Parameter);
+            assert.ok(hints[0].position.isEqual(argument));
+            assert.equal(hints[0].paddingRight, true);
+            assert.equal(hints[0].textEdits?.length ?? 0, 0);
+            assert.equal(source.getText(), beforeHints);
             await replace(stock, savedApi);
             await replace(source, original);
             await vscode.window.showTextDocument(stock, { preview: false });

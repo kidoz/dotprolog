@@ -18,7 +18,7 @@ internal sealed class ReferenceIndex
         {
             cancellationToken.ThrowIfCancellationRequested();
             var uri = new Uri(file, UriKind.Absolute).AbsoluteUri;
-            var positions = new SourcePositions(outline.Text);
+            var positions = outline.Positions;
             foreach (var site in NavigationSites.All(outline, cancellationToken).OrderBy(site => site.Range.Start))
             {
                 var key = (site.Module!, site.Name, site.Arity);
@@ -43,7 +43,7 @@ internal sealed class ReferenceIndex
         JsonArray locations = [];
         if (
             outline is null
-            || new SourcePositions(outline.Text).Offset(line, character) is not { } offset
+            || outline.Positions.Offset(line, character) is not { } offset
             || NavigationSites.At(outline, offset) is not { } origin
             || !_references.TryGetValue((origin.Module!, origin.Name, origin.Arity), out var entries)
         )

@@ -96,12 +96,16 @@ second argument to see `Quantity`. The final argument offers `Quote` to
 receive the VB.NET method's return value.
 
 To inspect a record, temporarily replace `Item` in the
-`calculate_price/4` call with `product(notebook, 8, 3, 249)`. With the clause
-complete, hover over `product`. The popup shows `Shop.Models.Product` and
+`calculate_price/4` call with `product(notebook, 8, 3, 249)`. When the clause
+is complete, VS Code can display `Sku:`, `OnHand:`, `Reserved:` and `UnitCents:`
+beside the four arguments. These inlay hints are editor labels. Keep the
+original four values in the source.
+
+Hover over `product`. The popup shows `Shop.Models.Product` and
 the four properties in argument order. The last entry, `UnitCents  int32 → int`,
 shows how the fourth argument reaches the CLR. Press **F12** on `product`.
-VS Code opens `models.dplmap` and
-selects the mapping name in `clr_record/4`. Go back and undo the edit.
+VS Code opens `models.dplmap` and selects the mapping name in `clr_record/4`.
+Go back and undo the edit.
 
 To check an F# call, temporarily change `available_units(Item, Units)` in
 `inventory.pl` to `available_units(Item)`. The F# function takes one parameter,

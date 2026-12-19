@@ -22,6 +22,8 @@ internal sealed class LanguageServer(
     private bool _markdownHover;
     private bool _completionSnippets;
     private bool _signatureLabelOffsets;
+    private bool _inlayHintRefresh;
+    private long _refreshId;
     private bool _definitionLinks;
     private bool _versionedEdits;
     private bool _quickFixes;
@@ -50,7 +52,8 @@ internal sealed class LanguageServer(
                 foreach (var publication in publications)
                     await PublishAsync(publication.Uri, publication.Version, publication.Diagnostics).ConfigureAwait(false);
             },
-            debounce ?? TimeSpan.FromMilliseconds(150)
+            debounce ?? TimeSpan.FromMilliseconds(150),
+            project is null ? null : RefreshInlayHintsAsync
         );
         await using var analysisLifetime = analysis.ConfigureAwait(false);
         _analysis = analysis;
@@ -73,7 +76,7 @@ internal sealed class LanguageServer(
             }
             if (message is null)
                 return _shutdown ? 0 : 1;
-            // Server-initiated registration has ordinary JSON-RPC responses, not method names.
+            // Registration and hint refresh requests receive ordinary JSON-RPC responses.
             // Ignore unknown responses rather than replying and creating an error-response loop.
             if (
                 message.Body is JsonObject response
@@ -128,6 +131,12 @@ internal sealed class LanguageServer(
                         }
                         var capabilities = RequireObject(RequireObject(body["params"])["capabilities"]);
                         _fileWatchRegistration.Configure(capabilities);
+                        _inlayHintRefresh =
+                            capabilities["workspace"] is JsonObject hintWorkspace
+                            && hintWorkspace["inlayHint"] is JsonObject hintOptions
+                            && hintOptions["refreshSupport"] is JsonValue refresh
+                            && refresh.TryGetValue<bool>(out var canRefresh)
+                            && canRefresh;
                         _versionedEdits =
                             capabilities["workspace"] is JsonObject editWorkspace
                             && editWorkspace["workspaceEdit"] is JsonObject editCapabilities
@@ -201,6 +210,7 @@ internal sealed class LanguageServer(
                                             ["positionEncoding"] = "utf-16",
                                             ["documentSymbolProvider"] = true,
                                             ["hoverProvider"] = true,
+                                            ["inlayHintProvider"] = project is not null,
                                             ["definitionProvider"] = true,
                                             ["referencesProvider"] = true,
                                             ["codeActionProvider"] = _quickFixes
@@ -252,32 +262,37 @@ internal sealed class LanguageServer(
                         }
                         await analysis.DiskChangedAsync(changedUris).ConfigureAwait(false);
                         break;
+                    case "textDocument/inlayHint" when request:
                     case "textDocument/codeAction" when request:
-                        var actionParams = RequireObject(body["params"]);
-                        var actionUri = RequireString(RequireObject(actionParams["textDocument"])["uri"]);
-                        DocumentSnapshot.Key(actionUri);
-                        var range = RequireObject(actionParams["range"]);
+                        var rangeParams = RequireObject(body["params"]);
+                        var rangeUri = RequireString(RequireObject(rangeParams["textDocument"])["uri"]);
+                        DocumentSnapshot.Key(rangeUri);
+                        var range = RequireObject(rangeParams["range"]);
                         var start = RequirePosition(range["start"]);
                         var end = RequirePosition(range["end"]);
-                        var context = RequireObject(actionParams["context"]);
-                        if (start.CompareTo(end) > 0 || context["diagnostics"] is not JsonArray)
+                        if (start.CompareTo(end) > 0)
                             throw new InvalidParametersException();
-                        // Diagnostics supplied by the editor can be stale. Use only the current snapshot.
-                        var enabled = _quickFixes && IncludesQuickFix(context);
+                        Func<DocumentWorkspace, JsonNode?> readRange;
+                        if (method == "textDocument/inlayHint")
+                            readRange = workspace =>
+                                workspace.InlayHints(rangeUri, start.Line, start.Character, end.Line, end.Character);
+                        else
+                        {
+                            var context = RequireObject(rangeParams["context"]);
+                            if (context["diagnostics"] is not JsonArray)
+                                throw new InvalidParametersException();
+                            // Diagnostics supplied by the editor can be stale. Use only the current snapshot.
+                            var enabled = _quickFixes && IncludesQuickFix(context);
+                            readRange = workspace =>
+                                enabled
+                                    ? workspace.CodeActions(rangeUri, start.Line, start.Character, end.Line, end.Character)
+                                    : new JsonArray();
+                        }
                         await analysis
                             .RequestAsync(
                                 new PendingAnalysisRequest(
                                     id!.ToJsonString(),
-                                    workspace =>
-                                        enabled
-                                            ? workspace.CodeActions(
-                                                actionUri,
-                                                start.Line,
-                                                start.Character,
-                                                end.Line,
-                                                end.Character
-                                            )
-                                            : new JsonArray(),
+                                    readRange,
                                     (result, error) => ReplyAnalysisAsync(id, result, error),
                                     InvalidateOnChange: true
                                 )
@@ -455,6 +470,18 @@ internal sealed class LanguageServer(
             );
 
         ValueTask SendAsync(JsonObject body) => transport.WriteAsync(new LspMessage(body), cancellationToken);
+
+        ValueTask RefreshInlayHintsAsync() =>
+            _inlayHintRefresh
+                ? SendAsync(
+                    new JsonObject
+                    {
+                        ["jsonrpc"] = "2.0",
+                        ["id"] = $"dotprolog/inlayHint/{++_refreshId}",
+                        ["method"] = "workspace/inlayHint/refresh",
+                    }
+                )
+                : ValueTask.CompletedTask;
 
         ValueTask PublishAsync(string uri, int? version, JsonArray diagnostics)
         {

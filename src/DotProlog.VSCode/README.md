@@ -23,6 +23,7 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Signature help highlights the current input or return value while you type a CLR call.
 - Inside a mapped record constructor, signature help highlights the current field and its CLR property type.
 - Hover over a record constructor to see the CLR type and its properties in argument order.
+- Inlay hints show CLR property names beside record arguments in a selected project.
 - Press **F12** on a record constructor in a parsed clause to open its `clr_record` declaration.
 - CLR directive completion and record name completion, definitions and references.
 - Hover on shared and local records to inspect field types, nested records and source locations.
@@ -50,6 +51,9 @@ After completing the clause, hover over `product` in
 `available_units(product(notebook, 8, 3, 249), Units)`. The popup lists the
 properties of `Shop.Models.Product` in order, so you can see that `8` is
 `OnHand` and `3` is `Reserved`. Inline mappings show the same field details.
+With inlay hints enabled, you can read `OnHand: 8` and `Reserved: 3` directly
+in the editor. These labels leave the source text unchanged. Use VS Code's
+`editor.inlayHints.enabled` setting to control their visibility.
 
 Press **F12** on `product` to open its declaration in `models.dplmap`. Go to Definition
 also follows local mappings in `.dpli` files, including named records inside

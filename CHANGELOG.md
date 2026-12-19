@@ -35,6 +35,8 @@ The format follows
   `clr_record` declaration in the corresponding `.dpli` or `.dplmap` file.
   Hovering over the constructor shows the CLR type and its properties in
   argument order, including for inline mappings.
+  Inlay hints display the property name beside each argument without
+  changing the Prolog source.
 - The editor, CLI lint and SDK builds suggest visible CLR signatures with
   `DPL3057` when a call has too few or too many arguments. Each signature
   includes the final argument for the method result. When only that argument

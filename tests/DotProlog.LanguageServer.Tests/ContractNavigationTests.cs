@@ -69,6 +69,65 @@ public sealed class ContractNavigationTests : IDisposable
     }
 
     [Fact]
+    public void FieldHintsUseArgumentPositionsInSourceOrderAndRespectHalfOpenRanges()
+    {
+        const string api = """
+            :- clr_module('Two').
+            :- clr_record(batch, 'Shop.Batch', pack, [field('Goods', list(record(item))), field('Count', int32)]).
+            :- clr_import('Shop.Stock', 'Get', find/2, [in(record(item)),out(record(batch))]).
+            """;
+        Edit("two.dpli", api, 1);
+        const string first = "p :- write('😀'), find('item'( /* key */ tea), pack([item(A),";
+        const string second = "  item(B)], 42)).";
+        Edit("one.pl", first + "\r\n" + second, 1);
+        var uri = UriOf("one.pl");
+        var hints = _workspace.InlayHints(uri, 0, 0, 1, second.Length);
+        Assert.Equal(["Name:", "Goods:", "Name:", "Name:", "Count:"], Labels(hints));
+        Assert.Equal([0, 0, 0, 1, 1], hints.Select(hint => hint!["position"]!["line"]!.GetValue<int>()));
+        Assert.Equal(
+            [
+                first.IndexOf("tea", StringComparison.Ordinal),
+                first.IndexOf('[', StringComparison.Ordinal),
+                first.IndexOf('A', StringComparison.Ordinal),
+                second.IndexOf('B', StringComparison.Ordinal),
+                second.IndexOf("42", StringComparison.Ordinal),
+            ],
+            hints.Select(hint => hint!["position"]!["character"]!.GetValue<int>())
+        );
+        Assert.All(
+            hints,
+            hint =>
+            {
+                Assert.Equal(2, hint!["kind"]!.GetValue<int>());
+                Assert.True(hint["paddingRight"]!.GetValue<bool>());
+                Assert.Null(hint["textEdits"]);
+            }
+        );
+        var start = second.IndexOf('B', StringComparison.Ordinal);
+        var end = second.IndexOf("42", StringComparison.Ordinal);
+        Assert.Equal(["Name:"], Labels(_workspace.InlayHints(uri, 1, start, 1, end)));
+        Assert.Empty(_workspace.InlayHints(uri, 1, start, 1, start));
+        Assert.Empty(_workspace.InlayHints(UriOf("two.dpli"), 0, 0, 5, 0));
+    }
+
+    [Theory]
+    [InlineData("get([item(tea)]).", "Name:")]
+    [InlineData("get([]). run :- get([item(tea)]).", "Name:")]
+    [InlineData("run :- find(_, box([[item(tea)]])).", "Items: Name:")]
+    [InlineData("run :- find(item(a,b), _).", "")]
+    [InlineData("run :- find(item(a), item(b)).", "Name:")]
+    [InlineData("run :- write(find(item(a), _)).", "")]
+    [InlineData("find(_, _). run :- find(item(a), _).", "")]
+    [InlineData("p :- find(item(a), ", "")]
+    public void FieldHintsRequireResolvedConstructors(string text, string expected)
+    {
+        Edit("one.pl", text, 1);
+        Assert.Equal(expected, string.Join(" ", Labels(_workspace.InlayHints(UriOf("one.pl"), 0, 0, 1, 0))));
+    }
+
+    private static string[] Labels(JsonArray hints) => [.. hints.Select(hint => hint!["label"]!.GetValue<string>())];
+
+    [Fact]
     public void ConstructorUsesTheDeclaringContractEvenWithIdenticalLocalAndSharedLayouts()
     {
         const string api = """
@@ -127,8 +186,10 @@ public sealed class ContractNavigationTests : IDisposable
             hover["contents"]!["value"]!.GetValue<string>()
         );
         Assert.Empty(_workspace.Definition(uri, 0, column, false));
+        Assert.Equal(["Key:", "Units:"], Labels(_workspace.InlayHints(uri, 0, 0, 1, 0)));
         _workspace.ReplaceProject(_project with { Mode = PrologLanguageMode.StrictIso });
         Assert.Null(_workspace.Hover(uri, 0, column, false));
+        Assert.Empty(_workspace.InlayHints(uri, 0, 0, 1, 0));
     }
 
     [Fact]
@@ -180,9 +241,11 @@ public sealed class ContractNavigationTests : IDisposable
         var column = call.IndexOf("item", StringComparison.Ordinal);
         Assert.Single(_workspace.Definition(UriOf("probe.pl"), 0, column, true));
         Assert.NotNull(_workspace.Hover(UriOf("probe.pl"), 0, column, true));
+        Assert.Equal(["Name:"], Labels(_workspace.InlayHints(UriOf("probe.pl"), 0, 0, 1, 0)));
         Edit("two.pl", ":- module(two, []). find(_, _). " + include, 2);
         Assert.Empty(_workspace.Definition(UriOf("probe.pl"), 0, column, true));
         Assert.Null(_workspace.Hover(UriOf("probe.pl"), 0, column, true));
+        Assert.Empty(_workspace.InlayHints(UriOf("probe.pl"), 0, 0, 1, 0));
     }
 
     [Fact]
@@ -197,6 +260,7 @@ public sealed class ContractNavigationTests : IDisposable
         Assert.Single(_workspace.Definition(UriOf("one.dpli"), 2, ":- clr_export(".Length, false));
         Assert.Empty(_workspace.Definition(UriOf("one.pl"), 0, column, false));
         Assert.Null(_workspace.Hover(UriOf("one.pl"), 0, column, false));
+        Assert.Empty(_workspace.InlayHints(UriOf("one.pl"), 0, 0, 1, 0));
     }
 
     [Fact]

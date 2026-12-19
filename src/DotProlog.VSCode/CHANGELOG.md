@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- See property names beside the arguments of mapped record constructors in
+  Prolog source. Inlay hints follow nested records and update when a mapping
+  changes in another open file.
+
 - Hover over a Prolog record constructor to see the mapped CLR type, field order
   and property types. The popup follows nested records and unsaved edits to
   shared, local and inline mappings.

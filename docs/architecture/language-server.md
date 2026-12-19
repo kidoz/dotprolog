@@ -371,6 +371,26 @@ supporting definition links, the origin covers the functor token and the
 target range covers the directive. Constructor names are independent of
 mapping keys and stay unchanged during mapping rename.
 
+### Record field inlay hints
+
+In project mode, the server advertises `inlayHintProvider` and answers
+[`textDocument/inlayHint`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_inlayHint)
+on the same snapshot as hover and Go to Definition. Each resolved constructor
+contributes a parameter hint at the start of each argument. The label is the
+mapped property name followed by a colon, with right padding and no text edits.
+This includes inline records and records inside lists and arrays.
+
+Analysis checks that all expansions of an included file agree on the mapping
+and field positions. It sorts labels by source offset. The server searches
+this list for the first visible field and stops at the exclusive end of the
+requested UTF-16 range.
+
+When the labels or positions in an unchanged open file change, the server
+requests `workspace/inlayHint/refresh` from clients advertising refresh support.
+This covers edits to unsaved mappings and restoration on close.
+`verify-language-server-inlay-hints.py` checks both client modes with
+MultilingualShop.
+
 ### Argument diagnostics for imported predicates
 
 Project analysis retains unresolved goals during the compiler's definition lookup.

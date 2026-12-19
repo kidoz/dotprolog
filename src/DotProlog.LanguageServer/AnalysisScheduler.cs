@@ -12,6 +12,7 @@ internal sealed class AnalysisScheduler : IAsyncDisposable
     private readonly HashSet<string> _diskChanges = new(StringComparer.Ordinal);
     private readonly Func<CancellationToken, Task<ProjectConfiguration>>? _reload;
     private readonly Func<IReadOnlyList<DiagnosticPublication>, string?, int, Task> _publish;
+    private readonly Func<ValueTask>? _refreshInlayHints;
     private readonly Dictionary<string, PendingAnalysisRequest> _requests = new(StringComparer.Ordinal);
     private bool _analysisFailed;
     private readonly TimeSpan _debounce;
@@ -29,13 +30,15 @@ internal sealed class AnalysisScheduler : IAsyncDisposable
         ProjectConfiguration? project,
         Func<CancellationToken, Task<ProjectConfiguration>>? reload,
         Func<IReadOnlyList<DiagnosticPublication>, string?, int, Task> publish,
-        TimeSpan debounce
+        TimeSpan debounce,
+        Func<ValueTask>? refreshInlayHints = null
     )
     {
         _workspace = new(mode, project);
         _project = project;
         _reload = reload;
         _publish = publish;
+        _refreshInlayHints = refreshInlayHints;
         _debounce = debounce;
         _worker = Task.Run(WorkAsync);
     }
@@ -242,6 +245,7 @@ internal sealed class AnalysisScheduler : IAsyncDisposable
                     }
                     var publications = candidate.AnalyzeSnapshot(documents, disk, project, active.Token);
                     candidate.EditConfigurationCurrent = error is null;
+                    var refresh = _refreshInlayHints is not null && candidate.NeedsInlayHintRefresh(_workspace);
                     active.Token.ThrowIfCancellationRequested();
                     await _gate.WaitAsync(active.Token).ConfigureAwait(false);
                     try
@@ -250,6 +254,8 @@ internal sealed class AnalysisScheduler : IAsyncDisposable
                             continue;
                         // Publication and input acceptance share this gate: an obsolete generation cannot publish.
                         await _publish(publications, log, logType).ConfigureAwait(false);
+                        if (refresh)
+                            await _refreshInlayHints!().ConfigureAwait(false);
                         _workspace = candidate;
                         _project = project;
                         _reloadError = error;

@@ -1,3 +1,4 @@
+using DotProlog.CodeGen.CSharp;
 using DotProlog.Compiler;
 using DotProlog.Syntax;
 
@@ -13,7 +14,14 @@ internal sealed record SourceOutline(
     IReadOnlyList<PrologRenameAnalysis> Renames
 )
 {
+    internal SourcePositions Positions { get; } = new(Text);
+
     // Merging independently analyzed roots deliberately drops edits with uncertain ownership.
     internal List<ResultArgumentFix> ResultFixes { get; } = [];
+
+    internal sealed record Constructor(SourceSpan Name, ImportType Mapping);
+
+    internal List<Constructor> Constructors { get; } = [];
+    internal List<(int Offset, string Property)> FieldHints { get; } = [];
     internal bool StringLiterals { get; init; }
 }

@@ -19,6 +19,60 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
 
     internal bool EditConfigurationCurrent { get; set; } = true;
 
+    internal JsonArray InlayHints(string uri, int startLine, int startCharacter, int endLine, int endCharacter)
+    {
+        JsonArray hints = [];
+        if (!_outlines.TryGetValue(DocumentSnapshot.Key(uri), out var outline) || outline.FieldHints.Count == 0)
+            return hints;
+        var positions = outline.Positions;
+        if (positions.Offset(startLine, startCharacter) is not { } start)
+            return hints;
+        var end = positions.Offset(endLine, endCharacter) ?? outline.Text.Length;
+        // The editor requests small visible ranges, including near the end of long lists.
+        var fields = outline.FieldHints;
+        var low = 0;
+        var high = fields.Count;
+        while (low < high)
+        {
+            var middle = low + (high - low) / 2;
+            if (fields[middle].Offset < start)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        for (var index = low; index < fields.Count && fields[index].Offset < end; index++)
+        {
+            var (offset, property) = fields[index];
+            hints.Add(
+                (JsonNode)
+                    new JsonObject
+                    {
+                        ["position"] = positions.Position(offset),
+                        ["label"] = property + ":",
+                        ["kind"] = 2, // InlayHintKind.Parameter
+                        ["paddingRight"] = true,
+                    }
+            );
+        }
+        return hints;
+    }
+
+    // Clients already recompute on source edits. A change to a contract or another
+    // compilation unit can also change the labels in an unchanged open source.
+    internal bool NeedsInlayHintRefresh(DocumentWorkspace previous)
+    {
+        foreach (var (file, document) in _documents)
+        {
+            if (!previous._documents.TryGetValue(file, out var before) || before.Version != document.Version)
+                continue;
+            var current = _outlines.GetValueOrDefault(file)?.FieldHints;
+            var old = previous._outlines.GetValueOrDefault(file)?.FieldHints;
+            if ((current?.Count ?? 0) != (old?.Count ?? 0) || current is { Count: > 0 } && !current.SequenceEqual(old!))
+                return true;
+        }
+        return false;
+    }
+
     internal JsonArray CodeActions(string uri, int startLine, int startCharacter, int endLine, int endCharacter)
     {
         var key = DocumentSnapshot.Key(uri);
@@ -121,11 +175,11 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             return record;
         if (!_outlines.TryGetValue(key, out var outline))
             return null;
-        var positions = new SourcePositions(outline.Text);
+        var positions = outline.Positions;
         if (positions.Offset(line, character) is not { } offset)
             return null;
         return Contracts?.Hovers.Predicate(outline, positions, offset, markdown)
-            ?? Contracts?.ConstructorHover(key, outline, positions, offset, markdown)
+            ?? Contracts?.ConstructorHover(outline, positions, offset, markdown)
             ?? DocumentHover.Convert(outline, positions, offset, markdown);
     }
 
@@ -543,7 +597,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             var bindings = predicates.Declarations(model, units, definitions, contracts.Hovers, _analysisCancellation).ToArray();
             contracts.AddPredicateOutlines(outlines, bindings);
             if (compounds is not null)
-                contracts.AddConstructors(compounds, bindings, _analysisCancellation);
+                contracts.AddConstructors(outlines, compounds, bindings, _analysisCancellation);
         }
         return outlines;
     }

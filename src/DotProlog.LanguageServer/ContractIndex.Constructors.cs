@@ -9,18 +9,19 @@ internal sealed partial class ContractIndex
 {
     // A named mapping has one object per declaration, even for identical CLR layouts.
     private readonly Dictionary<ImportType, Site> _records = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<string, List<Constructor>> _constructors = new(DocumentSnapshot.KeyComparer);
     internal bool HasRecordArguments => _documents.Values.Any(document => document.HasRecordArguments);
 
-    private sealed record Constructor(SourceSpan Name, PrologDefinitionSite Predicate, ImportType Mapping);
+    private sealed record Candidate(SourceSpan Name, PrologDefinitionSite Predicate, ImportType Mapping, int[] Arguments);
 
     // Keep only name ranges and resolved sites in the snapshot, never the clause trees.
     internal void AddConstructors(
+        IReadOnlyDictionary<string, SourceOutline> outlines,
         IEnumerable<(PrologDefinitionSite Site, CompoundTerm Term)> compounds,
         IEnumerable<ContractPredicates.Binding> bindings,
         CancellationToken token
     )
     {
+        Dictionary<string, List<Candidate>> candidates = new(DocumentSnapshot.KeyComparer);
         // A single Prolog predicate can implement several CLR exports with different modes.
         var signatures = bindings
             .GroupBy(binding => (binding.Site.Module, binding.Site.Name, binding.Site.Arity))
@@ -61,64 +62,69 @@ internal sealed partial class ContractIndex
                     return;
                 if (record.NameSpan is { } name && (mapping.MappingName is null || _records.ContainsKey(mapping)))
                 {
-                    if (!_constructors.TryGetValue(predicate.FileName, out var occurrences))
-                        _constructors[predicate.FileName] = occurrences = [];
-                    occurrences.Add(new Constructor(name, predicate, mapping));
+                    if (!candidates.TryGetValue(predicate.FileName, out var occurrences))
+                        candidates[predicate.FileName] = occurrences = [];
+                    occurrences.Add(
+                        new Candidate(name, predicate, mapping, [.. record.Arguments.Select(argument => argument.Span.Start)])
+                    );
                 }
                 for (var field = 0; field < record.Arity; field++)
                     Visit(record.Arguments[field], mapping.Fields[field].Type);
             }
         }
+
+        // Resolve once per physical token. A shared include may have a different role,
+        // mapping or argument layout in another expansion.
+        foreach (var (file, occurrences) in candidates)
+        {
+            if (!outlines.TryGetValue(file, out var outline))
+                continue;
+            var owners = NavigationSites.All(outline, token).ToDictionary(site => site.Range);
+            foreach (var matches in occurrences.GroupBy(item => item.Name.Start))
+            {
+                token.ThrowIfCancellationRequested();
+                var first = matches.First();
+                if (
+                    matches.Any(item =>
+                        item.Name != first.Name
+                        || !ReferenceEquals(item.Mapping, first.Mapping)
+                        || item.Predicate.Range != first.Predicate.Range
+                        || !item.Arguments.AsSpan().SequenceEqual(first.Arguments)
+                    )
+                    || matches.Select(item => item.Predicate.Context).Distinct().Count() != outline.Definitions.Count
+                    || !owners.TryGetValue(first.Predicate.Range, out var owner)
+                    || !NavigationSites.SamePredicate(owner, first.Predicate)
+                )
+                    continue;
+
+                outline.Constructors.Add(new(first.Name, first.Mapping));
+                for (var field = 0; field < first.Arguments.Length; field++)
+                    outline.FieldHints.Add((first.Arguments[field], first.Mapping.Fields[field].Property));
+            }
+            // Nested fields can precede later arguments of their containing record.
+            outline.FieldHints.Sort(static (left, right) => left.Offset.CompareTo(right.Offset));
+        }
     }
 
-    private JsonArray? ConstructorDefinition(string file, SourceOutline? outline, int line, int character, bool links)
+    private JsonArray? ConstructorDefinition(SourceOutline? outline, int line, int character, bool links)
     {
-        if (outline is null || !_constructors.ContainsKey(file))
+        if (outline is null || outline.Constructors.Count == 0)
             return null;
-        var positions = new SourcePositions(outline.Text);
+        var positions = outline.Positions;
         if (
             positions.Offset(line, character) is not { } offset
-            || ConstructorAt(file, outline, offset) is not { } record
+            || ConstructorAt(outline, offset) is not { } record
             || !_records.TryGetValue(record.Mapping, out var declaration)
         )
             return null;
         return Definition(positions, record.Name, declaration, links);
     }
 
-    internal JsonObject? ConstructorHover(
-        string file,
-        SourceOutline outline,
-        SourcePositions positions,
-        int offset,
-        bool markdown
-    ) =>
-        ConstructorAt(file, outline, offset) is { } record
+    internal JsonObject? ConstructorHover(SourceOutline outline, SourcePositions positions, int offset, bool markdown) =>
+        ConstructorAt(outline, offset) is { } record
             ? DocumentHover.Result(Hovers.Describe(record.Mapping, markdown), markdown, positions.Range(record.Name))
             : null;
 
-    private Constructor? ConstructorAt(string file, SourceOutline outline, int offset)
-    {
-        if (!_constructors.TryGetValue(file, out var occurrences))
-            return null;
-
-        // A shared include may also be read as untyped data or under another predicate.
-        var matches = occurrences
-            .Where(item => offset >= item.Name.Start && offset < item.Name.Start + item.Name.Length)
-            .ToArray();
-        if (matches.Length == 0)
-            return null;
-        var first = matches[0];
-        if (
-            matches.Any(item =>
-                item.Name != first.Name
-                || !ReferenceEquals(item.Mapping, first.Mapping)
-                || item.Predicate.Range != first.Predicate.Range
-            )
-            || matches.Select(item => item.Predicate.Context).Distinct().Count() != outline.Definitions.Count
-            || NavigationSites.At(outline, first.Predicate.Range.Start) is not { } owner
-            || !NavigationSites.SamePredicate(owner, first.Predicate)
-        )
-            return null;
-        return first;
-    }
+    private static SourceOutline.Constructor? ConstructorAt(SourceOutline outline, int offset) =>
+        outline.Constructors.Find(item => offset >= item.Name.Start && offset < item.Name.Start + item.Name.Length);
 }
