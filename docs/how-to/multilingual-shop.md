@@ -127,6 +127,8 @@ layout count the uses of `record(product)` in the two contracts. The next line
 shows **1 constructor use** for the term you just entered. You can see both
 counts with CodeLens turned off. Press **F12** on `product`.
 VS Code opens `models.dplmap` and selects the mapping name in `clr_record/4`.
+Hover over the second `product` on that line, just after `'Shop.Models.Product'`.
+This is the Prolog functor. Its popup shows the same field layout and both counts.
 Click **product/4 · 1 constructor use** above the declaration or press
 **Shift+F12** on the third argument of `clr_record/4`. Open the result to
 select `product` in `checkout.pl`. Undo the edit. The constructor count

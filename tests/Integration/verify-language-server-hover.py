@@ -87,6 +87,15 @@ def check_shop(command, kind):
 
         original = models.read_text(encoding="utf-8")
 
+        def functor_hover(text, row, token, expected):
+            declaration = text.splitlines()[row]
+            start = len(declaration[:declaration.rindex(token)].encode("utf-16-le")) // 2
+            end = start + len(token.encode("utf-16-le")) // 2
+            info = hover(session, "declared-functor", start + 1, row, models.as_uri())
+            assert info == {"contents": expected, "range": {"start": {"line": row, "character": start},
+                                                          "end": {"line": row, "character": end}}}, info
+            assert hover(session, "after-functor", end, row, models.as_uri()) is None
+
         def property_hover(text, owner, name, types, count):
             token = f"'{name}'"
             lines = text.splitlines()
@@ -102,6 +111,7 @@ def check_shop(command, kind):
                                       "end": {"line": row, "character": col + len(token)}}}, info
 
         inventory = stock.with_suffix(".pl")
+        functor_hover(original, 0, "product", contents)
         property_hover(original, "Product", "Sku", "atom → string", "0 references")
         product, row, start = constructor(inventory, "available_units('product'(sku, 8, 3, 249), _)", "'product'")
         assert product["value"].endswith("\n4 references\n1 constructor use" + fence), product
@@ -125,6 +135,8 @@ def check_shop(command, kind):
         assert result_info["value"].endswith("\n2 references\n1 constructor use" + fence), result_info
         both = hover(session, "both-products", start, row, inventory.as_uri())["contents"]
         assert both["value"].endswith("\n4 references\n2 constructor uses" + fence), both
+        functor_hover(original, 0, "product", both)
+        functor_hover(original, 4, "quote", result_info)
 
         # An edit in the VB binding changes the shared count in the F# contract and its Prolog caller.
         edited = checkout.read_text(encoding="utf-8").replace("in(record(product))", "in(atom)", 1)
@@ -133,18 +145,21 @@ def check_shop(command, kind):
         assert fewer["value"].endswith("\n3 references\n1 constructor use" + fence), fewer
         assert hover(session, "record-declaration", original.index("product"), 0, models.as_uri())["contents"] == fewer
         assert hover(session, "record-constructor", start, row, inventory.as_uri())["contents"] == fewer
+        functor_hover(original, 0, "product", fewer)
         session.close_document(checkout.as_uri())
         assert hover(session, "restored-count", start, row, inventory.as_uri())["contents"] == both
 
         property_hover(original, "Quote", "Sku", "atom → string", "1 reference")
         session.close_document(sales.as_uri())
         overlay = "% unsaved\n" + original.replace("field('UnitCents', int32)", "/* 😀 */ field('UnitCents', integer)")
+        overlay = overlay.replace(", product,", ", /* 😀 */ 'product',")
         session.open(models.as_uri(), overlay)
         property_hover(overlay, "Product", "UnitCents", "integer → long", "1 reference")
         changed = hover(session, "overlay", column, line, stock.as_uri())["contents"]
         assert "UnitCents  integer → long" in changed["value"] and "models.dplmap:2" in changed["value"]
         assert hover(session, "decl", original.index("product"), 1, models.as_uri())["contents"] == changed
         assert hover(session, "constructor-edit", start, row, inventory.as_uri())["contents"] == changed
+        functor_hover(overlay, 1, "'product'", changed)
         session.close_document(models.as_uri())
         property_hover(original, "Product", "UnitCents", "int32 → int", "1 reference")
         assert hover(session, "restored", column, line, stock.as_uri())["contents"] == product
@@ -153,6 +168,7 @@ def check_shop(command, kind):
         property_hover(original, "Product", "UnitCents", "int32 → int", "0 references")
         binding(stock, "available_units/2", "available_units")
         assert hover(session, "no-products", column, line, stock.as_uri()) == result
+        functor_hover(original, 0, "product", contents)
         assert binding(stock, "available/2", "available") == available
         assert binding(checkout, "quote/3", "quote", 0) == quote
         binding(checkout, "calculate_price/4", "calculate_price")
@@ -199,7 +215,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: builtin, record and contract predicate hover, Prolog call counts, constructor hover, record reference counts, constructor use counts, mapped property hover, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
+    print("PASS: builtin, record and contract predicate hover, Prolog call counts, constructor hover, declared functor hover, record reference counts, constructor use counts, mapped property hover, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
 
 
 if __name__ == "__main__":

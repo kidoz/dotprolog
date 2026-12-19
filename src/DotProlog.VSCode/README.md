@@ -177,6 +177,8 @@ Try these commands in the same project with the original mapping restored.
   The hover changes from `int` to `long` before you save. Undo the edit to keep the
   contract consistent with the C# model.
 - Press **F12** on `product` inside `record(product)` to open its declaration in `models.dplmap`.
+- Hover over the third argument of `clr_record` to see the same layout and counts.
+  This argument names the Prolog functor. The first argument names the mapping.
 - Click **record(product) · 4 references** above `clr_record` or press **Shift+F12**
   on the declared name to find the four uses across both contracts. The count includes
   `record(product)` inside field types and collections. Prolog constructors such as
@@ -186,9 +188,11 @@ Try these commands in the same project with the original mapping restored.
   **1 constructor use**. In `models.dplmap`, click **product/4 · 1 constructor use**
   or press **Shift+F12** on the third argument of `clr_record` to find the Prolog
   constructor. Undo the edit to return the count to zero.
-- Press **F2** on the declaration or any use of `product`. Enter `goods` to update the
-  declaration and all four uses together. The CLR type `Shop.Models.Product` and the Prolog
-  functor `product` stay the same. Undo the rename to restore the sample.
+- Press **F2** on the first argument of `clr_record` or on `product` in `record(product)`.
+  Enter `goods` to update the declaration and all four uses together.
+  The CLR type `Shop.Models.Product` and the Prolog
+  functor `product` stay the same. Hover over the functor to see the new mapping name
+  `goods`. Undo the rename to restore the sample.
 
 Shared names are visible throughout the selected project. Local records are visible only in
 their own contract. Hover shows the mapping declared in the project. Build to verify it

@@ -1029,6 +1029,14 @@ suite("DotProlog in VS Code", () => {
                 assert.equal(await hoverText(source, item, "item"), recordInfo);
                 assert.equal(models.getText(constructorLens.range), "item");
                 assert.equal(
+                    await hoverText(
+                        models,
+                        constructorLens.range.start,
+                        "item",
+                    ),
+                    recordInfo,
+                );
+                assert.equal(
                     constructorLens.command!.command,
                     "dotprolog.showConstructorReferences",
                 );

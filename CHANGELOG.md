@@ -47,8 +47,8 @@ The format follows
   declaration, clause head or call to see the same count with the CLR signature.
 - VS Code shows separate clickable counts above shared and local `clr_record`
   declarations for `record(Name)` references and Prolog constructor uses.
-  Both counts appear when hovering over the declaration, a `record(Name)` use
-  or a mapped Prolog constructor, even with CodeLens disabled.
+  Hover over the mapping name or functor in `clr_record`, a `record(Name)` use
+  or a mapped Prolog constructor to see both counts, even with CodeLens disabled.
 - The editor, CLI lint and SDK builds suggest visible CLR signatures with
   `DPL3057` when a call has too few or too many arguments. Each signature
   includes the final argument for the method result. When only that argument

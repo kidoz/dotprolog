@@ -423,6 +423,9 @@ internal sealed partial class ContractIndex(string projectDirectory)
             && Hovers.DescribeField(document.FileName, field.Name, references, markdown) is { } description
         )
             return DocumentHover.Result(description, markdown, document.Positions.Range(field.Name));
+        // A functor can spell the name of a different mapping. Use its own validated declaration.
+        if (document.FunctorAt(line, character) is { Shape: { } mapping } functor && _records.ContainsKey(mapping))
+            return RecordHover(mapping, document.Positions, functor.Name, markdown, references);
         if (document.At(line, character) is not { } site || Resolve(document, site.Key)?.Shape is not { } shape)
             return null;
         return RecordHover(shape, document.Positions, site.Name, markdown, references);

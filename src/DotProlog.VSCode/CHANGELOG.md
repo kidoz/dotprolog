@@ -5,9 +5,9 @@
 - Click the constructor count above `clr_record` or press **Shift+F12** on
   its third argument to find Prolog constructors for that mapping.
 
-- Hover over a named record declaration, a `record(Name)` use or its Prolog
-  constructor to see separate counts for mapping references and Prolog
-  constructor uses below the field layout, even with CodeLens disabled.
+- Hover over the mapping name or functor in `clr_record`, a `record(Name)` use
+  or a mapped Prolog constructor to see the field layout and both counts,
+  even with CodeLens disabled.
 
 - Click the CodeLens count above `clr_record` to open uses of a shared or
   local mapping, including references in nested types and unsaved edits.

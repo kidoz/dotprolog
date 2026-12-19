@@ -461,6 +461,8 @@ public sealed class ContractNavigationTests : IDisposable
         var second = source.LastIndexOf("item", StringComparison.Ordinal);
         var localFunctor = api.Split('\n')[1].IndexOf("item", StringComparison.Ordinal);
         var sharedFunctor = Shared.LastIndexOf("item", StringComparison.Ordinal);
+        var localHover = _workspace.Hover(UriOf("two.dpli"), 1, localFunctor, true)!;
+        Assert.True(JsonNode.DeepEquals(hover["contents"], localHover["contents"]));
         JsonArray LocalUses() => _workspace.References(UriOf("two.dpli"), 1, localFunctor, false);
         JsonArray SharedUses() => _workspace.References(UriOf("z.dplmap"), 0, sharedFunctor, false);
         CheckRange(Assert.Single(LocalUses())!, "one.pl", source, "'item'");
@@ -485,6 +487,11 @@ public sealed class ContractNavigationTests : IDisposable
         var rebound = Assert.Single(_workspace.Definition(UriOf("one.pl"), 0, first, false))!;
         Assert.Empty(LocalUses());
         Assert.Equal(2, SharedUses().Count);
+        Assert.EndsWith(
+            "\n0 references\n0 constructor uses",
+            _workspace.Hover(UriOf("two.dpli"), 1, localFunctor, false)!["contents"]!["value"]!.GetValue<string>(),
+            StringComparison.Ordinal
+        );
         Assert.Empty(_workspace.References(UriOf("two.dpli"), 1, localField, false));
         Assert.Equal(2, _workspace.References(UriOf("z.dplmap"), 0, sharedField, false).Count);
         Assert.Equal(UriOf("z.dplmap"), rebound["uri"]!.GetValue<string>());
@@ -972,6 +979,7 @@ public sealed class ContractNavigationTests : IDisposable
             string Read(string file, int line, int column) =>
                 _workspace.Hover(UriOf(file), line, column, false)!["contents"]!["value"]!.GetValue<string>();
             var text = Read("z.dplmap", 0, Shared.IndexOf("item", StringComparison.Ordinal));
+            Assert.Equal(text, Read("z.dplmap", 0, Shared.LastIndexOf("item", StringComparison.Ordinal)));
             Assert.Equal(text, Read("a.dplmap", 0, Container.IndexOf("item", StringComparison.Ordinal)));
             Assert.Equal(text, Read("one.dpli", 2, Export.IndexOf("item", StringComparison.Ordinal)));
             Assert.Equal(text, Read("one.pl", 0, source.IndexOf("item", StringComparison.Ordinal)));
@@ -1026,7 +1034,41 @@ public sealed class ContractNavigationTests : IDisposable
             declaration["contents"]!["value"]!.GetValue<string>()
         );
         Assert.Null(_workspace.Hover(uri, 1, column + 3, false));
-        Assert.Null(_workspace.Hover(UriOf("z.dplmap"), 0, Shared.LastIndexOf("item", StringComparison.Ordinal), true));
+        var functor = _workspace.Hover(UriOf("a.dplmap"), 0, Container.LastIndexOf("box", StringComparison.Ordinal), true)!;
+        Assert.True(JsonNode.DeepEquals(declaration["contents"], functor["contents"]));
+    }
+
+    [Fact]
+    public void DeclaredFunctorHoverSelectsTheQuotedAtomAndTracksItsMapping()
+    {
+        var uri = UriOf("z.dplmap");
+        const string line = "/* 😀 */ :- clr_record(item, 'Shop.Item', 'box', [field('Name', atom)]).";
+        const string token = "'box'";
+        var column = line.IndexOf(token, StringComparison.Ordinal);
+        Edit("z.dplmap", "% unsaved\r\n" + line, 1);
+        var declaration = _workspace.Hover(uri, 1, line.IndexOf("item", StringComparison.Ordinal), false)!;
+        var hover = _workspace.Hover(uri, 1, column, false)!;
+        Assert.True(JsonNode.DeepEquals(declaration["contents"], hover["contents"]));
+        Assert.Contains(
+            "Shared record item → Shop.Item\nbox/1 · z.dplmap:2",
+            hover["contents"]!["value"]!.GetValue<string>(),
+            StringComparison.Ordinal
+        );
+        Assert.Equal(1, hover["range"]!["start"]!["line"]!.GetValue<int>());
+        Assert.Equal(column, hover["range"]!["start"]!["character"]!.GetValue<int>());
+        Assert.Equal(column + token.Length, hover["range"]!["end"]!["character"]!.GetValue<int>());
+        Assert.True(JsonNode.DeepEquals(hover, _workspace.Hover(uri, 1, column + token.Length - 1, false)));
+        Assert.Null(_workspace.Hover(uri, 1, column - 1, false));
+        Assert.Null(_workspace.Hover(uri, 1, column + token.Length, false));
+        Assert.Null(_workspace.Hover(uri, 1, line.IndexOf("Shop.Item", StringComparison.Ordinal), false));
+        Assert.Null(_workspace.PrepareRename(uri, 1, column));
+        Edit("z.dplmap", line + "\n" + line, 2);
+        Assert.Null(_workspace.Hover(uri, 0, column, false));
+        _workspace.Close(uri);
+        var restored = Shared.LastIndexOf("item", StringComparison.Ordinal);
+        Assert.NotNull(_workspace.Hover(uri, 0, restored, false));
+        _workspace.ReplaceProject(_project with { Mode = PrologLanguageMode.StrictIso });
+        Assert.Null(_workspace.Hover(uri, 0, restored, false));
     }
 
     [Fact]

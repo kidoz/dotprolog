@@ -581,10 +581,13 @@ unsaved changes to methods and call sites and restoration on close.
 
 ### Record hover
 
-In a Modern project, `textDocument/hover` on a `clr_record/4` name, a resolved
-`record/1` use or a mapped constructor returns the origin token's UTF-16 range
-and the client's preferred Markdown or plain text. The popup identifies the
-CLR type, Prolog functor and arity. Named records also show the scope, declaring
+In a Modern project, `textDocument/hover` works on the mapping name and functor
+in `clr_record/4`, a resolved `record/1` use or a mapped constructor. The first
+and third arguments of `clr_record/4` share a preview. The server uses the
+declared layout even if the functor matches another mapping's name. It returns
+the hovered token's UTF-16 range, including quotes, and the client's preferred
+Markdown or plain text. The popup identifies the CLR type, Prolog functor and
+arity. Named records also show the scope, declaring
 file and one-based line number. Field order matches the constructor.
 The displayed C# types come from the mapping. CLR binding still happens at build time.
 
