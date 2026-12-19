@@ -88,7 +88,7 @@ def paired_events(test, key, result, oracle=None):
             raise ValueError(f"Missing or invalid differential traces for {key}")
         traces[label].append(value)
     expected = traces["expected"]
-    if oracle is not None and expected != oracle:
+    if oracle is not None and expected != iso_properties.mode_events(oracle, key[1]):
         raise ValueError(f"Incorrect property oracle for {key}")
     if (expected.count("end") != 1 or not all(traces.values())
             or (result == "Pass" and any(trace != expected for trace in traces.values()))):

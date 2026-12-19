@@ -26,7 +26,17 @@ public sealed partial class LocalIsoConformanceTests
 
     private static bool IsPropertyName(string name) =>
         name.Split("_v1_", StringSplitOptions.None)
-            is ["walk" or "unification" or "sharing" or "backtracking" or "arithmetic" or "database" or "control", var digits]
+            is [
+                "walk"
+                or "unification"
+                or "sharing"
+                or "backtracking"
+                or "arithmetic"
+                or "database"
+                or "control"
+                or "collection",
+                var digits,
+            ]
         && uint.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var seed)
         && digits == seed.ToString(CultureInfo.InvariantCulture);
 
@@ -51,7 +61,21 @@ public sealed partial class LocalIsoConformanceTests
 
     private static string PredicateName(string id) => id[(id.IndexOf('#', StringComparison.Ordinal) + 1)..];
 
-    private static (string Source, Dictionary<string, string[]> Cases) DifferentialFixture(string id)
+    private static string[] ModeEvents(string name, PrologLanguageMode mode, string[] events)
+    {
+        if (!name.StartsWith("collection_v1_", StringComparison.Ordinal))
+            return events;
+
+        // A single frozen program carries both expectations, even on a single-mode retry.
+        Assert.True(events.Length >= 3);
+        Assert.Equal("end", events[^1]);
+        Assert.StartsWith("StrictIso X=msort Y=", events[^3], StringComparison.Ordinal);
+        Assert.StartsWith("Modern X=msort Y=", events[^2], StringComparison.Ordinal);
+        var selected = mode == PrologLanguageMode.StrictIso ? events[^3]["StrictIso ".Length..] : events[^2]["Modern ".Length..];
+        return [.. events[..^3], selected, "end"];
+    }
+
+    private static (string Source, Dictionary<string, string[]> Cases) DifferentialFixture(string id, PrologLanguageMode mode)
     {
         if (!SeparateFixture(id))
             return (Read("differential.pl"), DifferentialCases());
@@ -83,7 +107,7 @@ public sealed partial class LocalIsoConformanceTests
             }
             else
                 Assert.Equal("end", expected[^1]);
-            return (fixture, new(StringComparer.Ordinal) { [id] = [.. expected] });
+            return (fixture, new(StringComparer.Ordinal) { [id] = ModeEvents(name, mode, [.. expected]) });
         }
         var plan =
             Environment.GetEnvironmentVariable("DOTPROLOG_ISO_GROUP")
@@ -92,7 +116,7 @@ public sealed partial class LocalIsoConformanceTests
         var source = File.ReadAllText(Path.Combine(directory, name + ".pl"));
         var events = File.ReadAllLines(Path.Combine(directory, name + ".events"));
         Assert.Single(events, item => item == "end");
-        return (source, new(StringComparer.Ordinal) { [id] = events });
+        return (source, new(StringComparer.Ordinal) { [id] = ModeEvents(name, mode, events) });
     }
 
     public static TheoryData<string, PrologLanguageMode, string> DifferentialReplayCases()
@@ -111,7 +135,7 @@ public sealed partial class LocalIsoConformanceTests
     public async Task ReplayDifferentialCase(string id, PrologLanguageMode mode, string route)
     {
         ArgumentNullException.ThrowIfNull(id);
-        var (source, cases) = DifferentialFixture(id);
+        var (source, cases) = DifferentialFixture(id, mode);
         var expected = cases[id];
         var predicate = PredicateName(id);
         var vm = Observe(mode, predicate, source, false, expected.Length);
@@ -247,7 +271,7 @@ public sealed partial class LocalIsoConformanceTests
         // Handwritten cases share one program. Each generated or promoted case retains its own predicates.
         foreach (var group in selected.GroupBy(row => (row.Mode, Fixture: SeparateFixture(row.Id) ? row.Id : "differential")))
         {
-            var (source, cases) = DifferentialFixture(group.Key.Fixture);
+            var (source, cases) = DifferentialFixture(group.Key.Fixture, group.Key.Mode);
             var name = $"Fixture{group.Key.Mode}_{PredicateName(group.Key.Fixture)}";
             var generated = CompiledProgramEmitter.Generate(
                 [("differential.pl", source)],

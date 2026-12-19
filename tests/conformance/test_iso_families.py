@@ -96,7 +96,8 @@ class FamilyTests(unittest.TestCase):
                 ("differential#backtracking_v1_0", "7.8.6", ";"),
                 ("differential#arithmetic_v1_0", "9.1.1", "//"),
                 ("differential#database_v1_0", "8.9.3", "retract"),
-                ("differential#control_v1_0", "7.8.4", "!")})
+                ("differential#control_v1_0", "7.8.4", "!"),
+                ("differential#collection_v1_0", "8.10.2", "bagof")})
 
     def test_plan_and_replay_selection_distinguish_equal_seeds(self):
         with redirect_stdout(io.StringIO()) as output, patch.object(iso_group, "run") as run:

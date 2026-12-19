@@ -352,9 +352,9 @@ and `just iso-group --suite all` keep their existing plans and baselines.
 
 ### Generate property tests
 
-Run `just iso-properties --family all` for seven families of generated
-Prolog programs. With the default 16 seeds, this runs 112 programs in
-StrictIso and Modern for 224 comparisons. The default `matrix` route
+Run `just iso-properties --family all` for eight families of generated
+Prolog programs. With the default 16 seeds, this runs 128 programs in
+StrictIso and Modern for 256 comparisons. The default `matrix` route
 uses all four execution paths and requires NativeAOT build tools. Use
 `--route vm-il` for a faster comparison on bytecode and direct IL.
 
@@ -372,6 +372,7 @@ Neither generation nor replay requires SWI-Prolog.
 | `arithmetic` | Integer division truncates toward zero. `rem` follows the dividend and `mod` follows the divisor. Large integers retain exact precision. On even seeds, a zero divisor throws on redo and prevents later answers. |
 | `database` | Each successful edit exposes the ordered facts, including duplicates. Active calls retain their original view. Database edits survive backtracking and exceptions. |
 | `control` | Cuts prune only the choices in their scope. Negation restores bindings, `once/1` commits to one success, and exceptions transfer control to the matching handler. |
+| `collection` | Collection preserves the required order, variable sharing and free-variable groups. Sorting respects duplicate policies and keeps equal keys in input order. |
 
 For example, the sharing model labels variables by first occurrence.
 When two bindings refer to the same variable they both show `$0`.
@@ -416,6 +417,24 @@ Seeds 0–7 cover all combinations of three variations.
   `escaped(token)` through negation. In the latter case, the final
   alternative must never run.
 
+The collection family interleaves two or three keys and repeats a
+key-value pair. Seed 0 gives the values `[64,-78,64]` for key `b`.
+`bagof/3` preserves this order and both copies of 64. `setof/3` returns
+`[-78,64]`. With the key quantified by `^`, each operation produces
+one list across all keys. For an absent key, `findall/3` returns
+`[]` while `bagof/3` and `setof/3` fail. The template `copy(V,Z,Z)`
+also checks that each collected copy has a fresh variable shared by
+its last two arguments.
+
+The sort cases use integers and lowercase ASCII atoms. `sort/2`
+removes duplicates. `keysort/2` orders pairs by key and retains the
+original order within each key. Modern's `msort/2` retains duplicates.
+In StrictIso, the fixture maps only the expected
+`existence_error(procedure, msort/2)` to `unavailable`. The two lines
+before `end` in the collection oracle carry the `StrictIso` and
+`Modern` prefixes. Replay selects the matching line, and reduction
+and promotion preserve both expectations even for a single-mode failure.
+
 ```sh
 just iso-properties --family all --list
 just iso-properties --family unification --seed 6 --mode Modern
@@ -424,6 +443,7 @@ just iso-properties --family backtracking --seed 100 --count 32
 just iso-properties --family arithmetic --seed 0 --mode StrictIso
 just iso-properties --family database --seed 0 --count 2 --route vm-il
 just iso-properties --family control --seed 0 --count 8 --route vm-il
+just iso-properties --family collection --seed 0 --route vm-il
 just iso-case 'property#sharing_v1_0'
 just iso-failed --list
 ```
@@ -657,7 +677,7 @@ runs. A retry never supplies full-suite coverage evidence.
 Keep all three files together when moving a run. For differential comparisons,
 keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
 filtered core group, all six named suites, both differential routes
-and all seven property families under `iso-replays-linux-x64`.
+and all eight property families under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.

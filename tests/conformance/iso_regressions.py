@@ -12,6 +12,7 @@ GROUPS = {
     "backtracking": ("7.8.6", ";"), "arithmetic": ("9.1.1", "//"),
     "database": ("8.9.3", "retract"),
     "control": ("7.8.4", "!"),
+    "collection": ("8.10.2", "bagof"),
     "all": ("8.6.1", "is"), "cycle": ("8.2.1", "="), "first": ("7.8.4", "!"), "no_return": ("8.15.1", "\\+"),
 }
 
@@ -22,8 +23,17 @@ def valid_events(case, answers):
     end = answers.index("end")
     if any(item.startswith("db ") for item in answers[:end]):
         return False
+    family, _ = iso_properties.identity(case)
+    tagged = [item for item in answers if item.startswith(("StrictIso ", "Modern "))]
+    if family == "collection":
+        if (len(tagged) != 2 or tagged != answers[end - 2:end]
+                or tagged[0] != "StrictIso X=msort Y=unavailable"
+                or not (tagged[1] == 'Modern X=msort Y="[]"' or tagged[1].startswith('Modern X=msort Y="."('))):
+            return False
+    elif tagged:
+        return False
     journal = answers[end + 1:]
-    if iso_properties.identity(case)[0] != "database":
+    if family != "database":
         return not journal
     return bool(journal) and all(item.startswith("db ") and item[3:].strip() for item in journal)
 

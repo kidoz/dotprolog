@@ -6,7 +6,7 @@ from itertools import product
 
 MAX_SEED = 2**32 - 1
 MAX_COUNT = 32
-FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control")
+FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control", "collection")
 CASE = re.compile(r"property#(" + "|".join(FAMILIES) + r")_v1_(0|[1-9][0-9]{0,9})")
 
 
@@ -333,6 +333,80 @@ class Control:
         yield "end"
 
 
+def list_term(items):
+    """Use the differential host's canonical term notation for [] and ./2."""
+    tail = '"[]"'
+    for item in reversed(list(items)):
+        tail = f'"."({item},{tail})'
+    return tail
+
+
+@dataclass(frozen=True)
+class Collection(FactProgram):
+    facts: tuple[tuple[str, str, int | str], ...]
+    rule = "collection"
+
+    def arguments(self, fact):
+        return ", ".join(map(str, fact))
+
+    def body(self, predicate):
+        return f"""( X = all, findall(V, {predicate}(keep, _, V), Y)
+    ; X = copies, findall(copy(V, Z, Z), {predicate}(keep, _, V), Y)
+    ; bagof(V, {predicate}(keep, K, V), Y), X = bag(K)
+    ; setof(V, {predicate}(keep, K, V), Y), X = set(K)
+    ; X = bag_all, bagof(V, K^{predicate}(keep, K, V), Y)
+    ; X = set_all, setof(V, K^{predicate}(keep, K, V), Y)
+    ; X = empty, findall(V, {predicate}(keep, absent, V), Y)
+    ; X = empty_bag, bagof(V, {predicate}(keep, absent, V), Y)
+    ; X = empty_set, setof(V, {predicate}(keep, absent, V), Y)
+    ; X = sorted, findall(V, {predicate}(keep, _, V), L), sort(L, Y)
+    ; X = keys, findall(K-V, {predicate}(keep, K, V), Pairs), keysort(Pairs, Y)
+    ; X = msort, findall(V, {predicate}(keep, _, V), L),
+      catch(call(msort(L, Y)), error(existence_error(procedure, msort/2), _), Y = unavailable) )"""
+
+    def events(self):
+        # The generated domain contains only integers and lowercase ASCII atoms.
+        def ordered(values):
+            return sorted(values, key=lambda value: (isinstance(value, str), value))
+
+        rows = [(key, value) for kind, key, value in self.facts if kind == "keep"]
+        values = [value for _, value in rows]
+        yield f"X=all Y={list_term(values)}"
+        copies = (f"copy({value},${i},${i})" for i, value in enumerate(values))
+        yield f"X=copies Y={list_term(copies)}"
+        groups = {}
+        for key, value in rows:
+            groups.setdefault(key, []).append(value)
+        for key in sorted(groups):
+            yield f"X=bag({key}) Y={list_term(groups[key])}"
+        for key in sorted(groups):
+            yield f"X=set({key}) Y={list_term(ordered(set(groups[key])))}"
+        unique = list_term(ordered(set(values)))
+        if values:
+            yield f"X=bag_all Y={list_term(values)}"
+            yield f"X=set_all Y={unique}"
+        yield f"X=empty Y={list_term([])}"
+        yield f"X=sorted Y={unique}"
+        # Rebuild equal-key runs in encounter order, without comparing the values.
+        pairs = (f'"-"({key},{value})' for key in sorted(groups) for value in groups[key])
+        yield f"X=keys Y={list_term(pairs)}"
+        yield "StrictIso X=msort Y=unavailable"
+        yield f"Modern X=msort Y={list_term(ordered(values))}"
+        yield "end"
+
+
+def mode_events(answers, mode):
+    """Resolve the mode-specific lines of a saved oracle without regenerating the program."""
+    result = []
+    for answer in answers:
+        tag, _, event = answer.partition(" ")
+        if tag not in ("StrictIso", "Modern"):
+            result.append(answer)
+        elif tag == mode:
+            result.append(event)
+    return result
+
+
 def generate(seed, family="walk"):
     # Same fixed 32-bit recurrence as the indexing fixtures. No global or runtime RNG state.
     state = seed
@@ -398,6 +472,18 @@ def generate(seed, family="walk"):
         for _ in range(2):
             facts.insert(next_int(len(facts) + 1), ("deny", denied))
         return Control(tuple(facts), variable_goal=bool(seed & 1), relay=bool(seed & 2), escape=bool(seed & 4))
+
+    if family == "collection":
+        high, low = 1 + next_int(100), -1 - next_int(100)
+        atom = f"v{next_int(31)}"
+        # Interleave two groups, duplicate a pair and leave equal keys out of value order.
+        a, b = ("a", "b") if seed % 2 else ("b", "a")
+        rows = [(a, high), (b, atom), (a, low), (b, low), (a, high)]
+        if seed % 4 >= 2:
+            rows.insert(next_int(6), ("c", next_int(10)))
+        facts = [("keep", key, value) for key, value in rows]
+        facts.insert(next_int(len(facts) + 1), ("skip", a, atom))
+        return Collection(tuple(facts))
 
     if family != "walk":
         raise ValueError(f"Unknown property family {family!r}")
