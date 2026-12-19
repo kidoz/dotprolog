@@ -11,6 +11,10 @@ public sealed class PrologCompletionText
 
     private PrologCompletionText(string text) => _text = text;
 
+    internal IReadOnlyList<Token> Tokens => _tokens;
+
+    internal bool IsInComment(int offset) => _comments.Any(span => offset >= span.Start && offset <= span.End);
+
     /// <summary>Tokenizes once without executing source or requiring a complete parse.</summary>
     public static PrologCompletionText Create(string text, CancellationToken cancellationToken = default)
     {
@@ -35,7 +39,7 @@ public sealed class PrologCompletionText
     /// <remarks>Quoted names, operators, numbers, comments and variable module qualifiers are excluded.</remarks>
     public PrologCompletionPrefix? At(int offset)
     {
-        if (offset < 0 || offset > _text.Length || _comments.Any(span => offset >= span.Start && offset <= span.End))
+        if (offset < 0 || offset > _text.Length || IsInComment(offset))
             return null;
 
         var current = -1;

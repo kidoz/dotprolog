@@ -11,9 +11,9 @@ spec.loader.exec_module(smoke)
 URI = "untitled:completion"
 
 
-def completion(session, identifier, character, line=0):
+def completion(session, identifier, character, line=0, uri=URI):
     session.send({"id": identifier, "method": "textDocument/completion", "params": {
-        "textDocument": {"uri": URI}, "position": {"line": line, "character": character}}})
+        "textDocument": {"uri": uri}, "position": {"line": line, "character": character}}})
     return session.reply(identifier)["result"]
 
 
@@ -22,7 +22,53 @@ def change(session, version, text):
         "uri": URI, "version": version}, "contentChanges": [{"text": text}]}})
 
 
+def check_shop(command, snippets):
+    root = Path(__file__).resolve().parents[2] / "samples/MultilingualShop/Shop.Rules"
+    session = smoke.Session(command + ["--project", str(root / "Shop.Rules.dplproj")])
+    try:
+        capabilities = {"textDocument": {"completion": {"completionItem": {"snippetSupport": True}}}} if snippets else {}
+        session.send({"id": 1, "method": "initialize", "params": {"capabilities": capabilities}})
+        assert session.reply(1)["result"]["capabilities"]["completionProvider"]
+        session.send({"method": "initialized", "params": {}})
+        for file, name, arity, signature, snippet in [
+            ("inventory", "available_units", 2, "static long Shop.Inventory.Stock.AvailableUnits(Shop.Models.Product)",
+             "available_units(${1:Arg1}, ${2:Result})$0"),
+            ("checkout", "calculate_price", 4,
+             "static Shop.Models.Quote Shop.Discounts.Pricing.Calculate(Shop.Models.Product, long, int)",
+             "calculate_price(${1:Arg1}, ${2:Arg2}, ${3:Arg3}, ${4:Result})$0"),
+        ]:
+            path = root / (file + ".pl")
+            uri = path.as_uri()
+            label = f"{name}/{arity}"
+            prefix = "probe :- write('😀'), "
+            start = len(prefix.encode("utf-16-le")) // 2
+            source = path.read_text(encoding="utf-8").rstrip()
+            session.open(uri, source + "\n" + prefix + name[:5] + "Tail")
+            row = len(source.splitlines())
+
+            def choices():
+                return [item for item in completion(session, name, start + 5, row, uri) if item["label"] == label]
+
+            item, = choices()
+            assert item["detail"] == "CLR import · " + signature, item
+            assert "in(record(product)) → Shop.Models.Product" in item["documentation"], item
+            assert item["insertTextFormat"] == (2 if snippets else 1)
+            assert item["textEdit"] == {"newText": snippet if snippets else name, "range": {
+                "start": {"line": row, "character": start}, "end": {"line": row, "character": start + 9}}}, item
+            contract = path.with_suffix(".dpli")
+            session.open(contract.as_uri(), contract.read_text(encoding="utf-8").replace(name + "/", "replacement/"))
+            assert choices() == []
+            session.close_document(contract.as_uri())
+            assert choices() == [item]
+            session.close_document(uri)
+        session.finish()
+    finally:
+        session.close()
+
+
 def main(command):
+    for snippets in (False, True):
+        check_shop(command, snippets)
     session = smoke.Session(command)
     try:
         session.send({"id": 1, "method": "initialize", "params": {"capabilities": {}}})
@@ -69,7 +115,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: completion capabilities, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
+    print("PASS: completion capabilities, CLR import snippets and types, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
 
 
 if __name__ == "__main__":

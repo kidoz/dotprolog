@@ -16,7 +16,12 @@ public static class PrologSourceDefinitions
         return Analyze(PrologLintProgramModel.Build(sources), cancellationToken);
     }
 
-    internal static IReadOnlyList<PrologDefinitionSite> Analyze(PrologLintProgramModel model, CancellationToken cancellationToken)
+    internal static IReadOnlyList<PrologDefinitionSite> Analyze(
+        PrologLintProgramModel model,
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<PredicateIndicator, PrologSourceSymbol?>? foreign = null,
+        ICollection<PrologCallSite>? foreignCalls = null
+    )
     {
         var symbols = PrologSourceSymbols.Analyze(model, cancellationToken);
         var definitions = symbols
@@ -49,20 +54,18 @@ public static class PrologSourceDefinitions
         }
         foreach (var site in PrologCallSites.Analyze(model, PrologLanguageMode.Modern, cancellationToken))
         {
-            var targets = site.DefinitionModule is { } module
+            var owner = site.DefinitionModule;
+            var targets = owner is { } module
                 ? definitions.GetValueOrDefault((module, site.Predicate.Name, site.Predicate.Arity)) ?? []
                 : [];
-            result.Add(
-                new(
-                    site.FileName,
-                    site.Range,
-                    site.DefinitionModule,
-                    site.Predicate.Name,
-                    site.Predicate.Arity,
-                    targets,
-                    site.Context
-                )
-            );
+            // Only a definitely undefined goal can fall back to a foreign declaration.
+            if (site.IsUndefined && foreign?.GetValueOrDefault(site.Predicate) is { } declaration)
+            {
+                owner = declaration.Module;
+                targets = [declaration];
+                foreignCalls?.Add(site);
+            }
+            result.Add(new(site.FileName, site.Range, owner, site.Predicate.Name, site.Predicate.Arity, targets, site.Context));
         }
         return result;
     }

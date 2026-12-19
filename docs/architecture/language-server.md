@@ -77,10 +77,26 @@ Project configuration:
   `dotnet msbuild` with `-getProperty`, `-getItem` and `DesignTimeBuild=true`, without a target or
   restore switch. MSBuild evaluates imports, conditions, globs, item removals and linked paths.
   No new SDK task or target is needed. Build-time item additions inside targets are not included.
-- The evaluated configuration captures `DotPrologLanguageMode`, `DotPrologFlags`, `PrologCompile` and
-  `PrologContract`. Mode and flags govern project sources and their includes; unrelated open
-  files retain the default Modern mode. Contract paths are captured for future `.dpli` services;
-  contract diagnostics are not implemented yet.
+- The evaluated configuration captures `DotPrologLanguageMode`, `DotPrologFlags`, `RootNamespace`,
+  `PrologCompile`, `PrologContract` and `PrologMapping`. Mode and flags govern project sources and
+  their includes. Unrelated open files retain the default Modern mode.
+- The server resolves [shared record mappings](../dotnet-integration.md#share-record-mappings-across-modules)
+  once per project analysis, including explicitly linked files. Each `.dpli` needs a matching
+  `.pl` source at the same path and stem. The SDK readers check the project language mode,
+  declarations and references. Valid contracts supply imported predicate names and arities for
+  call analysis. The contract linter checks source outputs against the declared types.
+  CLR type, property and method binding still require a build.
+- Diagnostics point to the physical file that owns the error. A duplicate declaration, cycle
+  or missing name can be reported in a `.dplmap` file or a contract. An unreadable project file
+  receives `DPL3032`. When the shared set is incomplete or invalid, the server defers contract
+  checks until it can resolve the set. Source lint continues with the available information.
+  Project declarations stay outside the Prolog source index.
+- Project clients can send full-text changes for contracts and mappings. An unsaved declaration
+  takes precedence over disk until close, including when a dependent contract is closed.
+  In a selected project, VS Code synchronizes file-backed `dotprolog-contract` buffers for both
+  `.dpli` and `.dplmap`. Excluded declarations stay out of loose source analysis. The server
+  retains their open text in case a project reload adds them. In loose-file sessions, the
+  extension provides highlighting alone for these formats.
 - Project diagnostics begin after `initialized` and remain available for closed project files.
   Buffer and disk edits refresh their contents using the existing watcher path. Closing a project
   source restores disk analysis rather than removing it from the selected project.
@@ -93,7 +109,7 @@ Project configuration:
   using the startup `--configuration`. This intentionally covers imports with arbitrary extensions,
   file-existence conditions and glob membership. Empty/virtual-only batches and invalid batches
   do not evaluate. Unchanged evaluated settings use ordinary dependency-based source refresh.
-- Changed mode, flags or source membership replace the project analysis together. Unsaved buffers
+- Changed mode, flags, namespace or project file membership replace the project analysis together. Unsaved buffers
   and their versions survive the replacement. Removed closed sources have their diagnostics
   cleared; removed open sources fall back to loose-file analysis. Added sources are analyzed.
 - Failed evaluation retains the last valid settings and still refreshes changed source contents.
@@ -177,8 +193,23 @@ ranges. The server caches these records and source text with each analysis; LSP 
 outside the compiler. Symbols are labeled `module:name/arity` (omitting `user:`) or `name//arity`
 for DCGs. Hierarchical results group clauses; flat results navigate to the first clause.
 
-No additional language semantics, rename, formatting,
-`.dpli` services or editor extension are part of this increment.
+### Contract and mapping outlines
+
+The project worker collects document symbols from the same parsed directives used for
+contract navigation. In `.dpli` files, a single explicit namespace and module group the
+local records, imports and exports. Duplicate scope declarations leave the entries at the
+top level. Each import or export keeps its predicate indicator and its own selection range,
+including multiple exports of one predicate. Import details identify the CLR method.
+Export details show determinism and any explicit method alias.
+
+In `.dplmap` files, shared records appear at the top level. Record children follow field
+order. Inline records expose their fields where they are written. A named record reference
+does not copy fields from another declaration into the outline. StrictIso omits named
+records and imports. Complete declarations remain visible during incomplete edits.
+
+Hierarchical ranges enclose all children, even when the scope directive comes last.
+Selections cover the original name token, including quotes. Flat clients receive a location
+in the requested document and the immediate container name for each child.
 
 ### Builtin hover — implemented
 
@@ -241,8 +272,7 @@ execution semantics, build targets or package distribution.
   source or parsing on the protocol input loop. Verify completion through managed and NativeAOT
   stdio, including incomplete edits, variable scope, module visibility and Unicode ranges.
 
-Snippets, automatic imports, quoted/operator-name completion, DCG-specific filtering and editor UI
-verification are deferred.
+Automatic imports, quoted/operator-name completion and DCG-specific filtering are deferred.
 
 Completion tokenizes the raw buffer with default Unicode lexical rules; it does not replay
 `char_conversion/2` or reader flag changes while scanning partial words. Parsed definitions and
@@ -250,6 +280,151 @@ module visibility still come from the configured project/include analysis. Predi
 callable arities (DCGs include their two generated arguments), and only recovered definitions are
 candidates. A missing import conservatively suppresses uncertain builtin candidates. Comment and
 quoted-token suppression uses the existing lexer, including its bare-CR line-comment behavior.
+
+### Imported predicate completion
+
+In a Modern project, word completion includes unique imports from validated, paired
+`.dpli` contracts. The compiler checks visibility by name and arity in every applicable
+module context. Source definitions and builtins take precedence. An unresolved dependency
+that makes the binding uncertain suppresses the suggestion. Each completion includes
+the expected static signature and the same argument mappings as predicate hover.
+
+Clients advertising `textDocument.completion.completionItem.snippetSupport` receive a
+call snippet with a tab stop for each input and the final output. Import modes declare
+types without parameter names, so the defaults are `Arg1`, `Arg2` and so on, then
+`Result`. A numeric suffix avoids capturing an existing clause variable. The final stop
+is after the closing parenthesis. Clients without snippet support receive the plain
+predicate name. An existing argument list or arity suffix also selects plain insertion.
+
+`verify-language-server-completion.py` checks both client capabilities with the F# and
+VB.NET providers in MultilingualShop. The VS Code tests insert a snippet and move the
+selection through its placeholders.
+
+### Signature help for imported predicates
+
+The server handles `textDocument/signatureHelp` on the same committed snapshots as
+completion. Opening a call or typing a comma triggers help. The server also advertises
+closing parentheses, brackets and braces as retriggers. Each signature uses the Prolog
+argument order. The final `out` argument receives the static method's return value.
+Parameter documentation gives the corresponding CLR type. Clients that support label
+offsets receive UTF-16 pairs, so two arguments with identical types remain distinct.
+Other clients receive string labels.
+
+Parsed calls use the resolved predicate identity, including statically known meta-goals.
+For an unfinished direct goal, the worker uses the same visible imports as completion.
+It lists compatible arities in ascending order and drops shorter signatures as the
+argument count increases. A quoted predicate can receive hints without being offered
+as an unquoted completion. The lexical scan counts commas only at the call's own depth.
+Nested terms, lists, braces, strings and comments do not advance the active parameter.
+Unfinished indirect calls need a resolved goal before the server offers hints.
+
+`verify-language-server-signatures.py` checks the F# and VB.NET providers, both label
+formats and unsaved changes in MultilingualShop. The VS Code tests check parameter
+selection while moving through an inserted snippet.
+
+### Input diagnostics for imported predicates
+
+Project analysis collects complete CLR calls during the compiler's definition lookup.
+The server issues warning `DPL3056` for each input that cannot pass the declared
+conversion. A shared include must resolve to the same import and yield the same
+mismatch in every context. Each clause retains its own `double_quotes` setting.
+
+The check walks list spines iteratively and follows the bounded mapping structure
+for records and collection elements. It reports the first offending subterm in each
+argument. A variable or open tail could still acquire a compatible value. The final
+argument unifies with the provider result. The check skips these unknowns, implicit
+arguments and ambiguous bindings. It never loads provider assemblies or runs goals.
+
+`verify-language-server-project.py` exercises both providers in MultilingualShop.
+An unsaved field change in `models.dplmap` updates warnings in `inventory.pl`.
+Reverting the mapping restores the original diagnostics.
+
+### Contract completion and record navigation
+
+The project worker parses each contract and mapping once per analysis and uses the same
+recovered clauses for diagnostics and the record index. Requests use the committed snapshot,
+including unsaved text. Only evaluated contract and mapping items participate.
+
+- In Modern mode, collect `clr_record/4` declarations before resolving references. Shared
+  declarations are project-wide. A local declaration belongs to one contract. Match names
+  case-sensitively and suppress ambiguous matches, including local and shared collisions
+  in the affected contract.
+- Index `record(Name)` in import and export modes and field types, including lists, arrays
+  and fields of inline records. The CLR type and compound functor in a declaration are
+  separate from its record name. Definition links select the name inside the declaration.
+  References respect `includeDeclaration` and return physical UTF-16 ranges in file order.
+- Scan tokens for completion so an unfinished directive or type can still produce suggestions.
+  Filter directives by file kind and language mode. Replace the whole unquoted identifier
+  and quote the inserted atom when needed. Comments and quoted strings suppress suggestions.
+
+### Contract predicate navigation
+
+The project worker adds predicate names from successfully read, paired contracts to the
+source navigation index. The selectable token is the name in `Name/Arity`. A CLR type,
+method, alias or argument name has no predicate target.
+
+- For `clr_export/3` and `clr_export/4`, match the callable arity and the defining module
+  in the paired source unit, including its expanded clauses. Multiple matching modules in
+  that unit are ambiguous. Each alias leads to the same set of physical clause heads.
+- For `clr_import/4`, a unique project declaration supplies a target for a statically
+  identified goal with no source or builtin definition. Unknown qualifiers, unresolved
+  imports and duplicate CLR bindings cannot supply a target. Navigation ends at the
+  contract. Only the build checks the method in the referenced assembly.
+- With `includeDeclaration`, references include contract names and clause heads. Otherwise
+  they return resolved calls only. A source rename that would leave a known export
+  behind is refused.
+- For `use_module`, try the exact path and then the path with `.pl` appended within the
+  analysis snapshot. This follows the loader's search order without extra filesystem reads.
+
+`ContractPredicateTests` covers aliases, includes, duplicate bindings and overlays.
+`verify-language-server-project.py` follows both the F# and VB.NET bindings in MultilingualShop.
+
+### Contract predicate hover
+
+Hover uses the same resolved name tokens as predicate navigation. The project worker
+builds the descriptions from validated contracts and resolved record mappings. The
+server never loads a provider assembly or calls its methods to answer a hover request.
+
+- An import displays the declared static method and its expected parameter and return
+  types in C# notation. The final Prolog argument receives the return value.
+- An export displays the generated module class and uses the facade generator's
+  signature, including aliases, output records, `Try` methods and streaming results.
+  The argument list follows Prolog order. Hovering over a contract name selects that
+  declaration. A source head or call shows all exports of that predicate.
+- Each entry includes determinism and the contract's project-relative path and line.
+  Plain text and fenced Markdown use the origin token's UTF-16 range. A preview is
+  limited to 4,096 UTF-16 code units before Markdown formatting.
+
+`verify-language-server-hover.py` checks both formats in MultilingualShop, including
+an unsaved method change and restoration on close.
+
+### Record hover
+
+In a Modern project, `textDocument/hover` on a `clr_record/4` name or a resolved
+`record/1` use returns the origin token's UTF-16 range and the client's preferred
+Markdown or plain text. The popup identifies the scope, CLR type, Prolog functor and
+arity, declaring file and one-based line number. Field order matches the constructor.
+The displayed C# types come from the mapping. CLR binding still happens at build time.
+
+The index retains the validated layouts from the mapping reader. It matches nested
+layouts by object identity so identical types under different names retain their own
+declaration sites. An unresolved, ambiguous or cyclic layout has no hover. A repeated
+layout expands once per request. The preview stops at 48 fields or 4,096 UTF-16 code
+units of text and marks truncation with an ellipsis.
+
+### Shared record rename
+
+Use `textDocument/prepareRename` or `textDocument/rename` on a shared declaration or a
+resolved use. Both requests require a current project evaluation and a complete set of
+readable, valid mappings and paired contracts. Recovered clauses remain available for
+navigation while a declaration is incomplete. Rename waits until the error is fixed.
+
+Check the new identifier with the mapping reader and reject collisions with any shared
+or local declaration, even in a contract with no existing uses. Return one versioned
+`documentChanges` edit using the current open document versions and null for closed files.
+Only the name tokens in `clr_record/4` and matching `record/1` uses change. The server
+quotes atoms when necessary and leaves application to the client. A same-name request
+returns an empty edit. Local records and declarations outside the project are excluded.
 
 ### Definition navigation contract — implemented
 
@@ -296,7 +471,8 @@ This increment adds LSP 3.17 `textDocument/references` for source predicates in 
   programs that happen to define the same module/name/arity.
 - Report ordinary calls, DCG calls and statically known meta-goals/closures using the same model
   as definition navigation. Include parsed clause heads only when `includeDeclaration` is true.
-  Predicate indicators in directives, variables, data, builtin calls and unresolved targets are excluded.
+  Predicate indicators in Prolog source directives, variables, data, builtin calls and unresolved
+  targets are excluded. Paired CLR contracts follow the declaration rules above.
 - Require agreement across shared/repeated include contexts both at the selected occurrence and
   at each returned location. Unsupported/ambiguous selections return an empty array; uncertain
   candidate locations are omitted rather than guessed. Results are static findings, not a claim
@@ -418,7 +594,7 @@ dotnet src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll --projec
 
 The process expects LSP frames on stdin; it is not an interactive command prompt. It advertises
 full-text synchronization only. Background analysis supports includes for file documents.
-Document symbols provide predicate outlines; builtin hover provides signatures, short help and
+Document symbols provide predicate and contract outlines. Builtin hover provides signatures, short help and
 language-mode notes; completion suggests predicate names and current-clause variables; definitions
 navigate to source clauses across the analyzed workspace; references list known calls and
 optionally clause heads; rename returns versioned edits when its conservative eligibility checks

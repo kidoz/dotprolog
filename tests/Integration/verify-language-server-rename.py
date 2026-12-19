@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify conservative predicate rename over real managed/native LSP stdio."""
+"""Verify predicate and shared record rename over real managed/native LSP stdio."""
 import importlib.util
 from pathlib import Path
 import sys
@@ -46,7 +46,50 @@ def apply(text, edits):
     return encoded.decode("utf-16-le")
 
 
+def check_shop(command):
+    root = Path(__file__).resolve().parents[2] / "samples/MultilingualShop/Shop.Rules"
+    models, stock, checkout = (root / name for name in ("models.dplmap", "inventory.dpli", "checkout.dpli"))
+    originals = {path: path.read_text(encoding="utf-8") for path in (models, stock, checkout)}
+    overlay = "% 😀 record(product)\n" + originals[models]
+    session = smoke.Session(command + ["--project", str(root / "Shop.Rules.dplproj")])
+    try:
+        initialize(session)
+        session.open(models.as_uri(), overlay, 7)
+        row, column = next((i, line.index("product")) for i, line in enumerate(originals[stock].splitlines())
+                           if "record(product)" in line)
+        prepared = request(session, "prepare-record", stock.as_uri(), row, column)["result"]
+        assert prepared["placeholder"] == "product"
+        assert prepared["range"]["start"] == {"line": row, "character": column}
+        assert request(session, "conflict", stock.as_uri(), row, column, "quote")["error"]["code"] == -32803
+        result = request(session, "rename-record", stock.as_uri(), row, column, "StockItem")["result"]
+        changes = result["documentChanges"]
+        assert len(changes) == 3 and sum(len(change["edits"]) for change in changes) == 5
+        by_uri = {entry["textDocument"]["uri"]: entry for entry in changes}
+        for path, original in originals.items():
+            uri = path.as_uri()
+            entry = by_uri[uri]
+            assert entry["textDocument"]["version"] == (7 if path == models else None)
+            if path == models:
+                updated = apply(overlay, entry["edits"])
+                assert updated == overlay.replace("clr_record(product,", "clr_record('StockItem',")
+                change(session, uri, 8, updated)
+            else:
+                updated = apply(original, entry["edits"])
+                assert updated == original.replace("record(product)", "record('StockItem')")
+                session.open(uri, updated, 8)
+            assert path.read_text(encoding="utf-8") == original
+        assert request(session, "applied-record", stock.as_uri(), row, column)["result"]["placeholder"] == "StockItem"
+        session.send({"id": "record-uses", "method": "textDocument/references", "params": {
+            "textDocument": {"uri": stock.as_uri()}, "position": {"line": row, "character": column},
+            "context": {"includeDeclaration": False}}})
+        assert len(session.reply("record-uses")["result"]) == 4
+        session.finish()
+    finally:
+        session.close()
+
+
 def main(command):
+    check_shop(command)
     session = smoke.Session(command)
     try:
         initialize(session)
@@ -128,7 +171,7 @@ def main(command):
             session.finish()
         finally:
             session.close()
-    print("PASS: versioned predicate rename, UTF-16 edits, declarations, DCGs, reexports, refusal cases and project reload recovery")
+    print("PASS: shared record and predicate rename, UTF-16 edits, declarations, DCGs, reexports, conflicts and reload recovery")
 
 
 if __name__ == "__main__":

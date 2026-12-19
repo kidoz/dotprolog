@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 using DotProlog.Compiler;
 using DotProlog.Syntax;
@@ -7,7 +8,14 @@ namespace DotProlog.LanguageServer;
 
 internal static class DocumentCompletion
 {
-    internal static JsonArray Convert(SourceOutline? outline, string file, int line, int character)
+    internal static JsonArray Convert(
+        SourceOutline? outline,
+        string file,
+        int line,
+        int character,
+        ContractIndex? contracts,
+        bool snippets
+    )
     {
         JsonArray items = [];
         if (outline is null)
@@ -21,14 +29,37 @@ internal static class DocumentCompletion
         if (prefix.IsVariable || outline.Completions.Count == 0)
             return items;
 
-        // A shared include may be interpreted in several module contexts. Never select one arbitrarily.
-        IEnumerable<PrologPredicateCompletion> candidates = outline.Completions[0].At(file, offset, prefix.Module);
-        foreach (var context in outline.Completions.Skip(1))
-            candidates = candidates.Intersect(context.At(file, offset, prefix.Module));
+        var candidates = Visible(outline, file, offset, prefix.Module);
+        var expand = snippets && contracts is not null && CanInsertArguments(outline.CompletionText, prefix.Range);
         foreach (var candidate in candidates.Where(candidate => candidate.Name.StartsWith(prefix.Text, StringComparison.Ordinal)))
+        {
+            if (!PrologCompletionIndex.IsWord(candidate.Name))
+                continue;
+            var label = candidate.Name + "/" + candidate.Arity.ToString(CultureInfo.InvariantCulture);
+            if (candidate.Module == ContractPredicates.ForeignModule)
+            {
+                if (contracts?.Import(candidate.Name, candidate.Arity) is not { ImportSignature: { } signature } binding)
+                    continue;
+                var item = Item(
+                    label,
+                    candidate.Name,
+                    3,
+                    "CLR import · " + signature,
+                    binding.Description,
+                    positions,
+                    prefix.Range
+                );
+                if (expand)
+                {
+                    item["insertTextFormat"] = 2;
+                    item["textEdit"]!["newText"] = CallSnippet(candidate, prefix.Variables);
+                }
+                items.Add((JsonNode)item);
+                continue;
+            }
             items.Add(
                 (JsonNode)Item(
-                    candidate.Name + "/" + candidate.Arity.ToString(CultureInfo.InvariantCulture),
+                    label,
                     candidate.Name,
                     3,
                     candidate.Module is null ? "Builtin predicate" : "Predicate in " + candidate.Module,
@@ -37,10 +68,46 @@ internal static class DocumentCompletion
                     prefix.Range
                 )
             );
+        }
         return items;
     }
 
-    private static JsonObject Item(
+    internal static IEnumerable<PrologPredicateCompletion> Visible(SourceOutline outline, string file, int offset, string? module)
+    {
+        // A shared include may be interpreted in several module contexts. Never select one arbitrarily.
+        IEnumerable<PrologPredicateCompletion> candidates = outline.Completions[0].At(file, offset, module);
+        foreach (var context in outline.Completions.Skip(1))
+            candidates = candidates.Intersect(context.At(file, offset, module));
+        return candidates;
+    }
+
+    private static bool CanInsertArguments(PrologCompletionText text, SourceSpan word)
+    {
+        // Look past the whole replacement word and any intervening comments or layout.
+        var next = text.Tokens.FirstOrDefault(token => token.Span.Start >= word.Start + word.Length);
+        return next.Text is not ("(" or "/" or "//" or ":-" or "-->");
+    }
+
+    private static string CallSnippet(PrologPredicateCompletion candidate, IReadOnlyList<string> variables)
+    {
+        // Import modes have no parameter names. Avoid unifying a placeholder with an
+        // existing clause variable if the user accepts its default.
+        var text = new StringBuilder(candidate.Name).Append('(');
+        for (var index = 1; index <= candidate.Arity; index++)
+        {
+            if (index > 1)
+                text.Append(", ");
+            var number = index.ToString(CultureInfo.InvariantCulture);
+            var stem = index == candidate.Arity ? "Result" : "Arg" + number;
+            var name = stem;
+            for (var suffix = 2; variables.Contains(name, StringComparer.Ordinal); suffix++)
+                name = stem + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+            text.Append("${").Append(number).Append(':').Append(name).Append('}');
+        }
+        return text.Append(")$0").ToString();
+    }
+
+    internal static JsonObject Item(
         string label,
         string name,
         int kind,

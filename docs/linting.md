@@ -471,6 +471,20 @@ covered by `DPL3052` and `DPL3053`, while `DPL3054` reports only rule heads. Inc
 physical locations and both language modes use the same rules. Silence does not prove whole-predicate
 correctness, general mode correctness, or determinism.
 
+### CLR input warnings in the editor
+
+With a project selected, the language server reports `DPL3056` when a call supplies
+a value that cannot be converted to the input type in `clr_import/4`. For example,
+the third input to `calculate_price/4` in MultilingualShop requires `int32`.
+In `calculate_price(Item, Quantity, 2147483648, Quote)`, the value exceeds the
+signed 32-bit limit. The editor highlights the number. If it is a percentage,
+a value such as `10` fits the declared type.
+
+The check covers signed integer ranges, finite floats, the atoms `true` and `false`,
+atoms, strings, proper lists, arrays and mapped records. It respects `double_quotes`
+and skips variables and the final result argument. This warning is specific to
+project analysis in the editor. CLI lint and SDK build behavior are unchanged.
+
 ### Opt-in numeric goals
 
 `DPL3055` is off in both profiles. Enable it with `--enable-rule DPL3055` or add

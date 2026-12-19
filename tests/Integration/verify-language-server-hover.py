@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify builtin hover over real managed/native stdio, including unsaved updates."""
+"""Verify builtin, binding and record hover over managed/native stdio, including unsaved updates."""
 import importlib.util
 from pathlib import Path
 import sys
@@ -10,14 +10,80 @@ smoke = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(smoke)
 
 
-def hover(session, identifier, character, line=0):
+def hover(session, identifier, character, line=0, uri="untitled:hover"):
     session.send({"id": identifier, "method": "textDocument/hover", "params": {
-        "textDocument": {"uri": "untitled:hover"}, "position": {"line": line, "character": character}}})
+        "textDocument": {"uri": uri}, "position": {"line": line, "character": character}}})
     return session.reply(identifier)["result"]
+
+
+def check_shop(command, kind):
+    root = Path(__file__).resolve().parents[2] / "samples/MultilingualShop/Shop.Rules"
+    models, stock = root / "models.dplmap", root / "inventory.dpli"
+    line, column = next((i, text.index("product")) for i, text in enumerate(stock.read_text(encoding="utf-8").splitlines())
+                        if "record(product)" in text)
+    session = smoke.Session(command + ["--project", str(root / "Shop.Rules.dplproj")])
+    try:
+        session.send({"id": 1, "method": "initialize", "params": {"capabilities": {
+            "textDocument": {"hover": {"contentFormat": [kind]}}}}})
+        assert session.reply(1)["result"]["capabilities"]["hoverProvider"] is True
+        session.send({"method": "initialized", "params": {}})
+        result = hover(session, "product", column, line, stock.as_uri())
+        assert result["range"] == {"start": {"line": line, "character": column},
+                                   "end": {"line": line, "character": column + 7}}
+        contents = result["contents"]
+        assert contents["kind"] == kind and contents["value"].startswith("```") == (kind == "markdown")
+        for expected in ("Shop.Models.Product", "product/4", "models.dplmap:1", "Sku  atom → string", "UnitCents  int32 → int"):
+            assert expected in contents["value"], contents
+
+        def binding(path, marker, name):
+            row, col = next((i, text.index(marker)) for i, text in
+                            enumerate(path.read_text(encoding="utf-8").splitlines()) if marker in text)
+            info = hover(session, name, col + 1, row, path.as_uri())
+            assert info and info["range"] == {"start": {"line": row, "character": col},
+                                              "end": {"line": row, "character": col + len(name)}}, info
+            assert info["contents"]["kind"] == kind
+            text = info["contents"]["value"]
+            assert text.startswith("```text\n") == (kind == "markdown")
+            return text
+
+        checkout = root / "checkout.dpli"
+        for path, name, signature in [
+            (stock, "available_units", "static long Shop.Inventory.Stock.AvailableUnits(Shop.Models.Product)"),
+            (checkout, "calculate_price", "static Shop.Models.Quote Shop.Discounts.Pricing.Calculate(Shop.Models.Product, long, int)"),
+        ]:
+            declaration = binding(path, name + "/", name)
+            assert declaration == binding(path.with_suffix(".pl"), name + "(", name)
+            assert signature in declaration and "in(record(product)) → Shop.Models.Product" in declaration, declaration
+            assert "· det · " + path.name + ":2" in declaration, declaration
+        available = binding(stock, "available/2", "available")
+        assert available == binding(checkout.with_suffix(".pl"), "available(Item", "available")
+        assert "long Available(Shop.Models.Product item)" in available, available
+        quote = binding(checkout, "quote/3", "quote")
+        assert quote == binding(checkout.with_suffix(".pl"), "quote(Item", "quote")
+        assert "Export quote/3 · semidet" in quote, quote
+        assert "bool TryQuote(Shop.Models.Product item, long quantity, out Shop.Models.Quote result)" in quote, quote
+        session.open(checkout.as_uri(), checkout.read_text(encoding="utf-8").replace("'Calculate'", "'CalculateNew'"))
+        changed_method = binding(checkout.with_suffix(".pl"), "calculate_price(", "calculate_price")
+        assert "Pricing.CalculateNew(" in changed_method, changed_method
+        session.close_document(checkout.as_uri())
+        assert "Pricing.Calculate(" in binding(checkout.with_suffix(".pl"), "calculate_price(", "calculate_price")
+
+        original = models.read_text(encoding="utf-8")
+        overlay = "% unsaved\n" + original.replace("field('UnitCents', int32)", "field('UnitCents', integer)")
+        session.open(models.as_uri(), overlay)
+        changed = hover(session, "overlay", column, line, stock.as_uri())["contents"]
+        assert "UnitCents  integer → long" in changed["value"] and "models.dplmap:2" in changed["value"]
+        assert hover(session, "decl", original.index("product"), 1, models.as_uri())["contents"] == changed
+        session.close_document(models.as_uri())
+        assert hover(session, "restored", column, line, stock.as_uri()) == result
+        session.finish()
+    finally:
+        session.close()
 
 
 def main(command):
     for kind in ("plaintext", "markdown"):
+        check_shop(command, kind)
         session = smoke.Session(command)
         try:
             session.send({"id": 1, "method": "initialize", "params": {"capabilities": {
@@ -53,7 +119,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: builtin hover, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
+    print("PASS: builtin, record and contract predicate hover, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
 
 
 if __name__ == "__main__":

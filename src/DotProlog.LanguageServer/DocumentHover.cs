@@ -25,10 +25,13 @@ internal static class DocumentHover
         text += help.Description;
         if (help.Availability is not null)
             text += "\n\n" + help.Availability;
-        return new JsonObject
+        return Result(text, markdown, positions.Range(first.Range));
+    }
+
+    internal static JsonObject Result(string text, bool markdown, JsonObject range) =>
+        new()
         {
             ["contents"] = new JsonObject { ["kind"] = markdown ? "markdown" : "plaintext", ["value"] = text },
-            ["range"] = positions.Range(first.Range),
+            ["range"] = range,
         };
-    }
 }

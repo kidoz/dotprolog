@@ -1,0 +1,356 @@
+using System.Text.Json.Nodes;
+using DotProlog.CodeGen.CSharp;
+using DotProlog.Compiler;
+using DotProlog.Runtime;
+using DotProlog.Syntax;
+
+namespace DotProlog.LanguageServer;
+
+// A project snapshot. Resolve only after collecting declarations, including forward references.
+// A null entry means the name is ambiguous and must not silently resolve to a different scope.
+internal sealed class ContractIndex(string projectDirectory)
+{
+    internal ContractHover Hovers { get; } = new(projectDirectory);
+    private readonly Dictionary<PredicateIndicator, ContractPredicates.Binding> _imports = [];
+
+    internal ContractPredicates.Binding? Import(string name, int arity) =>
+        _imports.GetValueOrDefault(new PredicateIndicator(name, arity));
+
+    private readonly Dictionary<string, Document> _documents = new(DocumentSnapshot.KeyComparer);
+    private readonly Dictionary<string, Site?> _shared = new(StringComparer.Ordinal);
+
+    private sealed class Document(string file, bool shared, string text, CancellationToken token)
+    {
+        internal string FileName { get; } = file;
+        internal string Text { get; } = text;
+        internal string Uri { get; } = new Uri(file).AbsoluteUri;
+        internal bool Shared { get; } = shared;
+        internal bool HasPredicates { get; set; }
+        internal SourcePositions Positions { get; } = new(text);
+        internal ContractSymbols Symbols { get; } = new();
+        internal PrologCompletionText Lexical { get; } = PrologCompletionText.Create(text, token);
+        internal Dictionary<string, Site?> Local { get; } = new(StringComparer.Ordinal);
+        internal List<Site> Sites { get; } = [];
+
+        internal Site? At(int line, int character) =>
+            Positions.Offset(line, character) is { } offset
+                ? Sites.Find(site => offset >= site.Name.Start && offset < site.Name.Start + site.Name.Length)
+                : null;
+    }
+
+    private sealed class Site(Document document, AtomTerm atom, SourceSpan? declaration = null, string? type = null)
+    {
+        internal Document Owner { get; } = document;
+        internal string Key { get; } = atom.Name;
+        internal SourceSpan Name { get; } = atom.Span;
+        internal SourceSpan? Declaration { get; } = declaration;
+        internal string? Type { get; } = type;
+        internal ImportType? Shape { get; init; }
+        internal List<Site> References { get; } = [];
+
+        internal JsonObject Location() => new() { ["uri"] = Owner.Uri, ["range"] = Owner.Positions.Range(Name) };
+    }
+
+    private bool Modern { get; init; }
+    private bool CanRename { get; init; }
+
+    internal static ContractIndex? Create(
+        ProjectConfiguration project,
+        IReadOnlyDictionary<string, string> texts,
+        IReadOnlyDictionary<string, ParseResult> parsed,
+        IReadOnlyDictionary<(string File, string Name), ImportType> records,
+        bool complete,
+        CancellationToken token
+    )
+    {
+        if (texts.Count == 0)
+            return null;
+
+        // Navigation can use recovered clauses. A rename needs every evaluated declaration
+        // to validate and every physical file to have a single role.
+        var index = new ContractIndex(Path.GetDirectoryName(project.ProjectPath)!)
+        {
+            Modern = project.Mode == PrologLanguageMode.Modern,
+            CanRename = complete && texts.Count == project.Mappings.Count + project.Contracts.Count,
+        };
+        var shared = project.Mappings.ToLookup(path => path, DocumentSnapshot.KeyComparer);
+        foreach (var (path, text) in texts.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            token.ThrowIfCancellationRequested();
+            var document = new Document(path, shared.Contains(path), text, token);
+            index._documents.Add(path, document);
+            var scope = document.Shared ? index._shared : document.Local;
+            var duplicateFile = shared[path].Count() > 1;
+            foreach (var clause in parsed[path].Clauses)
+            {
+                token.ThrowIfCancellationRequested();
+                if (clause is not CompoundTerm { Name: ":-", Arguments: [CompoundTerm directive] })
+                    continue;
+                if (
+                    index.Modern
+                    && directive is { Name: "clr_record", Arguments: [AtomTerm name, AtomTerm type, AtomTerm, var fields] }
+                    && ContractMappingReader.IsName(name.Name)
+                )
+                {
+                    var site = new Site(document, name, clause.Span, type.Name)
+                    {
+                        Shape = records.GetValueOrDefault((path, name.Name)),
+                    };
+                    if (site.Shape is { } shape)
+                        index.Hovers.Add(shape, name.Name, path, name.Span.Line, document.Shared);
+                    document.Sites.Add(site);
+                    if (duplicateFile || !scope.TryAdd(site.Key, site))
+                        scope[site.Key] = null;
+                    var record = document.Symbols.AddRecord(name, type, clause.Span, document.Shared);
+                    AddFields(document, fields, record, 1, token);
+                }
+                else if (!document.Shared)
+                {
+                    var entry = document.Symbols.AddDirective(directive, clause.Span, index.Modern);
+                    if (!index.Modern)
+                        continue;
+                    if (directive is { Name: "clr_import", Arity: 4 })
+                        AddModes(document, directive.Arguments[3], 1, entry, token);
+                    else if (directive is { Name: "clr_export", Arity: 3 or 4 })
+                        AddModes(document, directive.Arguments[2], 2, entry, token);
+                }
+            }
+            if (!document.Shared)
+                document.Symbols.Group();
+        }
+
+        // Iterate in physical file and token order for stable Find References results.
+        foreach (var document in index._documents.Values)
+        {
+            foreach (var site in document.Sites.OrderBy(site => site.Name.Start))
+            {
+                token.ThrowIfCancellationRequested();
+                index.Resolve(document, site.Key)?.References.Add(site);
+            }
+        }
+        return index;
+    }
+
+    private Site? Resolve(Document document, string name) =>
+        document.Local.TryGetValue(name, out var local)
+            ? _shared.ContainsKey(name)
+                ? null
+                : local
+            : _shared.GetValueOrDefault(name);
+
+    private static void AddModes(
+        Document document,
+        SyntaxTerm modes,
+        int arity,
+        ContractSymbols.Entry? parent,
+        CancellationToken token
+    )
+    {
+        while (modes is CompoundTerm { Name: ".", Arguments: [var head, var tail] })
+        {
+            token.ThrowIfCancellationRequested();
+            if (head is CompoundTerm { Name: "in" or "out" } mode && mode.Arity == arity)
+                AddType(document, mode.Arguments[^1], parent, 0, token);
+            modes = tail;
+        }
+    }
+
+    private static void AddFields(
+        Document document,
+        SyntaxTerm fields,
+        ContractSymbols.Entry? parent,
+        int depth,
+        CancellationToken token
+    )
+    {
+        while (fields is CompoundTerm { Name: ".", Arguments: [var head, var tail] })
+        {
+            token.ThrowIfCancellationRequested();
+            if (head is CompoundTerm { Name: "field", Arguments: [AtomTerm property, var type] })
+                AddType(document, type, parent?.AddField(property, type, head.Span, depth), depth, token);
+            fields = tail;
+        }
+    }
+
+    private static void AddType(
+        Document document,
+        SyntaxTerm type,
+        ContractSymbols.Entry? parent,
+        int depth,
+        CancellationToken token
+    )
+    {
+        while (type is CompoundTerm { Name: "list" or "array", Arguments: [var element] })
+            type = element;
+        if (type is CompoundTerm { Name: "record", Arguments: [AtomTerm name] })
+            document.Sites.Add(new Site(document, name));
+        else if (type is CompoundTerm { Name: "record", Arguments: [AtomTerm clr, AtomTerm, var fields] })
+        {
+            if (depth == 0)
+                parent = parent?.AddInlineRecord(clr, type.Span);
+            AddFields(document, fields, parent, depth + 1, token);
+        }
+    }
+
+    // Share the source navigation index without treating a contract as executable Prolog.
+    internal void AddPredicateOutlines(Dictionary<string, SourceOutline> outlines, IEnumerable<ContractPredicates.Binding> sites)
+    {
+        foreach (var group in sites.GroupBy(binding => binding.Site.FileName, DocumentSnapshot.KeyComparer))
+        {
+            var document = _documents[group.Key];
+            document.HasPredicates = true;
+            foreach (var binding in group)
+            {
+                var site = binding.Site;
+                Hovers.AddPredicate(site, binding.Description);
+                if (binding.ImportSignature is not null)
+                    _imports.Add(new PredicateIndicator(site.Name, site.Arity), binding);
+            }
+            outlines.Add(
+                group.Key,
+                new SourceOutline(
+                    document.Text,
+                    [],
+                    [],
+                    document.Lexical,
+                    [],
+                    [group.Select(binding => binding.Site).ToArray()],
+                    []
+                )
+            );
+        }
+    }
+
+    internal JsonArray? Definition(string file, int line, int character, bool links)
+    {
+        if (!_documents.TryGetValue(file, out var document))
+            return null;
+        if (document.At(line, character) is not { } site)
+            return document.HasPredicates ? null : [];
+        if (Resolve(document, site.Key) is not { Declaration: { } range } target)
+            return [];
+        if (!links)
+            return new JsonArray(target.Location());
+        return new JsonArray(
+            new JsonObject
+            {
+                ["originSelectionRange"] = document.Positions.Range(site.Name),
+                ["targetUri"] = target.Owner.Uri,
+                ["targetRange"] = target.Owner.Positions.Range(range),
+                ["targetSelectionRange"] = target.Owner.Positions.Range(target.Name),
+            }
+        );
+    }
+
+    internal JsonArray? References(string file, int line, int character, bool includeDeclaration)
+    {
+        if (!_documents.TryGetValue(file, out var document))
+            return null;
+        JsonArray result = [];
+        if (document.At(line, character) is not { } site)
+            return document.HasPredicates ? null : [];
+        if (Resolve(document, site.Key) is { } target)
+            foreach (var occurrence in target.References)
+                if (includeDeclaration || occurrence.Declaration is null)
+                    result.Add((JsonNode)occurrence.Location());
+        return result;
+    }
+
+    internal bool Contains(string file) => _documents.ContainsKey(file);
+
+    internal JsonArray Symbols(string file, string uri, bool hierarchical)
+    {
+        var document = _documents[file];
+        return document.Symbols.Convert(uri, document.Positions, hierarchical);
+    }
+
+    internal JsonObject? Hover(string file, int line, int character, bool markdown)
+    {
+        var document = _documents[file];
+        if (document.At(line, character) is not { } site || Resolve(document, site.Key)?.Shape is not { } shape)
+            return null;
+        return DocumentHover.Result(Hovers.Describe(shape, markdown), markdown, document.Positions.Range(site.Name));
+    }
+
+    private Site? RenameOrigin(string file, int line, int character)
+    {
+        if (!CanRename || _documents[file].At(line, character) is not { } site)
+            return null;
+        return Resolve(site.Owner, site.Key) is { Owner.Shared: true } ? site : null;
+    }
+
+    internal JsonObject? PrepareRename(string file, int line, int character) =>
+        RenameOrigin(file, line, character) is { } origin
+            ? new JsonObject { ["range"] = origin.Owner.Positions.Range(origin.Name), ["placeholder"] = origin.Key }
+            : null;
+
+    internal JsonObject Rename(
+        IReadOnlyDictionary<string, DocumentSnapshot> documents,
+        string file,
+        int line,
+        int character,
+        string newName
+    )
+    {
+        if (!CanRename)
+            throw new AnalysisRequestException(
+                "Resolve incomplete or invalid project contracts and mappings before renaming a record."
+            );
+        if (RenameOrigin(file, line, character) is not { } origin)
+            throw new AnalysisRequestException("Select a shared record declaration or a reference to it.");
+        if (!ContractMappingReader.IsName(newName))
+            throw new AnalysisRequestException(
+                -32602,
+                "Enter a record identifier without quotes, starting with a letter or underscore."
+            );
+        if (newName == origin.Key)
+            return DocumentRename.EmptyEdit();
+
+        // A shared name enters every contract, including contracts that never used the old name.
+        if (_shared.ContainsKey(newName) || _documents.Values.Any(document => document.Local.ContainsKey(newName)))
+            throw new AnalysisRequestException($"Record mapping '{newName}' is already declared in the selected project.");
+
+        return DocumentRename.WorkspaceEdit(
+            documents,
+            _shared[origin.Key]!.References.Select(site => (site.Owner.FileName, site.Name)),
+            path => _documents[path].Positions,
+            AtomText(newName)
+        );
+    }
+
+    internal static string AtomText(string key) => char.IsLower(key[0]) ? key : $"'{key}'";
+
+    internal JsonArray? Completion(string file, int line, int character)
+    {
+        if (!_documents.TryGetValue(file, out var document))
+            return null;
+        if (document.Positions.Offset(line, character) is not { } offset || document.Lexical.At(offset) is not { } prefix)
+            return [];
+
+        var context = ContractCompletion.Context(document.Lexical.Tokens, prefix, document.Shared);
+        if (context == ContractCompletion.Kind.Directive)
+            return ContractCompletion.Directives(prefix, document.Positions, document.Shared, Modern);
+        if (!Modern || context != ContractCompletion.Kind.Record)
+            return [];
+
+        JsonArray items = [];
+        foreach (var key in _shared.Keys.Concat(document.Local.Keys).Order(StringComparer.Ordinal))
+        {
+            if (!key.StartsWith(prefix.Text, StringComparison.Ordinal) || Resolve(document, key) is not { } site)
+                continue;
+            if (
+                site.Owner == document
+                && site.Declaration is { } range
+                && offset >= range.Start
+                && offset < range.Start + range.Length
+            )
+                continue;
+            var name = AtomText(key);
+            var detail = (site.Owner.Shared ? "Shared record " : "Local record ") + site.Type;
+            var item = DocumentCompletion.Item(key, name, 22, detail, null, document.Positions, prefix.Range);
+            item["filterText"] = key;
+            items.Add((JsonNode)item);
+        }
+        return items;
+    }
+}

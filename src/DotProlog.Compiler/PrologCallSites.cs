@@ -157,6 +157,7 @@ internal static class PrologCallSites
                 var predicate = new PredicateIndicator(name, arity);
                 PrologBuiltinDocumentation? help = null;
                 string? owner = null;
+                var undefined = false;
                 if (
                     !intrinsic
                     && !(arity == 0 && name is "!" or "true" or "fail" or "false")
@@ -168,6 +169,7 @@ internal static class PrologCallSites
                 if (module is not null && model.Modules.Catalog.Contains(module) && !model.HasUnresolvedImport(module, predicate))
                 {
                     var resolution = model.Resolve(module, predicate);
+                    undefined = !resolution.Known && !intrinsic && !BuiltinHelpCatalog.IsControl(predicate);
                     if (
                         resolution.IsBuiltin
                         || (!resolution.IsDefined && !resolution.IsUnknown && BuiltinHelpCatalog.IsControl(predicate))
@@ -182,7 +184,10 @@ internal static class PrologCallSites
                         owner,
                         grammar,
                         help,
-                        model.ContextOf(clause.Clause)
+                        model.ContextOf(clause.Clause),
+                        undefined,
+                        term as CompoundTerm,
+                        clause.DoubleQuotes
                     )
                 );
                 return help;

@@ -13,10 +13,115 @@ smoke = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(smoke)
 
 
+def check_shop(command, repository):
+    rules = repository / "samples/MultilingualShop/Shop.Rules"
+    mapping = rules / "models.dplmap"
+    contracts = [rules / "inventory.dpli", rules / "checkout.dpli"]
+    session = smoke.Session(command + ["--project", str(rules / "Shop.Rules.dplproj")])
+    try:
+        session.initialize()
+        for path in [mapping, *contracts, *(contract.with_suffix(".pl") for contract in contracts)]:
+            assert session.diagnostic(path.as_uri(), None)["diagnostics"] == []
+
+        def request(method, path, position, **extra):
+            session.send({"id": method, "method": "textDocument/" + method, "params": {
+                "textDocument": {"uri": path.as_uri()}, "position": position, **extra}})
+            return session.reply(method)["result"]
+
+        def occurrences(path, marker, name="product"):
+            return [{"line": n, "character": line.index(marker) + marker.index(name)}
+                    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines()) if marker in line]
+
+        def token(path, marker, name):
+            position, = occurrences(path, marker, name)
+            return position
+
+        def references(path, position, include):
+            result = request("references", path, position, context={"includeDeclaration": include})
+            return [(site["uri"], site["range"]["start"]) for site in result]
+
+        inventory, checkout = contracts
+        provider, client = [path.with_suffix(".pl") for path in contracts]
+        export = token(inventory, "available/2", "available")
+        head = token(provider, "available(Item", "available")
+        call = token(client, "available(Item", "available")
+        definition, = request("definition", inventory, export)
+        assert definition["uri"] == provider.as_uri() and definition["range"]["start"] == head, definition
+        assert request("definition", client, call) == [definition]
+        assert references(inventory, export, False) == [(client.as_uri(), call)]
+        assert references(provider, head, True) == [
+            (client.as_uri(), call), (inventory.as_uri(), export), (provider.as_uri(), head)]
+        for contract, source, name in [(inventory, provider, "available_units"), (checkout, client, "calculate_price")]:
+            imported = token(contract, name + "/", name)
+            goal = token(source, name + "(", name)
+            target, = request("definition", source, goal)
+            assert target["uri"] == contract.as_uri() and target["range"]["start"] == imported, target
+            assert references(contract, imported, False) == [(source.as_uri(), goal)]
+            assert references(source, goal, True) == [(contract.as_uri(), imported), (source.as_uri(), goal)]
+
+        declaration, = occurrences(mapping, "clr_record(product,")
+        calls = [(path, occurrences(path, "record(product)")) for path in sorted(contracts)]
+        origin = calls[0][1][0]
+        cursor = dict(origin, character=origin["character"] + 3)
+        item, = request("completion", calls[0][0], cursor)
+        assert item["label"] == "product" and item["textEdit"]["range"]["start"] == origin, item
+        location, = request("definition", calls[0][0], origin)
+        assert location["uri"] == mapping.as_uri() and location["range"]["start"] == declaration, location
+        uses = request("references", mapping, declaration, context={"includeDeclaration": False})
+        assert [(use["uri"], use["range"]["start"]) for use in uses] == [
+            (path.as_uri(), pos) for path, positions in calls for pos in positions
+        ], uses
+
+        original = mapping.read_text(encoding="utf-8")
+        # Both language providers use the same checked input conversions. A change to a
+        # shared field must also update the warning on an unchanged, open source buffer.
+        for path, before, after, bad, expected in [
+            (provider, "available_units(Item,", "available_units(product(book, bad, 0, 10),", "bad", "in(record(product))"),
+            (client, "calculate_price(Item, Quantity, Percent,", "calculate_price(Item, Quantity, 2147483648,",
+             "2147483648", "in(int32)"),
+        ]:
+            text = path.read_text(encoding="utf-8").replace(before, after)
+            session.open(path.as_uri(), text)
+            warning, = [d for d in session.diagnostic(path.as_uri(), 1)["diagnostics"] if d["code"] == "DPL3056"]
+            assert warning["severity"] == 2 and expected in warning["message"], warning
+            start, end = (warning["range"][key] for key in ("start", "end"))
+            assert text.splitlines()[start["line"]][start["character"]:end["character"]] == bad, warning
+        session.open(mapping.as_uri(), original.replace("field('OnHand', int32)", "field('OnHand', atom)"))
+        assert session.diagnostic(mapping.as_uri(), 1)["diagnostics"] == []
+        assert not any(d["code"] == "DPL3056" for d in session.diagnostic(provider.as_uri(), 1)["diagnostics"])
+        session.close_document(mapping.as_uri())
+        assert any(d["code"] == "DPL3056" for d in session.diagnostic(provider.as_uri(), 1)["diagnostics"])
+        for path in (provider, client):
+            session.close_document(path.as_uri())
+            assert session.diagnostic(path.as_uri(), None)["diagnostics"] == []
+
+        # A valid edit to a declaration invalidates both closed contracts without touching disk.
+        session.open(mapping.as_uri(), original.replace("clr_record(product,", "clr_record(renamed,"))
+        assert session.diagnostic(mapping.as_uri(), 1)["diagnostics"] == []
+        for contract, positions in calls:
+            errors = session.diagnostic(contract.as_uri(), None)["diagnostics"]
+            assert positions and [error["code"] for error in errors] == ["DPL2021"] * len(positions), errors
+            assert [error["range"]["start"] for error in errors] == positions, errors
+        assert request("definition", calls[0][0], origin) == []
+        assert request("definition", inventory, export) == []
+        assert request("definition", source, goal) == []
+        assert request("completion", calls[0][0], cursor) == []
+        session.close_document(mapping.as_uri())
+        for contract in contracts:
+            assert session.diagnostic(contract.as_uri(), None)["diagnostics"] == []
+        assert request("definition", calls[0][0], origin) == [location]
+        assert request("definition", inventory, export) == [definition]
+        assert request("definition", source, goal) == [target]
+        session.finish()
+    finally:
+        session.close()
+
+
 def main(command):
     if not command:
         raise SystemExit("Usage: verify-language-server-project.py <executable> [arguments...]")
     repository = Path(__file__).resolve().parents[2]
+    check_shop(command, repository)
     sdk = repository / "src/DotProlog.Sdk/Sdk"
     with tempfile.TemporaryDirectory(prefix="DotProlog project # ") as directory:
         folder = Path(directory)
@@ -25,7 +130,9 @@ def main(command):
         main_source.write_text('run :- helper, atom_codes(_, "abc").', encoding="utf-8")
         (folder / "helper.pl").write_text("helper.", encoding="utf-8")
         (folder / "ignored.pl").write_text("broken(", encoding="utf-8")
-        (folder / "main.dpli").write_text("contract.", encoding="utf-8")
+        contract = folder / "main.dpli"
+        contract.write_text(":- clr_module('Main').", encoding="utf-8")
+        (folder / "ignored.dplmap").write_text("invalid.", encoding="utf-8")
         (folder / "settings.props").write_text('''<Project><PropertyGroup Condition="'$(Configuration)' == 'Release'">
 <DotPrologLanguageMode>strict-iso</DotPrologLanguageMode><DotPrologFlags>double_quotes=codes</DotPrologFlags>
 </PropertyGroup><PropertyGroup Condition="'$(Configuration)' != 'Release'">
@@ -35,7 +142,7 @@ def main(command):
 <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
 <Import Project="settings.props" />
 <Import Project="{escape(str(sdk / 'Sdk.targets'))}" />
-<ItemGroup><PrologCompile Remove="ignored.pl" /></ItemGroup>
+<ItemGroup><PrologCompile Remove="ignored.pl" /><PrologMapping Remove="ignored.dplmap" /></ItemGroup>
 <Target Name="DoNotRun"><Error Text="Evaluation must never execute targets" /></Target>
 </Project>''', encoding="utf-8")
         def run(configuration, text=None):
@@ -48,7 +155,8 @@ def main(command):
                     diagnostics.append(session.diagnostic(main_source.as_uri(), 1))
                 session.finish()
                 assert all(item.get("method") != "textDocument/publishDiagnostics" or
-                           item["params"]["uri"] != (folder / "ignored.pl").as_uri() for item in session.history)
+                           item["params"]["uri"] not in ((folder / "ignored.pl").as_uri(), (folder / "ignored.dplmap").as_uri())
+                           for item in session.history)
                 return diagnostics
             finally:
                 session.close()
@@ -59,13 +167,46 @@ def main(command):
         strict = run("Release", "value(`text`).")
         assert strict[-1]["version"] == 1
         assert any(item["severity"] == 1 for item in strict[-1]["diagnostics"])
+        contract.write_text(":- clr_module('Main'). :- clr_record(cart, 'Shop.Cart', cart, [field('Item', record(item))]).", encoding="utf-8")
+        mapping = folder / "shared models.dplmap"
+        session = smoke.Session(command + ["--project", str(project)])
+        try:
+            session.initialize(watch=True)
+            assert session.diagnostic(contract.as_uri())["diagnostics"][0]["code"] == "DPL2021"
+            mapping.write_text(":- clr_record(item, 'Shop.Item', item, [field('Name', atom)]).", encoding="utf-8")
+            session.changed(mapping, 1)
+            assert session.diagnostic(contract.as_uri())["diagnostics"] == []
+            assert session.diagnostic(mapping.as_uri())["diagnostics"] == []
+            mapping.write_text("invalid.", encoding="utf-8")
+            session.changed(mapping)
+            assert session.diagnostic(mapping.as_uri())["diagnostics"][0]["code"] == "DPL2022"
+            mapping.unlink()
+            session.changed(mapping, 3)
+            assert session.diagnostic(mapping.as_uri())["diagnostics"] == []
+            assert session.diagnostic(contract.as_uri())["diagnostics"][0]["code"] == "DPL2021"
+
+            # Explicit item membership also works outside the default filename glob.
+            linked = folder / "linked.layout"
+            linked.write_text(":- clr_record(item, 'Shop.Item', item, [field('Name', atom)]).", encoding="utf-8")
+            xml = project.read_text(encoding="utf-8")
+            include = '<PrologMapping Include="linked.layout" />'
+            project.write_text(xml.replace("</ItemGroup>", include + "</ItemGroup>"), encoding="utf-8")
+            session.changed(project)
+            assert session.diagnostic(linked.as_uri())["diagnostics"] == []
+            assert session.diagnostic(contract.as_uri())["diagnostics"] == []
+            project.write_text(xml.replace("</ItemGroup>", include * 2 + "</ItemGroup>"), encoding="utf-8")
+            session.changed(project)
+            assert session.diagnostic(linked.as_uri())["diagnostics"][0]["code"] == "DPL2020"
+            session.finish()
+        finally:
+            session.close()
         assert not (folder / "obj").exists(), "Evaluation must not restore or generate build artifacts"
         (folder / "settings.props").write_text('<Project><PropertyGroup><DotPrologFlags>bad=true</DotPrologFlags></PropertyGroup></Project>', encoding="utf-8")
         failed = subprocess.run(command + ["--project", str(project)], input=b"", capture_output=True, timeout=45, check=False)
         assert failed.returncode == 65, failed.stderr.decode()
         assert failed.stdout == b""
         assert b"overridable flag" in failed.stderr
-    print("PASS: real MSBuild imports, configurations, source removal, cross-file diagnostics, flags, strict mode, and evaluation-only startup")
+    print("PASS: MSBuild evaluation, configurations, flags, source removal, shop contracts, CLR input warnings, mapping overlays and glob reload")
 
 
 if __name__ == "__main__":

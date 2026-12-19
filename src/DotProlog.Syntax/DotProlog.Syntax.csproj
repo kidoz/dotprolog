@@ -19,6 +19,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="DotProlog.Compiler" />
+        <InternalsVisibleTo Include="dotprolog-lsp" />
         <InternalsVisibleTo Include="DotProlog.Syntax.Tests" />
     </ItemGroup>
 </Project>

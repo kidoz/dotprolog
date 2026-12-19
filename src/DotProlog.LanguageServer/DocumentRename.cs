@@ -1,15 +1,22 @@
 using System.Text.Json.Nodes;
 using DotProlog.Compiler;
+using DotProlog.Syntax;
 
 namespace DotProlog.LanguageServer;
 
 internal static class DocumentRename
 {
-    internal static JsonObject? Prepare(IReadOnlyDictionary<string, SourceOutline> outlines, string uri, int line, int character)
+    internal static JsonObject? Prepare(
+        IReadOnlyDictionary<string, SourceOutline> outlines,
+        ReferenceIndex references,
+        string uri,
+        int line,
+        int character
+    )
     {
         try
         {
-            var selection = Select(outlines, uri, line, character);
+            var selection = Select(outlines, references, uri, line, character);
             return new JsonObject
             {
                 ["range"] = new SourcePositions(outlines[DocumentSnapshot.Key(uri)].Text).Range(selection.Origin.Range),
@@ -24,6 +31,7 @@ internal static class DocumentRename
 
     internal static JsonObject Rename(
         IReadOnlyDictionary<string, SourceOutline> outlines,
+        ReferenceIndex references,
         IReadOnlyDictionary<string, DocumentSnapshot> documents,
         string uri,
         int line,
@@ -36,10 +44,9 @@ internal static class DocumentRename
                 -32602,
                 "Use a plain ASCII atom name beginning with a lowercase letter; builtin, operator and hook names are reserved."
             );
-        var selection = Select(outlines, uri, line, character);
-        JsonArray changes = [];
+        var selection = Select(outlines, references, uri, line, character);
         if (selection.Origin.Name == newName)
-            return new JsonObject { ["documentChanges"] = changes };
+            return EmptyEdit();
         if (
             selection
                 .Analyses.SelectMany(analysis => analysis.Sites)
@@ -49,16 +56,34 @@ internal static class DocumentRename
                 -32803,
                 "The new name collides with another predicate of the same callable arity."
             );
+        return WorkspaceEdit(
+            documents,
+            selection.Sites.Select(site => (site.FileName, site.Range)),
+            file => new SourcePositions(outlines[file].Text),
+            newName
+        );
+    }
+
+    internal static JsonObject EmptyEdit() => new() { ["documentChanges"] = new JsonArray() };
+
+    internal static JsonObject WorkspaceEdit(
+        IReadOnlyDictionary<string, DocumentSnapshot> documents,
+        IEnumerable<(string FileName, SourceSpan Range)> sites,
+        Func<string, SourcePositions> positionsFor,
+        string replacement
+    )
+    {
+        JsonArray changes = [];
         foreach (
-            var group in selection
-                .Sites.GroupBy(site => site.FileName, DocumentSnapshot.KeyComparer)
+            var group in sites
+                .GroupBy(site => site.FileName, DocumentSnapshot.KeyComparer)
                 .OrderBy(group => group.Key, StringComparer.Ordinal)
         )
         {
-            var positions = new SourcePositions(outlines[group.Key].Text);
+            var positions = positionsFor(group.Key);
             JsonArray edits = [];
             foreach (var range in group.Select(site => site.Range).Distinct().OrderBy(range => range.Start))
-                edits.Add((JsonNode)new JsonObject { ["range"] = positions.Range(range), ["newText"] = newName });
+                edits.Add((JsonNode)new JsonObject { ["range"] = positions.Range(range), ["newText"] = replacement });
             documents.TryGetValue(group.Key, out var document);
             changes.Add(
                 (JsonNode)
@@ -76,7 +101,13 @@ internal static class DocumentRename
         return new JsonObject { ["documentChanges"] = changes };
     }
 
-    private static Selection Select(IReadOnlyDictionary<string, SourceOutline> outlines, string uri, int line, int character)
+    private static Selection Select(
+        IReadOnlyDictionary<string, SourceOutline> outlines,
+        ReferenceIndex references,
+        string uri,
+        int line,
+        int character
+    )
     {
         var key = DocumentSnapshot.Key(uri);
         if (
@@ -86,6 +117,8 @@ internal static class DocumentRename
             || !PrologRenameAnalysis.IsAllowedName(origin.Name)
         )
             throw new AnalysisRequestException(-32803, "No unambiguous source predicate can be renamed at this position.");
+        if (references.HasContractDeclaration(origin))
+            throw new AnalysisRequestException(-32803, "Renaming this predicate would leave its CLR contract out of sync.");
         var analyses = outlines
             .Values.SelectMany(value => value.Renames)
             .Distinct()

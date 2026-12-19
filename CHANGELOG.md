@@ -27,6 +27,26 @@ The format follows
 - The `MultilingualShop` sample uses Prolog to check stock through F# and price
   orders through VB.NET. A C# console calls both rules using shared C# records.
 
+- In project mode the language server checks `.dpli` contracts and shared
+  `.dplmap` files, recognizes imported predicates and refreshes diagnostics
+  in dependent files when a mapping changes. It also completes CLR directives
+  and record names and provides definitions and references for mapped records.
+  The Outline view groups CLR imports and exports by module and fields by record.
+  Go to Definition follows exports to Prolog clauses and imported calls to
+  `clr_import/4`. Find All References links both sides of each binding.
+  Predicate hover shows the declared static method or generated facade signature,
+  argument modes, CLR types, determinism and contract location.
+  Completion offers visible CLR imports with their static signatures and argument
+  snippets in editors that support them.
+  Signature help highlights the active Prolog argument and shows its CLR type
+  as you type an imported predicate call.
+  The language server reports `DPL3056` on incompatible CLR inputs, including
+  out-of-range integers, malformed lists and nested record fields.
+  Hover shows the declared CLR type, Prolog functor, fields, nested mappings
+  and source location for shared and local records.
+  Rename Symbol updates a shared record declaration and its uses together
+  after checking for conflicts across the selected project.
+
 ### Changed
 
 - Registering builtins allocates about 28 KB less per engine and

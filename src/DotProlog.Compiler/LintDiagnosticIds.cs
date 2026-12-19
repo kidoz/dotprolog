@@ -174,4 +174,7 @@ public static class LintDiagnosticIds
 
     /// <summary>A numeric literal appears as a goal or a call/N closure.</summary>
     public const string NumericGoal = "DPL3055";
+
+    /// <summary>A source argument cannot be converted to the input type of a resolved CLR import.</summary>
+    public const string ContractInputTypeMismatch = "DPL3056";
 }

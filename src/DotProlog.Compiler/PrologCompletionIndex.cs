@@ -17,9 +17,15 @@ public sealed class PrologCompletionIndex
         IReadOnlyList<PrologLintSource> sources,
         PrologLanguageMode mode,
         CancellationToken cancellationToken = default
+    ) => Create(PrologLintProgramModel.Build(sources), mode, null, cancellationToken);
+
+    internal static PrologCompletionIndex Create(
+        PrologLintProgramModel model,
+        PrologLanguageMode mode,
+        IReadOnlyDictionary<PredicateIndicator, PrologSourceSymbol?>? foreign,
+        CancellationToken cancellationToken
     )
     {
-        var model = PrologLintProgramModel.Build(sources);
         var result = new PrologCompletionIndex();
         PredicateIndicator[] signatures =
         [
@@ -30,8 +36,11 @@ public sealed class PrologCompletionIndex
                         .Modules.Catalog.Definitions.SelectMany(module => module.Predicates)
                         .Select(predicate => new PredicateIndicator(predicate.Indicator.Name, predicate.Indicator.Arity))
                 )
+                .Concat(foreign?.Keys ?? [])
                 .Distinct()
-                .Where(predicate => IsWord(predicate.Name))
+                // Signature help can match a quoted import even when the editor
+                // cannot insert its name as an unquoted word.
+                .Where(predicate => IsWord(predicate.Name) || foreign?.GetValueOrDefault(predicate) is not null)
                 .OrderBy(predicate => predicate.Name, StringComparer.Ordinal)
                 .ThenBy(predicate => predicate.Arity),
         ];
@@ -53,6 +62,12 @@ public sealed class PrologCompletionIndex
                     if (help is { Availability: null })
                         candidates.Add(new(signature.Name, signature.Arity, null, help));
                 }
+                else if (
+                    !resolution.Known
+                    && !BuiltinHelpCatalog.IsControl(signature)
+                    && foreign?.GetValueOrDefault(signature) is { } declaration
+                )
+                    candidates.Add(new(signature.Name, signature.Arity, declaration.Module, null));
             }
             result._candidates.Add(module.Name, candidates.ToArray());
         }
@@ -94,7 +109,7 @@ public sealed class PrologCompletionIndex
         return candidates?.ToArray() ?? [];
     }
 
-    private static bool IsWord(string name)
+    internal static bool IsWord(string name)
     {
         if (name.Length == 0)
             return false;

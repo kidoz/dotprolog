@@ -11,12 +11,17 @@ internal sealed record ProjectConfiguration(
     IReadOnlyList<string> Contracts
 )
 {
+    internal IReadOnlyList<string> Mappings { get; init; } = [];
+    internal string RootNamespace { get; init; } = "DotProlog";
+
     internal bool HasSameAnalysisSettings(ProjectConfiguration other) =>
         DocumentSnapshot.KeyComparer.Equals(ProjectPath, other.ProjectPath)
         && Mode == other.Mode
         && Flags == other.Flags
+        && RootNamespace == other.RootNamespace
         && Sources.SequenceEqual(other.Sources, DocumentSnapshot.KeyComparer)
-        && Contracts.SequenceEqual(other.Contracts, DocumentSnapshot.KeyComparer);
+        && Contracts.SequenceEqual(other.Contracts, DocumentSnapshot.KeyComparer)
+        && Mappings.SequenceEqual(other.Mappings, DocumentSnapshot.KeyComparer);
 
     internal static ProjectConfiguration Parse(string json)
     {
@@ -36,9 +41,14 @@ internal sealed record ProjectConfiguration(
         var path = Property("MSBuildProjectFullPath");
         if (!Path.IsPathFullyQualified(path))
             throw new InvalidDataException("MSBuild returned an invalid project path.");
-        return new ProjectConfiguration(path, mode, flags, Items("PrologCompile"), Items("PrologContract"));
+        return new ProjectConfiguration(path, mode, flags, Items("PrologCompile"), Items("PrologContract"))
+        {
+            // Including the same mapping twice must report duplicate declarations, just as in an SDK build.
+            Mappings = Items("PrologMapping", distinct: false),
+            RootNamespace = Property("RootNamespace"),
+        };
 
-        string[] Items(string name)
+        string[] Items(string name, bool distinct = true)
         {
             var items =
                 root["Items"]?[name]?.AsArray() ?? throw new InvalidDataException($"MSBuild item list {name} is missing.");
@@ -50,7 +60,7 @@ internal sealed record ProjectConfiguration(
                     throw new InvalidDataException($"MSBuild returned an invalid {name} path.");
                 paths.Add(Path.GetFullPath(fullPath));
             }
-            return [.. paths.Distinct(DocumentSnapshot.KeyComparer)];
+            return distinct ? [.. paths.Distinct(DocumentSnapshot.KeyComparer)] : [.. paths];
         }
     }
 }

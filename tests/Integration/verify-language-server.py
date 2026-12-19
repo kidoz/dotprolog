@@ -165,6 +165,7 @@ def feature_wire(command):
     features = [
         "hover",
         "completion",
+        "signatures",
         "definition",
         "references",
         "rename",

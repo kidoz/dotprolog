@@ -6,6 +6,18 @@ namespace DotProlog.Compiler.Tests;
 public sealed class SourceDefinitionTests
 {
     [Fact]
+    public void UseModuleTriesTheExactSnapshotFileBeforeThePrologExtension()
+    {
+        var client = Source("client.pl", ":- module(client, []). :- use_module(stock, [qty/1]). run :- qty(X).");
+        var fallback = Source("stock.pl", ":- module(inv, [qty/1]). qty(2).");
+        var exact = Source("stock", ":- module(warehouse, [qty/1]). qty(1).");
+        var offset = client.Source.LastIndexOf("qty", StringComparison.Ordinal);
+        Assert.Equal("inv", At(Analyze(client, fallback), offset).Module);
+        Assert.Equal("warehouse", At(Analyze(client, fallback, exact), offset).Module);
+        Assert.Empty(At(Analyze(client, fallback, Source("stock", "other.")), offset).Definitions);
+    }
+
+    [Fact]
     public void ReferenceMetadataDistinguishesHeadsFromOrdinaryAndDcgMetaCalls()
     {
         const string text = "p(a). p(b). run :- p(a), call(p, b), phrase(word(a), []). word(X) --> [X].";

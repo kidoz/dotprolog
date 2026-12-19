@@ -18,35 +18,78 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
 
     internal bool RenameConfigurationCurrent { get; set; } = true;
 
-    internal JsonObject? PrepareRename(string uri, int line, int character) =>
-        RenameConfigurationCurrent ? DocumentRename.Prepare(_outlines, uri, line, character) : null;
+    internal JsonObject? PrepareRename(string uri, int line, int character)
+    {
+        if (!RenameConfigurationCurrent)
+            return null;
+        var key = DocumentSnapshot.Key(uri);
+        return Contracts is { } index && index.Contains(key)
+            ? index.PrepareRename(key, line, character)
+            : DocumentRename.Prepare(_outlines, _references, uri, line, character);
+    }
 
     internal JsonObject Rename(string uri, int line, int character, string newName)
     {
         if (!RenameConfigurationCurrent)
             throw new AnalysisRequestException(-32803, "Project reevaluation failed; repair the project before rename.");
-        return DocumentRename.Rename(_outlines, _documents, uri, line, character, newName);
+        var key = DocumentSnapshot.Key(uri);
+        return Contracts is { } index && index.Contains(key)
+            ? index.Rename(_documents, key, line, character, newName)
+            : DocumentRename.Rename(_outlines, _references, _documents, uri, line, character, newName);
     }
 
-    internal JsonArray Symbols(string uri, bool hierarchical) =>
-        DocumentSymbols.Convert(uri, _outlines.GetValueOrDefault(DocumentSnapshot.Key(uri)), hierarchical);
+    internal JsonArray Symbols(string uri, bool hierarchical)
+    {
+        var key = DocumentSnapshot.Key(uri);
+        return Contracts is { } index && index.Contains(key)
+            ? index.Symbols(key, uri, hierarchical)
+            : DocumentSymbols.Convert(uri, _outlines.GetValueOrDefault(key), hierarchical);
+    }
 
-    internal JsonArray Completion(string uri, int line, int character) =>
-        DocumentCompletion.Convert(
-            _outlines.GetValueOrDefault(DocumentSnapshot.Key(uri)),
-            DocumentSnapshot.Key(uri),
-            line,
-            character
-        );
+    private ContractIndex? Contracts => project is null ? null : _analyses.GetValueOrDefault(project.ProjectPath)?.Contracts;
 
-    internal JsonArray Definition(string uri, int line, int character, bool links) =>
-        DocumentDefinitions.Convert(_outlines.GetValueOrDefault(DocumentSnapshot.Key(uri)), _outlines, line, character, links);
+    internal JsonArray Completion(string uri, int line, int character, bool snippets = false)
+    {
+        var key = DocumentSnapshot.Key(uri);
+        return Contracts?.Completion(key, line, character)
+            ?? DocumentCompletion.Convert(_outlines.GetValueOrDefault(key), key, line, character, Contracts, snippets);
+    }
 
-    internal JsonArray References(string uri, int line, int character, bool includeDeclaration) =>
-        _references.Find(_outlines.GetValueOrDefault(DocumentSnapshot.Key(uri)), line, character, includeDeclaration);
+    internal JsonArray Definition(string uri, int line, int character, bool links)
+    {
+        var key = DocumentSnapshot.Key(uri);
+        return Contracts?.Definition(key, line, character, links)
+            ?? DocumentDefinitions.Convert(_outlines.GetValueOrDefault(key), _outlines, line, character, links);
+    }
 
-    internal JsonObject? Hover(string uri, int line, int character, bool markdown) =>
-        DocumentHover.Convert(_outlines.GetValueOrDefault(DocumentSnapshot.Key(uri)), line, character, markdown);
+    internal JsonObject? SignatureHelp(string uri, int line, int character, bool labelOffsets = false)
+    {
+        var key = DocumentSnapshot.Key(uri);
+        return Contracts is { } contracts && !contracts.Contains(key) && _outlines.TryGetValue(key, out var outline)
+            ? DocumentSignatureHelp.Convert(outline, key, contracts, line, character, labelOffsets)
+            : null;
+    }
+
+    internal JsonArray References(string uri, int line, int character, bool includeDeclaration)
+    {
+        var key = DocumentSnapshot.Key(uri);
+        return Contracts?.References(key, line, character, includeDeclaration)
+            ?? _references.Find(_outlines.GetValueOrDefault(key), line, character, includeDeclaration);
+    }
+
+    internal JsonObject? Hover(string uri, int line, int character, bool markdown)
+    {
+        var key = DocumentSnapshot.Key(uri);
+        var outline = _outlines.GetValueOrDefault(key);
+        if (Contracts is { } index)
+        {
+            if (index.Hovers.Predicate(outline, line, character, markdown) is { } predicate)
+                return predicate;
+            if (index.Contains(key))
+                return index.Hover(key, line, character, markdown);
+        }
+        return DocumentHover.Convert(outline, line, character, markdown);
+    }
 
     internal DocumentWorkspace Fork()
     {
@@ -192,7 +235,18 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     {
         HashSet<string> dependencies = new(DocumentSnapshot.KeyComparer);
         Dictionary<string, JsonArray> diagnostics = new(DocumentSnapshot.KeyComparer);
-        if (project is not null && project.Sources.Contains(key, DocumentSnapshot.KeyComparer))
+        // The client also synchronizes excluded declarations. Keep their overlays for future
+        // project changes without treating them as standalone Prolog programs.
+        if (
+            project is not null
+            && (
+                key.EndsWith(".dpli", StringComparison.OrdinalIgnoreCase)
+                || key.EndsWith(".dplmap", StringComparison.OrdinalIgnoreCase)
+                || project.Sources.Contains(key, DocumentSnapshot.KeyComparer)
+                || project.Contracts.Contains(key, DocumentSnapshot.KeyComparer)
+                || project.Mappings.Contains(key, DocumentSnapshot.KeyComparer)
+            )
+        )
             return new WorkspaceAnalysis(dependencies, diagnostics, new(DocumentSnapshot.KeyComparer));
         if (!new Uri(document.Uri).IsFile)
         {
@@ -284,38 +338,94 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             }
         }
         _analysisCancellation.ThrowIfCancellationRequested();
-        findings.AddRange(PrologLinter.AnalyzeProgram(units));
-        Dictionary<string, JsonArray> diagnostics = new(DocumentSnapshot.KeyComparer);
-        foreach ((var path, var text) in sources)
-            diagnostics[path] = DocumentDiagnostics.Convert(
-                text,
-                findings.Where(item => DocumentSnapshot.KeyComparer.Equals(item.FileName, path))
-            );
-        return new WorkspaceAnalysis(
-            dependencies,
-            diagnostics,
-            Outlines(
-                units,
-                sources,
-                configuration.Mode,
-                findings.Any(finding => finding.Id == LintDiagnosticIds.UnresolvedLintSource)
-            )
+        // Declarations have their own grammar and must never enter source parsing or include expansion.
+        Dictionary<string, string> declarations = new(DocumentSnapshot.KeyComparer);
+        foreach (var path in configuration.Mappings.Union(configuration.Contracts, DocumentSnapshot.KeyComparer))
+        {
+            try
+            {
+                declarations[path] = ReadText(path, int.MaxValue);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                findings.Add(
+                    new Diagnostic(
+                        LintDiagnosticIds.UnresolvedLintSource,
+                        DiagnosticSeverity.Warning,
+                        $"Cannot read project declaration: {exception.Message}",
+                        SourceSpan.None,
+                        path
+                    )
+                );
+            }
+        }
+        var parsed = declarations.ToDictionary(
+            item => item.Key,
+            item =>
+                TermReader.ReadProgram(
+                    item.Value,
+                    item.Key,
+                    clauseBoundary: _ => _analysisCancellation.ThrowIfCancellationRequested()
+                ),
+            DocumentSnapshot.KeyComparer
         );
+        var predicates = new ContractPredicates();
+        var (options, complete, records) = ProjectContractAnalysis.Analyze(
+            configuration,
+            parsed,
+            units,
+            predicates,
+            findings,
+            _analysisCancellation
+        );
+        _analysisCancellation.ThrowIfCancellationRequested();
+        findings.AddRange(PrologLinter.AnalyzeProgram(units, options));
+        var distinctRoles = !declarations.Keys.Any(sources.ContainsKey);
+        var contracts = ContractIndex.Create(
+            configuration,
+            declarations,
+            parsed,
+            records,
+            complete && distinctRoles,
+            _analysisCancellation
+        );
+        var outlines = Outlines(
+            units,
+            sources,
+            configuration.Mode,
+            findings.Any(finding => finding.Id == LintDiagnosticIds.UnresolvedLintSource),
+            distinctRoles ? predicates : null,
+            contracts,
+            findings
+        );
+        Dictionary<string, JsonArray> diagnostics = new(DocumentSnapshot.KeyComparer);
+        var byFile = findings.ToLookup(item => item.FileName, DocumentSnapshot.KeyComparer);
+        foreach (var path in sources.Keys.Concat(configuration.Mappings).Concat(configuration.Contracts))
+            diagnostics[path] = DocumentDiagnostics.Convert(
+                sources.GetValueOrDefault(path) ?? declarations.GetValueOrDefault(path) ?? string.Empty,
+                byFile[path]
+            );
+        return new WorkspaceAnalysis(dependencies, diagnostics, outlines, contracts);
 
         string ReadSource(string path, int limit)
         {
+            var text = ReadText(path, limit);
+            sources[path] = text;
+            return text;
+        }
+
+        string ReadText(string path, int limit)
+        {
             _analysisCancellation.ThrowIfCancellationRequested();
             dependencies.Add(path);
-            string text;
             if (_documents.TryGetValue(path, out var overlay))
-                text = overlay.Text;
-            else if (!disk.TryGetValue(path, out text!))
+                return overlay.Text;
+            if (!disk.TryGetValue(path, out var text))
             {
                 text = PrologLintSourceLoader.ReadBounded(path, limit);
                 if (text.Length <= limit)
                     disk[path] = text;
             }
-            sources[path] = text;
             return text;
         }
     }
@@ -324,15 +434,20 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         IReadOnlyList<PrologLintSource> units,
         Dictionary<string, string> sources,
         PrologLanguageMode languageMode,
-        bool hasAnalysisGaps = false
+        bool hasAnalysisGaps = false,
+        ContractPredicates? predicates = null,
+        ContractIndex? contracts = null,
+        List<Diagnostic>? findings = null
     )
     {
-        var symbols = PrologSourceSymbols.Analyze(units, _analysisCancellation);
+        var model = PrologLintProgramModel.Build(units);
+        var symbols = PrologSourceSymbols.Analyze(model, _analysisCancellation);
         var hovers = PrologBuiltinHovers.Analyze(units, languageMode, _analysisCancellation);
-        var completions = PrologCompletionIndex.Create(units, languageMode, _analysisCancellation);
-        var definitions = PrologSourceDefinitions.Analyze(units, _analysisCancellation);
+        var completions = PrologCompletionIndex.Create(model, languageMode, predicates?.Imports, _analysisCancellation);
+        List<PrologCallSite> foreignCalls = [];
+        var definitions = PrologSourceDefinitions.Analyze(model, _analysisCancellation, predicates?.Imports, foreignCalls);
         var rename = PrologRenameAnalysis.Create(units, hasAnalysisGaps, _analysisCancellation);
-        return sources.ToDictionary(
+        var outlines = sources.ToDictionary(
             item => item.Key,
             item => new SourceOutline(
                 item.Value,
@@ -345,6 +460,16 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             ),
             DocumentSnapshot.KeyComparer
         );
+        if (contracts is not null && predicates is not null)
+        {
+            if (findings is not null)
+                findings.AddRange(predicates.CheckInputs(foreignCalls, outlines, contracts.Hovers, _analysisCancellation));
+            contracts.AddPredicateOutlines(
+                outlines,
+                predicates.Declarations(model, units, definitions, contracts.Hovers, _analysisCancellation)
+            );
+        }
+        return outlines;
     }
 
     private List<DiagnosticPublication> Publications()

@@ -6,7 +6,7 @@ namespace DotProlog.Compiler;
 /// <summary>A non-executing view of the modules, declarations, and clauses supplied for linting.</summary>
 internal sealed class PrologLintProgramModel
 {
-    private readonly Dictionary<string, string> _moduleByPath;
+    private readonly Dictionary<string, string?> _moduleByPath;
     private readonly Dictionary<SyntaxTerm, (int Scope, PrologLanguageMode? Mode)> _scopeByClause = new(
         ReferenceEqualityComparer.Instance
     );
@@ -25,7 +25,7 @@ internal sealed class PrologLintProgramModel
     private PrologLintProgramModel(IReadOnlyList<PrologLintSource> sources)
     {
         Sources = sources;
-        _moduleByPath = new Dictionary<string, string>(PathComparer);
+        _moduleByPath = new Dictionary<string, string?>(PathComparer);
         Modules = new ModuleTable();
         Modules.Catalog.Declare(ModuleTable.UserModule);
     }
@@ -83,6 +83,7 @@ internal sealed class PrologLintProgramModel
         HashSet<(string Module, PredicateIndicator Indicator)>? leadingClauses = predicates is null || !leadingOnly ? null : [];
         foreach (var source in sources)
         {
+            model._moduleByPath.TryAdd(source.FileName, null);
             var unit =
                 source.LoadedLanguageMode is null && defaultMode is not null
                     ? source with
@@ -308,6 +309,7 @@ internal sealed class PrologLintProgramModel
         for (var index = 0; index < source.Clauses.Count; index++)
         {
             var clause = source.Clauses[index];
+            var quotes = source.ClauseDoubleQuotes?[index] ?? source.InitialDoubleQuotes;
             var owner =
                 source.FileForClause(index) == source.FileName ? source : source with { FileName = source.FileForClause(index) };
             if (clause is CompoundTerm { Name: ":-", Arity: 1, Arguments: [SyntaxTerm directiveTerm] })
@@ -320,7 +322,7 @@ internal sealed class PrologLintProgramModel
 
                 if (directive.Name == "initialization")
                 {
-                    Clauses.Add(new ClauseContext(owner, clause, module, default, false));
+                    Clauses.Add(new ClauseContext(owner, clause, module, default, false, quotes));
                     _effectfulModules.Add(module);
                 }
 
@@ -355,7 +357,7 @@ internal sealed class PrologLintProgramModel
 
             if (leading)
             {
-                Clauses.Add(new ClauseContext(owner, clause, module, indicator, grammar));
+                Clauses.Add(new ClauseContext(owner, clause, module, indicator, grammar, quotes));
             }
         }
     }
@@ -824,7 +826,9 @@ internal sealed class PrologLintProgramModel
             var path = Path.GetFullPath(
                 Path.Combine(Path.GetDirectoryName(request.Source.FileName) ?? string.Empty, request.Path)
             );
-            return _moduleByPath.TryGetValue(path, out var module) ? module : null;
+            // Match ProgramLoader's candidate order within the supplied snapshot. An exact
+            // file without a module must still mask the .pl fallback.
+            return _moduleByPath.TryGetValue(path, out var module) ? module : _moduleByPath.GetValueOrDefault(path + ".pl");
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {
@@ -852,7 +856,8 @@ internal sealed class PrologLintProgramModel
         SyntaxTerm Clause,
         string Module,
         PredicateIndicator Indicator,
-        bool Grammar
+        bool Grammar,
+        DoubleQuotesMode DoubleQuotes
     );
 
     internal sealed record DeclarationSite(

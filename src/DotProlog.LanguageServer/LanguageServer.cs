@@ -20,6 +20,8 @@ internal sealed class LanguageServer(
     private readonly FileWatchRegistration _fileWatchRegistration = new();
     private bool _hierarchicalSymbols;
     private bool _markdownHover;
+    private bool _completionSnippets;
+    private bool _signatureLabelOffsets;
     private bool _definitionLinks;
     private bool _versionedEdits;
     private bool _initialized;
@@ -137,6 +139,21 @@ internal sealed class LanguageServer(
                             && renameCapabilities["prepareSupport"] is JsonValue prepareSupport
                             && prepareSupport.TryGetValue<bool>(out var supportsPrepare)
                             && supportsPrepare;
+                        _completionSnippets =
+                            capabilities["textDocument"] is JsonObject completionText
+                            && completionText["completion"] is JsonObject completion
+                            && completion["completionItem"] is JsonObject completionItem
+                            && completionItem["snippetSupport"] is JsonValue snippetSupport
+                            && snippetSupport.TryGetValue<bool>(out var snippets)
+                            && snippets;
+                        _signatureLabelOffsets =
+                            capabilities["textDocument"] is JsonObject signatureText
+                            && signatureText["signatureHelp"] is JsonObject signatureHelp
+                            && signatureHelp["signatureInformation"] is JsonObject signatureInfo
+                            && signatureInfo["parameterInformation"] is JsonObject parameterInfo
+                            && parameterInfo["labelOffsetSupport"] is JsonValue offsetSupport
+                            && offsetSupport.TryGetValue<bool>(out var labelOffsets)
+                            && labelOffsets;
                         _definitionLinks =
                             capabilities["textDocument"] is JsonObject definitionText
                             && definitionText["definition"] is JsonObject definitionCapabilities
@@ -186,6 +203,11 @@ internal sealed class LanguageServer(
                                                 ["resolveProvider"] = false,
                                                 ["triggerCharacters"] = new JsonArray(":"),
                                             },
+                                            ["signatureHelpProvider"] = new JsonObject
+                                            {
+                                                ["triggerCharacters"] = new JsonArray("(", ","),
+                                                ["retriggerCharacters"] = new JsonArray(")", "]", "}"),
+                                            },
                                             ["textDocumentSync"] = new JsonObject { ["openClose"] = true, ["change"] = 1 },
                                         },
                                         ["serverInfo"] = new JsonObject { ["name"] = "DotProlog" },
@@ -234,6 +256,7 @@ internal sealed class LanguageServer(
                     case "textDocument/references" when request:
                     case "textDocument/definition" when request:
                     case "textDocument/completion" when request:
+                    case "textDocument/signatureHelp" when request:
                     case "textDocument/hover" when request:
                         var positionParameters = RequireObject(body["params"]);
                         var positionUri = RequireString(RequireObject(positionParameters["textDocument"])["uri"]);
@@ -278,7 +301,18 @@ internal sealed class LanguageServer(
                                                 character,
                                                 _definitionLinks
                                             ),
-                                            "textDocument/completion" => workspace.Completion(positionUri, line, character),
+                                            "textDocument/signatureHelp" => workspace.SignatureHelp(
+                                                positionUri,
+                                                line,
+                                                character,
+                                                _signatureLabelOffsets
+                                            ),
+                                            "textDocument/completion" => workspace.Completion(
+                                                positionUri,
+                                                line,
+                                                character,
+                                                _completionSnippets
+                                            ),
                                             _ => workspace.Hover(positionUri, line, character, _markdownHover),
                                         },
                                     (result, error) => ReplyAnalysisAsync(id, result, error),

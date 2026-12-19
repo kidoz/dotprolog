@@ -5,6 +5,7 @@
         <RootNamespace>DotProlog.LanguageServer</RootNamespace>
     </PropertyGroup>
     <ItemGroup>
+        <ProjectReference Include="../DotProlog.CodeGen.CSharp/DotProlog.CodeGen.CSharp.csproj" />
         <ProjectReference Include="../DotProlog.Compiler/DotProlog.Compiler.csproj" />
         <PackageReference Include="StreamJsonRpc" Version="2.26.154" />
         <InternalsVisibleTo Include="DotProlog.LanguageServer.Tests" />

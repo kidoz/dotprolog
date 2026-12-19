@@ -1,3 +1,4 @@
+using DotProlog.Runtime;
 using DotProlog.Syntax;
 
 namespace DotProlog.Compiler;
@@ -9,5 +10,8 @@ internal sealed record PrologCallSite(
     string? DefinitionModule,
     bool Grammar,
     PrologBuiltinDocumentation? Documentation,
-    int Context
+    int Context,
+    bool IsUndefined,
+    CompoundTerm? Goal,
+    DoubleQuotesMode DoubleQuotes
 );

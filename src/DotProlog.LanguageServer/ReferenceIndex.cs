@@ -33,6 +33,11 @@ internal sealed class ReferenceIndex
         return result;
     }
 
+    internal bool HasContractDeclaration(PrologDefinitionSite origin) =>
+        origin.Module is { } module
+        && _references.TryGetValue((module, origin.Name, origin.Arity), out var entries)
+        && entries.Any(entry => entry.Site.IsDeclaration && NavigationSites.SamePredicate(origin, entry.Site));
+
     internal JsonArray Find(SourceOutline? outline, int line, int character, bool includeDeclaration)
     {
         JsonArray locations = [];
@@ -45,7 +50,10 @@ internal sealed class ReferenceIndex
             return locations;
         foreach (var entry in entries)
         {
-            if ((!includeDeclaration && entry.Site.IsDefinition) || !NavigationSites.SamePredicate(origin, entry.Site))
+            if (
+                (!includeDeclaration && (entry.Site.IsDefinition || entry.Site.IsDeclaration))
+                || !NavigationSites.SamePredicate(origin, entry.Site)
+            )
                 continue;
             locations.Add((JsonNode)new JsonObject { ["uri"] = entry.Uri, ["range"] = entry.Positions.Range(entry.Site.Range) });
         }
