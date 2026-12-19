@@ -19,7 +19,7 @@ public sealed partial class LocalIsoConformanceTests
                 source,
                 engine =>
                 {
-                    CheckHalt(engine, "halt_status", 37);
+                    CheckHalt(engine, true, "halt_status", 37);
                     return [];
                 }
             )
@@ -38,7 +38,7 @@ public sealed partial class LocalIsoConformanceTests
                 source,
                 engine =>
                 {
-                    One(engine, "user_soft_cut");
+                    One(engine, true, "user_soft_cut");
                     return [];
                 }
             )
@@ -49,21 +49,23 @@ public sealed partial class LocalIsoConformanceTests
     [Theory]
     [InlineData(PrologLanguageMode.StrictIso)]
     [InlineData(PrologLanguageMode.Modern)]
-    public void HostCasesThroughDirectIl(PrologLanguageMode mode)
+    public void HostCasesThroughDirectIl(PrologLanguageMode mode) => Record("host", mode, "managed-il", CheckHost(mode, true));
+
+    private static string[] CheckHost(PrologLanguageMode mode, bool directIl, string? selected = null)
     {
         List<string> passed = [];
-        Check("halt_zero", engine => CheckHalt(engine, "halt_zero", 0));
-        Check("halt_status", engine => CheckHalt(engine, "halt_status", 37));
-        Check("flush", CheckFlush);
-        Check("text_position", engine => CheckStream(engine, binary: false));
-        Check("binary_bytes", engine => CheckStream(engine, binary: true));
+        Check("halt_zero", engine => CheckHalt(engine, directIl, "halt_zero", 0));
+        Check("halt_status", engine => CheckHalt(engine, directIl, "halt_status", 37));
+        Check("flush", engine => CheckFlush(engine, directIl));
+        Check("text_position", engine => CheckStream(engine, directIl, binary: false));
+        Check("binary_bytes", engine => CheckStream(engine, directIl, binary: true));
         Check(
             "read_variables",
             engine =>
             {
                 using var input = new StringReader("f(B,A,_C,B,_,_D,A).\n");
                 engine.Input = input;
-                One(engine, "read_variables");
+                One(engine, directIl, "read_variables");
             }
         );
         Check(
@@ -72,7 +74,7 @@ public sealed partial class LocalIsoConformanceTests
             {
                 using var output = new StringWriter();
                 engine.Output = output;
-                One(engine, "write_variables");
+                One(engine, directIl, "write_variables");
                 Assert.Equal("[f(A,A),B1]\n'$VAR'(27)\n'.'(1,'.'(2,'.'(3,[])))", output.ToString().ReplaceLineEndings("\n"));
             }
         );
@@ -84,7 +86,7 @@ public sealed partial class LocalIsoConformanceTests
                 {
                     using var input = new StringReader(text);
                     engine.Input = input;
-                    One(engine, "syntax_error");
+                    One(engine, directIl, "syntax_error");
                 }
             }
         );
@@ -94,7 +96,7 @@ public sealed partial class LocalIsoConformanceTests
             {
                 using var output = new StringWriter();
                 engine.Output = output;
-                One(engine, "call_conversion");
+                One(engine, directIl, "call_conversion");
                 Assert.Empty(output.ToString());
             }
         );
@@ -103,20 +105,22 @@ public sealed partial class LocalIsoConformanceTests
             engine =>
             {
                 engine.Limits = new MachineLimits { MaxHeapCells = 500 };
-                One(engine, "memory_limit");
-                One(engine, "after_limit");
+                One(engine, directIl, "memory_limit");
+                One(engine, directIl, "after_limit");
             }
         );
-        Check("prepare_files", engine => One(engine, "prepare_files"), "prepare.pl");
-        Check("reader_directives", engine => One(engine, "reader_directives"), "reader.pl");
-        Record("host", mode, "managed-il", [.. passed]);
+        Check("prepare_files", engine => One(engine, directIl, "prepare_files"), "prepare.pl");
+        Check("reader_directives", engine => One(engine, directIl, "reader_directives"), "reader.pl");
+        return [.. passed];
 
         void Check(string id, Action<PrologEngine> check, string file = "effects.pl")
         {
+            if (selected is not null && id != selected)
+                return;
             var path = Path.Combine(RepositoryLayout.Root, "tests", "conformance", "host", file);
-            RunCompiled(
+            RunFixture(
                 mode,
-                PrologFlagOverrides.None,
+                directIl,
                 [(path, File.ReadAllText(path))],
                 TextWriter.Null,
                 engine =>
@@ -129,22 +133,22 @@ public sealed partial class LocalIsoConformanceTests
         }
     }
 
-    private static void One(PrologEngine engine, string name, string? argument = null)
+    private static void One(PrologEngine engine, bool directIl, string name, string? argument = null)
     {
-        RequireCompiled(engine, name, argument is null ? 0 : 1);
+        RequireTarget(engine, name, argument is null ? 0 : 1, directIl);
         var goal = argument is null ? name : $"{name}({argument})";
         var count = engine.Query(goal).Solutions().Take(2).Count();
         if (count != 1)
             throw new InvalidOperationException(
-                $"{engine.Program.LanguageMode}/direct-il/{name}: expected one answer and exhaustion, observed {count}."
+                $"{engine.Program.LanguageMode}/{(directIl ? "direct-il" : "vm")}/{name}: expected one answer and exhaustion, observed {count}."
             );
     }
 
-    private static void CheckHalt(PrologEngine engine, string name, int status)
+    private static void CheckHalt(PrologEngine engine, bool directIl, string name, int status)
     {
         using var output = new StringWriter();
         engine.Output = output;
-        RequireCompiled(engine, name, 0);
+        RequireTarget(engine, name, 0, directIl);
         var result = engine.RunGoal(name, out var diagnostics);
         Assert.Empty(diagnostics);
         Assert.Equal(RunResult.Halted, result);
@@ -167,19 +171,19 @@ public sealed partial class LocalIsoConformanceTests
         }
     }
 
-    private static void CheckFlush(PrologEngine engine)
+    private static void CheckFlush(PrologEngine engine, bool directIl)
     {
         using var output = new FlushProbe();
         engine.Output = output;
         foreach (var name in new[] { "flush_default", "flush_named" })
         {
             var previous = output.Calls;
-            One(engine, name);
+            One(engine, directIl, name);
             Assert.Equal(previous + 1, output.Calls);
             output.Fail = true;
             try
             {
-                One(engine, "flush_error", name);
+                One(engine, directIl, "flush_error", name);
                 Assert.Equal(previous + 2, output.Calls);
             }
             finally
@@ -189,7 +193,7 @@ public sealed partial class LocalIsoConformanceTests
         }
     }
 
-    private static void CheckStream(PrologEngine engine, bool binary)
+    private static void CheckStream(PrologEngine engine, bool directIl, bool binary)
     {
         var path = Path.GetTempFileName();
         try
@@ -197,7 +201,7 @@ public sealed partial class LocalIsoConformanceTests
             if (!binary)
                 File.WriteAllText(path, "first.\r\nsecond.\n");
             var atom = path.Replace('\\', '/').Replace("'", "''", StringComparison.Ordinal);
-            One(engine, binary ? "binary_bytes" : "text_position", $"'{atom}'");
+            One(engine, directIl, binary ? "binary_bytes" : "text_position", $"'{atom}'");
             if (binary)
                 Assert.Equal(new byte[] { 0, 255, 84, 116 }, File.ReadAllBytes(path));
         }
@@ -212,6 +216,18 @@ public sealed partial class LocalIsoConformanceTests
     [InlineData(PrologLanguageMode.StrictIso)]
     [InlineData(PrologLanguageMode.Modern)]
     public void ProfileCasesThroughDirectIl(PrologLanguageMode mode)
+    {
+        var ids = CheckProfile(mode, true);
+        if (mode == PrologLanguageMode.StrictIso)
+        {
+            Assert.Contains("goal_directive", ids);
+            Record("profile", mode, "reject-il", ["goal_directive"]);
+            ids = [.. ids.Where(id => id != "goal_directive")];
+        }
+        Record("profile", mode, "managed-il", ids);
+    }
+
+    private static string[] CheckProfile(PrologLanguageMode mode, bool directIl, string? selected = null)
     {
         var strict = mode == PrologLanguageMode.StrictIso;
         var dialect = strict ? "strict" : "modern";
@@ -231,8 +247,8 @@ public sealed partial class LocalIsoConformanceTests
         );
         Check("user_soft_cut", Read("host/soft_cut.pl"));
         const string reserved = "'$profile_probe'(ok).\n";
-        if (strict)
-            RejectBeforeEmission(reserved);
+        if (strict && selected is null or "reserved_name")
+            CheckRejection(reserved, directIl);
         Check(
             "reserved_name",
             strict
@@ -240,29 +256,34 @@ public sealed partial class LocalIsoConformanceTests
                 : reserved + "reserved_name :- G =.. ['$profile_probe',X], call(G), X == ok.\n"
         );
 
-        CheckExtensionDefinitions(mode);
-        passed.Add("extension_definitions");
-        const string directive = ":- write(loaded).\ngoal_directive.\n";
-        if (strict)
+        if (selected is null or "extension_definitions")
         {
-            RejectBeforeEmission(directive);
-            Record("profile", mode, "reject-il", ["goal_directive"]);
+            CheckExtensionDefinitions(mode, directIl);
+            passed.Add("extension_definitions");
         }
-        else
+        const string directive = ":- write(loaded).\ngoal_directive.\n";
+        if (strict && selected is null or "goal_directive")
+        {
+            CheckRejection(directive, directIl);
+            passed.Add("goal_directive");
+        }
+        else if (!strict)
             Check("goal_directive", directive, expected: "loaded");
-        Record("profile", mode, "managed-il", [.. passed]);
+        return [.. passed];
 
         void Check(string id, string source, string? argument = null, string expected = "")
         {
+            if (selected is not null && id != selected)
+                return;
             using var output = new StringWriter();
-            RunCompiled(
+            RunFixture(
                 mode,
-                PrologFlagOverrides.None,
+                directIl,
                 [(id + ".pl", source)],
                 output,
                 engine =>
                 {
-                    One(engine, id, argument);
+                    One(engine, directIl, id, argument);
                     Assert.Equal(expected, output.ToString().ReplaceLineEndings("\n"));
                     return true;
                 }
@@ -271,27 +292,38 @@ public sealed partial class LocalIsoConformanceTests
         }
     }
 
-    private static void RejectBeforeEmission(string source)
+    private static void CheckRejection(string source, bool directIl)
     {
+        if (!directIl)
+        {
+            using var output = new StringWriter();
+            using var engine = new PrologEngine(PrologLanguageMode.StrictIso) { Output = output };
+            var loaded = engine.ConsultText(source, "rejected.pl");
+            Assert.False(loaded.Success);
+            Assert.Contains(loaded.Diagnostics, diagnostic => diagnostic.Id == CompilerDiagnosticIds.StrictIsoViolation);
+            Assert.Empty(output.ToString());
+            return;
+        }
+
         using var image = new MemoryStream();
         var errors = IlAssemblyEmitter.Emit([("rejected.pl", source)], "Invalid", image, PrologLanguageMode.StrictIso);
         Assert.Equal(CompilerDiagnosticIds.StrictIsoViolation, Assert.Single(errors).Id);
         Assert.Equal(0, image.Length);
     }
 
-    private static void CheckExtensionDefinitions(PrologLanguageMode mode)
+    private static void CheckExtensionDefinitions(PrologLanguageMode mode, bool directIl)
     {
         var (calls, callers, definitions) = DotProlog.Compiler.Tests.NativeExtensionCases.Build();
         Assert.Equal(41, calls.Length);
-        RunCompiled(
+        RunFixture(
             mode,
-            PrologFlagOverrides.None,
+            directIl,
             [("calls.pl", callers), ("definitions.pl", definitions)],
             TextWriter.Null,
             engine =>
             {
-                RequireCompiled(engine, "direct", 1);
-                RequireCompiled(engine, "meta", 1);
+                RequireTarget(engine, "direct", 1, directIl);
+                RequireTarget(engine, "meta", 1, directIl);
                 for (var i = 0; i < calls.Length; i++)
                 {
                     var goal = $"catch((direct({i}),fail),replaced({i}),true), catch((meta({i}),fail),replaced({i}),true)";

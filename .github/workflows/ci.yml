@@ -288,11 +288,13 @@ jobs:
                       raise SystemExit(f'{section} answers differ or are incomplete in {mode}')
           PY
 
-      - name: Replay a filtered core group
+      - name: Replay filtered ISO groups
         if: matrix.os == 'ubuntu-latest'
-        run: python3 tests/conformance/iso_group.py --clause 8.14 --predicate char_conversion --engine il --mode Modern
+        run: |
+          python3 tests/conformance/iso_group.py --clause 8.14 --predicate char_conversion --engine il --mode Modern
+          python3 tests/conformance/iso_group.py --suite review --suite boundary --suite host --suite profile
 
-      - name: Preserve core replay history
+      - name: Preserve ISO replay history
         if: "!cancelled() && matrix.os == 'ubuntu-latest'"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -3,7 +3,7 @@ using DotProlog.Runtime;
 
 namespace Integration.Tests;
 
-/// <summary>Execute the repository's Part 1 fixtures from emitted IL in a fresh engine for each mode.</summary>
+/// <summary>Execute the repository's Part 1 fixtures in fresh VM or direct IL engines.</summary>
 public sealed partial class LocalIsoConformanceTests
 {
     [Theory]
@@ -20,7 +20,7 @@ public sealed partial class LocalIsoConformanceTests
     [InlineData(PrologLanguageMode.Modern)]
     public void ReviewCasesThroughDirectIl(PrologLanguageMode mode)
     {
-        var ids = CheckNamed(mode, Read("strict_iso_review.pl"), "iso_review_case", "run_iso_review_case", 125);
+        var ids = CheckNamed(mode, "review");
         Record("review", mode, "managed-il", ids);
     }
 
@@ -29,7 +29,7 @@ public sealed partial class LocalIsoConformanceTests
     [InlineData(PrologLanguageMode.Modern)]
     public void BoundaryCasesThroughDirectIl(PrologLanguageMode mode)
     {
-        var ids = CheckNamed(mode, Read("iso_builtin_boundaries.pl"), "boundary_case", "run_boundary_case", 30);
+        var ids = CheckNamed(mode, "boundary");
         Record("boundary", mode, "managed-il", ids);
     }
 
@@ -47,7 +47,7 @@ public sealed partial class LocalIsoConformanceTests
     {
         var source = Read("strict_iso_review.pl").Replace("xor(9,5), X == 12", "xor(9,5), X == 13", StringComparison.Ordinal);
         var error = Assert.Throws<InvalidOperationException>(() =>
-            CheckNamed(PrologLanguageMode.StrictIso, source, "iso_review_case", "run_iso_review_case", 125)
+            CheckNamed(PrologLanguageMode.StrictIso, "review", source: source)
         );
         Assert.Equal("StrictIso/direct-il/xor_value: expected one answer and exhaustion, observed 0.", error.Message);
     }
@@ -58,9 +58,29 @@ public sealed partial class LocalIsoConformanceTests
         var source = Read("iso_builtin_boundaries.pl")
             .Replace("A is 4294967296 *", "(true ; true), A is 4294967296 *", StringComparison.Ordinal);
         var error = Assert.Throws<InvalidOperationException>(() =>
-            CheckNamed(PrologLanguageMode.Modern, source, "boundary_case", "run_boundary_case", 30)
+            CheckNamed(PrologLanguageMode.Modern, "boundary", source: source)
         );
         Assert.Equal("Modern/direct-il/integer_product: expected one answer and exhaustion, observed 2.", error.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NamedReplaySkipsOtherGoalsAndChecksExhaustion(bool directIl)
+    {
+        const string source = """
+            boundary_case(before, assertz(leaked)).
+            boundary_case(selected, \+ current_predicate(leaked/0)).
+            boundary_case(missing, fail).
+            boundary_case(extra, (true ; true)).
+
+            """;
+        string[] Replay(string name) => CheckNamed(PrologLanguageMode.Modern, "boundary", directIl, name, source);
+        Assert.Equal("selected", Assert.Single(Replay("selected")));
+        var missing = Assert.Throws<InvalidOperationException>(() => Replay("missing"));
+        Assert.Contains("observed 0.", missing.Message, StringComparison.Ordinal);
+        var extra = Assert.Throws<InvalidOperationException>(() => Replay("extra"));
+        Assert.Contains("observed 2.", extra.Message, StringComparison.Ordinal);
     }
 
     private static string Read(string file) =>
@@ -100,8 +120,24 @@ public sealed partial class LocalIsoConformanceTests
     [MemberData(nameof(CoreReplayCases))]
     public void ReplayCoreCase(string id, PrologLanguageMode mode, bool directIl)
     {
-        // A replay never calls Record, even when an evidence directory is configured.
-        CheckReplay(mode, Read("iso_conformance.pl"), id, directIl);
+        ArgumentNullException.ThrowIfNull(id);
+        // Keep the method name and unqualified core IDs compatible with saved xUnit reports.
+        // Only full-suite entry points call Record.
+        if (id.Split('#') is not [var suite, var name])
+        {
+            CheckReplay(mode, Read("iso_conformance.pl"), id, directIl);
+            return;
+        }
+
+        Assert.Matches(@"\A[a-z][a-z0-9_]*\z", name);
+        var executed = suite switch
+        {
+            "review" or "boundary" => CheckNamed(mode, suite, directIl, name),
+            "host" => CheckHost(mode, directIl, name),
+            "profile" => CheckProfile(mode, directIl, name),
+            _ => throw new InvalidDataException($"Unknown ISO replay suite {suite}."),
+        };
+        Assert.Equal(name, Assert.Single(executed));
     }
 
     [Theory]
@@ -188,10 +224,10 @@ public sealed partial class LocalIsoConformanceTests
                 engine.Output = output;
                 if (directIl)
                 {
-                    RequireCompiled(engine, "iso_case", 3);
-                    RequireCompiled(engine, "run_conformance", id is null ? 0 : 1);
-                    RequireCompiled(engine, "run_case", 3);
-                    RequireCompiled(engine, "outcome", 2);
+                    RequireTarget(engine, "iso_case", 3);
+                    RequireTarget(engine, "run_conformance", id is null ? 0 : 1);
+                    RequireTarget(engine, "run_case", 3);
+                    RequireTarget(engine, "outcome", 2);
                 }
                 var goal = id is null ? "run_conformance" : $"run_conformance('{id}')";
                 var result = engine.RunGoal(goal, out var diagnostics);
@@ -209,37 +245,83 @@ public sealed partial class LocalIsoConformanceTests
         }
     }
 
-    private static string[] CheckNamed(PrologLanguageMode mode, string source, string cases, string runner, int expected)
+    private static string[] CheckNamed(
+        PrologLanguageMode mode,
+        string suite,
+        bool directIl = true,
+        string? selected = null,
+        string? source = null
+    )
     {
-        // The VM boundary suite supplies the call from C#. Emit that call as a clause here.
-        if (cases == "boundary_case")
+        var (file, cases, runner, expected) = suite switch
+        {
+            "review" => ("strict_iso_review.pl", "iso_review_case", "run_iso_review_case", 125),
+            "boundary" => ("iso_builtin_boundaries.pl", "boundary_case", "run_boundary_case", 30),
+            _ => throw new ArgumentOutOfRangeException(nameof(suite)),
+        };
+        source ??= Read(file);
+        // Preserve the host query on the VM and emit the call as a clause on IL.
+        var boundary = suite == "boundary";
+        if (boundary && directIl)
             source += "\nrun_boundary_case(Name) :- boundary_case(Name, Goal), call(Goal).\n";
-        return RunCompiled(
+        return RunFixture(
             mode,
-            PrologFlagOverrides.None,
-            source,
+            directIl,
+            [(file, source)],
+            TextWriter.Null,
             engine =>
             {
-                RequireCompiled(engine, cases, 2);
-                RequireCompiled(engine, runner, 1);
-                var ids = engine
-                    .Query($"{cases}(Name, _)")
-                    .Solutions()
-                    .Select(s => Assert.IsType<PrologAtom>(s["Name"]).Name)
-                    .ToArray();
-                Assert.Equal(expected, ids.Length);
-                Assert.Distinct(ids);
+                RequireTarget(engine, cases, 2, directIl);
+                if (!boundary || directIl)
+                    RequireTarget(engine, runner, 1, directIl);
+                string[] ids;
+                if (selected is null)
+                {
+                    ids = engine
+                        .Query($"{cases}(Name, _)")
+                        .Solutions()
+                        .Select(s => Assert.IsType<PrologAtom>(s["Name"]).Name)
+                        .ToArray();
+                    Assert.Equal(expected, ids.Length);
+                    Assert.Distinct(ids);
+                }
+                else
+                {
+                    // Resolve exactly one declaration without enumerating every unrelated goal.
+                    Assert.Single(engine.Query($"{cases}({selected}, _)").Solutions().Take(2));
+                    ids = [selected];
+                }
                 foreach (var id in ids)
                 {
-                    var count = engine.Query($"{runner}({id})").Solutions().Take(2).Count();
+                    var goal = boundary && !directIl ? $"boundary_case({id}, Goal), call(Goal)" : $"{runner}({id})";
+                    var count = engine.Query(goal).Solutions().Take(2).Count();
                     if (count != 1)
                         throw new InvalidOperationException(
-                            $"{mode}/direct-il/{id}: expected one answer and exhaustion, observed {count}."
+                            $"{mode}/{(directIl ? "direct-il" : "vm")}/{id}: expected one answer and exhaustion, observed {count}."
                         );
                 }
                 return ids;
             }
         );
+    }
+
+    private static T RunFixture<T>(
+        PrologLanguageMode mode,
+        bool directIl,
+        IReadOnlyList<(string Name, string Text)> sources,
+        TextWriter output,
+        Func<PrologEngine, T> check
+    )
+    {
+        if (directIl)
+            return RunCompiled(mode, PrologFlagOverrides.None, sources, output, check);
+
+        using var engine = new PrologEngine(mode) { Input = TextReader.Null, Output = output };
+        engine.Machine.CancellationToken = TestContext.Current.CancellationToken;
+        foreach (var (name, text) in sources)
+            Assert.Empty(engine.ConsultText(text, name).Diagnostics);
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        return check(engine);
     }
 
     private static string[] RunCompiled(
@@ -272,13 +354,13 @@ public sealed partial class LocalIsoConformanceTests
         );
     }
 
-    private static void RequireCompiled(PrologEngine engine, string name, int arity)
+    private static void RequireTarget(PrologEngine engine, string name, int arity, bool directIl = true)
     {
         var program = engine.Program;
         var id = program.Symbols.InternFunctor(name, arity);
         Assert.True(
-            program.IsDefined(id) && BytecodeProgram.IsCompiledTarget(program.EntryPointOf(id)),
-            $"Expected direct IL for {name}/{arity}."
+            program.IsDefined(id) && BytecodeProgram.IsCompiledTarget(program.EntryPointOf(id)) == directIl,
+            $"Expected {(directIl ? "direct IL" : "bytecode")} for {name}/{arity}."
         );
     }
 

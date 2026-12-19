@@ -1,4 +1,4 @@
-"""Reconcile core replay plans with xUnit XML before publishing a comparison."""
+"""Reconcile ISO replay plans with xUnit XML before publishing a comparison."""
 
 import argparse
 import json
@@ -13,7 +13,16 @@ ROOT = Path(__file__).resolve().parents[2] / "artifacts" / "iso-replays"
 REPLAY = "Integration.Tests.LocalIsoConformanceTests.ReplayCoreCase"
 MODES = ("StrictIso", "Modern")
 ENGINES = ("vm", "il")
-CASE = re.compile(r"[0-9]+(?:\.[0-9]+)+/[a-z][a-z0-9_]*")
+SUITES = ("core", "review", "boundary", "host", "profile")
+CORE_CASE = re.compile(r"[0-9]+(?:\.[0-9]+)+/[a-z][a-z0-9_]*")
+NAMED_CASE = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def valid_id(case):
+    suite, separator, name = case.partition("#")
+    if separator:
+        return suite in SUITES[1:] and NAMED_CASE.fullmatch(name) is not None
+    return CORE_CASE.fullmatch(case) is not None
 
 
 def start(rows):
@@ -28,7 +37,7 @@ def start(rows):
 def plan(directory):
     rows = [tuple(line.split("\t")) for line in (directory / "plan.tsv").read_text(encoding="utf-8").splitlines()]
     if not rows or len(set(rows)) != len(rows) or any(
-        len(row) != 3 or not CASE.fullmatch(row[0]) or row[1] not in MODES or row[2] not in ENGINES for row in rows
+        len(row) != 3 or not valid_id(row[0]) or row[1] not in MODES or row[2] not in ENGINES for row in rows
     ):
         raise ValueError(f"Empty, duplicate or invalid replay plan in {directory}")
     return rows
@@ -128,7 +137,7 @@ def finish(directory, rows, baseline, prior, exit_code):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Compare two saved core replay directories with identical selections.")
+    parser = argparse.ArgumentParser(description="Compare two saved ISO replay directories with identical selections.")
     parser.add_argument("baseline", type=Path)
     parser.add_argument("current", type=Path)
     args = parser.parse_args(argv)

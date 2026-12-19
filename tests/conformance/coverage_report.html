@@ -132,10 +132,14 @@ for(const key of ["mode","area"])
 for(const [key,label] of Object.entries(names)) byId("result").add(new Option(label,key));
 const paths = new Set(items.flatMap(r=>r.checks.map(check=>check[2])));
 for(const path of [...paths].sort()) byId("route").add(new Option(path,path));
-function replayButton(cell, id){
-    // Only offer shell commands for literal core IDs, even in a damaged report.
-    if (!/^[0-9]+(?:\.[0-9]+)+\/[a-z][a-z0-9_]*$/.test(id)) return;
-    const command = "just iso-case " + id;
+function replayButton(cell, suite, name){
+    // Only interpolate known suites and literal IDs, even in a damaged report.
+    const core = suite === "core";
+    if (core){
+        if (!/^[0-9]+(?:\.[0-9]+)+\/[a-z][a-z0-9_]*$/.test(name)) return;
+    } else if (!["review","boundary","host","profile"].includes(suite) || !/^[a-z][a-z0-9_]*$/.test(name)) return;
+    const id = core ? name : suite + "#" + name;
+    const command = "just iso-case " + (core ? id : "'" + id + "'");
     const button = add(cell,"button","Copy command","replay");
     button.title = command;
     button.setAttribute("aria-label","Copy command for " + id);
@@ -167,7 +171,7 @@ function expand(detail, row){
     for(const check of checks){
         const tr = body.insertRow();
         for(const value of check) add(tr.insertCell(),"code",value);
-        if(check[0]==="core") replayButton(tr.cells[1],check[1]);
+        replayButton(tr.cells[1],check[0],check[1]);
         if(check[3] !== check[4]) tr.className="gap";
     }
 }

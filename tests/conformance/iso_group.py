@@ -1,4 +1,4 @@
-"""Plan and run groups of isolated core ISO replays."""
+"""Plan and run groups of isolated ISO replays."""
 
 import argparse
 import csv
@@ -10,36 +10,59 @@ from collections import defaultdict
 from pathlib import Path
 
 import iso_history as history
-from iso_history import ENGINES, MODES, REPLAY
+from iso_history import ENGINES, MODES, REPLAY, SUITES
 
 HERE = Path(__file__).resolve().parent
 PROJECT = "tests/Integration/Integration.Tests.csproj"
 
 
-def inventory(directory=HERE):
-    source = (directory / "iso_conformance.pl").read_text(encoding="utf-8")
-    ids = re.findall(r"^iso_case\(\s*'([^']+)'\s*,", source, re.M)
-    if not ids or len(ids) != len(re.findall(r"^iso_case\(", source, re.M)) or len(ids) != len(set(ids)):
-        raise ValueError("Missing or duplicate core case ID in iso_conformance.pl")
+def declarations(directory, filename, predicate, suite):
+    source = (directory / filename).read_text(encoding="utf-8")
+    prefix = rf"^{predicate}\(\s*"
+    pattern = r"'([^']+)'" if suite == "core" else r"([a-z][a-z0-9_]*)"
+    ids = re.findall(prefix + pattern + r"\s*,", source, re.M)
+    if not ids or len(ids) != len(re.findall(prefix, source, re.M)) or len(ids) != len(set(ids)):
+        raise ValueError(f"Missing or duplicate {suite} case ID in {filename}")
+    return ids
 
+
+def references(text):
+    # A range can vary a middle component, e.g. 9.4.1.4–9.4.4.4.
+    for start, end in re.findall(r"([0-9]+(?:\.[0-9]+)+)(?:–([0-9]+(?:\.[0-9]+)+))?", text):
+        if not end:
+            yield start
+            continue
+        parts, last = start.split("."), end.split(".")
+        changed = [i for i, pair in enumerate(zip(parts, last)) if pair[0] != pair[1]]
+        if len(parts) != len(last) or len(changed) != 1 or int(parts[changed[0]]) > int(last[changed[0]]):
+            raise ValueError(f"Unsupported clause range: {start}–{end}")
+        index = changed[0]
+        for number in range(int(parts[index]), int(last[index]) + 1):
+            parts[index] = str(number)
+            yield ".".join(parts)
+
+
+def inventory(directory=HERE, suites=("core",)):
     clauses = defaultdict(set)
-    for case in ids:
-        if not history.CASE.fullmatch(case):
-            raise ValueError(f"Invalid core case ID {case!r}")
-        parts = case.partition("/")[0].split(".")
-        for depth in range(1, len(parts) + 1):
-            clauses[".".join(parts[:depth])].add(case)
-
-    mapped = set()
     predicates = defaultdict(set)
+    mapped = defaultdict(set)
+
+    def link(reference, cases):
+        parts = reference.split(".")
+        for depth in range(1, len(parts) + 1):
+            clauses[".".join(parts[:depth])].update(cases)
+
     with (directory / "evidence.tsv").open(encoding="utf-8", newline="") as stream:
         for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
-            if row["suite"] != "core":
+            suite = row["suite"]
+            if suite not in suites:
                 continue
-            cases = row["cases"].split()
-            mapped.update(cases)
-            # Use named requirement families, never incidental calls in the goal
-            # or mentions in prose. Some requirements cover several arities.
+            cases = [name if suite == "core" else f"{suite}#{name}" for name in row["cases"].split()]
+            mapped[suite].update(cases)
+            if suite != "core":
+                for ref in references(row["ref"]):
+                    link(ref, cases)
+            # Map families from named requirements, not incidental calls in the goal.
             if row["area"] not in ("Part 1 clause 7", "Part 1 clause 8", "Part 1 clause 9"):
                 continue
             for indicator in row["requirement"].split(", "):
@@ -49,8 +72,29 @@ def inventory(directory=HERE):
                     if name.startswith("(") and name.endswith(")"):
                         name = name[1:-1]
                     predicates[name.strip("'")].update(cases)
-    if mapped != set(ids):
-        raise ValueError(f"Core mapping differs from the fixture: {sorted(mapped ^ set(ids))}")
+
+    ids = []
+    for suite in SUITES:
+        if suite not in suites:
+            continue
+        if suite == "core":
+            names = declarations(directory, "iso_conformance.pl", "iso_case", suite)
+            for case in names:
+                if not history.CORE_CASE.fullmatch(case):
+                    raise ValueError(f"Invalid core case ID: {case!r}")
+                link(case.partition("/")[0], [case])
+        elif suite in ("review", "boundary"):
+            file, predicate = (("strict_iso_review.pl", "iso_review_case") if suite == "review"
+                               else ("iso_builtin_boundaries.pl", "boundary_case"))
+            names = [f"{suite}#{name}" for name in declarations(directory, file, predicate, suite)]
+        else:
+            # Host and profile cases are implemented by the embedding harness.
+            names = sorted(mapped[suite])
+        if not names or not all(history.valid_id(name) for name in names):
+            raise ValueError(f"Missing or invalid {suite} case IDs")
+        if mapped[suite] != set(names):
+            raise ValueError(f"{suite} mapping differs from the fixture: {sorted(mapped[suite] ^ set(names))}")
+        ids.extend(names)
     return ids, clauses, predicates
 
 
@@ -62,11 +106,11 @@ def select(ids, clauses, predicates, clause_filters, predicate_filters):
         union = set()
         for key in filters:
             if key not in groups:
-                raise ValueError(f"Unknown core {kind} {key!r}. Use --groups to list available names.")
+                raise ValueError(f"Unknown {kind} in selected suites: {key!r}. Use --groups to list available names.")
             union.update(groups[key])
         selected.intersection_update(union)
     if not selected:
-        raise ValueError("No core cases match the combined filters.")
+        raise ValueError("No cases match the combined filters.")
     return [case for case in ids if case in selected]
 
 
@@ -96,7 +140,7 @@ def run(rows, baseline=None):
     return code
 
 
-def retry(source, ids, preview):
+def retry(source, preview):
     if source == "latest":
         runs = history.runs()
         if not runs:
@@ -108,6 +152,8 @@ def retry(source, ids, preview):
         directory = Path(source)
     prior = history.load(directory)
     rows = [row for row, status in prior.items() if status == "failed"]
+    suites = {case.partition("#")[0] if "#" in case else "core" for case, _, _ in rows}
+    ids = inventory(suites=suites)[0] if rows else []
     stale = {row[0] for row in rows} - set(ids)
     if stale:
         raise ValueError(f"Failed cases missing from the current fixture: {sorted(stale)}")
@@ -124,10 +170,11 @@ def retry(source, ids, preview):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--case", help="one stable case ID")
+    parser.add_argument("--suite", action="append", choices=(*SUITES, "all"), help="suite to replay (repeatable, default: core)")
+    parser.add_argument("--case", help="stable core ID or suite#name, e.g. review#xor_value")
     parser.add_argument("--baseline", type=Path, help="compare with a complete replay directory")
     parser.add_argument("--failed", nargs="?", const="latest", metavar="DIR", help="retry failed routes from DIR or the latest run")
-    parser.add_argument("--clause", action="append", help="ID clause and its descendants, e.g. 8.14 (repeatable)")
+    parser.add_argument("--clause", action="append", help="ISO clause and its descendants, e.g. 8.14 (repeatable)")
     parser.add_argument("--predicate", action="append", help="mapped name across arities, e.g. open (repeatable)")
     parser.add_argument("--engine", action="append", choices=ENGINES, help="bytecode or direct IL (default: both)")
     parser.add_argument("--mode", action="append", choices=MODES, help="language mode (default: both)")
@@ -136,16 +183,21 @@ def main(argv=None):
     preview.add_argument("--list", action="store_true", help="show the execution plan without running")
     args = parser.parse_args(argv)
     try:
-        ids, clauses, predicates = inventory()
         if args.failed is not None:
-            if args.groups or args.baseline or args.case is not None or args.clause or args.predicate or args.mode or args.engine:
+            if args.groups or args.baseline or args.case is not None or args.suite or args.clause or args.predicate or args.mode or args.engine:
                 parser.error("--failed can only be combined with --list")
-            return retry(args.failed, ids, args.list)
+            return retry(args.failed, args.list)
+        suites = list(dict.fromkeys(args.suite or ["core"]))
+        if args.case and "#" in args.case and not args.suite:
+            suites = [args.case.partition("#")[0]]
+        if args.case and "#" not in args.case and len(suites) == 1 and suites[0] in SUITES[1:]:
+            args.case = f"{suites[0]}#{args.case}"
+        ids, clauses, predicates = inventory(suites=SUITES if "all" in suites else suites)
         if args.baseline and (args.list or args.groups):
             parser.error("--baseline requires an execution")
         if args.case is not None:
             if args.case not in ids:
-                parser.error(f"Unknown core case {args.case!r}")
+                parser.error(f"Unknown case in selected suites: {args.case!r}")
             ids = [args.case]
         cases = select(ids, clauses, predicates, args.clause, args.predicate)
     except (ValueError, OSError) as error:
@@ -167,7 +219,7 @@ def main(argv=None):
         for row in rows:
             print(*row, sep="\t")
         return 0
-    print(f"Selected {len(cases)} core case{'s' if len(cases) != 1 else ''} on {', '.join(engines)} "
+    print(f"Selected {len(cases)} case{'s' if len(cases) != 1 else ''} on {', '.join(engines)} "
           f"in {', '.join(modes)} ({len(rows)} execution{'s' if len(rows) != 1 else ''}).", flush=True)
     try:
         return run(rows, args.baseline)

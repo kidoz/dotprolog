@@ -91,7 +91,7 @@ format: tools
 format-check: tools
     dotnet csharpier check .
 
-# Replay one exact core ID on the VM and direct IL in both modes.
+# Replay one core ID or a qualified name such as 'review#xor_value'.
 iso-case id:
     @python3 tests/conformance/iso_group.py --case {{quote(id)}}
 
@@ -104,7 +104,7 @@ iso-failed *options:
 iso-compare baseline current:
     @python3 tests/conformance/iso_history.py {{quote(baseline)}} {{quote(current)}}
 
-# Select core replays by clause, predicate, engine or mode. Use --groups to browse.
+# Select ISO replays by suite, clause, predicate, engine or mode. Use --groups to browse.
 [positional-arguments]
 iso-group *filters:
     @python3 tests/conformance/iso_group.py "$@"

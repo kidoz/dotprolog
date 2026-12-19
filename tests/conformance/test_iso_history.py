@@ -74,6 +74,28 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(iso_group.main(["--failed", str(before), "--list"]), 0)
         self.assertEqual(out.getvalue(), "7.8.2/fail\tModern\til\n")
 
+    def test_named_cases_keep_suite_and_route_through_comparison_and_retry(self):
+        rows = [ROWS[0], ("review#xor_value", "Modern", "il"), ("review#xor_value", "Modern", "vm")]
+        before = self.save(["Pass"] * 3, rows)
+        after = self.save(["Pass", "Fail", "Pass"], rows, before)
+        self.assertEqual(history.main([str(before), str(after)]), 1)
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(iso_group.main(["--failed", "--list"]), 0)
+        self.assertEqual(out.getvalue(), "review#xor_value\tModern\til\n")
+        with patch.object(iso_group, "run", return_value=0) as run:
+            self.assertEqual(iso_group.main(["--failed"]), 0)
+            run.assert_called_once_with([rows[1]], after)
+
+    def test_history_separates_same_name_in_different_suites(self):
+        rows = [(suite + "#probe", "Modern", "vm") for suite in ("review", "boundary")]
+        before = self.save(["Fail", "Pass"], rows)
+        after = self.save(["Pass", "Fail"], rows, before)
+        changes = json.loads((after / "report.json").read_text())["changes"]
+        self.assertEqual([(i["case"], i["change"]) for i in changes],
+                         [("review#probe", "fixed"), ("boundary#probe", "regression")])
+        for case in ("core#probe", "unknown#probe", "review#", "review#a#b", "profile#probe()", "host#../probe"):
+            self.assertFalse(history.valid_id(case))
+
     def test_only_a_complete_identical_selection_becomes_the_automatic_baseline(self):
         before = self.save(["Pass"] * 4)
         other = self.save(["Pass"], ROWS[:1])
@@ -82,7 +104,7 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(history.previous(ROWS[:1]), other)
         self.assertIsNone(history.previous(ROWS[1:]))
         with self.assertRaises(ValueError):
-            iso_group.retry("latest", ["7.8.2/fail"], False)
+            iso_group.retry("latest", False)
         with self.assertRaises(SystemExit):
             history.main([str(before), str(other)])
         with patch.object(iso_group.subprocess, "run") as process:
@@ -93,7 +115,8 @@ class HistoryTests(unittest.TestCase):
     def test_unknown_ids_and_incompatible_retry_options_never_expand_a_retry(self):
         with patch.object(iso_group, "run") as run:
             for args in (["--failed"], ["--case", "unknown"], ["--failed", "--mode", "Modern"],
-                         ["--failed", "--groups"], ["--baseline", "some-run", "--list"]):
+                         ["--failed", "--groups"], ["--failed", "--suite", "review"],
+                         ["--baseline", "some-run", "--list"]):
                 with self.subTest(args=args), self.assertRaises(SystemExit):
                     iso_group.main(args)
             self.save(["Fail"], [("1.2/obsolete", "Modern", "vm")])

@@ -1,9 +1,10 @@
-"""Offline checks for core replay selection and the xUnit handoff."""
+"""Offline checks for ISO replay selection and the xUnit handoff."""
 
 import io
 import os
 import tempfile
 import unittest
+from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -31,6 +32,30 @@ class GroupTests(unittest.TestCase):
             ["8.2.1/bind", "StrictIso", "vm"], ["8.2.1/bind", "StrictIso", "il"],
             ["8.2.1/bind", "Modern", "vm"], ["8.2.1/bind", "Modern", "il"],
         ])
+
+    def test_all_preserves_core_and_runs_each_named_route_once(self):
+        plan = self.preview("--suite", "all", "--suite", "review", "--list")
+        self.assertEqual(plan[:2416], self.preview("--list"))
+        self.assertEqual(len(plan), 3128)
+        self.assertEqual(len(set(map(tuple, plan))), len(plan))
+        suites = Counter(case.split("#")[0] for case, _, _ in plan[2416:])
+        self.assertEqual(suites, {"review": 125*4, "boundary": 30*4, "host": 12*4, "profile": 11*4})
+        self.assertIn(["profile#goal_directive", "StrictIso", "il"], plan)
+
+    def test_named_case_and_mixed_family_filters(self):
+        self.assertEqual(self.preview("--case", "review#sqrt_zero", "--list"),
+                         self.preview("--suite", "review", "--case", "sqrt_zero", "--clause", "9.3.7", "--list"))
+        plan = self.preview("--suite", "review", "--suite", "core", "--suite", "review",
+                            "--predicate", "xor", "--mode", "Modern", "--engine", "il", "--list")
+        self.assertEqual(plan, [[case, "Modern", "il"] for case in (
+            "9.4.6/integer_operands", "9.4.6/float_operand", "review#xor_value", "review#xor_float_error")])
+
+    def test_clause_ranges_expand_only_the_varying_component(self):
+        self.assertEqual(list(iso_group.references("Cor.1 9.4.1.4–9.4.4.4")),
+                         ["9.4.1.4", "9.4.2.4", "9.4.3.4", "9.4.4.4"])
+        for invalid in ("9.2–9.1", "9.1–9.2.1", "9.1.1–9.2.2"):
+            with self.assertRaisesRegex(ValueError, "Unsupported clause range"):
+                list(iso_group.references(invalid))
 
     def test_clause_boundaries_and_descendants(self):
         self.assertEqual(self.clauses["7.8.1"], {"7.8.1/succeed"})
@@ -65,7 +90,9 @@ class GroupTests(unittest.TestCase):
     def test_bad_selectors_fail_before_launch(self):
         for args in (["--clause", "8.1"], ["--predicate", "call", "--predicate", "cal"],
                      ["--predicate", "call", "--clause", "8.16"], ["--engine", "native"],
-                     ["--mode", "unknown"], ["--pred", "open"], ["--predicate", ""]):
+                     ["--mode", "unknown"], ["--pred", "open"], ["--predicate", ""],
+                     ["--suite", "reader"], ["--case", "unknown#xor_value"], ["--case", "review#missing_case"],
+                     ["--suite", "core", "--case", "review#xor_value"], ["--case", "review#xor_value),halt("]):
             with self.subTest(args=args), patch.object(iso_group, "run") as run, redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as error:
                     iso_group.main(args)

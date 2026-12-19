@@ -48,8 +48,8 @@ Their counts always include every planned path. The **Review** menu isolates
 required rows with just one planned check, one named case or one execution
 path. For example, a single case on eight paths counts as eight checks.
 These filters identify candidates for additional testing without changing
-the pass criteria. For the `core` suite, [replay one scenario](#replay-a-core-case)
-or [select a group](#replay-a-group-of-core-cases).
+the pass criteria. For core, review, boundary, host and profile checks,
+[replay one scenario](#replay-a-case-by-id) or [select a group](#replay-a-group-of-cases).
 
 The inventory covers all three parts and the corrigenda. Every required executable
 row has at least one test link in its mode, covering 464 rows in StrictIso and
@@ -226,44 +226,65 @@ test checks all declarations against the mapping, including declarations
 that put the ID on a separate line. Update the inventory test and table when
 the planned counts change.
 
-### Replay a core case
+### Replay a case by ID
 
 In the offline report, expand a requirement and choose **Copy command** under
-a `core` case. If the browser blocks clipboard access, the command appears
-inline. You can also use the exact ID from a failure or the `case` column of
-`executions.csv`. Omit the surrounding Prolog quotes and any `core#` prefix.
+a supported case. If the browser blocks clipboard access, the command appears
+inline. You can also use the ID from a failure. Core IDs keep their numeric
+prefix. For the other suites, join the suite and case name with `#`.
 
 ```sh
 just iso-case 8.14.2/numbervars_27
+just iso-case 'review#xor_value'
+just iso-case 'boundary#integer_product'
+just iso-case 'host#flush'
+just iso-case 'profile#goal_directive'
 ```
 
 Expect four results, one per combination of StrictIso or Modern and bytecode
-(`directIl: False`) or direct IL (`directIl: True`). Each uses a fresh engine,
-private capture files and `double_quotes=codes`. The runner loads the fixture,
-selects exactly one declaration and checks its goal with the same outcome
-comparison as the full run. A malformed, unknown or duplicate ID fails the
-command. A mismatch shows the goal, expected outcome and observed outcome.
+(`directIl: False`) or direct IL (`directIl: True`). A malformed, unknown
+or duplicate ID fails the command.
 
-The recipe uses Python 3.10+ and the .NET 10 SDK. It is equivalent to
-`just iso-group --case 8.14.2/numbervars_27` for this example. Invoking the
+- Core cases use a fresh engine, private capture files and `double_quotes=codes`.
+  The runner checks the selected goal with the same outcome comparison as
+  the full run. A mismatch shows the goal, expected outcome and observed outcome.
+- Review and boundary cases must yield exactly one answer and then stop.
+  The runner loads the fixture and executes only the selected goal.
+- Host and profile replays use the integration fixtures on both engines.
+  They check effects such as exit status, stream contents and diagnostics.
+  For `profile#goal_directive` on StrictIso, the expected result is rejection.
+  The IL check requires the compiler to report the violation and emit no assembly.
+
+The recipe uses Python 3.10+ and the .NET 10 SDK. The first example is
+equivalent to `just iso-group --case 8.14.2/numbervars_27`. Invoking the
 xUnit test directly still accepts `DOTPROLOG_ISO_CASE_ID` and defaults to
-`8.14.5/enable_disable`. Use the recipes to [track replay results](#track-core-regressions).
+`8.14.5/enable_disable`. Use the recipes to [track replay results](#track-replay-regressions).
 Use `just iso-coverage` for a complete coverage report.
 
-Keep new goals self-contained. If a case needs state left by an earlier goal,
+Keep new core goals self-contained. If a case needs state left by an earlier goal,
 recreate it in `prepare_replay/1` in `tests/conformance/iso_conformance.pl`.
 For example, the conversion toggle starts with character conversion off.
 Replay sets that flag directly so no other test goal needs to run.
 
-### Replay a group of core cases
+### Replay a group of cases
 
 Use `just iso-group` from the repository root with Python 3.10+ and the
 .NET 10 SDK. Without filters it replays all 604 core cases individually
 in both modes on both engines, for 2,416 executions. Each execution uses
 the same isolated runner as `just iso-case`.
 
+Use `--suite all` for the five replayable suites. This adds 125 review,
+30 boundary, 12 host and 11 profile cases for a total of 782 cases and
+3,128 executions. Reader and external corpus checks use separate runners.
+Repeat `--suite` to combine suites. A qualified `--case` selects its own
+suite by default. With one named suite, you can omit the prefix.
+
 | Command | Selection |
 |---|---|
+| `just iso-group --suite all` | All five suites on both engines in both modes |
+| `just iso-group --suite review --case xor_value` | The same four executions as `just iso-case 'review#xor_value'` |
+| `just iso-group --suite core --suite review --predicate xor --list` | Preview 16 executions across two suites |
+| `just iso-group --suite host --suite profile --mode StrictIso --engine il` | 23 StrictIso compiler checks |
 | `just iso-group --groups` | Browse clause and predicate names with case counts, without running tests |
 | `just iso-group --clause 8.10` | All 24 core cases for `findall`, `bagof` and `setof`, for 96 executions |
 | `just iso-group --predicate call --engine vm` | 12 cases across the `call` family on bytecode in both modes |
@@ -278,9 +299,11 @@ For example, `--predicate atom_chars --predicate atom_codes --engine vm`
 runs both families on bytecode. Overlapping groups run each case once per
 selected route. Unknown names and empty intersections fail before the build.
 
-- **Clause** uses the numeric components of the stable case ID. `8.14.2`
+- **Clause** uses the numeric components of the stable core case ID. `8.14.2`
   includes `8.14.2.5`, while `7.8.1` excludes `7.8.10`. Secondary tracker
-  references do not change a case's ID.
+  references do not change a core case's ID. For named suites, the runner
+  uses numeric references in `tests/conformance/evidence.tsv`, expanding
+  ranges such as `9.4.1.4–9.4.4.4`.
 - **Predicate** uses the bare name across arities. Groups come from the named
   control, predicate and arithmetic requirements in Part 1 clauses 7–9 of
   `tests/conformance/evidence.tsv`. A shared requirement gives each listed
@@ -293,13 +316,16 @@ a failing exit status for a mismatch or skipped test. It leaves coverage
 evidence untouched. Use `python3 tests/conformance/iso_group.py` with the same
 options to run without `just`.
 
-### Track core regressions
+### Track replay regressions
 
 Each `just iso-case` or `just iso-group` run prints its directory under
 `artifacts/iso-replays/`. Run the same selection again after a change. The
 runner automatically compares it with the most recent complete run for that
 set of case IDs, modes and engines. A smaller group cannot replace the
-baseline for the full selection. Preview commands leave history untouched.
+baseline for the full selection. Older core reports remain valid. Named
+cases keep the suite prefix in saved plans, comparisons and retries, so
+identical names from different suites remain distinct. Preview commands
+leave history untouched.
 
 | Result | Meaning |
 |---|---|
@@ -342,8 +368,9 @@ and asks for a complete run. The automatic baseline search skips unfinished
 runs. A retry never supplies full-suite coverage evidence.
 
 Keep all three files together when moving a run. Linux CI uploads the
-filtered group under `iso-replays-linux-x64`. Download and extract two such
-artifacts to compare their run directories offline. History is local to
+filtered core group and the four named suites under `iso-replays-linux-x64`.
+Download and extract two such artifacts to compare their run directories
+offline. History is local to
 each workspace. Removing old run directories removes those baselines.
 
 ### Mutation checks
