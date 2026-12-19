@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Hover over a named record declaration, a `record(Name)` use or its Prolog
+  constructor to see the mapping reference count below the field layout.
+
+- Click the CodeLens count above `clr_record` to open uses of a shared or
+  local mapping, including references in nested types and unsaved edits.
+
+- See the current Prolog call count below the CLR signature when hovering
+  over an import, export, clause head or resolved call.
+
+- Click the CodeLens count above `clr_import` or `clr_export` to open the
+  resolved Prolog calls. Counts update as you edit other files.
+
+- Hover over a property in `field/2` to see its qualified CLR name, Prolog
+  and CLR types, and the number of matching Prolog arguments.
+
+- Click the CodeLens count above a mapped property to open its Prolog
+  arguments. Counts follow unsaved edits across files.
+
+- Use **Find All References** on a property in `field/2` to find the corresponding
+  arguments in Prolog constructors, including nested records and collections.
+
+- Hover over a record field hint to see the qualified CLR property, Prolog type
+  and CLR type. Follow the label link to its property in a local, shared or
+  inline record mapping.
+
 - See property names beside the arguments of mapped record constructors in
   Prolog source. Inlay hints follow nested records and update when a mapping
   changes in another open file.

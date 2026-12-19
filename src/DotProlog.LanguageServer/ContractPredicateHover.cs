@@ -20,7 +20,13 @@ internal sealed partial class ContractHover
         bindings.Add((site, description));
     }
 
-    internal JsonObject? Predicate(SourceOutline outline, SourcePositions positions, int offset, bool markdown)
+    internal JsonObject? Predicate(
+        SourceOutline outline,
+        SourcePositions positions,
+        int offset,
+        bool markdown,
+        ReferenceIndex? references
+    )
     {
         if (
             _predicates.Count == 0
@@ -45,12 +51,9 @@ internal sealed partial class ContractHover
         }
         if (text.Length == 0)
             return null;
-        Limit(text);
-        return DocumentHover.Result(
-            markdown ? $"```text\n{text}\n```" : text.ToString(),
-            markdown,
-            positions.Range(origin.Range)
-        );
+        // All displayed aliases share one Prolog predicate and one set of callers.
+        var count = references is null ? null : ContractIndex.PrologCallCount(references.CallCount(origin));
+        return DocumentHover.Result(FormatPreview(text, markdown, count), markdown, positions.Range(origin.Range));
     }
 
     internal ContractPredicates.Binding DescribeImport(PrologDefinitionSite site, ContractImport method)

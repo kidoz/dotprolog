@@ -54,7 +54,12 @@ providers and the C# models into the build. The provider projects reference only
 Both contracts use the [shared mappings](../dotnet-integration.md#share-record-mappings-across-modules)
 in `Shop.Rules/models.dplmap`. The product in the console becomes
 `product(notebook, 8, 3, 249)`. The order of the fields matches the C# constructor.
-In `checkout.dpli`, the import's last argument represents the VB return value.
+
+In VS Code, select `Shop.Rules.dplproj` and open `models.dplmap`. With CodeLens
+enabled, click **record(product) · 4 references** to see how the two contracts
+use the same mapping. Each has one import and one export that takes a product.
+Click **record(quote) · 2 references** to find both uses in `checkout.dpli`.
+The import's last argument represents the VB return value.
 
 ```prolog
 :- clr_import('Shop.Discounts.Pricing', 'Calculate', calculate_price/4,
@@ -70,6 +75,16 @@ VB `Integer`. The `semidet` export generates the following method in
 ```csharp
 bool TryQuote(Product item, long quantity, out Quote result);
 ```
+
+In `checkout.dpli`, click **calculate_price/4 · 1 Prolog call** above the import to find
+the call to the VB method in `checkout.pl`. The export shows **quote/3 · 0 Prolog calls**.
+The C# console calls `TryQuote` through the generated facade, so that call
+falls outside the Prolog count.
+
+Hover over `quote` in the export or the clause head in `checkout.pl`. The
+popup shows the same count below the generated signature, even with CodeLens
+off. Temporarily append `probe :- quote(_, 1, _).` to `checkout.pl`. Hover
+again to see **1 Prolog call** before saving, then undo the edit.
 
 ## Check the CLR calls before running
 
@@ -98,12 +113,18 @@ receive the VB.NET method's return value.
 To inspect a record, temporarily replace `Item` in the
 `calculate_price/4` call with `product(notebook, 8, 3, 249)`. When the clause
 is complete, VS Code can display `Sku:`, `OnHand:`, `Reserved:` and `UnitCents:`
-beside the four arguments. These inlay hints are editor labels. Keep the
-original four values in the source.
+beside the four arguments. Hover over `OnHand:` beside `8` to see
+`Shop.Models.Product.OnHand · int32 → int`. Follow the label link to select
+`'OnHand'` in `models.dplmap`. Hover over the quoted property name to see
+the same type information and **1 reference**. Click **OnHand · 1 reference** above the
+field or press **Shift+F12** and open the `checkout.pl` result. VS Code
+selects `8` in the constructor, even before you save the edit.
 
 Hover over `product`. The popup shows `Shop.Models.Product` and
-the four properties in argument order. The last entry, `UnitCents  int32 → int`,
-shows how the fourth argument reaches the CLR. Press **F12** on `product`.
+the four properties in argument order. The last property, `UnitCents  int32 → int`,
+shows how the fourth argument reaches the CLR. The **4 references** below the
+layout count the uses of `record(product)` in the two contracts. Adding the
+Prolog constructor leaves that count unchanged. Press **F12** on `product`.
 VS Code opens `models.dplmap` and selects the mapping name in `clr_record/4`.
 Go back and undo the edit.
 

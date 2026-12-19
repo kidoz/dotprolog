@@ -13,6 +13,8 @@ internal sealed class AnalysisScheduler : IAsyncDisposable
     private readonly Func<CancellationToken, Task<ProjectConfiguration>>? _reload;
     private readonly Func<IReadOnlyList<DiagnosticPublication>, string?, int, Task> _publish;
     private readonly Func<ValueTask>? _refreshInlayHints;
+    private readonly Func<ValueTask>? _refreshCodeLenses;
+    private ReferenceLenses _refreshableLenses;
     private readonly Dictionary<string, PendingAnalysisRequest> _requests = new(StringComparer.Ordinal);
     private bool _analysisFailed;
     private readonly TimeSpan _debounce;
@@ -31,7 +33,8 @@ internal sealed class AnalysisScheduler : IAsyncDisposable
         Func<CancellationToken, Task<ProjectConfiguration>>? reload,
         Func<IReadOnlyList<DiagnosticPublication>, string?, int, Task> publish,
         TimeSpan debounce,
-        Func<ValueTask>? refreshInlayHints = null
+        Func<ValueTask>? refreshInlayHints = null,
+        Func<ValueTask>? refreshCodeLenses = null
     )
     {
         _workspace = new(mode, project);
@@ -39,11 +42,17 @@ internal sealed class AnalysisScheduler : IAsyncDisposable
         _reload = reload;
         _publish = publish;
         _refreshInlayHints = refreshInlayHints;
+        _refreshCodeLenses = refreshCodeLenses;
         _debounce = debounce;
         _worker = Task.Run(WorkAsync);
     }
 
-    internal Task StartProjectAsync() => ChangeAsync(() => _project is not null);
+    internal Task StartProjectAsync(ReferenceLenses refreshableLenses) =>
+        ChangeAsync(() =>
+        {
+            _refreshableLenses = refreshableLenses;
+            return _project is not null;
+        });
 
     internal Task UpdateAsync(DocumentSnapshot document, bool isChange) =>
         ChangeAsync(() =>
@@ -246,6 +255,10 @@ internal sealed class AnalysisScheduler : IAsyncDisposable
                     var publications = candidate.AnalyzeSnapshot(documents, disk, project, active.Token);
                     candidate.EditConfigurationCurrent = error is null;
                     var refresh = _refreshInlayHints is not null && candidate.NeedsInlayHintRefresh(_workspace);
+                    var refreshLenses =
+                        _refreshCodeLenses is not null
+                        && _refreshableLenses != ReferenceLenses.None
+                        && candidate.NeedsCodeLensRefresh(_workspace, _refreshableLenses);
                     active.Token.ThrowIfCancellationRequested();
                     await _gate.WaitAsync(active.Token).ConfigureAwait(false);
                     try
@@ -256,6 +269,8 @@ internal sealed class AnalysisScheduler : IAsyncDisposable
                         await _publish(publications, log, logType).ConfigureAwait(false);
                         if (refresh)
                             await _refreshInlayHints!().ConfigureAwait(false);
+                        if (refreshLenses)
+                            await _refreshCodeLenses!().ConfigureAwait(false);
                         _workspace = candidate;
                         _project = project;
                         _reloadError = error;

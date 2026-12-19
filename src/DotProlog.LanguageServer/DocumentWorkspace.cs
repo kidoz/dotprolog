@@ -19,40 +19,51 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
 
     internal bool EditConfigurationCurrent { get; set; } = true;
 
-    internal JsonArray InlayHints(string uri, int startLine, int startCharacter, int endLine, int endCharacter)
+    internal JsonArray InlayHints(
+        string uri,
+        int startLine,
+        int startCharacter,
+        int endLine,
+        int endCharacter,
+        bool interactive = false
+    )
     {
         JsonArray hints = [];
-        if (!_outlines.TryGetValue(DocumentSnapshot.Key(uri), out var outline) || outline.FieldHints.Count == 0)
+        if (!_outlines.TryGetValue(DocumentSnapshot.Key(uri), out var outline) || outline.FieldArguments.Count == 0)
             return hints;
         var positions = outline.Positions;
         if (positions.Offset(startLine, startCharacter) is not { } start)
             return hints;
         var end = positions.Offset(endLine, endCharacter) ?? outline.Text.Length;
         // The editor requests small visible ranges, including near the end of long lists.
-        var fields = outline.FieldHints;
+        var fields = outline.FieldArguments;
         var low = 0;
         var high = fields.Count;
         while (low < high)
         {
             var middle = low + (high - low) / 2;
-            if (fields[middle].Offset < start)
+            if (fields[middle].Argument.Start < start)
                 low = middle + 1;
             else
                 high = middle;
         }
-        for (var index = low; index < fields.Count && fields[index].Offset < end; index++)
+        for (var index = low; index < fields.Count && fields[index].Argument.Start < end; index++)
         {
-            var (offset, property) = fields[index];
-            hints.Add(
-                (JsonNode)
-                    new JsonObject
-                    {
-                        ["position"] = positions.Position(offset),
-                        ["label"] = property + ":",
-                        ["kind"] = 2, // InlayHintKind.Parameter
-                        ["paddingRight"] = true,
-                    }
-            );
+            var (argument, field) = fields[index];
+            var hint = new JsonObject
+            {
+                ["position"] = positions.Position(argument.Start),
+                ["kind"] = 2, // InlayHintKind.Parameter
+                ["paddingRight"] = true,
+            };
+            if (interactive && Contracts is { } contracts)
+                hint["label"] = contracts.FieldLabel(field);
+            else
+            {
+                hint["label"] = field.Property + ":";
+                hint["tooltip"] = field.Tooltip;
+            }
+            hints.Add((JsonNode)hint);
         }
         return hints;
     }
@@ -65,12 +76,35 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         {
             if (!previous._documents.TryGetValue(file, out var before) || before.Version != document.Version)
                 continue;
-            var current = _outlines.GetValueOrDefault(file)?.FieldHints;
-            var old = previous._outlines.GetValueOrDefault(file)?.FieldHints;
+            var current = _outlines.GetValueOrDefault(file)?.FieldArguments;
+            var old = previous._outlines.GetValueOrDefault(file)?.FieldArguments;
             if ((current?.Count ?? 0) != (old?.Count ?? 0) || current is { Count: > 0 } && !current.SequenceEqual(old!))
                 return true;
         }
         return false;
+    }
+
+    internal JsonArray CodeLenses(string uri, ReferenceLenses enabled = ReferenceLenses.All)
+    {
+        var file = DocumentSnapshot.Key(uri);
+        return _documents.TryGetValue(file, out var document) && EditConfigurationCurrent
+            ? Contracts?.CodeLenses(file, document, _references, enabled) ?? []
+            : [];
+    }
+
+    internal bool NeedsCodeLensRefresh(DocumentWorkspace previous, ReferenceLenses enabled)
+    {
+        foreach (var (file, document) in _documents)
+            if (
+                previous._documents.TryGetValue(file, out var before)
+                && before.Version == document.Version
+                && !Counts(this, file).SequenceEqual(Counts(previous, file))
+            )
+                return true;
+        return false;
+
+        IEnumerable<ContractIndex.Lens> Counts(DocumentWorkspace workspace, string file) =>
+            workspace.EditConfigurationCurrent ? workspace.Contracts?.LensCounts(file, workspace._references, enabled) ?? [] : [];
     }
 
     internal JsonArray CodeActions(string uri, int startLine, int startCharacter, int endLine, int endCharacter)
@@ -164,22 +198,24 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     internal JsonArray References(string uri, int line, int character, bool includeDeclaration)
     {
         var key = DocumentSnapshot.Key(uri);
-        return Contracts?.References(key, line, character, includeDeclaration)
+        return Contracts?.References(key, line, character, includeDeclaration, _references)
             ?? _references.Find(_outlines.GetValueOrDefault(key), line, character, includeDeclaration);
     }
 
     internal JsonObject? Hover(string uri, int line, int character, bool markdown)
     {
         var key = DocumentSnapshot.Key(uri);
-        if (Contracts is { } index && index.Contains(key) && index.Hover(key, line, character, markdown) is { } record)
-            return record;
+        var contracts = Contracts;
+        var references = EditConfigurationCurrent && contracts?.DeclarationsComplete == true ? _references : null;
+        if (contracts?.Contains(key) == true && contracts.Hover(key, line, character, markdown, references) is { } hover)
+            return hover;
         if (!_outlines.TryGetValue(key, out var outline))
             return null;
         var positions = outline.Positions;
         if (positions.Offset(line, character) is not { } offset)
             return null;
-        return Contracts?.Hovers.Predicate(outline, positions, offset, markdown)
-            ?? Contracts?.ConstructorHover(outline, positions, offset, markdown)
+        return contracts?.Hovers.Predicate(outline, positions, offset, markdown, references)
+            ?? contracts?.ConstructorHover(outline, positions, offset, markdown, references is not null)
             ?? DocumentHover.Convert(outline, positions, offset, markdown);
     }
 
@@ -580,6 +616,8 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         if (contracts is not null && predicates is not null)
         {
             contracts.AddExports(predicates.Exports);
+            if (contracts.DeclarationsComplete)
+                contracts.Hovers.AddFields(predicates, _analysisCancellation);
             if (findings is not null && unresolvedCalls.Count > 0)
                 PrologContractLinter.AddCallDiagnostics(
                     model,
@@ -597,7 +635,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             var bindings = predicates.Declarations(model, units, definitions, contracts.Hovers, _analysisCancellation).ToArray();
             contracts.AddPredicateOutlines(outlines, bindings);
             if (compounds is not null)
-                contracts.AddConstructors(outlines, compounds, bindings, _analysisCancellation);
+                contracts.AddConstructors(outlines, compounds, bindings, predicates, _analysisCancellation);
         }
         return outlines;
     }

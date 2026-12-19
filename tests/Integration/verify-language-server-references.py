@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify source predicate references through real managed/native LSP sessions."""
+"""Verify predicate, record and mapped field references through managed/native LSP sessions."""
 import importlib.util
 from pathlib import Path
 import sys
@@ -19,9 +19,15 @@ def references(session, identifier, uri, line, character, declarations=False):
     return session.reply(identifier)["result"]
 
 
-def initialize(session):
-    session.send({"id": 1, "method": "initialize", "params": {"capabilities": {}}})
-    assert session.reply(1)["result"]["capabilities"]["referencesProvider"] is True
+def initialize(session, lenses=None):
+    params = {"capabilities": {}}
+    if lenses:
+        params["capabilities"]["workspace"] = {"codeLens": {"refreshSupport": True}}
+        params["initializationOptions"] = {lenses: True}
+    session.send({"id": 1, "method": "initialize", "params": params})
+    providers = session.reply(1)["result"]["capabilities"]
+    assert providers["referencesProvider"] is True
+    assert providers.get("codeLensProvider") == ({"resolveProvider": False} if lenses else None)
     session.send({"method": "initialized", "params": {}})
 
 
@@ -30,7 +36,174 @@ def change(session, uri, version, text):
         "uri": uri, "version": version}, "contentChanges": [{"text": text}]}})
 
 
+def code_lenses(session, path):
+    session.send({"id": "lenses", "method": "textDocument/codeLens",
+                  "params": {"textDocument": {"uri": path.as_uri()}}})
+    return session.reply("lenses")["result"]
+
+
+def acknowledge(session):
+    request = session.wait(lambda msg: msg.get("method") == "workspace/codeLens/refresh", timeout=10)
+    session.send({"id": request["id"], "result": None})
+
+
+def check_records(command):
+    root = Path(__file__).resolve().parents[2] / "samples/MultilingualShop/Shop.Rules"
+    mapping, stock = root / "models.dplmap", root / "inventory.dpli"
+    session = smoke.Session(command + ["--project", str(root / "Shop.Rules.dplproj")])
+    try:
+        initialize(session, "recordReferenceCodeLens")
+        models = mapping.read_text(encoding="utf-8")
+        session.open(mapping.as_uri(), models)
+
+        def check(path, text, version, expected):
+            lenses = code_lenses(session, path)
+            assert len(lenses) == len(expected), lenses
+            for lens, (name, count) in zip(lenses, expected):
+                row, line = next((i, line) for i, line in enumerate(text.splitlines()) if "clr_record(" + name + "," in line)
+                col = len(line[:line.index(name)].encode("utf-16-le")) // 2
+                start = {"line": row, "character": col}
+                assert lens["range"] == {"start": start, "end": {**start, "character": col + len(name)}}, lens
+                assert lens["command"] == {"title": f"record({name}) · {count} reference" + ("" if count == 1 else "s"),
+                                           "command": "dotprolog.showRecordReferences",
+                                           "arguments": [path.as_uri(), version, start]}, lens
+                uses = references(session, name, path.as_uri(), row, col)
+                assert len(uses) == count and all(use["uri"].endswith(".dpli") for use in uses), uses
+
+        check(mapping, models, 1, [("product", 4), ("quote", 2)])
+        api = stock.read_text(encoding="utf-8")
+        local = "/* 😀 */ :- clr_record('Local', 'Shop.Models.Product', product, [field('Sku', atom)])."
+        edited = api.replace("record(product)", "record('Local')", 1) + "\r\n" + local
+        session.open(stock.as_uri(), edited)
+        acknowledge(session)
+        check(mapping, models, 1, [("product", 3), ("quote", 2)])
+        check(stock, edited, 1, [("'Local'", 1)])
+        moved = "% unsaved\r\n" + models
+        change(session, mapping.as_uri(), 2, moved)
+        check(mapping, moved, 2, [("product", 3), ("quote", 2)])
+        session.close_document(stock.as_uri())
+        acknowledge(session)
+        check(mapping, moved, 2, [("product", 4), ("quote", 2)])
+        session.finish()
+        refreshes = [m["id"] for m in session.history if m.get("method") == "workspace/codeLens/refresh"]
+        assert len(refreshes) == len(set(refreshes)) == 2, refreshes
+    finally:
+        session.close()
+
+
+def check_predicates(command):
+    root = Path(__file__).resolve().parents[2] / "samples/MultilingualShop/Shop.Rules"
+    stock, sales = root / "inventory.dpli", root / "checkout.dpli"
+    source, mapping = root / "checkout.pl", root / "models.dplmap"
+    session = smoke.Session(command + ["--project", str(root / "Shop.Rules.dplproj")])
+    try:
+        initialize(session, "predicateReferenceCodeLens")
+        for path in (stock, sales, mapping):
+            session.open(path.as_uri(), path.read_text(encoding="utf-8"))
+        assert code_lenses(session, mapping) == []
+
+        def check(path, expected):
+            lenses = code_lenses(session, path)
+            assert len(lenses) == len(expected), lenses
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for lens, (indicator, count) in zip(lenses, expected):
+                row, col = next((i, text.index(indicator)) for i, text in enumerate(lines) if indicator in text)
+                start = {"line": row, "character": col}
+                end = {"line": row, "character": col + indicator.index("/")}
+                assert lens["range"] == {"start": start, "end": end}, lens
+                assert lens["command"] == {"title": f"{indicator} · {count} Prolog call" + ("" if count == 1 else "s"),
+                                           "command": "dotprolog.showPredicateReferences",
+                                           "arguments": [path.as_uri(), 1, start]}, lens
+                uses = references(session, indicator, path.as_uri(), row, col)
+                assert len(uses) == count and all(use["uri"].endswith(".pl") for use in uses), uses
+
+        check(stock, [("available_units/2", 1), ("available/2", 1)])
+        check(sales, [("calculate_price/4", 1), ("quote/3", 0)])
+        original = source.read_text(encoding="utf-8")
+        session.open(source.as_uri(), original + "\nprobe :- available(_, _), quote(_, 1, _), calculate_price(_, 1, 0, _).")
+        acknowledge(session)
+        check(stock, [("available_units/2", 1), ("available/2", 2)])
+        check(sales, [("calculate_price/4", 2), ("quote/3", 1)])
+        session.close_document(source.as_uri())
+        acknowledge(session)
+        check(stock, [("available_units/2", 1), ("available/2", 1)])
+        check(sales, [("calculate_price/4", 1), ("quote/3", 0)])
+        session.finish()
+        refreshes = [m["id"] for m in session.history if m.get("method") == "workspace/codeLens/refresh"]
+        assert len(refreshes) == len(set(refreshes)) == 2, refreshes
+    finally:
+        session.close()
+
+
+def check_fields(command):
+    root = Path(__file__).resolve().parents[2] / "samples/MultilingualShop/Shop.Rules"
+    mapping = root / "models.dplmap"
+    checkout, inventory = root / "checkout.pl", root / "inventory.pl"
+    session = smoke.Session(command + ["--project", str(root / "Shop.Rules.dplproj")])
+    try:
+        initialize(session, "fieldReferenceCodeLens")
+        models = mapping.read_text(encoding="utf-8")
+        session.open(mapping.as_uri(), models)
+        product, quote = [(i, text.index("'Sku'")) for i, text in enumerate(models.splitlines()) if "'Sku'" in text]
+        assert references(session, "variables", mapping.as_uri(), *product) == []
+
+        def check_lenses(counts, version=1):
+            lenses = code_lenses(session, mapping)
+            assert len(lenses) == 8, lenses
+            for lens, (line, column), count in zip(lenses[::4], (product, quote), counts):
+                start = {"line": line + version - 1, "character": column}
+                assert lens["range"] == {"start": start, "end": {**start, "character": column + 5}}
+                assert lens["command"] == {"title": f"Sku · {count} reference" + ("" if count == 1 else "s"),
+                                           "command": "dotprolog.showFieldReferences",
+                                           "arguments": [mapping.as_uri(), version, start]}, lens
+
+        check_lenses((0, 0))
+
+        def append(path, line):
+            source = path.read_text(encoding="utf-8").rstrip()
+            session.open(path.as_uri(), source + "\r\n" + line)
+
+            def location(value):
+                row = len(source.splitlines())
+                start = len(line[:line.index(value)].encode("utf-16-le")) // 2
+                end = start + len(value.encode("utf-16-le")) // 2
+                return {"uri": path.as_uri(), "range": {"start": {"line": row, "character": start},
+                                                       "end": {"line": row, "character": end}}}
+            return location
+
+        stock = append(inventory, "probe :- available_units(product('blue 😀', 8, 3, 249), _), write(product(decoy,1,2,3)).")
+        acknowledge(session)
+        check_lenses((1, 0))
+        price = append(checkout, "probe :- write('😀'), calculate_price(product(book, 8, 3, 249), 2, 0, quote(Key,2,0,498)).")
+        acknowledge(session)
+        check_lenses((2, 1))
+        uses = [price("book"), stock("'blue 😀'")]
+        assert references(session, "products", mapping.as_uri(), *product) == uses
+        assert references(session, "quotes", mapping.as_uri(), *quote) == [price("Key")]
+        declaration = {"uri": mapping.as_uri(), "range": {"start": {"line": product[0], "character": product[1]},
+                                                         "end": {"line": product[0], "character": product[1] + 5}}}
+        assert references(session, "with-declaration", mapping.as_uri(), *product, True) == uses + [declaration]
+        change(session, mapping.as_uri(), 2, "% unsaved\r\n" + models)
+        check_lenses((2, 1), 2)
+        assert references(session, "moved", mapping.as_uri(), product[0] + 1, product[1]) == uses
+        session.close_document(checkout.as_uri())
+        acknowledge(session)
+        check_lenses((1, 0), 2)
+        session.close_document(mapping.as_uri())
+        assert references(session, "stock-only", mapping.as_uri(), *product) == uses[1:]
+        session.close_document(inventory.as_uri())
+        assert references(session, "restored", mapping.as_uri(), *product, True) == [declaration]
+        session.finish()
+        refreshes = [m["id"] for m in session.history if m.get("method") == "workspace/codeLens/refresh"]
+        assert len(refreshes) == len(set(refreshes)) == 3, refreshes
+    finally:
+        session.close()
+
+
 def main(command):
+    check_records(command)
+    check_predicates(command)
+    check_fields(command)
     session = smoke.Session(command)
     try:
         initialize(session)
@@ -90,7 +263,7 @@ def main(command):
             session.finish()
         finally:
             session.close()
-    print("PASS: references, optional heads, UTF-16 locations, DCG/meta calls, loose-file isolation, reexports, overlays, disk updates and membership")
+    print("PASS: references, mapped property references, field CodeLens, predicate CodeLens, record CodeLens, optional heads, UTF-16 locations, DCG/meta calls, loose-file isolation, reexports, overlays, disk updates and membership")
 
 
 if __name__ == "__main__":

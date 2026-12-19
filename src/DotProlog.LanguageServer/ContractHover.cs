@@ -1,5 +1,6 @@
 using System.Text;
 using DotProlog.CodeGen.CSharp;
+using DotProlog.Syntax;
 
 namespace DotProlog.LanguageServer;
 
@@ -13,6 +14,42 @@ internal sealed partial class ContractHover(string projectDirectory)
     private sealed record Declaration(string Name, string Location, bool Shared);
 
     private readonly Dictionary<ImportType, Declaration> _declarations = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(string File, SourceSpan Name), (ImportType Shape, int Index)> _fields = [];
+
+    // Include unused and inline records. Constructor occurrences alone cannot describe a field with zero uses.
+    internal void AddFields(ContractPredicates predicates, CancellationToken token)
+    {
+        foreach (var (shape, (file, names)) in predicates.FieldSources)
+        {
+            token.ThrowIfCancellationRequested();
+            for (var index = 0; index < names.Count; index++)
+                _fields.Add((file, names[index]), (shape, index));
+        }
+    }
+
+    internal static string FieldDescription(ImportType shape, int index)
+    {
+        var (property, type) = shape.Fields[index];
+        var (term, clr, _) = type.Describe();
+        return $"{shape.TypeName}.{property} · {term} → {clr}";
+    }
+
+    internal string? DescribeField(string file, SourceSpan name, ReferenceIndex references, bool markdown)
+    {
+        if (!_fields.TryGetValue((file, name), out var field))
+            return null;
+        var text = new StringBuilder(FieldDescription(field.Shape, field.Index));
+        return FormatPreview(text, markdown, ContractIndex.ReferenceCount(references.FieldCount(file, name)));
+    }
+
+    private static string FormatPreview(StringBuilder text, bool markdown, string? count = null, bool truncated = false)
+    {
+        // Keep the live count visible even when the signature or list of aliases is truncated.
+        Limit(text, truncated, count is null ? MaxCharacters : MaxCharacters - count.Length - 1);
+        if (count is not null)
+            text.Append('\n').Append(count);
+        return markdown ? $"```text\n{text}\n```" : text.ToString();
+    }
 
     internal void Add(ImportType shape, string name, string file, int line, bool shared) =>
         _declarations[shape] = new(ContractIndex.AtomText(name), Location(file, line), shared);
@@ -27,7 +64,7 @@ internal sealed partial class ContractHover(string projectDirectory)
         return $"{path}:{line}";
     }
 
-    internal string Describe(ImportType shape, bool markdown)
+    internal string Describe(ImportType shape, bool markdown, int? referenceCount)
     {
         StringBuilder text = new();
         if (_declarations.TryGetValue(shape, out var declaration))
@@ -40,8 +77,8 @@ internal sealed partial class ContractHover(string projectDirectory)
         HashSet<ImportType> expanded = new(ReferenceEqualityComparer.Instance);
         var remaining = MaxFields;
         var complete = AppendRecord(shape, "");
-        Limit(text, truncated: !complete);
-        return markdown ? $"```text\n{text}\n```" : text.ToString();
+        var count = referenceCount is { } uses ? ContractIndex.ReferenceCount(uses) : null;
+        return FormatPreview(text, markdown, count, truncated: !complete);
 
         // Resolved types have bounded depth. Expand a repeated layout just once per hover.
         bool AppendRecord(ImportType record, string indent)
@@ -66,13 +103,13 @@ internal sealed partial class ContractHover(string projectDirectory)
         }
     }
 
-    private static void Limit(StringBuilder text, bool truncated = false)
+    private static void Limit(StringBuilder text, bool truncated = false, int maximum = MaxCharacters)
     {
-        if (!truncated && text.Length <= MaxCharacters)
+        if (!truncated && text.Length <= maximum)
             return;
-        if (text.Length > MaxCharacters - 2)
+        if (text.Length > maximum - 2)
         {
-            text.Length = MaxCharacters - 2;
+            text.Length = maximum - 2;
             if (char.IsHighSurrogate(text[^1]))
                 text.Length--;
         }

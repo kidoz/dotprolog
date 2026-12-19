@@ -380,16 +380,84 @@ contributes a parameter hint at the start of each argument. The label is the
 mapped property name followed by a colon, with right padding and no text edits.
 This includes inline records and records inside lists and arrays.
 
+For clients advertising `textDocument.inlayHint`, the server returns a label
+part with a plain-text tooltip and a location. The tooltip shows the qualified
+property, its Prolog type and its CLR type. The location selects the property
+token in `field/2`, including quotes. Definition requests at that token select
+the same property within the field declaration. Other clients receive a string
+label with a tooltip on the hint. Both formats are complete in the first response.
+
+The mapping reader reports property spans in field order during editor analysis.
+The index associates them with each resolved record by object identity, so two
+identical inline layouts can point at separate declarations.
+
 Analysis checks that all expansions of an included file agree on the mapping
 and field positions. It sorts labels by source offset. The server searches
 this list for the first visible field and stops at the exclusive end of the
 requested UTF-16 range.
 
-When the labels or positions in an unchanged open file change, the server
+When a label, tooltip, target or hint position in an unchanged open file changes, the server
 requests `workspace/inlayHint/refresh` from clients advertising refresh support.
 This covers edits to unsaved mappings and restoration on close.
 `verify-language-server-inlay-hints.py` checks both client modes with
 MultilingualShop.
+
+### Mapped property references
+
+Run Find All References on the property token of `field/2` in a `.dpli` or
+`.dplmap` file. The reference index groups constructor arguments by the
+mapping file and the exact property token range. This separates identically
+named properties even in two inline layouts in the same directive.
+
+Each result selects the argument's parsed term, including a complete list or
+nested constructor. Arguments come from the same resolved positions as inlay
+hints, including exported heads and calls. A variable in a field position is
+a use. A variable representing a whole record supplies no field positions.
+The server returns results in physical file and source order, adds the property
+token when `includeDeclaration` is true and counts an agreed shared include once.
+The query does not change record name references or rename behavior.
+
+### Contract CodeLens
+
+In project mode, clients opt into the commands they implement through
+`initializationOptions`. VS Code enables all three options.
+
+| Option | Client command |
+| --- | --- |
+| `recordReferenceCodeLens` | `dotprolog.showRecordReferences` |
+| `fieldReferenceCodeLens` | `dotprolog.showFieldReferences` |
+| `predicateReferenceCodeLens` | `dotprolog.showPredicateReferences` |
+
+When any option is enabled, the server advertises `codeLensProvider`
+and answers [`textDocument/codeLens`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_codeLens)
+for open project declarations. It omits counts while project reevaluation
+has failed or the contract and mapping set is incomplete.
+
+Each record lens covers the mapping name in `clr_record/4`, including quotes.
+It counts the resolved `record(Name)` uses that Find All References returns
+with `includeDeclaration` set to false. These include nested fields and
+collection elements. Local mappings are scoped to one contract. A matching
+CLR type or Prolog constructor name alone contributes no references.
+
+Each property lens covers the property token. Its title includes the property
+name so fields on the same line can be distinguished. The argument index
+supplies the count and excludes the declaration.
+
+Each predicate lens covers the name in a resolved `clr_import` or `clr_export`
+indicator. Its title includes the arity and the number of Prolog calls.
+The count uses the same predicate identity and filtering as Find All References
+with `includeDeclaration` set to false. It excludes clause heads, declarations
+and calls from .NET code. Export aliases share calls to the underlying predicate.
+An ambiguous import or an export with no matching definition has no lens.
+
+Each command carries the document URI, version and token start. The client checks the
+open document version and requests current references on click, since edits
+can move references without changing the count.
+
+When counts change in an unchanged open mapping or contract, the server
+requests `workspace/codeLens/refresh` if the client advertised
+`workspace.codeLens.refreshSupport`. The client handles edits to the
+declaration document itself.
 
 ### Argument diagnostics for imported predicates
 
@@ -493,9 +561,14 @@ server never loads a provider assembly or calls its methods to answer a hover re
 - Each entry includes determinism and the contract's project-relative path and line.
   Plain text and fenced Markdown use the origin token's UTF-16 range. A preview is
   limited to 4,096 UTF-16 code units before Markdown formatting.
+- The last line shows the number of resolved Prolog calls in the current snapshot,
+  using the same reference index as CodeLens. A source hover with several export
+  aliases shows this count once. The server reserves room for the count when it
+  truncates a long preview. If project reevaluation fails or declarations are
+  incomplete, available signatures remain visible without a count.
 
 `verify-language-server-hover.py` checks both formats in MultilingualShop, including
-an unsaved method change and restoration on close.
+unsaved changes to methods and call sites and restoration on close.
 
 ### Record hover
 
@@ -505,6 +578,14 @@ and the client's preferred Markdown or plain text. The popup identifies the
 CLR type, Prolog functor and arity. Named records also show the scope, declaring
 file and one-based line number. Field order matches the constructor.
 The displayed C# types come from the mapping. CLR binding still happens at build time.
+
+For a named record, the last line shows the same reference count as CodeLens.
+The count includes resolved `record(Name)` uses in contracts and mappings.
+It excludes the declaration and Prolog constructors. Only the record at the
+hovered token gets a count, even when the preview expands nested records.
+The server reserves space for the count when truncating a preview. It omits
+the count for inline layouts, incomplete declarations and failed project
+reevaluations.
 
 In parsed clauses, hover uses the same constructor lookup as Go to Definition.
 The range covers the functor, including any quotes. Hovering over a nested
@@ -517,6 +598,21 @@ layouts by object identity so identical types under different names retain their
 declaration sites. An unresolved, ambiguous or cyclic layout has no hover. A repeated
 layout expands once per request. The preview stops at 48 fields or 4,096 UTF-16 code
 units of text and marks truncation with an ellipsis.
+
+### Mapped property hover
+
+Hovering over the first argument of `field/2` in a `.dpli` or `.dplmap` file
+shows the qualified CLR property, Prolog type, CLR type and reference count.
+The range covers the property token, including quotes. The server uses
+the same type description as the constructor's inlay hint and the same
+argument count as CodeLens, even if the client has disabled both features.
+
+The mapping reader supplies the file and token span for each field in
+shared, local and inline records. The hover index associates each span with
+its own record layout and field position, including unused declarations.
+A property with no matching arguments shows `0 references`. A failed project
+reevaluation or an incomplete set of contracts and mappings suppresses
+property hover until the declarations are valid again.
 
 ### Shared record rename
 

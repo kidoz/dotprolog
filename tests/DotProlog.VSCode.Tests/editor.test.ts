@@ -613,10 +613,84 @@ suite("DotProlog in VS Code", () => {
                 );
             };
             await checkPredicates();
+            const original = source.getText();
+            const predicateLenses = async (
+                importTitle: string,
+                exportTitle: string,
+            ) => {
+                const lenses = await eventually(
+                    () =>
+                        vscode.commands.executeCommand<vscode.CodeLens[]>(
+                            "vscode.executeCodeLensProvider",
+                            contract,
+                        ),
+                    (items) =>
+                        items?.[0]?.command?.title === importTitle &&
+                        items[1]?.command?.title === exportTitle,
+                );
+                assert.deepEqual(
+                    lenses.map((lens) => stock.getText(lens.range)),
+                    ["units", "stock"],
+                );
+                for (const lens of lenses) {
+                    const name = stock.getText(lens.range);
+                    const count = lens.command!.title.split(" · ")[1];
+                    const declaration = await hoverText(
+                        stock,
+                        lens.range.start,
+                        name,
+                    );
+                    assert.ok(
+                        declaration.includes(`\n${count}\n`),
+                        declaration,
+                    );
+                    const position = source.positionAt(
+                        source.getText().indexOf(name + "("),
+                    );
+                    assert.equal(
+                        await hoverText(source, position, name),
+                        declaration,
+                    );
+                }
+                return lenses;
+            };
+            const initialLenses = await predicateLenses(
+                "units/2 · 1 Prolog call",
+                "stock/1 · 0 Prolog calls",
+            );
+            await replace(
+                source,
+                original + "probe :- units(tea, _), stock(_), stock(_).\n",
+            );
+            const updatedLenses = await predicateLenses(
+                "units/2 · 2 Prolog calls",
+                "stock/1 · 2 Prolog calls",
+            );
+            // Even a previously rendered lens must query the live source locations on click.
+            for (const lens of [initialLenses[0], updatedLenses[1]]) {
+                await vscode.window.showTextDocument(stock, { preview: false });
+                const command = lens.command!;
+                assert.equal(
+                    command.command,
+                    "dotprolog.showPredicateReferences",
+                );
+                assert.equal(
+                    await vscode.commands.executeCommand(
+                        command.command,
+                        ...command.arguments!,
+                    ),
+                    2,
+                );
+                await vscode.commands.executeCommand("closeReferenceSearch");
+            }
+            await replace(source, original);
+            await predicateLenses(
+                "units/2 · 1 Prolog call",
+                "stock/1 · 0 Prolog calls",
+            );
             const editor = await vscode.window.showTextDocument(source, {
                 preview: false,
             });
-            const original = source.getText();
             await replace(
                 source,
                 original.replace("units(book, N)", "units(book)"),
@@ -876,14 +950,118 @@ suite("DotProlog in VS Code", () => {
                 vscode.InlayHint[]
             >("vscode.executeInlayHintProvider", source.uri, hintRange);
             assert.equal(hints.length, 1);
-            assert.equal(hints[0].label, "Units:");
+            const parts = hints[0].label;
+            assert.ok(Array.isArray(parts));
+            assert.equal(parts.length, 1);
+            const [unitsLabel] = parts;
+            assert.equal(unitsLabel.value, "Units:");
+            assert.equal(unitsLabel.tooltip, "Shop.Item.Units · int32 → int");
+            assert.ok(unitsLabel.location);
+            assert.equal(unitsLabel.location.uri.fsPath, models.uri.fsPath);
+            assert.equal(models.getText(unitsLabel.location.range), "'Units'");
+            await checkDefinition(
+                models,
+                unitsLabel.location.range.start,
+                models,
+                "'Units'",
+            );
+            const fieldReferences = await vscode.commands.executeCommand<
+                vscode.Location[]
+            >(
+                "vscode.executeReferenceProvider",
+                models.uri,
+                unitsLabel.location.range.start,
+            );
+            const argumentsInSource = fieldReferences.filter(
+                (site) => site.uri.fsPath === source.uri.fsPath,
+            );
+            assert.deepEqual(
+                argumentsInSource.map((site) => source.getText(site.range)),
+                ["N", "Units2"],
+            );
+            assert.ok(argumentsInSource[1].range.start.isEqual(argument));
+            const mappingLenses = async (
+                record: string,
+                recordCount: string,
+                fieldCount: string,
+            ) => {
+                const lenses = await eventually(
+                    () =>
+                        vscode.commands.executeCommand<vscode.CodeLens[]>(
+                            "vscode.executeCodeLensProvider",
+                            models.uri,
+                        ),
+                    (items) =>
+                        items?.[0]?.command?.title ===
+                            `record(${record}) · ${recordCount}` &&
+                        items[1]?.command?.title === `Units · ${fieldCount}`,
+                );
+                assert.equal(lenses.length, 2);
+                const [mappingLens, fieldLens] = lenses;
+                assert.equal(models.getText(mappingLens.range), record);
+                assert.equal(
+                    mappingLens.command!.command,
+                    "dotprolog.showRecordReferences",
+                );
+                const recordInfo = await hoverText(
+                    models,
+                    mappingLens.range.start,
+                    record,
+                );
+                assert.ok(
+                    recordInfo.includes(`\n${recordCount}\n`),
+                    recordInfo,
+                );
+                assert.equal(await hoverText(stock, use, record), recordInfo);
+                const item = source.positionAt(
+                    source.getText().indexOf("item("),
+                );
+                assert.equal(await hoverText(source, item, "item"), recordInfo);
+                assert.equal(
+                    fieldLens.command!.command,
+                    "dotprolog.showFieldReferences",
+                );
+                if (record === "product")
+                    assert.ok(
+                        fieldLens.range.isEqual(unitsLabel.location!.range),
+                    );
+                const fieldInfo = await hoverText(
+                    models,
+                    fieldLens.range.start,
+                    "'Units'",
+                );
+                assert.ok(
+                    fieldInfo.includes(`${unitsLabel.tooltip}\n${fieldCount}`),
+                    fieldInfo,
+                );
+                return [mappingLens.command!, fieldLens.command!];
+            };
+            const [showRecords, showFields] = await mappingLenses(
+                "product",
+                "2 references",
+                "2 references",
+            );
+            for (const command of [showRecords, showFields]) {
+                await vscode.window.showTextDocument(models, {
+                    preview: false,
+                });
+                assert.equal(
+                    await vscode.commands.executeCommand(
+                        command.command,
+                        ...command.arguments!,
+                    ),
+                    2,
+                );
+                await vscode.commands.executeCommand("closeReferenceSearch");
+            }
             assert.equal(hints[0].kind, vscode.InlayHintKind.Parameter);
             assert.ok(hints[0].position.isEqual(argument));
             assert.equal(hints[0].paddingRight, true);
             assert.equal(hints[0].textEdits?.length ?? 0, 0);
             assert.equal(source.getText(), beforeHints);
-            await replace(stock, savedApi);
             await replace(source, original);
+            await mappingLenses("product", "2 references", "1 reference");
+            await replace(stock, savedApi);
             await vscode.window.showTextDocument(stock, { preview: false });
             const checkMappingOutline = async (name: string) => {
                 const [record] = await outline(mapping);
@@ -898,6 +1076,7 @@ suite("DotProlog in VS Code", () => {
                 assert.ok(record.range.contains(field.range));
             };
             await checkMappingOutline("product");
+            await mappingLenses("product", "1 reference", "1 reference");
             const checkRecordHover = async (name: string) => {
                 const text = await hoverText(stock, use, name);
                 assert.ok(text.includes(`Shared record ${name} → Shop.Item`));
@@ -960,6 +1139,14 @@ suite("DotProlog in VS Code", () => {
             await checkPredicates();
             await checkRecordHover("'StockItem'");
             await checkMappingOutline("StockItem");
+            await mappingLenses("'StockItem'", "1 reference", "1 reference");
+            assert.equal(
+                await vscode.commands.executeCommand(
+                    showRecords.command,
+                    ...showRecords.arguments!,
+                ),
+                undefined,
+            );
             await replace(models, model);
             const errors = await check(contract, "DPL2021");
             assert.equal(stock.getText(errors[0].range), "'StockItem'");

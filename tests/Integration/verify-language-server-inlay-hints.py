@@ -10,11 +10,13 @@ smoke = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(smoke)
 
 
-def check_shop(command, refresh):
+def check_shop(command, refresh, interactive):
     root = Path(__file__).resolve().parents[2] / "samples/MultilingualShop/Shop.Rules"
     session = smoke.Session(command + ["--project", str(root / "Shop.Rules.dplproj")])
     try:
         capabilities = {"workspace": {"inlayHint": {"refreshSupport": True}}} if refresh else {}
+        if interactive:
+            capabilities["textDocument"] = {"inlayHint": {}}
         session.send({"id": 1, "method": "initialize", "params": {"capabilities": capabilities}})
         assert session.reply(1)["result"]["capabilities"]["inlayHintProvider"] is True
         session.send({"method": "initialized", "params": {}})
@@ -37,11 +39,32 @@ def check_shop(command, refresh):
                 request = session.wait(lambda msg: msg.get("method") == "workspace/inlayHint/refresh", timeout=10)
                 session.send({"id": request["id"], "result": None})
 
+        def part(hint):
+            if not interactive:
+                return {"value": hint["label"], "tooltip": hint["tooltip"]}
+            label, = hint["label"]
+            assert "command" not in label
+            return label
+
+        mapping = root / "models.dplmap"
+        original = mapping.read_text(encoding="utf-8")
         result = hints()["result"]
         labels = ["Sku:", "OnHand:", "Reserved:", "UnitCents:"]
         if not refresh:
             labels.extend(["Sku:", "Quantity:", "DiscountPercent:", "TotalCents:"])
-        assert [hint["label"] for hint in result] == labels, result
+        assert [part(hint)["value"] for hint in result] == labels, result
+        assert part(result[1])["tooltip"] == "Shop.Models.Product.OnHand · int32 → int"
+        if not refresh:
+            assert part(result[-1])["tooltip"] == "Shop.Models.Quote.TotalCents · integer → long"
+        if interactive:
+            for index, hint in enumerate(result):
+                token = "'" + labels[index][:-1] + "'"
+                lines = original.splitlines()
+                target = next(i for i, text in enumerate(lines) if token in text and (i < 4) == (index < 4))
+                start = lines[target].index(token)
+                assert part(hint)["location"] == {"uri": mapping.as_uri(), "range": {
+                    "start": {"line": target, "character": start},
+                    "end": {"line": target, "character": start + len(token)}}}, hint
         assert all(hint["kind"] == 2 and hint["paddingRight"] and "textEdits" not in hint for hint in result)
         column = len(line[:line.index("8,")].encode("utf-16-le")) // 2
         assert result[1]["position"] == {"line": row, "character": column}
@@ -49,15 +72,28 @@ def check_shop(command, refresh):
         assert hints(column, column)["result"] == []
         assert hints(4, 3)["error"]["code"] == -32602
         assert hints(-1, 0)["error"]["code"] == -32602
-        mapping = root / "models.dplmap"
-        session.open(mapping.as_uri(), mapping.read_text(encoding="utf-8").replace("'OnHand'", "'Available'"))
+        session.open(mapping.as_uri(), original.replace("'OnHand'", "'Available'"))
         acknowledge()
-        assert hints()["result"][1]["label"] == "Available:"
+        assert part(hints()["result"][1])["value"] == "Available:"
+        if refresh:
+            def edit(version, text):
+                session.send({"method": "textDocument/didChange", "params": {
+                    "textDocument": {"uri": mapping.as_uri(), "version": version},
+                    "contentChanges": [{"text": text}]}})
+                acknowledge()
+                return part(hints()["result"][1])
+
+            changed = original.replace("'OnHand', int32", "'Available', integer")
+            typed = edit(2, changed)
+            assert typed["tooltip"] == "Shop.Models.Product.Available · integer → long"
+            moved = edit(3, "% unsaved\r\n" + changed)
+            assert moved["tooltip"] == typed["tooltip"]
+            assert moved["location"]["range"]["start"]["line"] == typed["location"]["range"]["start"]["line"] + 1
         session.close_document(mapping.as_uri())
         acknowledge()
         assert hints()["result"] == result
         requests = [item["id"] for item in session.history if item.get("method") == "workspace/inlayHint/refresh"]
-        assert len(requests) == len(set(requests)) == (2 if refresh else 0), requests
+        assert len(requests) == len(set(requests)) == (4 if refresh else 0), requests
         session.finish()
     finally:
         session.close()
@@ -66,6 +102,6 @@ def check_shop(command, refresh):
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise SystemExit("Usage: verify-language-server-inlay-hints.py <executable> [arguments...]")
-    for support in (False, True):
-        check_shop(sys.argv[1:], support)
-    print("PASS: record field inlay hints, F# inputs, VB.NET results, UTF-16 ranges, mapping changes and negotiated refresh")
+    for refresh, interactive in ((False, False), (False, True), (True, True)):
+        check_shop(sys.argv[1:], refresh, interactive)
+    print("PASS: record field inlay hints, field links and tooltips, F# inputs, VB.NET results, UTF-16 ranges and negotiated refresh")

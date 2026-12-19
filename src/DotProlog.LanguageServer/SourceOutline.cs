@@ -22,6 +22,9 @@ internal sealed record SourceOutline(
     internal sealed record Constructor(SourceSpan Name, ImportType Mapping);
 
     internal List<Constructor> Constructors { get; } = [];
-    internal List<(int Offset, string Property)> FieldHints { get; } = [];
+
+    internal sealed record FieldLabel(string Property, string Tooltip, string File, SourceSpan Name);
+
+    internal List<(SourceSpan Argument, FieldLabel Field)> FieldArguments { get; } = [];
     internal bool StringLiterals { get; init; }
 }

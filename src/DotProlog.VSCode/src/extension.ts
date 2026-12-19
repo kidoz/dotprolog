@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { LanguageClient } from "vscode-languageclient/node";
+import { LanguageClient, ReferencesRequest } from "vscode-languageclient/node";
 import { launch, Settings } from "./launch";
 
 let client: LanguageClient | undefined;
@@ -9,6 +9,51 @@ let pending: Promise<void> = Promise.resolve();
 let disposed = false;
 let relativeProjectClient = false;
 let output: vscode.LogOutputChannel;
+
+async function showContractReferences(
+    uri: string,
+    version: number,
+    position: { line: number; character: number },
+) {
+    const active = client;
+    if (!active || !vscode.workspace.isTrusted) return;
+    const document = vscode.workspace.textDocuments.find(
+        (doc) =>
+            doc.languageId === "dotprolog-contract" &&
+            doc.uri.scheme === "file" &&
+            doc.uri.toString() === uri,
+    );
+    if (
+        !document ||
+        document.version !== version ||
+        !Number.isSafeInteger(position?.line) ||
+        !Number.isSafeInteger(position?.character) ||
+        position.line < 0 ||
+        position.character < 0
+    )
+        return;
+    const origin = new vscode.Position(position.line, position.character);
+    if (!document.validatePosition(origin).isEqual(origin)) return;
+
+    // Query the current sources on click, even when an edit left the count unchanged.
+    const uses = await active.sendRequest(ReferencesRequest.type, {
+        textDocument: { uri },
+        position,
+        context: { includeDeclaration: false },
+    });
+    if (client !== active || document.isClosed || document.version !== version)
+        return;
+    const locations = (uses ?? []).map((use) =>
+        active.protocol2CodeConverter.asLocation(use),
+    );
+    await vscode.commands.executeCommand(
+        "editor.action.showReferences",
+        document.uri,
+        origin,
+        locations,
+    );
+    return locations.length;
+}
 
 export function activate(context: vscode.ExtensionContext) {
     disposed = false;
@@ -69,6 +114,11 @@ export function activate(context: vscode.ExtensionContext) {
             // Omitted transport uses stdio without appending the unsupported --stdio switch.
             { ...command, options: { ...command.options, shell: false } },
             {
+                initializationOptions: {
+                    fieldReferenceCodeLens: !!settings.project,
+                    predicateReferenceCodeLens: !!settings.project,
+                    recordReferenceCodeLens: !!settings.project,
+                },
                 documentSelector: [
                     { scheme: "file", language: "dotprolog" },
                     { scheme: "untitled", language: "dotprolog" },
@@ -118,6 +168,18 @@ export function activate(context: vscode.ExtensionContext) {
     }
 
     context.subscriptions.push(
+        vscode.commands.registerCommand(
+            "dotprolog.showFieldReferences",
+            showContractReferences,
+        ),
+        vscode.commands.registerCommand(
+            "dotprolog.showPredicateReferences",
+            showContractReferences,
+        ),
+        vscode.commands.registerCommand(
+            "dotprolog.showRecordReferences",
+            showContractReferences,
+        ),
         vscode.commands.registerCommand("dotprolog.restartServer", restart),
         vscode.commands.registerCommand("dotprolog.showOutput", () =>
             output.show(),

@@ -36,11 +36,12 @@ public sealed class SharedRecordMappings
     internal static SharedRecordMappings ReadCore<T>(
         IReadOnlyList<(string Name, T Input)> files,
         PrologLanguageMode languageMode,
-        Func<T, string, ParseResult> parse
+        Func<T, string, ParseResult> parse,
+        Action<ImportType, string, IReadOnlyList<SourceSpan>>? recordFields = null
     )
     {
         List<Diagnostic> diagnostics = [];
-        var reader = new ContractMappingReader(diagnostics, null);
+        var reader = new ContractMappingReader(diagnostics, null, recordFields: recordFields);
         foreach (var (name, input) in files.OrderBy(f => f.Name, StringComparer.Ordinal))
         {
             if (languageMode == PrologLanguageMode.StrictIso)

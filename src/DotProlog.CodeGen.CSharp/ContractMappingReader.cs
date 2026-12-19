@@ -3,7 +3,12 @@ using DotProlog.Syntax;
 namespace DotProlog.CodeGen.CSharp;
 
 /// <summary>Resolves one scope of CLR shapes, either a shared set or a single contract.</summary>
-internal sealed class ContractMappingReader(List<Diagnostic> diagnostics, string? fileName, SharedRecordMappings? shared = null)
+internal sealed class ContractMappingReader(
+    List<Diagnostic> diagnostics,
+    string? fileName,
+    SharedRecordMappings? shared = null,
+    Action<ImportType, string, IReadOnlyList<SourceSpan>>? recordFields = null
+)
 {
     private const int MaxDepth = 8;
     private const int MaxExpansion = 1_048_576;
@@ -141,7 +146,7 @@ internal sealed class ContractMappingReader(List<Diagnostic> diagnostics, string
             // Each nested reference may switch files. Keep errors attached to its own declaration.
             var caller = _currentFile;
             _currentFile = declaration.File;
-            shape = ReadRecordType(((AtomTerm)args[1]).Name, ((AtomTerm)args[2]).Name, args[3], depth + 1);
+            shape = ReadRecordType(((AtomTerm)args[1]).Name, ((AtomTerm)args[2]).Name, args[3], depth + 1, name);
             _active.Remove(name);
             if (shape is null)
             {
@@ -160,7 +165,6 @@ internal sealed class ContractMappingReader(List<Diagnostic> diagnostics, string
                     declaration.Term
                 );
             _currentFile = caller;
-            shape = shape with { MappingName = name };
             _resolved.Add(name, shape);
         }
         // A previously resolved mapping may be referenced under more collections.
@@ -199,13 +203,15 @@ internal sealed class ContractMappingReader(List<Diagnostic> diagnostics, string
             _ => null,
         };
 
-    private ImportType? ReadRecordType(string type, string functor, SyntaxTerm fields, int depth)
+    private ImportType? ReadRecordType(string type, string functor, SyntaxTerm fields, int depth, string? mappingName = null)
     {
         if (!type.Contains('.') || !SyntaxFacts.IsDottedIdentifierSequence(type) || !IsName(functor))
             return null;
 
         HashSet<string> properties = new(StringComparer.Ordinal);
         List<(string, ImportType)> mapping = [];
+        // Only the editor needs property-token spans. Keep source paths out of the CLR descriptor.
+        List<SourceSpan>? spans = recordFields is null ? null : [];
         while (fields is CompoundTerm { Name: ".", Arguments: [var head, var tail] })
         {
             if (
@@ -217,11 +223,17 @@ internal sealed class ContractMappingReader(List<Diagnostic> diagnostics, string
             )
                 return null;
             mapping.Add((property.Name, field));
+            spans?.Add(property.Span);
             fields = tail;
         }
-        return fields is AtomTerm { Name: "[]" } && mapping.Count != 0
-            ? ImportType.Record(type, functor, mapping.AsReadOnly())
-            : null;
+        if (fields is not AtomTerm { Name: "[]" } || mapping.Count == 0)
+            return null;
+        var shape = ImportType.Record(type, functor, mapping.AsReadOnly());
+        if (mappingName is not null)
+            shape = shape with { MappingName = mappingName };
+        if (spans is not null && _currentFile is { } file)
+            recordFields!(shape, file, spans);
+        return shape;
     }
 
     internal static bool IsName(string name) => SyntaxFacts.IsIdentifier(name) || SyntaxFacts.IsKeyword(name);

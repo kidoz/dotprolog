@@ -36,7 +36,19 @@ The format follows
   Hovering over the constructor shows the CLR type and its properties in
   argument order, including for inline mappings.
   Inlay hints display the property name beside each argument without
-  changing the Prolog source.
+  changing the Prolog source. Each label shows the Prolog and CLR types on
+  hover and links to the property's declaration in the mapping.
+  Find All References on a mapped property selects the corresponding
+  arguments across Prolog source files. Hover over the property declaration
+  to see the qualified CLR name, Prolog and CLR types, and reference count.
+  Click the CodeLens count above the property to open those arguments.
+- VS Code shows clickable Prolog call counts above resolved `clr_import`
+  and `clr_export` declarations in the selected project. Hover over the
+  declaration, clause head or call to see the same count with the CLR signature.
+- VS Code shows clickable reference counts above shared and local `clr_record`
+  declarations. Each count tracks uses of the mapping name in the selected project.
+  The same count appears when hovering over the declaration, a `record(Name)`
+  use or a mapped Prolog constructor.
 - The editor, CLI lint and SDK builds suggest visible CLR signatures with
   `DPL3057` when a call has too few or too many arguments. Each signature
   includes the final argument for the method result. When only that argument

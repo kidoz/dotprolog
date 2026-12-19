@@ -15,7 +15,9 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Live project diagnostics for `.dpli` contracts and shared `.dplmap` files.
 - Outline for CLR modules, imports, exports, records and fields in the selected project.
 - Go to Definition and Find All References across Prolog clauses and CLR contracts.
-- Hover on an imported or exported predicate to see its CLR signature and argument mappings.
+- Click the Prolog call count above a CLR import or export to open its call sites.
+- Click the reference count above a shared or local record to find its uses in contracts and mappings.
+- Hover over an imported or exported predicate to see its CLR signature, argument mappings and Prolog call count.
 - Complete imported CLR predicates with type information and editable argument placeholders.
 - Get argument suggestions for CLR calls, including matching variables, mapped records and literals.
 - See expected signatures when a CLR call has too few or too many arguments.
@@ -23,7 +25,12 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Signature help highlights the current input or return value while you type a CLR call.
 - Inside a mapped record constructor, signature help highlights the current field and its CLR property type.
 - Hover over a record constructor to see the CLR type and its properties in argument order.
+- Named record hovers show the current mapping reference count, even with CodeLens off.
 - Inlay hints show CLR property names beside record arguments in a selected project.
+- Hover over a field label for its CLR type or follow the link to the field declaration.
+- Hover over a mapped property to see its qualified name, Prolog and CLR types, and reference count.
+- Find All References on a mapped property lists its arguments across Prolog source files.
+- Click a CodeLens count above a mapped property to open those arguments.
 - Press **F12** on a record constructor in a parsed clause to open its `clr_record` declaration.
 - CLR directive completion and record name completion, definitions and references.
 - Hover on shared and local records to inspect field types, nested records and source locations.
@@ -52,8 +59,25 @@ After completing the clause, hover over `product` in
 properties of `Shop.Models.Product` in order, so you can see that `8` is
 `OnHand` and `3` is `Reserved`. Inline mappings show the same field details.
 With inlay hints enabled, you can read `OnHand: 8` and `Reserved: 3` directly
-in the editor. These labels leave the source text unchanged. Use VS Code's
-`editor.inlayHints.enabled` setting to control their visibility.
+in the editor. Hover over the `OnHand:` label to see
+`Shop.Models.Product.OnHand · int32 → int`. Follow its link to select
+`'OnHand'` in `field('OnHand', int32)` in `models.dplmap`. The labels leave
+the source text unchanged. Use VS Code's `editor.inlayHints.enabled` setting
+to control their visibility.
+
+Hover over `'OnHand'` in the mapping to see the same type information and
+the current reference count. This works even when CodeLens is off.
+With the cursor on `'OnHand'`, press **Shift+F12** to find
+the corresponding arguments in Prolog constructors. In this example the
+result selects `8`. A property with the same name in another record has its
+own results. The search covers explicit constructors in typed calls and
+exported clause heads. It cannot infer individual fields from a variable
+that stands for the entire record.
+
+With `editor.codeLens` enabled, click **OnHand · 1 reference** above the field
+to open the same argument. Counts exclude the declaration and update as you
+edit Prolog files. They appear in `.dpli` and `.dplmap` files when the selected
+project's contracts and mappings are valid.
 
 Press **F12** on `product` to open its declaration in `models.dplmap`. Go to Definition
 also follows local mappings in `.dpli` files, including named records inside
@@ -120,6 +144,10 @@ Try these commands in the same project with the original mapping restored.
 - In `inventory.dpli`, press **F12** on `available` in `clr_export` to open its clauses in
   `inventory.pl`. Press **Shift+F12** on the clause head to find the export and the call
   from `checkout.pl`.
+- With `editor.codeLens` enabled, click **available/2 · 1 Prolog call** above the export
+  to open the call in `checkout.pl`. Click **available_units/2 · 1 Prolog call** above the
+  import to find the call in `inventory.pl`. Counts exclude clause heads, declarations
+  and calls from .NET code.
 - In `inventory.pl`, press **F12** on `available_units` to see the F# binding in
   `inventory.dpli`. Try the same on `calculate_price` in `checkout.pl` for the VB.NET
   binding. **Shift+F12** on either import finds its Prolog calls. Navigation stops at
@@ -134,18 +162,24 @@ Try these commands in the same project with the original mapping restored.
   `Shop.Models.Quote`. Use **Trigger Parameter Hints** to reopen the hints inside a call.
   Undo the probe when you finish.
 - Hover over `calculate_price` in `checkout.pl` or `checkout.dpli` to see the static
-  `Shop.Discounts.Pricing.Calculate` signature. Its last Prolog argument receives the
-  returned `Shop.Models.Quote`. Hover over `quote` in `clr_export` to see the generated
-  `TryQuote` method. The `semidet` declaration allows a quote request to fail.
+  `Shop.Discounts.Pricing.Calculate` signature and **1 Prolog call**. Its last Prolog
+  argument receives the returned `Shop.Models.Quote`. Hover over `quote` in `clr_export`
+  to see the generated `TryQuote` method and **0 Prolog calls**. The C# console calls
+  the generated method directly. The count follows unsaved Prolog edits even with CodeLens off.
 - In `inventory.dpli`, shorten `record(product)` to `record(pro)` and press **Ctrl+Space**
   after `pro`. Accept `product` to restore the name. You can also complete directives after `:- clr_`.
 - Hover over `product` inside `record(product)` to see `Shop.Models.Product`, its Prolog
   functor `product/4`, the four fields in constructor order and the declaration in
-  `models.dplmap`. Try changing `UnitCents` from `int32` to `integer` in the mapping.
+  `models.dplmap`. The last line shows **4 references**. Hovering over the declaration
+  or a mapped `product/4` constructor shows the same count.
+  Try changing `UnitCents` from `int32` to `integer` in the mapping.
   The hover changes from `int` to `long` before you save. Undo the edit to keep the
   contract consistent with the C# model.
 - Press **F12** on `product` inside `record(product)` to open its declaration in `models.dplmap`.
-- Press **Shift+F12** on the declared name to find the four uses across both contracts.
+- Click **record(product) · 4 references** above `clr_record` or press **Shift+F12**
+  on the declared name to find the four uses across both contracts. The count includes
+  `record(product)` inside field types and collections. Prolog constructors such as
+  `product(notebook, 8, 3, 249)` do not add a reference to the mapping name.
 - Press **F2** on the declaration or any use of `product`. Enter `goods` to update the
   declaration and all four uses together. The CLR type `Shop.Models.Product` and the Prolog
   functor `product` stay the same. Undo the rename to restore the sample.

@@ -23,6 +23,9 @@ internal sealed class LanguageServer(
     private bool _completionSnippets;
     private bool _signatureLabelOffsets;
     private bool _inlayHintRefresh;
+    private ReferenceLenses _lenses;
+    private bool _codeLensRefresh;
+    private bool _interactiveHints;
     private long _refreshId;
     private bool _definitionLinks;
     private bool _versionedEdits;
@@ -53,7 +56,8 @@ internal sealed class LanguageServer(
                     await PublishAsync(publication.Uri, publication.Version, publication.Diagnostics).ConfigureAwait(false);
             },
             debounce ?? TimeSpan.FromMilliseconds(150),
-            project is null ? null : RefreshInlayHintsAsync
+            project is null ? null : () => _inlayHintRefresh ? RefreshAsync("inlayHint") : ValueTask.CompletedTask,
+            project is null ? null : () => RefreshAsync("codeLens")
         );
         await using var analysisLifetime = analysis.ConfigureAwait(false);
         _analysis = analysis;
@@ -131,12 +135,20 @@ internal sealed class LanguageServer(
                         }
                         var capabilities = RequireObject(RequireObject(body["params"])["capabilities"]);
                         _fileWatchRegistration.Configure(capabilities);
-                        _inlayHintRefresh =
-                            capabilities["workspace"] is JsonObject hintWorkspace
-                            && hintWorkspace["inlayHint"] is JsonObject hintOptions
-                            && hintOptions["refreshSupport"] is JsonValue refresh
-                            && refresh.TryGetValue<bool>(out var canRefresh)
-                            && canRefresh;
+                        _interactiveHints =
+                            capabilities["textDocument"] is JsonObject hintText && hintText["inlayHint"] is JsonObject;
+                        _inlayHintRefresh = SupportsRefresh(capabilities, "inlayHint");
+                        // Clients opt into each command they implement.
+                        if (project is not null && body["params"]!["initializationOptions"] is JsonObject options)
+                        {
+                            if (Enabled(options["fieldReferenceCodeLens"]))
+                                _lenses |= ReferenceLenses.Fields;
+                            if (Enabled(options["predicateReferenceCodeLens"]))
+                                _lenses |= ReferenceLenses.Predicates;
+                            if (Enabled(options["recordReferenceCodeLens"]))
+                                _lenses |= ReferenceLenses.Records;
+                        }
+                        _codeLensRefresh = SupportsRefresh(capabilities, "codeLens");
                         _versionedEdits =
                             capabilities["workspace"] is JsonObject editWorkspace
                             && editWorkspace["workspaceEdit"] is JsonObject editCapabilities
@@ -199,41 +211,42 @@ internal sealed class LanguageServer(
                                 }
                             }
                         }
+                        var serverCapabilities = new JsonObject
+                        {
+                            ["positionEncoding"] = "utf-16",
+                            ["documentSymbolProvider"] = true,
+                            ["hoverProvider"] = true,
+                            ["inlayHintProvider"] = project is not null,
+                            ["definitionProvider"] = true,
+                            ["referencesProvider"] = true,
+                            ["codeActionProvider"] = _quickFixes
+                                ? new JsonObject { ["codeActionKinds"] = new JsonArray("quickfix") }
+                                : JsonValue.Create(false),
+                            ["renameProvider"] =
+                                _versionedEdits && prepareRename
+                                    ? new JsonObject { ["prepareProvider"] = true }
+                                    : JsonValue.Create(_versionedEdits),
+                            ["completionProvider"] = new JsonObject
+                            {
+                                ["resolveProvider"] = false,
+                                ["triggerCharacters"] = project is null ? new JsonArray(":") : new JsonArray(":", "(", ",", "["),
+                            },
+                            ["signatureHelpProvider"] = new JsonObject
+                            {
+                                ["triggerCharacters"] = new JsonArray("(", ","),
+                                ["retriggerCharacters"] = new JsonArray(")", "]", "}"),
+                            },
+                            ["textDocumentSync"] = new JsonObject { ["openClose"] = true, ["change"] = 1 },
+                        };
+                        if (_lenses != ReferenceLenses.None)
+                            serverCapabilities["codeLensProvider"] = new JsonObject { ["resolveProvider"] = false };
                         _initialized = true;
                         await SendAsync(
                                 Result(
                                     id,
                                     new JsonObject
                                     {
-                                        ["capabilities"] = new JsonObject
-                                        {
-                                            ["positionEncoding"] = "utf-16",
-                                            ["documentSymbolProvider"] = true,
-                                            ["hoverProvider"] = true,
-                                            ["inlayHintProvider"] = project is not null,
-                                            ["definitionProvider"] = true,
-                                            ["referencesProvider"] = true,
-                                            ["codeActionProvider"] = _quickFixes
-                                                ? new JsonObject { ["codeActionKinds"] = new JsonArray("quickfix") }
-                                                : JsonValue.Create(false),
-                                            ["renameProvider"] =
-                                                _versionedEdits && prepareRename
-                                                    ? new JsonObject { ["prepareProvider"] = true }
-                                                    : JsonValue.Create(_versionedEdits),
-                                            ["completionProvider"] = new JsonObject
-                                            {
-                                                ["resolveProvider"] = false,
-                                                ["triggerCharacters"] = project is null
-                                                    ? new JsonArray(":")
-                                                    : new JsonArray(":", "(", ",", "["),
-                                            },
-                                            ["signatureHelpProvider"] = new JsonObject
-                                            {
-                                                ["triggerCharacters"] = new JsonArray("(", ","),
-                                                ["retriggerCharacters"] = new JsonArray(")", "]", "}"),
-                                            },
-                                            ["textDocumentSync"] = new JsonObject { ["openClose"] = true, ["change"] = 1 },
-                                        },
+                                        ["capabilities"] = serverCapabilities,
                                         ["serverInfo"] = new JsonObject { ["name"] = "DotProlog" },
                                     }
                                 )
@@ -241,7 +254,7 @@ internal sealed class LanguageServer(
                             .ConfigureAwait(false);
                         break;
                     case "initialized" when !request:
-                        await analysis.StartProjectAsync().ConfigureAwait(false);
+                        await analysis.StartProjectAsync(_codeLensRefresh ? _lenses : ReferenceLenses.None).ConfigureAwait(false);
                         var registration = _fileWatchRegistration.CreateRequest();
                         if (registration is not null)
                             await SendAsync(registration).ConfigureAwait(false);
@@ -275,7 +288,14 @@ internal sealed class LanguageServer(
                         Func<DocumentWorkspace, JsonNode?> readRange;
                         if (method == "textDocument/inlayHint")
                             readRange = workspace =>
-                                workspace.InlayHints(rangeUri, start.Line, start.Character, end.Line, end.Character);
+                                workspace.InlayHints(
+                                    rangeUri,
+                                    start.Line,
+                                    start.Character,
+                                    end.Line,
+                                    end.Character,
+                                    _interactiveHints
+                                );
                         else
                         {
                             var context = RequireObject(rangeParams["context"]);
@@ -299,15 +319,21 @@ internal sealed class LanguageServer(
                             )
                             .ConfigureAwait(false);
                         break;
+                    case "textDocument/codeLens" when request && _lenses != ReferenceLenses.None:
                     case "textDocument/documentSymbol" when request:
+                        var lenses = method == "textDocument/codeLens";
                         var symbolUri = RequireString(RequireObject(RequireObject(body["params"])["textDocument"])["uri"]);
                         DocumentSnapshot.Key(symbolUri);
                         await analysis
                             .RequestAsync(
                                 new PendingAnalysisRequest(
                                     id!.ToJsonString(),
-                                    workspace => workspace.Symbols(symbolUri, _hierarchicalSymbols),
-                                    (symbols, error) => ReplyAnalysisAsync(id, symbols, error)
+                                    workspace =>
+                                        lenses
+                                            ? workspace.CodeLenses(symbolUri, _lenses)
+                                            : workspace.Symbols(symbolUri, _hierarchicalSymbols),
+                                    (symbols, error) => ReplyAnalysisAsync(id, symbols, error),
+                                    InvalidateOnChange: lenses
                                 )
                             )
                             .ConfigureAwait(false);
@@ -471,17 +497,22 @@ internal sealed class LanguageServer(
 
         ValueTask SendAsync(JsonObject body) => transport.WriteAsync(new LspMessage(body), cancellationToken);
 
-        ValueTask RefreshInlayHintsAsync() =>
-            _inlayHintRefresh
-                ? SendAsync(
-                    new JsonObject
-                    {
-                        ["jsonrpc"] = "2.0",
-                        ["id"] = $"dotprolog/inlayHint/{++_refreshId}",
-                        ["method"] = "workspace/inlayHint/refresh",
-                    }
-                )
-                : ValueTask.CompletedTask;
+        static bool Enabled(JsonNode? value) => value is JsonValue flag && flag.TryGetValue<bool>(out var enabled) && enabled;
+
+        static bool SupportsRefresh(JsonObject capabilities, string feature) =>
+            capabilities["workspace"] is JsonObject workspace
+            && workspace[feature] is JsonObject options
+            && Enabled(options["refreshSupport"]);
+
+        ValueTask RefreshAsync(string feature) =>
+            SendAsync(
+                new JsonObject
+                {
+                    ["jsonrpc"] = "2.0",
+                    ["id"] = $"dotprolog/{feature}/{++_refreshId}",
+                    ["method"] = $"workspace/{feature}/refresh",
+                }
+            );
 
         ValueTask PublishAsync(string uri, int? version, JsonArray diagnostics)
         {

@@ -33,6 +33,12 @@ internal sealed class ContractPredicates
 
     internal IReadOnlyDictionary<PredicateIndicator, ContractImport?> Methods => _methods;
 
+    internal Dictionary<ImportType, (string File, IReadOnlyList<SourceSpan> Names)> FieldSources { get; } =
+        new(ReferenceEqualityComparer.Instance);
+
+    internal void RecordFields(ImportType shape, string file, IReadOnlyList<SourceSpan> names) =>
+        FieldSources.Add(shape, (file, names));
+
     internal IEnumerable<(string Source, ContractExport Method)> Exports => _exports.Select(item => (item.Source, item.Export));
 
     internal void Add(string path, string source, ParseResult parsed, ModuleContract contract, CancellationToken token)

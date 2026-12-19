@@ -77,7 +77,8 @@ public static class ContractReader
         string? fileName,
         PrologLanguageMode languageMode,
         SharedRecordMappings? sharedMappings,
-        out IReadOnlyDictionary<string, ImportType>? localRecords
+        out IReadOnlyDictionary<string, ImportType>? localRecords,
+        Action<ImportType, string, IReadOnlyList<SourceSpan>>? recordFields = null
     )
     {
         localRecords = null;
@@ -92,7 +93,7 @@ public static class ContractReader
         string? declaredNamespace = null;
         List<ContractExport> exports = [];
         List<ContractImport> imports = [];
-        var mappings = new ContractMappingReader(diagnostics, fileName, sharedMappings);
+        var mappings = new ContractMappingReader(diagnostics, fileName, sharedMappings, recordFields);
         if (
             languageMode == PrologLanguageMode.Modern
             && (!mappings.Collect(parsed.Clauses, fileName, sharedFile: false) || !mappings.ResolveDeclarations())

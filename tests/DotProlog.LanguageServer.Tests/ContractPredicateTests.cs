@@ -66,6 +66,60 @@ public sealed class ContractPredicateTests : IDisposable
         ];
 
     [Fact]
+    public void ContractLensesUseResolvedCallsAndExcludeHeadsAndDeclarations()
+    {
+        _workspace.Update(new DocumentSnapshot(_api, Api, 4));
+        var lenses = _workspace.CodeLenses(_api);
+        Assert.Equal(2, lenses.Count);
+        Check(lenses[0]!, 1, ImportColumn, "units/2 · 2 Prolog calls");
+        Check(lenses[1]!, 2, ExportColumn, "stock/1 · 1 Prolog call");
+        Assert.Empty(_workspace.CodeLenses(_api, ReferenceLenses.Fields));
+        _workspace.Update(new DocumentSnapshot(_client, "p :- write(stock(1)), units(a), missing:units(a,b).", 1));
+        lenses = _workspace.CodeLenses(_api);
+        Check(lenses[0]!, 1, ImportColumn, "units/2 · 1 Prolog call");
+        Check(lenses[1]!, 2, ExportColumn, "stock/1 · 0 Prolog calls");
+        _workspace.Update(new DocumentSnapshot(_source, "stock(a,b).", 1));
+        Check(Assert.Single(_workspace.CodeLenses(_api))!, 1, ImportColumn, "units/2 · 0 Prolog calls");
+        _workspace.EditConfigurationCurrent = false;
+        Assert.Empty(_workspace.CodeLenses(_api));
+
+        void Check(JsonNode lens, int line, int column, string title)
+        {
+            var command = lens["command"]!;
+            Assert.Equal(title, command["title"]!.GetValue<string>());
+            Assert.Equal("dotprolog.showPredicateReferences", command["command"]!.GetValue<string>());
+            var args = command["arguments"]!;
+            Assert.Equal(_api, args[0]!.GetValue<string>());
+            Assert.Equal(4, args[1]!.GetValue<int>());
+            Assert.True(JsonNode.DeepEquals(lens["range"]!["start"], args[2]));
+            Assert.Equal(line, args[2]!["line"]!.GetValue<int>());
+            Assert.Equal(column, args[2]!["character"]!.GetValue<int>());
+            Assert.Equal(column + 5, lens["range"]!["end"]!["character"]!.GetValue<int>());
+            var count = _workspace.References(_api, line, column, false).Count;
+            Assert.Contains($"· {count} Prolog", title, StringComparison.Ordinal);
+            Assert.EndsWith("\n" + title.Split(" · ")[1], Hover(_api, line, column), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void PredicateLensesKeepQuotedOverloadsInPhysicalOrderAndFollowEdits()
+    {
+        const string api =
+            Module + "\n" + Export + "\n" + Import + "\n:- clr_import('Shop.Stock', 'Count', 'units'/1, [out(int32)]).";
+        _workspace.Update(new DocumentSnapshot(_api, api, 1));
+        _workspace.Update(new DocumentSnapshot(_client, "p :- call(units, N), units(X), units(a, B).", 1));
+        var lenses = _workspace.CodeLenses(_api);
+        Assert.Equal(
+            ["stock/1 · 0 Prolog calls", "units/2 · 2 Prolog calls", "'units'/1 · 2 Prolog calls"],
+            lenses.Select(lens => lens!["command"]!["title"]!.GetValue<string>())
+        );
+        var range = lenses[2]!["range"]!;
+        Assert.Equal(7, range["end"]!["character"]!.GetValue<int>() - range["start"]!["character"]!.GetValue<int>());
+        _workspace.Close(_client);
+        Assert.Equal("'units'/1 · 0 Prolog calls", _workspace.CodeLenses(_api)[2]!["command"]!["title"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void ExportSelectsPairedClausesAndSharesReferencesWithResolvedModuleCalls()
     {
         var targets = _workspace.Definition(_api, 2, ExportColumn, false);
@@ -161,6 +215,10 @@ public sealed class ContractPredicateTests : IDisposable
         _workspace.Update(new DocumentSnapshot(_source, ":- module(inv, [stock/1]).\n:- include('items.pl').", 1));
         _workspace.Update(new DocumentSnapshot(_api, Api + "\n:- clr_export(stock/1, det, [out(value, integer)], 'Count').", 1));
         var included = new Uri(path).AbsoluteUri;
+        var lenses = _workspace.CodeLenses(_api);
+        Assert.Equal(3, lenses.Count);
+        Assert.Equal("stock/1 · 1 Prolog call", lenses[1]!["command"]!["title"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(lenses[1]!["command"]!["title"], lenses[2]!["command"]!["title"]));
         Assert.Equal([(included, 0, 0)], Locations(_workspace.Definition(_api, 3, ExportColumn, false)));
         Assert.Equal(
             [(_client, 2, 10), (included, 0, 0), (_api, 2, ExportColumn), (_api, 3, ExportColumn)],
@@ -176,6 +234,7 @@ public sealed class ContractPredicateTests : IDisposable
             static long Shop.Stock.Units(string)
               in(atom) → string
               out(integer) → long
+            2 Prolog calls
             """;
         var plain = expected.ReplaceLineEndings("\n");
         var declaration = _workspace.Hover(_api, 1, ImportColumn + 1, false)!;
@@ -199,6 +258,7 @@ public sealed class ContractPredicateTests : IDisposable
         Assert.Contains("Export stock/1 · det · stock.dpli:3", text);
         Assert.Contains("DotProlog.WarehouseModule\nlong Stock()", text);
         Assert.Contains("out(value, integer) → long", text);
+        Assert.EndsWith("\n1 Prolog call", text, StringComparison.Ordinal);
         Assert.Equal(text, Hover(_client, 2, 10));
         Assert.Equal(text, Hover(_source, 1, 0));
         Assert.Equal(text, Hover(_source, 2, 0));
@@ -208,6 +268,49 @@ public sealed class ContractPredicateTests : IDisposable
         Assert.Null(_workspace.Hover(_client, 0, 2, false));
         Assert.Null(_workspace.Hover(_client, 1, 2, false));
         Assert.Null(_workspace.Hover(_client, 3, 5, false));
+    }
+
+    [Fact]
+    public void PredicateHoverCountsFollowUnsavedCallsAndRestoreOnClose()
+    {
+        var import = Hover(_api, 1, ImportColumn);
+        var export = Hover(_api, 2, ExportColumn);
+        _workspace.Update(
+            new DocumentSnapshot(_client, Client + "\nprobe :- stock(a), stock(b), call(units, tea, _), write(stock(c)).", 1)
+        );
+        Assert.EndsWith("\n3 Prolog calls", Hover(_source, 1, 0), StringComparison.Ordinal);
+        Assert.Equal(Hover(_api, 2, ExportColumn), Hover(_client, 3, 9));
+        Assert.EndsWith("\n3 Prolog calls", Hover(_source, 1, 12), StringComparison.Ordinal);
+        Assert.Equal(Hover(_api, 1, ImportColumn), Hover(_client, 2, 20));
+        _workspace.Update(new DocumentSnapshot(_client, "probe :- units(tea), write(stock(c)).", 2));
+        Assert.EndsWith("\n0 Prolog calls", Hover(_source, 1, 0), StringComparison.Ordinal);
+        Assert.EndsWith("\n1 Prolog call", Hover(_source, 1, 12), StringComparison.Ordinal);
+        _workspace.Close(_client);
+        Assert.Equal(import, Hover(_source, 1, 12));
+        Assert.Equal(export, Hover(_source, 1, 0));
+    }
+
+    [Fact]
+    public void PredicateHoverRetainsSignaturesWithoutCountsDuringIncompleteEvaluation()
+    {
+        var import = Hover(_api, 1, ImportColumn);
+        var export = Hover(_api, 2, ExportColumn);
+        void CheckSignatures()
+        {
+            Assert.Equal(import[..import.LastIndexOf('\n')], Hover(_api, 1, ImportColumn));
+            Assert.Equal(export[..export.LastIndexOf('\n')], Hover(_source, 1, 0));
+        }
+
+        _workspace.EditConfigurationCurrent = false;
+        CheckSignatures();
+        _workspace.EditConfigurationCurrent = true;
+        var second = Path.ChangeExtension(_project.Sources[0], ".dpli");
+        File.WriteAllText(second, ":- clr_module('Cart').\ninvalid.");
+        _workspace.ReplaceProject(_project with { Contracts = [.. _project.Contracts, second] });
+        CheckSignatures();
+        _workspace.ReplaceProject(_project);
+        Assert.Equal(import, Hover(_api, 1, ImportColumn));
+        Assert.Equal(export, Hover(_source, 1, 0));
     }
 
     [Fact]
@@ -222,7 +325,11 @@ public sealed class ContractPredicateTests : IDisposable
         Assert.Contains("bool TryCount(out long total)", second);
         Assert.Contains("semidet · stock.dpli:4", second);
         Assert.DoesNotContain("long Stock()", second);
-        Assert.Equal(first + "\n\n" + second, Hover(_source, 1, 0));
+        const string count = "\n1 Prolog call";
+        Assert.EndsWith(count, first, StringComparison.Ordinal);
+        Assert.EndsWith(count, second, StringComparison.Ordinal);
+        Assert.Equal(first[..^count.Length] + "\n\n" + second, Hover(_source, 1, 0));
+        Assert.Equal(Hover(_source, 1, 0), Hover(_client, 2, 10));
         _workspace.Close(_api);
         Assert.Equal(first, Hover(_source, 1, 0));
     }
@@ -284,7 +391,7 @@ public sealed class ContractPredicateTests : IDisposable
             );
         _workspace.Update(new DocumentSnapshot(_api, api, 1));
         var text = _workspace.Hover(_source, 1, 0, true)!["contents"]!["value"]!.GetValue<string>();
-        Assert.EndsWith("\n…\n```", text);
+        Assert.EndsWith("\n…\n1 Prolog call\n```", text);
         Assert.True(text.Length <= 4096 + 12);
         Assert.Contains("Count84()", Hover(_api, 87, ExportColumn));
     }
@@ -302,9 +409,13 @@ public sealed class ContractPredicateTests : IDisposable
         Assert.Empty(duplicate.References(_api, 1, ImportColumn, true));
         Assert.Null(duplicate.Hover(_source, 1, 12, false));
         Assert.Null(duplicate.Hover(_api, 1, ImportColumn, false));
+        duplicate.Update(new DocumentSnapshot(_api, Api, 1));
+        var export = Assert.Single(duplicate.CodeLenses(_api))!;
+        Assert.Equal("stock/1 · 1 Prolog call", export["command"]!["title"]!.GetValue<string>());
         var unpaired = Start(_project with { Sources = [_project.Sources[0]] });
         Assert.Empty(unpaired.Definition(_client, 2, 20, false));
         _workspace.Update(new DocumentSnapshot(_api, Api + "\ninvalid.", 1));
+        Assert.Empty(_workspace.CodeLenses(_api));
         Assert.Empty(_workspace.Definition(_source, 1, 12, false));
         Assert.Empty(_workspace.Definition(_api, 2, ExportColumn, false));
     }
@@ -317,7 +428,7 @@ public sealed class ContractPredicateTests : IDisposable
         _workspace.Update(new DocumentSnapshot(_client, text, 1));
         var plain = Completion(_client, 0, start + 3, snippets: false);
         Assert.Equal("CLR import · static long Shop.Stock.Units(string)", plain["detail"]!.GetValue<string>());
-        Assert.Equal(Hover(_api, 1, ImportColumn), plain["documentation"]!.GetValue<string>());
+        Assert.Equal(plain["documentation"]!.GetValue<string>() + "\n1 Prolog call", Hover(_api, 1, ImportColumn));
         Assert.Equal("units", plain["filterText"]!.GetValue<string>());
         Assert.Equal(1, plain["insertTextFormat"]!.GetValue<int>());
         Assert.Equal("units", plain["textEdit"]!["newText"]!.GetValue<string>());

@@ -32,7 +32,7 @@ internal static class ProjectContractAnalysis
             files.Add((path, parsed));
         }
         cancellationToken.ThrowIfCancellationRequested();
-        var mappings = SharedRecordMappings.ReadCore(files, project.Mode, static (parsed, _) => parsed);
+        var mappings = SharedRecordMappings.ReadCore(files, project.Mode, static (parsed, _) => parsed, predicates.RecordFields);
         findings.AddRange(mappings.Diagnostics);
         if (!mappings.Success)
             return (PrologLintOptions.SemanticOnly, false, records);
@@ -65,7 +65,15 @@ internal static class ProjectContractAnalysis
                 );
                 continue;
             }
-            var result = ContractReader.ReadParsed(parsed, project.RootNamespace, path, project.Mode, mappings, out var locals);
+            var result = ContractReader.ReadParsed(
+                parsed,
+                project.RootNamespace,
+                path,
+                project.Mode,
+                mappings,
+                out var locals,
+                predicates.RecordFields
+            );
             if (locals is not null)
                 foreach (var (name, type) in locals)
                     records[(path, name)] = type;

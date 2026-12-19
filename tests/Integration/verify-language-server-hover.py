@@ -32,10 +32,12 @@ def check_shop(command, kind):
                                    "end": {"line": line, "character": column + 7}}
         contents = result["contents"]
         assert contents["kind"] == kind and contents["value"].startswith("```") == (kind == "markdown")
+        fence = "\n```" if kind == "markdown" else ""
+        assert contents["value"].endswith("\n4 references" + fence), contents
         for expected in ("Shop.Models.Product", "product/4", "models.dplmap:1", "Sku  atom → string", "UnitCents  int32 → int"):
             assert expected in contents["value"], contents
 
-        def binding(path, marker, name):
+        def binding(path, marker, name, calls=1):
             row, col = next((i, text.index(marker)) for i, text in
                             enumerate(path.read_text(encoding="utf-8").splitlines()) if marker in text)
             info = hover(session, name, col + 1, row, path.as_uri())
@@ -44,6 +46,8 @@ def check_shop(command, kind):
             assert info["contents"]["kind"] == kind
             text = info["contents"]["value"]
             assert text.startswith("```text\n") == (kind == "markdown")
+            count = f"{calls} Prolog call" + ("" if calls == 1 else "s")
+            assert text.endswith("\n" + count + ("\n```" if kind == "markdown" else "")), text
             return text
 
         checkout = root / "checkout.dpli"
@@ -58,8 +62,8 @@ def check_shop(command, kind):
         available = binding(stock, "available/2", "available")
         assert available == binding(checkout.with_suffix(".pl"), "available(Item", "available")
         assert "long Available(Shop.Models.Product item)" in available, available
-        quote = binding(checkout, "quote/3", "quote")
-        assert quote == binding(checkout.with_suffix(".pl"), "quote(Item", "quote")
+        quote = binding(checkout, "quote/3", "quote", 0)
+        assert quote == binding(checkout.with_suffix(".pl"), "quote(Item", "quote", 0)
         assert "Export quote/3 · semidet" in quote, quote
         assert "bool TryQuote(Shop.Models.Product item, long quantity, out Shop.Models.Quote result)" in quote, quote
         session.open(checkout.as_uri(), checkout.read_text(encoding="utf-8").replace("'Calculate'", "'CalculateNew'"))
@@ -80,28 +84,72 @@ def check_shop(command, kind):
             assert info["contents"]["kind"] == kind
             return info["contents"], row, start
 
+        original = models.read_text(encoding="utf-8")
+
+        def property_hover(text, owner, name, types, count):
+            token = f"'{name}'"
+            lines = text.splitlines()
+            declaration = next(i for i, value in enumerate(lines) if f"'Shop.Models.{owner}'" in value)
+            row = next(i for i in range(declaration, len(lines)) if token in lines[i])
+            col = len(lines[row].split(token)[0].encode("utf-16-le")) // 2
+            info = hover(session, f"{owner}-{name}", col + 1, row, models.as_uri())
+            expected = f"Shop.Models.{owner}.{name} · {types}\n{count}"
+            if kind == "markdown":
+                expected = f"```text\n{expected}\n```"
+            assert info == {"contents": {"kind": kind, "value": expected},
+                            "range": {"start": {"line": row, "character": col},
+                                      "end": {"line": row, "character": col + len(token)}}}, info
+
         inventory = stock.with_suffix(".pl")
+        property_hover(original, "Product", "Sku", "atom → string", "0 references")
         product, row, start = constructor(inventory, "available_units('product'(sku, 8, 3, 249), _)", "'product'")
         assert product == contents
+        assert binding(stock, "available_units/2", "available_units", 2) == binding(
+            inventory, "available_units(", "available_units", 2)
+        property_hover(original, "Product", "Sku", "atom → string", "1 reference")
+        property_hover(original, "Quote", "Sku", "atom → string", "0 references")
         fields = ["Sku  atom → string", "OnHand  int32 → int", "Reserved  int32 → int", "UnitCents  int32 → int"]
         positions = [product["value"].index(field) for field in fields]
         assert positions == sorted(positions), product
-        result_info, _, _ = constructor(checkout.with_suffix(".pl"), "calculate_price(_, 2, 0, quote(sku, 2, 0, 498))", "quote")
+        sales = checkout.with_suffix(".pl")
+        result_info, _, _ = constructor(sales, "calculate_price(_, 2, 0, quote(sku, 2, 0, 498)), available(_, _), quote(_, 1, _)", "quote")
+        assert binding(checkout, "calculate_price/4", "calculate_price", 2) == binding(
+            sales, "calculate_price(", "calculate_price", 2)
+        assert binding(stock, "available/2", "available", 2) == binding(sales, "available(Item", "available", 2)
+        assert binding(checkout, "quote/3", "quote") == binding(sales, "quote(Item", "quote")
         for expected in ("Shared record quote → Shop.Models.Quote", "quote/4 · models.dplmap:5", "TotalCents  integer → long"):
             assert expected in result_info["value"], result_info
+        assert result_info["value"].endswith("\n2 references" + fence), result_info
 
-        original = models.read_text(encoding="utf-8")
-        overlay = "% unsaved\n" + original.replace("field('UnitCents', int32)", "field('UnitCents', integer)")
+        # An edit in the VB binding changes the shared count in the F# contract and its Prolog caller.
+        edited = checkout.read_text(encoding="utf-8").replace("in(record(product))", "in(atom)", 1)
+        session.open(checkout.as_uri(), edited)
+        fewer = hover(session, "fewer", column, line, stock.as_uri())["contents"]
+        assert fewer["value"].endswith("\n3 references" + fence), fewer
+        assert hover(session, "record-declaration", original.index("product"), 0, models.as_uri())["contents"] == fewer
+        assert hover(session, "record-constructor", start, row, inventory.as_uri())["contents"] == fewer
+        session.close_document(checkout.as_uri())
+        assert hover(session, "restored-count", start, row, inventory.as_uri())["contents"] == product
+
+        property_hover(original, "Quote", "Sku", "atom → string", "1 reference")
+        overlay = "% unsaved\n" + original.replace("field('UnitCents', int32)", "/* 😀 */ field('UnitCents', integer)")
         session.open(models.as_uri(), overlay)
+        property_hover(overlay, "Product", "UnitCents", "integer → long", "1 reference")
         changed = hover(session, "overlay", column, line, stock.as_uri())["contents"]
         assert "UnitCents  integer → long" in changed["value"] and "models.dplmap:2" in changed["value"]
         assert hover(session, "decl", original.index("product"), 1, models.as_uri())["contents"] == changed
         assert hover(session, "constructor-edit", start, row, inventory.as_uri())["contents"] == changed
         session.close_document(models.as_uri())
+        property_hover(original, "Product", "UnitCents", "int32 → int", "1 reference")
         assert hover(session, "restored", column, line, stock.as_uri()) == result
         assert hover(session, "constructor-restored", start, row, inventory.as_uri())["contents"] == product
         session.close_document(inventory.as_uri())
-        session.close_document(checkout.with_suffix(".pl").as_uri())
+        property_hover(original, "Product", "UnitCents", "int32 → int", "0 references")
+        binding(stock, "available_units/2", "available_units")
+        session.close_document(sales.as_uri())
+        assert binding(stock, "available/2", "available") == available
+        assert binding(checkout, "quote/3", "quote", 0) == quote
+        binding(checkout, "calculate_price/4", "calculate_price")
         session.finish()
     finally:
         session.close()
@@ -145,7 +193,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: builtin, record and contract predicate hover, constructor hover, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
+    print("PASS: builtin, record and contract predicate hover, Prolog call counts, constructor hover, record reference counts, mapped property hover, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
 
 
 if __name__ == "__main__":

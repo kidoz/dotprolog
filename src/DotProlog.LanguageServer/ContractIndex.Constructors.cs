@@ -11,13 +11,14 @@ internal sealed partial class ContractIndex
     private readonly Dictionary<ImportType, Site> _records = new(ReferenceEqualityComparer.Instance);
     internal bool HasRecordArguments => _documents.Values.Any(document => document.HasRecordArguments);
 
-    private sealed record Candidate(SourceSpan Name, PrologDefinitionSite Predicate, ImportType Mapping, int[] Arguments);
+    private sealed record Candidate(SourceSpan Name, PrologDefinitionSite Predicate, ImportType Mapping, SourceSpan[] Arguments);
 
-    // Keep only name ranges and resolved sites in the snapshot, never the clause trees.
+    // Keep token and argument ranges in the snapshot, never the clause trees.
     internal void AddConstructors(
         IReadOnlyDictionary<string, SourceOutline> outlines,
         IEnumerable<(PrologDefinitionSite Site, CompoundTerm Term)> compounds,
         IEnumerable<ContractPredicates.Binding> bindings,
+        ContractPredicates predicates,
         CancellationToken token
     )
     {
@@ -65,7 +66,7 @@ internal sealed partial class ContractIndex
                     if (!candidates.TryGetValue(predicate.FileName, out var occurrences))
                         candidates[predicate.FileName] = occurrences = [];
                     occurrences.Add(
-                        new Candidate(name, predicate, mapping, [.. record.Arguments.Select(argument => argument.Span.Start)])
+                        new Candidate(name, predicate, mapping, [.. record.Arguments.Select(argument => argument.Span)])
                     );
                 }
                 for (var field = 0; field < record.Arity; field++)
@@ -73,6 +74,8 @@ internal sealed partial class ContractIndex
             }
         }
 
+        // Share one immutable set of labels across all uses of the same layout.
+        Dictionary<ImportType, SourceOutline.FieldLabel[]> labels = new(ReferenceEqualityComparer.Instance);
         // Resolve once per physical token. A shared include may have a different role,
         // mapping or argument layout in another expansion.
         foreach (var (file, occurrences) in candidates)
@@ -98,12 +101,40 @@ internal sealed partial class ContractIndex
                     continue;
 
                 outline.Constructors.Add(new(first.Name, first.Mapping));
+                if (!labels.TryGetValue(first.Mapping, out var fields))
+                {
+                    var (path, names) = predicates.FieldSources[first.Mapping];
+                    fields = new SourceOutline.FieldLabel[first.Mapping.Fields.Count];
+                    for (var index = 0; index < fields.Length; index++)
+                    {
+                        fields[index] = new(
+                            first.Mapping.Fields[index].Property,
+                            ContractHover.FieldDescription(first.Mapping, index),
+                            path,
+                            names[index]
+                        );
+                    }
+                    labels.Add(first.Mapping, fields);
+                }
                 for (var field = 0; field < first.Arguments.Length; field++)
-                    outline.FieldHints.Add((first.Arguments[field], first.Mapping.Fields[field].Property));
+                    outline.FieldArguments.Add((first.Arguments[field], fields[field]));
             }
             // Nested fields can precede later arguments of their containing record.
-            outline.FieldHints.Sort(static (left, right) => left.Offset.CompareTo(right.Offset));
+            outline.FieldArguments.Sort(static (left, right) => left.Argument.Start.CompareTo(right.Argument.Start));
         }
+    }
+
+    internal JsonArray FieldLabel(SourceOutline.FieldLabel field)
+    {
+        var target = _documents[field.File];
+        return new JsonArray(
+            new JsonObject
+            {
+                ["value"] = field.Property + ":",
+                ["tooltip"] = field.Tooltip,
+                ["location"] = new JsonObject { ["uri"] = target.Uri, ["range"] = target.Positions.Range(field.Name) },
+            }
+        );
     }
 
     private JsonArray? ConstructorDefinition(SourceOutline? outline, int line, int character, bool links)
@@ -120,9 +151,15 @@ internal sealed partial class ContractIndex
         return Definition(positions, record.Name, declaration, links);
     }
 
-    internal JsonObject? ConstructorHover(SourceOutline outline, SourcePositions positions, int offset, bool markdown) =>
+    internal JsonObject? ConstructorHover(
+        SourceOutline outline,
+        SourcePositions positions,
+        int offset,
+        bool markdown,
+        bool includeCount
+    ) =>
         ConstructorAt(outline, offset) is { } record
-            ? DocumentHover.Result(Hovers.Describe(record.Mapping, markdown), markdown, positions.Range(record.Name))
+            ? RecordHover(record.Mapping, positions, record.Name, markdown, includeCount)
             : null;
 
     private static SourceOutline.Constructor? ConstructorAt(SourceOutline outline, int offset) =>

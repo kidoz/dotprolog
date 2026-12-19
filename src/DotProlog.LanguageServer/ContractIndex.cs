@@ -6,6 +6,16 @@ using DotProlog.Syntax;
 
 namespace DotProlog.LanguageServer;
 
+[Flags]
+internal enum ReferenceLenses
+{
+    None = 0,
+    Fields = 1,
+    Predicates = 2,
+    Records = 4,
+    All = Fields | Predicates | Records,
+}
+
 // A project snapshot. Resolve only after collecting declarations, including forward references.
 // A null entry means the name is ambiguous and must not silently resolve to a different scope.
 internal sealed partial class ContractIndex(string projectDirectory)
@@ -45,17 +55,23 @@ internal sealed partial class ContractIndex(string projectDirectory)
         internal string Text { get; } = text;
         internal string Uri { get; } = new Uri(file).AbsoluteUri;
         internal bool Shared { get; } = shared;
-        internal bool HasPredicates { get; set; }
+        internal PrologDefinitionSite[] Predicates { get; set; } = [];
+        internal bool HasPredicates => Predicates.Length > 0;
         internal bool HasRecordArguments { get; set; }
         internal SourcePositions Positions { get; } = new(text);
         internal ContractSymbols Symbols { get; } = new();
         internal PrologCompletionText Lexical { get; } = PrologCompletionText.Create(text, token);
         internal Dictionary<string, Site?> Local { get; } = new(StringComparer.Ordinal);
         internal List<Site> Sites { get; } = [];
+        internal List<Site> Fields { get; } = [];
 
-        internal Site? At(int line, int character) =>
+        internal Site? At(int line, int character) => At(Sites, line, character);
+
+        internal Site? FieldAt(int line, int character) => At(Fields, line, character);
+
+        private Site? At(List<Site> sites, int line, int character) =>
             Positions.Offset(line, character) is { } offset
-                ? Sites.Find(site => offset >= site.Name.Start && offset < site.Name.Start + site.Name.Length)
+                ? sites.Find(site => offset >= site.Name.Start && offset < site.Name.Start + site.Name.Length)
                 : null;
     }
 
@@ -68,6 +84,9 @@ internal sealed partial class ContractIndex(string projectDirectory)
         internal string? Type { get; } = type;
         internal ImportType? Shape { get; init; }
         internal List<Site> References { get; } = [];
+
+        // A resolved record's reference list includes the declaration itself exactly once.
+        internal int RecordUseCount => References.Count - 1;
 
         internal JsonObject Location() => new() { ["uri"] = Owner.Uri, ["range"] = Owner.Positions.Range(Name) };
     }
@@ -191,7 +210,10 @@ internal sealed partial class ContractIndex(string projectDirectory)
         {
             token.ThrowIfCancellationRequested();
             if (head is CompoundTerm { Name: "field", Arguments: [AtomTerm property, var type] })
+            {
+                document.Fields.Add(new Site(document, property, head.Span));
                 AddType(document, type, parent?.AddField(property, type, head.Span, depth), depth, token);
+            }
             fields = tail;
         }
     }
@@ -224,7 +246,7 @@ internal sealed partial class ContractIndex(string projectDirectory)
         foreach (var group in sites.GroupBy(binding => binding.Site.FileName, DocumentSnapshot.KeyComparer))
         {
             var document = _documents[group.Key];
-            document.HasPredicates = true;
+            document.Predicates = [.. group.Select(binding => binding.Site)];
             foreach (var binding in group)
             {
                 var site = binding.Site;
@@ -232,18 +254,7 @@ internal sealed partial class ContractIndex(string projectDirectory)
                 if (binding.ImportSignature is not null)
                     _imports.Add(new PredicateIndicator(site.Name, site.Arity), binding);
             }
-            outlines.Add(
-                group.Key,
-                new SourceOutline(
-                    document.Text,
-                    [],
-                    [],
-                    document.Lexical,
-                    [],
-                    [group.Select(binding => binding.Site).ToArray()],
-                    []
-                )
-            );
+            outlines.Add(group.Key, new SourceOutline(document.Text, [], [], document.Lexical, [], [document.Predicates], []));
         }
     }
 
@@ -251,6 +262,9 @@ internal sealed partial class ContractIndex(string projectDirectory)
     {
         if (!_documents.TryGetValue(file, out var document))
             return ConstructorDefinition(source, line, character, links);
+        // Editors can request a definition at an inlay label's destination.
+        if (document.FieldAt(line, character) is { } property)
+            return Definition(document.Positions, property.Name, property, links);
         if (document.At(line, character) is not { } site)
             return document.HasPredicates ? null : [];
         return Definition(document.Positions, site.Name, Resolve(document, site.Key), links);
@@ -273,10 +287,85 @@ internal sealed partial class ContractIndex(string projectDirectory)
         );
     }
 
-    internal JsonArray? References(string file, int line, int character, bool includeDeclaration)
+    internal readonly record struct Lens(string Label, SourceSpan Name, int Count, ReferenceLenses Kind)
+    {
+        internal string Title =>
+            $"{Label} · {(Kind == ReferenceLenses.Predicates ? PrologCallCount(Count) : ReferenceCount(Count))}";
+
+        internal string Command =>
+            Kind switch
+            {
+                ReferenceLenses.Fields => "dotprolog.showFieldReferences",
+                ReferenceLenses.Predicates => "dotprolog.showPredicateReferences",
+                ReferenceLenses.Records => "dotprolog.showRecordReferences",
+                _ => throw new InvalidOperationException("Expected a single reference lens kind."),
+            };
+    }
+
+    internal IEnumerable<Lens> LensCounts(string file, ReferenceIndex references, ReferenceLenses enabled)
+    {
+        // An incomplete set of contracts can leave uses unbound and produce misleading zeros.
+        if (!DeclarationsComplete || !_documents.TryGetValue(file, out var document))
+            yield break;
+        if (enabled.HasFlag(ReferenceLenses.Records))
+            foreach (var site in document.Sites)
+            {
+                if (site.Shape is null || Resolve(document, site.Key) != site)
+                    continue;
+                var name = document.Text.Substring(site.Name.Start, site.Name.Length);
+                yield return new Lens($"record({name})", site.Name, site.RecordUseCount, ReferenceLenses.Records);
+            }
+        if (enabled.HasFlag(ReferenceLenses.Fields))
+            foreach (var field in document.Fields)
+                yield return new Lens(
+                    field.Key,
+                    field.Name,
+                    references.FieldCount(document.FileName, field.Name),
+                    ReferenceLenses.Fields
+                );
+        if (enabled.HasFlag(ReferenceLenses.Predicates))
+            foreach (var site in document.Predicates)
+            {
+                var name = document.Text.Substring(site.Range.Start, site.Range.Length);
+                yield return new Lens($"{name}/{site.Arity}", site.Range, references.CallCount(site), ReferenceLenses.Predicates);
+            }
+    }
+
+    internal static string ReferenceCount(int count) => $"{count} {(count == 1 ? "reference" : "references")}";
+
+    internal static string PrologCallCount(int count) => $"{count} Prolog {(count == 1 ? "call" : "calls")}";
+
+    internal JsonArray CodeLenses(string file, DocumentSnapshot snapshot, ReferenceIndex references, ReferenceLenses enabled)
+    {
+        JsonArray lenses = [];
+        foreach (var lens in LensCounts(file, references, enabled).OrderBy(lens => lens.Name.Start))
+        {
+            var range = _documents[file].Positions.Range(lens.Name);
+            if (!JsonNode.DeepEquals(range["start"]!["line"], range["end"]!["line"]))
+                continue;
+            lenses.Add(
+                (JsonNode)
+                    new JsonObject
+                    {
+                        ["range"] = range,
+                        ["command"] = new JsonObject
+                        {
+                            ["title"] = lens.Title,
+                            ["command"] = lens.Command,
+                            ["arguments"] = new JsonArray(snapshot.Uri, snapshot.Version, range["start"]!.DeepClone()),
+                        },
+                    }
+            );
+        }
+        return lenses;
+    }
+
+    internal JsonArray? References(string file, int line, int character, bool includeDeclaration, ReferenceIndex references)
     {
         if (!_documents.TryGetValue(file, out var document))
             return null;
+        if (document.FieldAt(line, character) is { } property)
+            return references.FindField(document.FileName, property.Name, includeDeclaration ? property.Location() : null);
         JsonArray result = [];
         if (document.At(line, character) is not { } site)
             return document.HasPredicates ? null : [];
@@ -295,12 +384,25 @@ internal sealed partial class ContractIndex(string projectDirectory)
         return document.Symbols.Convert(uri, document.Positions, hierarchical);
     }
 
-    internal JsonObject? Hover(string file, int line, int character, bool markdown)
+    internal JsonObject? Hover(string file, int line, int character, bool markdown, ReferenceIndex? references)
     {
         var document = _documents[file];
+        if (
+            references is not null
+            && document.FieldAt(line, character) is { } field
+            && Hovers.DescribeField(document.FileName, field.Name, references, markdown) is { } description
+        )
+            return DocumentHover.Result(description, markdown, document.Positions.Range(field.Name));
         if (document.At(line, character) is not { } site || Resolve(document, site.Key)?.Shape is not { } shape)
             return null;
-        return DocumentHover.Result(Hovers.Describe(shape, markdown), markdown, document.Positions.Range(site.Name));
+        return RecordHover(shape, document.Positions, site.Name, markdown, references is not null);
+    }
+
+    private JsonObject RecordHover(ImportType shape, SourcePositions positions, SourceSpan name, bool markdown, bool includeCount)
+    {
+        // Inline layouts have no mapping name. Look up named records by identity, not CLR type or functor.
+        var count = includeCount ? _records.GetValueOrDefault(shape)?.RecordUseCount : null;
+        return DocumentHover.Result(Hovers.Describe(shape, markdown, count), markdown, positions.Range(name));
     }
 
     private Site? RenameOrigin(string file, int line, int character)
