@@ -23,10 +23,14 @@ public sealed class MachineResourceLimitTests
         Assert.Equal(new PrologAtom("memory"), caught!["R"]);
     }
 
-    [Fact]
-    public void HeapLimitBelowInitialHeapCapacityIsEnforcedAndRecovers()
+    [Theory]
+    [InlineData(100)]
+    [InlineData(500)]
+    public void HeapLimitIsEnforcedAndRecoversAfterGrowth(int limit)
     {
-        using var engine = new PrologEngine { Limits = new MachineLimits { MaxHeapCells = 500 } };
+        using var engine = new PrologEngine();
+        Assert.True(engine.Query("length(_, 1000)").Prove());
+        engine.Limits = new MachineLimits { MaxHeapCells = limit };
 
         var caught = engine.Query("catch(length(_, 1000), error(resource_error(R), _), true)").Solutions().FirstOrDefault();
         Assert.NotNull(caught);

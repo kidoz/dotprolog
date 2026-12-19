@@ -66,6 +66,15 @@ The format follows
 
 ### Changed
 
+- Engines allocate the unification and callable validation stacks
+  on first use, saving 4,144 bytes at startup on macOS Arm64. Each
+  stack that grows past 48 cells allocates 528 extra bytes once.
+
+- Engines allocate the term heap on first use, saving about 66 KB at
+  startup on macOS Arm64. Growing past 3,072 cells in small steps can
+  allocate about 30 KB more on the first run, or 45 KB with early
+  occurs checks.
+
 - Engines allocate the environment stack on the first frame, saving
   about 66 KB at startup on macOS Arm64. Growing past 1,024 cells
   in small steps can allocate about 10.6 KB more on the first run.

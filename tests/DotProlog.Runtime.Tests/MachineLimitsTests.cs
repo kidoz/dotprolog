@@ -77,8 +77,27 @@ public sealed class MachineLimitsTests
         Assert.Throws<InvalidOperationException>(() => machine.Limits = new MachineLimits { MaxHeapCells = 10_000 });
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(513)]
+    [InlineData(8193)]
+    public void RejectedFirstReservationLeavesTheHeapEmpty(int count)
+    {
+        using var machine = new Machine(new BytecodeProgram()) { Limits = new MachineLimits { MaxHeapCells = count - 1 } };
+        var buffer = TermBuffer.FromCells(Enumerable.Repeat(Cell.Integer60(42), count).ToArray());
+
+        var error = Assert.Throws<PrologException>(() => buffer.Materialize(machine));
+        Assert.True(error.HasBall);
+        Assert.Equal("resource_error(memory)", error.Message);
+
+        machine.Limits = new MachineLimits { MaxHeapCells = count };
+        Assert.Equal(0, buffer.Materialize(machine));
+        Assert.Equal(Cell.Integer60(42), machine.HeapAt(count - 1));
+        Assert.Throws<PrologException>(() => machine.CreateVariable());
+    }
+
     [Fact]
-    public void HeapLimitBelowInitialBackingArrayRaisesADetachedResourceErrorWithoutRecursing()
+    public void FullHeapRaisesADetachedResourceErrorWithoutRecursing()
     {
         using var machine = new Machine(new BytecodeProgram()) { Limits = new MachineLimits { MaxHeapCells = 4 } };
 
@@ -225,6 +244,43 @@ public sealed class MachineLimitsTests
             Assert.Equal(0, machine.TrailMark);
             Assert.All(variables, variable => Assert.Equal(variable, machine.Dereference(variable)));
         }
+    }
+
+    [Theory]
+    [InlineData(false, 129)]
+    [InlineData(false, 513)]
+    [InlineData(false, 3073)]
+    [InlineData(false, 8193)]
+    [InlineData(true, 257)]
+    [InlineData(true, 4097)]
+    public void HeapGrowthPreservesSharedVariablesAndOccursChecksAtTheLimit(bool forSourceValidation, int required)
+    {
+        var program = new BytecodeProgram();
+        using var machine = new Machine(program, forSourceValidation)
+        {
+            Limits = new MachineLimits { MaxHeapCells = required - 1 },
+        };
+        var pair = program.Symbols.InternFunctor("pair", 2);
+        var variable = machine.CreateVariable();
+        var early = machine.CreateStructure(pair, [variable, variable]);
+        Assert.False(machine.UnifyWithOccursCheck(variable, early));
+
+        // Leave two cells free. A failed three-cell reservation must not consume either.
+        for (var i = 4; i < required - 3; i++)
+            machine.CreateVariable();
+        var error = Assert.Throws<PrologException>(() => machine.CreateStructure(pair, [early, variable]));
+        Assert.Equal("resource_error(memory)", error.Message);
+
+        machine.Limits = new MachineLimits { MaxHeapCells = required };
+        var late = machine.CreateStructure(pair, [early, variable]);
+        Assert.Equal(required - 3, late.Index);
+        Assert.False(machine.UnifyWithOccursCheck(variable, late));
+        Assert.Equal(variable, machine.Dereference(variable));
+        Assert.True(machine.Unify(variable, Cell.Integer60(42)));
+        Assert.Equal(early, machine.HeapAt(late.Index + 1));
+        Assert.Equal(Cell.Integer60(42), machine.Dereference(machine.HeapAt(early.Index + 1)));
+        Assert.Equal(Cell.Integer60(42), machine.Dereference(machine.HeapAt(late.Index + 2)));
+        Assert.Throws<PrologException>(() => machine.CreateVariable());
     }
 
     [Theory]

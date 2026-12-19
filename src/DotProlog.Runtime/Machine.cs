@@ -27,7 +27,8 @@ public sealed class Machine : IDisposable
     private readonly SymbolTable _symbols;
     private readonly Cell[] _x = new Cell[ArgumentRegisterCount];
 
-    private Cell[] _heap;
+    private readonly bool _forSourceValidation;
+    private Cell[] _heap = [];
     private int _h;
 
     private int[] _trail = [];
@@ -66,11 +67,11 @@ public sealed class Machine : IDisposable
     internal List<(Cell Left, Cell Right)> ComparisonWork { get; } = [];
     internal HashSet<ulong> ComparisonVisited { get; } = [];
 
-    private Cell[] _unificationStack = new Cell[256];
+    private Cell[] _unificationStack = [];
     private int _unificationTop;
     private readonly HashSet<ulong> _unificationVisited = [];
     private readonly HashSet<(int Index, int Module)> _callableVisited = [];
-    private Cell[] _callableStack = new Cell[256];
+    private Cell[] _callableStack = [];
     private int _callableTop;
 
     private Cell[] _occursCheckStack = [];
@@ -117,10 +118,7 @@ public sealed class Machine : IDisposable
     internal Machine(BytecodeProgram program, bool forSourceValidation)
     {
         ArgumentNullException.ThrowIfNull(program);
-        // Replacement validation builds temporary clause terms but never executes goals.
-        // Keep the initial heap below the large object heap threshold.
-        _heap = new Cell[forSourceValidation ? 256 : 1 << 13];
-
+        _forSourceValidation = forSourceValidation;
         _program = program;
         _symbols = program.Symbols;
         program.RegisterMachine(this);
@@ -1671,7 +1669,7 @@ public sealed class Machine : IDisposable
     {
         if (3 > _callableStack.Length - _callableTop)
         {
-            GrowArray(ref _callableStack, (long)_callableTop + 3, Array.MaxLength);
+            GrowWorkStack(ref _callableStack, (long)_callableTop + 3);
         }
 
         _callableStack[_callableTop++] = goal;
@@ -3004,7 +3002,7 @@ public sealed class Machine : IDisposable
     {
         if (2 > _unificationStack.Length - _unificationTop)
         {
-            GrowArray(ref _unificationStack, (long)_unificationTop + 2, Array.MaxLength);
+            GrowWorkStack(ref _unificationStack, (long)_unificationTop + 2);
         }
 
         _unificationStack[_unificationTop++] = left;
@@ -3118,9 +3116,18 @@ public sealed class Machine : IDisposable
         var requested = (long)_h + required;
         if (_heap.Length < LargeHeapCells)
         {
-            // Validation starts small. Skip intermediate copies once a large clause
-            // or query outgrows the initial buffers.
-            var target = _heap.Length < 4096 ? 4096 : LargeHeapCells;
+            // Validation builds temporary clause terms and skips intermediate copies
+            // for large clauses. Ordinary calls can stay on a smaller heap for longer.
+            var target = (_forSourceValidation, requested) switch
+            {
+                (true, <= 256) => 256,
+                (true, <= 4096) => 4096,
+                (false, <= 128) => 128,
+                (false, <= 512) => 512,
+                (false, <= 3072) => 3072,
+                (false, <= 8192) => 8192,
+                _ => LargeHeapCells,
+            };
             requested = Math.Max(requested, Math.Min(target, _maxHeapCells));
         }
         var capacity = MachineLimits.NextCapacity(_heap.Length, requested, _maxHeapCells);
@@ -3243,6 +3250,20 @@ public sealed class Machine : IDisposable
         };
         GrowArray(ref _choicePoints, Math.Max(required, Math.Min(target, _maxChoicePoints)), _maxChoicePoints);
         _choicePointLimit = Math.Min(_choicePoints.Length, _maxChoicePoints);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void GrowWorkStack(ref Cell[] stack, long required)
+    {
+        // The small capacities fit whole unification pairs and callable triples.
+        // For deeper walks, jump to the original capacity before doubling.
+        var target = required switch
+        {
+            <= 12 => 12,
+            <= 48 => 48,
+            _ => Math.Max(256, required),
+        };
+        GrowArray(ref stack, target, Array.MaxLength);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

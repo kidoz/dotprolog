@@ -282,6 +282,39 @@ public sealed class MetaCallTests
         Assert.Equal("ok", output);
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void DeepLeftConjunctionPreservesPendingCulpritAndRecoversAfterThrow(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            chain(0, G, G) :- !.
+            chain(N, Base, (Left, true)) :- M is N - 1, chain(M, Base, Left).
+
+            """,
+            "chain.pl"
+        );
+
+        // Validation must reach the pending right goal even though execution would fail on the left.
+        Assert.True(
+            engine
+                .Query("chain(140, fail, Prefix), G = (Prefix, 7), catch(call(G), error(type_error(callable, C), _), C == G)")
+                .Prove()
+        );
+
+        // Negation reports its own argument. The pending 8 must be discarded before the next call.
+        Assert.True(
+            engine
+                .Query(
+                    "chain(140, (\\+ 7), Left), Bad = (Left, 8), "
+                        + "catch(call(Bad), error(type_error(callable, 7), _), true), chain(140, true, Good), call(Good)"
+                )
+                .Prove()
+        );
+    }
+
     [Fact]
     public void DeepRuntimeBuiltControlIsReifiedWithoutClrRecursion()
     {

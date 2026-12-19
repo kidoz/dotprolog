@@ -510,6 +510,36 @@ public sealed class MachineTests
     }
 
     [Fact]
+    public void DeepUnificationPreservesPendingPairsAcrossGrowthAndRollsBackOnMismatch()
+    {
+        var program = NewProgram();
+        using var machine = new Machine(program);
+        var pair = program.Symbols.InternFunctor("pair", 2);
+        var left = Cell.Integer60(0);
+        var right = left;
+        var variables = new Cell[256];
+        for (var i = 0; i < variables.Length; i++)
+        {
+            variables[i] = machine.CreateVariable();
+            left = machine.CreateStructure(pair, [left, variables[i]]);
+            right = machine.CreateStructure(pair, [right, Cell.Integer60(i + 1)]);
+        }
+
+        // The outer mismatch runs after every pending pair has bound its variable.
+        var mismatchLeft = machine.CreateStructure(pair, [left, Cell.Integer60(0)]);
+        var mismatchRight = machine.CreateStructure(pair, [right, Cell.Integer60(1)]);
+        Assert.False(machine.UnifyWithOccursCheck(mismatchLeft, mismatchRight));
+        Assert.Equal(0, machine.TrailMark);
+        Assert.All(variables, variable => Assert.Equal(variable, machine.Dereference(variable)));
+
+        Assert.True(machine.Unify(left, right));
+        for (var i = 0; i < variables.Length; i++)
+        {
+            Assert.Equal(Cell.Integer60(i + 1), machine.Dereference(variables[i]));
+        }
+    }
+
+    [Fact]
     public void FirstDeepOccursCheckRollsBackEarlierBindingsAndReusesItsStack()
     {
         var program = NewProgram();

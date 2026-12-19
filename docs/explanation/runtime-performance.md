@@ -640,9 +640,11 @@ with an overall median of 4.45 ms before and 4.31 ms after.
 Before publishing a replacement, the loader compiles it in a private engine. That
 engine needs heap space to copy dynamic clauses. It never executes goals, so it can
 start with empty arrays for environments, trail entries, choice points and saved
-arguments. Its heap starts at 256 cells and grows first to 4,096 and
-then to 65,536 cells. Larger requests and configured
-limits use the same capacity checks as ordinary machines.
+arguments. In the build measured here, its heap started at 256 cells
+and grew first to 4,096 and then to 65,536 cells. The current build
+defers the first allocation until a clause needs heap space. Larger
+requests and configured limits use the same capacity checks as ordinary
+machines.
 
 A separate allocation probe around machine construction during validation measured
 1,076,072 bytes before and 14,088 bytes after this change. The growth steps matter
@@ -2306,6 +2308,155 @@ on both builds. Median times stayed within 0.5% of the baseline.
 | --- | ---: | ---: |
 | Separate processes, 16 pairs of 11 batches | 24.36 → 24.48 | 24.27 → 24.26 |
 | Same process, 10 runs of 24 paired batches | 24.71 → 24.61 | 24.25 → 24.29 |
+
+### Allocating the term heap on first use
+
+The machine previously reserved 8,192 cells for terms at construction.
+A counter in `EnsureHeap` recorded no requests during startup or a
+simple call to a zero-argument fact. Greymere needed 124 cells,
+TextGrammar 487, `Reverse30` 1,638 and NaturalLanguage 2,978.
+The 604 ISO cases peaked at 38,775 cells in Modern mode and 38,660
+in StrictIso mode.
+
+Small requests now grow the heap through 128, 512, 3,072 and 8,192
+cells before the existing jump to 65,536. The first three sizes
+cover the samples. The fourth keeps mid-sized queries below the
+large object heap threshold. Replacement validation grows through
+256 and 4,096 cells before the same jump. A single large reservation
+can skip sizes. A configured limit can cap the spare capacity.
+
+A Release probe on 2026-12-19 compared `751ee73` with this change
+on macOS Arm64, .NET 10.0.16, with tiered compilation disabled.
+It created one variable per cell and checked the addresses across
+growth. Each row gives median managed bytes allocated on the calling
+thread over 32 fresh machines after five warmups. Net savings include
+construction and the first call.
+
+| Cells requested | First call before → after | Net bytes saved |
+| ---: | ---: | ---: |
+| 0 | 0 → 0 | 65,560 |
+| 124 | 0 → 1,048 | 64,512 |
+| 487 | 0 → 5,168 | 60,392 |
+| 2,978 | 0 → 29,768 | 35,792 |
+| 3,073 | 0 → 95,328 | −29,768 |
+| 8,192 | 0 → 95,328 | −29,768 |
+| 38,775 | 524,312 → 619,640 | −29,768 |
+
+The smaller arrays account for the extra cost on long runs. With a
+compound occurs check before growth, resizing the visit table as well
+raised the first-run overhead to 44,688 bytes at 38,775 cells. A single
+`TermBuffer` reservation of 38,775 cells skipped the smaller arrays and
+saved the full 65,560 bytes. Repeating each operation after resetting
+the machine allocated zero bytes at every tested size on both builds.
+
+A separate probe measured live heap bytes after compacting collections
+with 128 machines still alive. Across five batches after two warmups,
+median retained memory per machine fell by 64,512 bytes at 124 cells,
+61,440 at 487 and 40,960 at 2,978. It was unchanged at 4,097 and
+38,775 cells.
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs
+covered 256 warm constructions per build. Median allocation fell from
+409,744 to 344,184 bytes (16.0%). Both builds recorded eight
+generation-zero and eight generation-two collections. Median time
+moved from 1.134 to 1.126 ms during other builds.
+
+After the integration builds finished, eight more pairs of
+`--measure-startup Engine 1 32 128` reproduced the same allocation
+figures over 1,024 warm constructions per build. Median time moved
+from 502 to 504 µs. Both builds recorded 40 generation-zero and
+40 generation-two collections.
+
+Four alternating pairs of `--measure-reload-gc` runs covered 160 fresh
+cycles per workload per build. Median ISO reload allocation fell from
+1,183,232 to 1,181,160 bytes. Greymere allocated 1,048 more bytes
+on first load and the same amount on reload. Generation-two collections
+across those cycles held at 24 for the ISO corpus and 20 for Greymere.
+A separate reload check in both modes verified list contents and
+variable sharing in dynamic facts with up to 16,384 atoms.
+
+Two comparisons timed batches of 500 successful `Reverse30` calls
+with alternating build order. The first ran each build in a separate
+process. The second alternated batches between two assembly load
+contexts in one process. Both paths allocated 15,840 bytes per call
+on both builds.
+
+| Median µs per call | Bytecode before → after | Direct IL before → after |
+| --- | ---: | ---: |
+| Separate processes, 16 pairs of 11 batches | 24.35 → 24.89 | 23.98 → 24.39 |
+| Same process, 10 runs of 24 paired batches | 24.62 → 24.56 | 24.31 → 24.52 |
+
+In separate processes, median time rose by 2.2% on bytecode and 1.7%
+on direct IL. The differences were below 1% in the paired comparison.
+
+### Allocating unification and callable stacks on first use
+
+The machine previously reserved two 256-cell arrays at startup.
+Neither stack saw a push during construction or a call to a
+zero-argument fact. Across all 604 ISO cases, unification peaked
+at six cells and callable validation at nine in both language modes.
+Each stack now starts empty and grows independently to 12, 48 and
+256 cells, then doubles as before. The first allocation fits six
+pairs of terms or four goals with their error and module context.
+
+A Release probe on macOS Arm64 with .NET 10.0.16 and tiered
+compilation disabled compared the same build with and without this
+change. Both builds included the heap change above. At each depth
+the probe unified two equal, separately built binary trees and
+validated a conjunction. Each level nested on the left, leaving one
+more right argument pending. Depth zero used atoms. The table shows
+median managed bytes saved over 32 fresh machines after five warmups.
+It includes construction and both walks, excluding term creation.
+
+| Depth | Peak cells for unification | Peak cells for validation | Net bytes saved |
+| ---: | ---: | ---: | ---: |
+| No calls | 0 | 0 | 4,144 |
+| 0 | 2 | 3 | 3,904 |
+| 3 | 8 | 12 | 3,904 |
+| 4 | 10 | 15 | 3,496 |
+| 6 | 14 | 21 | 3,088 |
+| 16 | 34 | 51 | 1,016 |
+| 24 | 50 | 75 | −1,056 |
+| 512 | 1,026 | 1,539 | −1,056 |
+
+Growing past 48 cells costs an extra 528 bytes per stack for the
+two smaller arrays. Repeating the walks on the same machine
+allocated zero bytes at every tested depth on both builds.
+
+After a reset and compacting collections, median live memory per
+machine fell by 3,904 bytes at depth three and 3,328 at depth six.
+At depths 24, 128 and 512 it was unchanged. These measurements
+kept 128 machines alive per batch and used five batches after
+two warmups.
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs
+covered 256 warm constructions per build. Median allocation fell
+from 344,184 to 340,040 bytes (1.2%). In four alternating pairs of
+`--measure-reload-gc` runs, median allocation per reload also fell
+by 4,144 bytes for both Greymere and the ISO corpus. Across 160
+fresh cycles per workload, generation-two collections held at 20
+for Greymere and 24 for the ISO corpus.
+
+After the integration builds finished, eight alternating pairs of
+`--measure-startup Engine 1 32 128` runs reproduced the allocation
+saving across 1,024 warm constructions per build. Median construction
+time moved from 501 to 503 µs. Both builds recorded 40 generation-zero
+and 40 generation-two collections.
+
+The following medians cover batches of 500 successful `Reverse30`
+calls with alternating build order. Both paths allocated 15,840 bytes
+per call on both builds. Differences in median time were below 1%.
+
+| Median µs per call | Bytecode before → after | Direct IL before → after |
+| --- | ---: | ---: |
+| Separate processes, 16 pairs of 11 batches | 25.04 → 24.99 | 24.55 → 24.73 |
+| Same process, 10 runs of 24 paired batches | 24.99 → 25.06 | 24.41 → 24.47 |
+
+A separate probe alternated 240 pairs of 6,000 walks at depth 24
+on existing terms. Median unification time fell from 329 to 306 ns
+and validation from 646 to 578 ns. Both walks allocated zero bytes
+after warmup. These isolated timings do not establish a general
+speedup.
 
 ## Local before/after evidence
 

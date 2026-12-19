@@ -48,6 +48,13 @@ lookups need no view.
 A term is a 64-bit `Cell` with a 4-bit tag and a 60-bit payload. Compound terms live on a heap of
 cells. A fresh variable is a heap cell that refers to itself; binding changes that reference.
 
+The heap starts empty. Before reserving cells, the machine checks that
+the entire request fits within `MaxHeapCells`. Growth copies live cells
+to the same indices so terms, trail entries and choice points keep
+their addresses. If an occurs check has already used the visit table,
+the machine allocates its replacement before publishing the new heap.
+Source validation uses larger growth steps for temporary clause terms.
+
 When a variable predates the newest choice point, binding it records the cell address on the trail.
 Backtracking restores the heap and unwinds the trail to undo those bindings.
 
@@ -69,6 +76,13 @@ The bytecode interpreter owns:
 A Prolog call is a jump in one dispatch loop, not a recursive CLR method call. Tail calls can reuse
 their environments, so deterministic tail recursion runs at constant CLR stack depth. Ordinary
 failure is control state, not an exception.
+
+Unification and callable validation allocate separate work stacks
+on first use. Unification saves pairs of terms. Callable validation
+saves each pending goal with the term to report on error and the
+module in which to interpret it. The machine reserves room for a
+whole entry before writing it. Each walk starts with an empty stack
+and reuses the storage even after failure or an exception.
 
 The machine allocates its environment stack on the first frame.
 A tail call can lower the stack top while a choice point still
