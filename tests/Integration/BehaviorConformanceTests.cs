@@ -8,7 +8,7 @@ using DotProlog.Syntax;
 namespace Integration.Tests;
 
 /// <summary>Local, network-independent fixtures for complete solution streams.</summary>
-public sealed class BehaviorConformanceTests
+public sealed class BehaviorConformanceTests : IDisposable
 {
     // Each successful assertion group owns its file. A skipped or interrupted group
     // cannot supply evidence for another route or language mode.
@@ -29,11 +29,51 @@ public sealed class BehaviorConformanceTests
     private static string Fixture(string file) =>
         File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", "behavior", file));
 
-    private static (string Compiled, string Consulted) Sources(bool caller, bool provider)
+    // Each route gets independent inputs, including the two processes that run the same plc image.
+    private readonly DirectoryInfo _files = Directory.CreateTempSubdirectory("dotprolog-streams-");
+
+    public void Dispose() => _files.Delete(recursive: true);
+
+    private string Files(int index = 0) => Path.Combine(_files.FullName, $"route-{index}");
+
+    private static void PrepareFiles(string directory)
     {
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "text.in"), [0xEF, 0xBB, 0xBF, 65, 0xCF, 0x80, 90]);
+        File.WriteAllBytes(Path.Combine(directory, "bytes.in"), [0, 255, 84, 116, 0]);
+        File.WriteAllBytes(Path.Combine(directory, "invalid.in"), [0xC3, 0x28]);
+        File.WriteAllText(Path.Combine(directory, "terms.in"), "f(B,A,B,_,C).\nsecond.\n");
+        File.WriteAllText(Path.Combine(directory, "empty.in"), "");
+        File.WriteAllText(Path.Combine(directory, "guard.in"), "safe");
+    }
+
+    private static void VerifyFiles(string directory)
+    {
+        // Check the bytes independently of Prolog's own reader, including BOM and final newline behavior.
+        Check("text.out", [65, 0xCF, 0x80, 10, 90, 10]);
+        Check("bytes.out", [0, 255, 84, 116, 0]);
+        Check("terms.out", "a b|'a b'|'.'(1,[])\nf(X,X,B1)"u8);
+        Check("append.out", "ab"u8);
+        Check("guard.in", "safe"u8);
+
+        void Check(string name, ReadOnlySpan<byte> expected)
+        {
+            var path = Path.Combine(directory, name);
+            var actual = File.ReadAllBytes(path);
+            if (!expected.SequenceEqual(actual))
+                throw new InvalidOperationException(
+                    $"{path} expected {Convert.ToHexString(expected)}, got {Convert.ToHexString(actual)}."
+                );
+        }
+    }
+
+    private static (string Compiled, string Consulted) Sources(bool caller, bool provider, string directory)
+    {
+        PrepareFiles(directory);
+        var path = directory.Replace('\\', '/').Replace("'", "''", StringComparison.Ordinal);
         var interfaces = Fixture("interfaces.pl");
         var client = Fixture("caller.pl");
-        var source = Fixture("provider.pl");
+        var source = Fixture("provider.pl").Replace("__FILES__", path, StringComparison.Ordinal);
         return (caller, provider) switch
         {
             (false, false) => ("", interfaces + source + client),
@@ -59,11 +99,12 @@ public sealed class BehaviorConformanceTests
     [MemberData(nameof(Routes))]
     public void ConsultedAndDirectIlAnswers(PrologLanguageMode mode, bool compiledCaller, bool compiledProvider)
     {
-        var (compiled, consulted) = Sources(compiledCaller, compiledProvider);
+        var (compiled, consulted) = Sources(compiledCaller, compiledProvider, Files());
         var token = TestContext.Current.CancellationToken;
         if (compiled.Length == 0)
         {
             BehaviorRunner.Verify(mode, false, false, null, consulted, token);
+            VerifyFiles(Files());
             Record(mode, "managed-vm-to-vm");
             return;
         }
@@ -86,6 +127,7 @@ public sealed class BehaviorConformanceTests
                 return true;
             }
         );
+        VerifyFiles(Files());
         Record(mode, "managed-" + Route(compiledCaller, compiledProvider, "il"));
     }
 
@@ -127,7 +169,7 @@ public sealed class BehaviorConformanceTests
             foreach (var row in Routes)
             {
                 var (mode, caller, provider) = row.Data;
-                var (compiled, consulted) = Sources(caller, provider);
+                var (compiled, consulted) = Sources(caller, provider, Files(expected.Count - 1));
                 var install = "null";
                 if (compiled.Length != 0)
                 {
@@ -176,8 +218,10 @@ public sealed class BehaviorConformanceTests
                 .Where(line => line.StartsWith("behavior/", StringComparison.Ordinal));
             if (!expected.SequenceEqual(markers, StringComparer.Ordinal))
                 throw new InvalidOperationException(string.Join("\n", markers));
+            var index = 0;
             foreach (var row in Routes)
             {
+                VerifyFiles(Files(index++));
                 var (mode, caller, provider) = row.Data;
                 // The managed VM-only route is also run directly by the test host.
                 Record(mode, $"{host}-runner-" + Route(caller, provider, "csharp"));
@@ -218,7 +262,7 @@ public sealed class BehaviorConformanceTests
             var language = mode == "strict-iso" ? PrologLanguageMode.StrictIso : PrologLanguageMode.Modern;
             Record(language, "reject-plc", malformed: true);
 
-            var program = new StringBuilder(Sources(true, true).Compiled);
+            var program = new StringBuilder(Sources(true, true, Files()).Compiled);
             program.AppendLine(":- initialization(main).").AppendLine("main :-");
             // The shared queries have identical answers in both profiles. Check the
             // installed operator table as well so a dropped --mode is observable.
@@ -243,13 +287,19 @@ public sealed class BehaviorConformanceTests
             // during native execution is distinguishable from an emission error.
             var (managedExit, managedTrace) = await ChildProcess.RunAsync("dotnet", ["PrologProgram.dll"], output);
             Assert.True(managedExit == 0, managedTrace);
+            var managed = TraceDifferences(language, managedTrace);
+            if (managed.Length == 0)
+                VerifyFiles(Files());
+            Directory.Delete(Files(), recursive: true);
+            PrepareFiles(Files());
             var publish = Path.Combine(output, "native");
             Assert.Empty(Directory.GetFiles(publish, "*.dll"));
             var executable = Path.Combine(publish, OperatingSystem.IsWindows() ? "PrologProgram.exe" : "PrologProgram");
             var (runExit, trace) = await ChildProcess.RunAsync(executable, [], publish);
             Assert.True(runExit == 0, trace);
-            var managed = TraceDifferences(language, managedTrace);
             var native = TraceDifferences(language, trace);
+            if (native.Length == 0)
+                VerifyFiles(Files());
             if (managed.Length != 0 || native.Length != 0)
                 throw new InvalidOperationException($"plc/{mode} managed=[{managed}] nativeaot=[{native}]");
             Record(language, "nativeaot-il");
@@ -329,10 +379,26 @@ public sealed class BehaviorConformanceTests
     [InlineData("item(old).", "item(old). item(extra).", "snapshot answer 3 expected exhaustion, got extra")]
     [InlineData("item(old).", "item(old). item(old).", "snapshot answer 2 expected old, got first")]
     [InlineData("token(red) --> [t].", "", "grammar answer 1 expected red, got blue")]
+    [InlineData("23 // (-5)", "23 div (-5)", "negative_divisor answer 1 expected truncated, got floored")]
+    [InlineData("2.0 ** (-1100)", "2.0 ** (-10)", "float_limits answer 2 expected underflow, got undefined")]
+    [InlineData("divisor(0).", "", "division_redo answer 2 expected recovered, got unexpected")]
+    [InlineData("throw(packet(V,V))", "throw(packet(_,_))", "nested_unwind answer 1 expected copied, got outer")]
+    [InlineData("once(pick(Y))", "pick(Y)", "once_scope answer 3 expected outside, got a")]
+    [InlineData(
+        "group_value(right, b).",
+        "group_value(right, b). group_value(z, x).",
+        "witness_groups answer 3 expected exhaustion, got unexpected"
+    )]
+    [InlineData("ticket(red).", "", "ticket_redo answer 2 expected red, got blue")]
+    [InlineData("peek_char('A')", "get_char('A')", "text_input answer 1 expected restored, got exhaustion")]
+    [InlineData("peek_byte(0)", "get_byte(0)", "binary_input answer 1 expected replayed, got exhaustion")]
+    [InlineData("get_byte(S, B), B == 0", "peek_byte(S, B), B == 0", "input_redo answer 2 expected second, got exhaustion")]
+    [InlineData("eof_action(error)", "eof_action(eof_code)", "past_end answer 1 expected text, got binary")]
+    [InlineData("get_char(taken, s)", "get_char(taken, x)", "open_errors answer 1 expected protected, got exhaustion")]
     public void FirstWrongAnswerIdentifiesTheRegression(string original, string replacement, string expected)
     {
         ArgumentNullException.ThrowIfNull(original);
-        var source = Sources(false, false).Consulted;
+        var source = Sources(false, false, Files()).Consulted;
         var index = source.IndexOf(original, StringComparison.Ordinal);
         Assert.True(index >= 0);
         var changed = source.Remove(index, original.Length).Insert(index, replacement);
@@ -347,5 +413,14 @@ public sealed class BehaviorConformanceTests
             )
         );
         Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WrongVariableNameInOutputCannotPassOnAnswersAlone()
+    {
+        var source = Sources(false, false, Files()).Consulted.Replace("'X'=V", "'Z'=V", StringComparison.Ordinal);
+        BehaviorRunner.Verify(PrologLanguageMode.StrictIso, false, false, null, source, TestContext.Current.CancellationToken);
+        var error = Assert.Throws<InvalidOperationException>(() => VerifyFiles(Files()));
+        Assert.Contains("terms.out expected", error.Message, StringComparison.Ordinal);
     }
 }

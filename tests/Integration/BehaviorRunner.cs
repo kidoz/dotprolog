@@ -7,7 +7,7 @@ namespace Integration.Tests;
 internal static class BehaviorRunner
 {
     // Expected atoms are independent of the Prolog parser, writer and solution collectors.
-    // The snapshot and fresh queries form one ordered scenario on the same database.
+    // Keep snapshot before fresh and ticket_redo before ticket_empty. Each pair shares database state.
     internal static readonly (string Predicate, string Provider, int Arity, string[] Answers)[] Cases =
     [
         ("direct_cut", "pick", 1, ["a"]),
@@ -23,6 +23,46 @@ internal static class BehaviorRunner
         ("module_lookup", "imported", 1, ["source", "client"]),
         ("grammar", "token", 3, ["red", "blue", "red"]),
         ("mismatch", "token", 3, []),
+        ("wide_product", "value_of", 2, ["exact"]),
+        ("negative_divisor", "value_of", 2, ["truncated", "floored"]),
+        ("division_examples", "value_of", 2, ["integer", "real"]),
+        ("magnitude", "value_of", 2, ["negative", "zero"]),
+        ("fraction_parts", "value_of", 2, ["split"]),
+        ("rounding", "value_of", 2, ["down", "tie", "directions"]),
+        ("binary_ties", "value_of", 2, ["conversion", "addition"]),
+        ("signed_bits", "value_of", 2, ["masked", "shifted"]),
+        ("extrema", "value_of", 2, ["adjacent"]),
+        ("roots", "value_of", 2, ["zero", "power"]),
+        ("angles", "value_of", 2, ["origin", "inverse"]),
+        ("exp_log", "value_of", 2, ["inverse"]),
+        ("unbound_operand", "value_of", 2, ["left", "nested"]),
+        ("bad_operand", "value_of", 2, ["compound", "integer", "float"]),
+        ("bad_bit_operand", "value_of", 2, ["and_error", "or_error", "left_error", "right_error"]),
+        ("float_limits", "value_of", 2, ["overflow", "underflow", "undefined", "zero_divisor"]),
+        ("division_redo", "quotient", 1, ["first", "recovered", "fallback"]),
+        ("nested_unwind", "signal", 1, ["copied", "retry", "outer"]),
+        ("branch_rollback", "pick", 1, ["a", "a", "b"]),
+        ("once_scope", "pick", 1, ["a", "again", "outside"]),
+        ("then_scope", "pick", 1, ["b", "more"]),
+        ("collected", "pick", 1, ["copies"]),
+        ("witness_groups", "group_value", 2, ["left", "right"]),
+        ("ticket_redo", "take_ticket", 1, ["red", "red", "blue"]),
+        ("ticket_empty", "take_ticket", 1, ["empty"]),
+        ("text_input", "open_fixture", 3, ["restored"]),
+        ("text_end", "open_fixture", 3, ["markers"]),
+        ("binary_input", "open_fixture", 3, ["replayed"]),
+        ("input_redo", "open_fixture", 3, ["first", "second"]),
+        ("past_end", "open_fixture", 3, ["text", "binary"]),
+        ("append_reset", "fixture_path", 2, ["resumed"]),
+        ("text_output", "emit_text", 1, ["visible"]),
+        ("binary_output", "emit_bytes", 1, ["visible"]),
+        ("term_output", "emit_terms", 1, ["named"]),
+        ("term_input", "open_fixture", 3, ["ordered"]),
+        ("converted_input", "open_fixture", 3, ["mapped"]),
+        ("input_errors", "open_fixture", 3, ["text", "binary"]),
+        ("invalid_utf8", "open_fixture", 3, ["rejected"]),
+        ("position_errors", "open_fixture", 3, ["unchanged"]),
+        ("open_errors", "fixture_path", 2, ["protected"]),
     ];
 
     internal static string Label(PrologLanguageMode mode, bool caller, bool provider) =>

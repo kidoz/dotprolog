@@ -91,7 +91,7 @@ from `tests/conformance/evidence.tsv` and `coverage_report.py` before reading an
 | 30 built-in and arithmetic checks and 12 host checks | Both modes on bytecode | 84 |
 | 580 [reader inputs](iso-conformance-tracker.md#reader-corpus) | Both modes as source and through `read_term/3` | 2,320 |
 | 11 language profile checks | Both modes on bytecode | 22 |
-| 13 ordered queries and one malformed file | Both modes on 13 query routes and four rejection paths | 346 |
+| 53 [ordered queries](#shared-behavior-fixtures) and one malformed file | Both modes on 13 query routes and four rejection paths | 1,386 |
 | 762 pinned Logtalk cases | StrictIso with `double_quotes=codes` on eight paths | 6,096 |
 | 102 focused module, grammar and update queries | Both modes across six mixed paths | 1,224 |
 | 14 [module programs](iso-parts2-3-conformance.md#module-execution-checks) | Both modes on four paths | 112 |
@@ -102,7 +102,7 @@ from `tests/conformance/evidence.tsv` and `coverage_report.py` before reading an
 | 59 independent grammar rules | StrictIso and two Modern rechecks on three preparation paths | 183 |
 | 43 independent grammar queries | 200 single-backend and 516 mixed executions | 716 |
 | Six [generated programs](#generated-indexing-checks) | Both modes, two variable spellings and eight execution paths | 192 |
-| Total | One platform | 12,294 |
+| Total | One platform | 13,334 |
 
 Ten independent examples have [documented differences from upstream](iso-parts2-3-conformance.md#differences-from-upstream).
 The report labels 20 module executions, 12 grammar preparation checks and 140 grammar
@@ -242,7 +242,7 @@ executable published from that same IL. Each must exit successfully before
 the runner compares its answers. A compiler error, failed publish, IL warning
 or missing trace terminator invalidates the run.
 
-The 13 shared queries have the same expected answers in both modes. To detect a
+The 53 shared queries have the same expected answers in both modes. To detect a
 lost `--mode` option, the program also checks whether `*->` is an initial operator
 with priority 1050 and specifier `xfy`. Only Modern supplies that operator.
 
@@ -354,7 +354,7 @@ and expectation intact. Revisit the exclusion if a future upstream revision chan
 
 The local programs in `tests/conformance/behavior/` run in StrictIso and Modern.
 They have separate expectations from the pinned Logtalk corpus and do not change its totals.
-`tests/Integration/BehaviorRunner.cs` specifies the ordered answers to 13 queries.
+`tests/Integration/BehaviorRunner.cs` specifies the ordered answers to 53 queries.
 It checks each answer, including duplicates, then asks for one more to confirm exhaustion.
 
 The queries cover direct cut and `call(!)`, recovery after backtracking, a non-callable
@@ -366,6 +366,51 @@ Two consecutive queries share a dynamic database. The running call must still re
 `old` after replacement, while the next call must return `new`. Regression tests change
 the source in memory and check that the runner identifies the first wrong, missing or
 extra answer.
+
+The arithmetic cases pass expressions to `value_of/2` in the provider module
+and check the returned values in the caller. For example, dividing 23 by −5
+gives −4 with `//` and −5 with `div`. The corresponding `rem` and `mod`
+results are 3 and −2. Other queries check promotion to big integers, signed
+shifts, adjacent integers above binary64 precision, halfway rounding and the
+types of results. Comparisons with π, exponential and logarithmic results
+allow small absolute errors. The cases pin DotProlog's documented choices
+where the standard leaves behavior to the implementation.
+
+The exception cases check the complete formal error, including the culprit
+when applicable. In `division_redo` the first divisor succeeds, the second
+raises a zero-divisor error and the third must never run. Recovery must
+undo the quotient binding and preserve the caller's fallback clause.
+`nested_unwind` checks that an unmatched inner handler propagates a term
+with shared variables to the outer handler. Other cases check rollback
+after `fail/0` and `false/0`, the scope of `once/1` and if-then, fresh
+variables in `findall/3`, and the ordered groups from `bagof/3`.
+`ticket_redo` retracts two identical facts and then a distinct fact.
+The next query checks that these removals survived backtracking.
+
+#### File and stream checks
+
+The host prepares a private directory for each route. It replaces `__FILES__` in
+`provider.pl` with that directory's path. The managed and native standalone
+programs share a compiled path, so the host recreates the files between runs.
+The host checks the output bytes before recording evidence. A separate test
+changes a variable name in the term output and verifies that the byte comparison
+catches the error even when every query returns its expected answers.
+
+The 15 stream queries check UTF-8 input with a byte-order mark, malformed UTF-8,
+raw bytes including trailing zero, and saved positions after peeking. For
+example, `binary_input` peeks at 255, saves the position, consumes 255 and
+peeks at 84. Returning to the saved position must discard that lookahead and
+deliver 255 again. In `input_redo`, backtracking restores variable bindings
+while the stream advances to the next byte.
+
+Other queries check repeated end markers, a permission error past EOF and
+reading newly appended text after `eof_action(reset)`. A second reader
+checks flushed output while the writer is still open. The term cases check
+variable order and sharing, character conversion, quoting and canonical list
+syntax. Invalid operations must preserve the next input. A bound stream
+argument or duplicate alias must leave an existing destination file intact.
+
+#### Malformed source and running the fixtures
 
 Consultation and both emitters must reject `malformed.pl` with `DPL0003` at line 1,
 column 8. The emitters must produce no code. The standalone compiler must report the
@@ -575,23 +620,23 @@ These results cover the tested programs and platforms.
 | 7.8.9 `catch/3` | Goal, catcher, recovery, active-catcher lifetime, unification, and error modes are covered | R/D/I/C/A |
 | 7.8.10 `throw/1` | Nonvariable balls unwind to the nearest matching catcher; a variable raises instantiation error | R/D/I/C/A |
 | 7.9 expression evaluation | Recursive evaluation, signatures, exceptional values, and non-evaluable terms are covered | R/D/I/C/A |
-| 7.10.1 sources and sinks | Host paths are the documented source/sink domain and failures remain catchable | R/D/I/A/P |
-| 7.10.2.1 modes | `read`, `write`, and `append` have the required creation, truncation, and positioning behavior | R/D/I/A |
-| 7.10.2.2 aliases | An alias names at most one live stream and is released by close | R/D/I/A |
+| 7.10.1 sources, sinks and modes | Host paths support `read`, `write` and `append`. File errors remain catchable. | R/D/I/C/CB/BC/A/P |
+| 7.10.2.1 stream terms | Open streams have distinct ground handles. Reopening a file gives a fresh handle. | R/D/I/C/CB/BC/A |
+| 7.10.2.2 aliases | An alias names at most one live stream and is released by close | R/D/I/C/CB/BC/A |
 | 7.10.2.3 standard streams | Permanent input, output, and error streams are open text streams | R/D/I/A/P |
-| 7.10.2.4 current streams | Current input/output default and reset behavior is covered | R/D/I/A |
-| 7.10.2.5 target streams | Implicit and explicit stream arguments resolve through the same validation path | R/D/I/A |
-| 7.10.2.6 text streams | Encoding, newline, control-character, and repositioning choices are documented | R/D/I/A/P |
-| 7.10.2.7 binary streams | Raw byte identity and byte-domain enforcement are covered | R/D/I/A/P |
-| 7.10.2.8 positions | Opaque positions restore parser lookahead, newline normalization, and raw byte offsets | R/D/I/A/P |
-| 7.10.2.9 end positions | `not`, `at`, and `past` EOF states and terminating values are covered | R/D/I/A |
-| 7.10.2.10 flushing | Explicit and implicit text output flushes translate host failures | R/D/I/A |
-| 7.10.2.11 open options | `type`, `reposition`, `alias`, and `eof_action` validate before opening | R/D/I/A |
-| 7.10.2.12 close options | `force(false)` preserves errors and `force(true)` performs best-effort cleanup | R/D/I/A |
-| 7.10.2.13 stream properties | Required properties enumerate from a stable live stream model | R/D/I/A |
-| 7.10.3 read options | `variables`, `variable_names`, and `singletons` preserve identity and first-occurrence order | R/D/I/C/A |
-| 7.10.4 write options | `quoted`, `ignore_ops`, `numbervars`, and Corrigendum 3 `variable_names` obey rightmost precedence | R/D/I/C/A |
-| 7.10.5 term writing | Variables, atoms, numbers, compounds, operators, lists, quoting, and canonical form round-trip | R/D/I/C/A |
+| 7.10.2.4 current streams | Current input/output default and reset behavior is covered | R/D/I/C/CB/BC/A |
+| 7.10.2.5 target streams | Implicit and explicit stream arguments resolve through the same validation path | R/D/I/C/CB/BC/A |
+| 7.10.2.6 text streams | Encoding, newline, control-character, and repositioning choices are documented | R/D/I/C/CB/BC/A/P |
+| 7.10.2.7 binary streams | Raw byte identity and byte-domain enforcement are covered | R/D/I/C/CB/BC/A/P |
+| 7.10.2.8 positions | Opaque positions restore parser lookahead, newline normalization, and raw byte offsets | R/D/I/C/CB/BC/A/P |
+| 7.10.2.9 end positions | `not`, `at`, and `past` EOF states and terminating values are covered | R/D/I/C/CB/BC/A |
+| 7.10.2.10 flushing | Flushed data is visible to another reader before close. Host flush failures raise a Prolog error. | R/D/I/C/CB/BC/A |
+| 7.10.2.11 open options | `type`, `reposition`, `alias`, and `eof_action` validate before opening | R/D/I/C/CB/BC/A |
+| 7.10.2.12 close options | `force(false)` preserves errors and `force(true)` performs best-effort cleanup | R/D/I/C/CB/BC/A |
+| 7.10.2.13 stream properties | Required properties enumerate from a stable live stream model | R/D/I/C/CB/BC/A |
+| 7.10.3 read options | `variables`, `variable_names`, and `singletons` preserve identity and first-occurrence order | R/D/I/C/CB/BC/A |
+| 7.10.4 write options | `quoted`, `ignore_ops`, `numbervars`, and Corrigendum 3 `variable_names` use the last option. The first matching name within the chosen list wins. | R/D/I/C/CB/BC/A |
+| 7.10.5 term writing | Variables, atoms, numbers, compounds, operators, lists, quoting, and canonical form round-trip | R/D/I/C/CB/BC/A |
 | 7.11 integer flags | `bounded`, rounding, and maximum arity expose the documented immutable values; the unbounded integer limits have none | R/D/I/A/P |
 | 7.11 mutable flags | Character conversion, debug, double quotes, and unknown validate and take effect as documented | R/D/I/A/P |
 | 7.12.1 error effect | Engine-raised errors are catchable `error(Formal, Context)` terms on every execution path | R/D/I/C/CB/BC/A/P |
@@ -615,16 +660,16 @@ variants.
 | 8.8 | `clause/2`, `current_predicate/1` with whole-indicator validation and stable answers on retry (GAP-20, GAP-73) | R/D/I/C/CB/BC/A |
 | 8.9 | `asserta/1`, `assertz/1`, `retract/1`, `abolish/1`, `retractall/1`. Clause conversion preserves the argument of `\+/1` for execution (GAP-89) | R/D/I/C/CB/BC/A |
 | 8.10 | `findall/3`, `bagof/3`, `setof/3` with instantiation errors for unbound quantified goals (GAP-72) | R/D/I/C/A |
-| 8.11.1-4 | `current_input/1`, `current_output/1`, `set_input/1`, `set_output/1` | R/D/I/A |
-| 8.11.5 | `open/3`, `open/4` | R/D/I/A |
-| 8.11.6-7 | `close/1,2`, `flush_output/0,1` | R/D/I/A |
-| 8.11.8-9 | `stream_property/2`, `at_end_of_stream/0,1`, `set_stream_position/2` | R/D/I/A |
-| 8.12 | `get_char/1,2`, `get_code/1,2`, `peek_char/1,2`, `peek_code/1,2`, `put_char/1,2`, `put_code/1,2`, `nl/0,1` | R/D/I/A |
-| 8.13 | `get_byte/1,2`, `peek_byte/1,2`, `put_byte/1,2` | R/D/I/A |
-| 8.14.1 | `read_term/2,3`, `read/1,2` | R/D/I/C/A |
-| 8.14.2 | `write_term/2,3`, `write/1,2`, `writeq/1,2`, `write_canonical/1,2` | R/D/I/C/A |
+| 8.11.1-4 | `current_input/1`, `current_output/1`, `set_input/1`, `set_output/1` | R/D/I/C/CB/BC/A |
+| 8.11.5 | `open/3`, `open/4` | R/D/I/C/CB/BC/A |
+| 8.11.6-7 | `close/1,2`, `flush_output/0,1` | R/D/I/C/CB/BC/A |
+| 8.11.8-9 | `stream_property/2`, `at_end_of_stream/0,1`, `set_stream_position/2` | R/D/I/C/CB/BC/A |
+| 8.12 | `get_char/1,2`, `get_code/1,2`, `peek_char/1,2`, `peek_code/1,2`, `put_char/1,2`, `put_code/1,2`, `nl/0,1` | R/D/I/C/CB/BC/A |
+| 8.13 | `get_byte/1,2`, `peek_byte/1,2`, `put_byte/1,2` | R/D/I/C/CB/BC/A |
+| 8.14.1 | `read_term/2,3`, `read/1,2` | R/D/I/C/CB/BC/A |
+| 8.14.2 | `write_term/2,3`, `write/1,2`, `writeq/1,2`, `write_canonical/1,2` | R/D/I/C/CB/BC/A |
 | 8.14.3-4 | `op/3`, `current_op/3` | R/D/I/C/A |
-| 8.14.5-6 | `char_conversion/2`, `current_char_conversion/2` | R/D/I/C/A |
+| 8.14.5-6 | `char_conversion/2`, `current_char_conversion/2` | R/D/I/C/CB/BC/A |
 | 8.15 | `\+/1`, `once/1`, `repeat/0`, `call/2..8`, `false/0` | R/D/I/C/A |
 | 8.16 | `atom_length/2`, `atom_concat/3`, `sub_atom/5`, `atom_chars/2`, `atom_codes/2`, `char_code/2`, `number_chars/2`, `number_codes/2` | R/D/I/C/A |
 | 8.17 | `set_prolog_flag/2`, `current_prolog_flag/2`, `halt/0`, `halt/1` | R/D/I/A/P |

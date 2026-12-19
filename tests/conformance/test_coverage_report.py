@@ -23,7 +23,7 @@ class CoverageTests(unittest.TestCase):
         names = {(suite, case) for suite, case, _, _ in self.plan}
         counts = Counter(suite.partition("/")[0] for suite, _ in names)
         self.assertEqual(counts, {
-            "logtalk": 762, "core": 174, "review": 125, "behavior": 14, "index": 6,
+            "logtalk": 762, "core": 174, "review": 125, "behavior": 54, "index": 6,
             "boundary": 30, "host": 12, "reader": 580, "profile": 11,
             "modules": 14, "moduleReject": 10, "moduleExamples": 16,
             "grammars": 3, "grammarReject": 11, "grammarRules": 59, "grammarExamples": 43,
@@ -42,7 +42,38 @@ class CoverageTests(unittest.TestCase):
             text = (coverage.HERE / filename).read_text(encoding="utf-8")
             self.assertCountEqual(re.findall(pattern, text, re.M), [case for s, case in names if suite == s])
         self.assertEqual(len(self.rows), 2 * 511)
-        self.assertEqual(len(self.plan), 12294)
+        self.assertEqual(len(self.plan), 13334)
+
+    def test_behavior_queries_match_runner_and_cover_each_execution_path(self):
+        source = (coverage.HERE / "../Integration/BehaviorRunner.cs").read_text(encoding="utf-8")
+        queries = re.findall(r'^\s*\("(\w+)", "\w+", \d+, \[', source, re.M)
+        self.assertEqual(len(queries), 53)
+        self.assertEqual(len(set(queries)), len(queries))
+        observed = {(case, mode, route) for suite, case, mode, route in self.plan if suite == "behavior"}
+        self.assertEqual({case for case, _, _ in observed}, set(queries) | {"malformed"})
+        for mode in coverage.MODES:
+            paths = {path for case, m, path in observed if case == "direct_cut" and m == mode}
+            self.assertEqual(len(paths), 13)
+            for name in queries:
+                self.assertEqual({p for c, m, p in observed if c == name and m == mode}, paths, (mode, name))
+            self.assertEqual({p for c, m, p in observed if c == "malformed" and m == mode},
+                             {"reject-consult", "reject-csharp", "reject-il", "reject-plc"})
+
+    def test_arithmetic_has_more_than_one_named_case_in_each_mode(self):
+        results = coverage.requirement_results(self.rows, coverage.reconcile(self.plan, []))
+        arithmetic = [row for row in results
+                      if row["area"].startswith("Part 1 clause 9:") and row["kind"] == "executable"]
+        self.assertEqual({row["mode"] for row in arithmetic}, set(coverage.MODES))
+        for row in arithmetic:
+            self.assertGreater(row["cases"], 1, (row["mode"], row["ref"], row["requirement"]))
+
+    def test_stream_and_io_requirements_have_multiple_named_cases_in_both_modes(self):
+        results = list(coverage.requirement_results(self.rows, coverage.reconcile(self.plan, [])))
+        for prefix in ("7.10.", "8.11.", "8.12.", "8.13.", "8.14."):
+            rows = [r for r in results if r["kind"] == "executable" and r["ref"].startswith(prefix)]
+            self.assertEqual({r["mode"] for r in rows}, set(coverage.MODES), prefix)
+            for row in rows:
+                self.assertGreater(row["cases"], 1, (row["mode"], row["ref"], row["requirement"]))
 
     def test_all_three_parts_and_corrections_have_evidence(self):
         areas = [f"Part 1 clause {i}:" for i in range(5, 10)] + ["Corrigenda ", "Part 2:", "Part 3:"]

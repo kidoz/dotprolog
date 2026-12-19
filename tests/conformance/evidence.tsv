@@ -6,18 +6,169 @@ Part 1 clause 7	7.7.7	Clause selection; the `unknown` flag	index	index_0 index_1
 Part 1 clause 5	5.1 c	Reject text and read-terms whose syntax does not conform	behavior	malformed
 Part 1 clause 7	7.8.4	`!/0`	behavior	direct_cut opaque_cut
 Part 1 clause 7	7.8.3	`call/1`	behavior	opaque_cut
-Part 1 clause 7	7.8.9	`catch/3`	behavior	redo_throw
-Part 1 clause 7	7.8.10	`throw/1`	behavior	redo_throw
-Part 1 clause 7	7.7.4–7.7.6	Success, failure, re-execution	behavior	redo_throw unreachable
-Part 1 clause 7	7.12.2 b	`type_error` for each valid type, with the Cor.2 changes and the Cor.3 `float` type	behavior	deferred_error
+Part 1 clause 7	7.8.9	`catch/3`	behavior	redo_throw division_redo nested_unwind
+Part 1 clause 7	7.8.10	`throw/1`	behavior	redo_throw nested_unwind
+Part 1 clause 7	7.7.4–7.7.6	Success, failure, re-execution	behavior	redo_throw unreachable division_redo branch_rollback once_scope then_scope
+Part 1 clause 7	7.12.2 b	`type_error` for each valid type, with the Cor.2 changes and the Cor.3 `float` type	behavior	deferred_error bad_operand bad_bit_operand input_errors past_end
 Part 1 clause 7	7.8.5	`(',')/2`	behavior	unreachable
 Part 1 clause 7	7.5.4	Logical update view	behavior	snapshot fresh
-Part 1 clause 7	7.7.8, 7.7.9	Backtracking; side effects survive it	behavior	snapshot fresh
+Part 1 clause 7	7.7.8, 7.7.9	Backtracking; side effects survive it	behavior	snapshot fresh ticket_redo ticket_empty input_redo
 Part 1 clause 8	8.15.1	`(\+)/1`	behavior	negation
 Part 1 clause 8	8.2.3	`(\=)/2`	behavior	failed_unification
 Part 1 clause 7	7.8.8	if-then-else	behavior	conditional
-Part 2	6.6.5, 6.6.6	Backtracking and defining-module execution	behavior	module_lookup
+Part 1 clause 7	Cor.2 7.1.1.5	Witness variable list	behavior	witness_groups
+Part 1 clause 7	7.4.2.1	`dynamic/1`	behavior	ticket_redo
+Part 1 clause 7	7.5.1	Preparation gives the initial database	behavior	ticket_redo
+Part 1 clause 7	7.8.1	`true/0`	behavior	branch_rollback
+Part 1 clause 7	7.8.2	`fail/0`	behavior	branch_rollback
+Part 1 clause 7	7.8.6	`(;)/2`	behavior	branch_rollback once_scope
+Part 1 clause 7	7.8.7	`(->)/2`	behavior	then_scope
+Part 1 clause 7	7.9.1	Evaluating an expression	behavior	wide_product
+Part 1 clause 7	7.9.2 a, b	Instantiation errors	behavior	unbound_operand
+Part 1 clause 7	7.9.2 c	`type_error(evaluable, F/N)`	behavior	bad_operand bad_bit_operand
+Part 1 clause 7	7.9.2 d	`float_overflow`	behavior	float_limits
+Part 1 clause 7	7.9.2 f	`underflow`	behavior	float_limits
+Part 1 clause 7	7.9.2 g, h	`zero_divisor` and `undefined`	behavior	float_limits division_redo
+Part 1 clause 7	7.11.1.4	`integer_rounding_function`	behavior	negative_divisor
+Part 1 clause 7	7.12, 7.12.1	Errors and their effect	behavior	nested_unwind division_redo
+Part 1 clause 7	7.12.2 a	`instantiation_error`	behavior	unbound_operand
+Part 1 clause 7	7.12.2 g	`evaluation_error`	behavior	float_limits division_redo
+Part 1 clause 7	7.1.2.1	Bytes	behavior	binary_input binary_output
+Part 1 clause 7	7.1.2.2	Character codes and their byte mapping	behavior	text_input text_output
+Part 1 clause 7	7.1.4, 7.1.4.1	Atoms and the character set	behavior	text_input
+Part 1 clause 7	7.10.1, 7.10.1.1	Sources, sinks, and I/O modes	behavior	append_reset
+Part 1 clause 7	7.10.2.1	Stream-terms	behavior	text_input open_errors
+Part 1 clause 7	7.10.2.2	Stream aliases	behavior	text_input open_errors
+Part 1 clause 7	7.10.2.4	Current streams	behavior	text_input text_output
+Part 1 clause 7	7.10.2.5	Target streams	behavior	text_input binary_input
+Part 1 clause 7	7.10.2.6	Text streams	behavior	text_input text_output invalid_utf8
+Part 1 clause 7	7.10.2.7	Binary streams	behavior	binary_input binary_output
+Part 1 clause 7	7.10.2.8	Stream positions	behavior	text_input text_end binary_input term_input position_errors
+Part 1 clause 7	7.10.2.9	End of stream	behavior	text_end binary_input past_end append_reset
+Part 1 clause 7	7.10.2.10	Flushing	behavior	text_output binary_output
+Part 1 clause 7	7.10.2.11	Open options	behavior	past_end append_reset position_errors
+Part 1 clause 7	7.10.2.12	Close options	behavior	past_end binary_input
+Part 1 clause 7	7.10.2.13	Stream properties	behavior	text_input text_end binary_input
+Part 1 clause 7	7.10.3	Read options; Cor.3 fixes left-to-right order	behavior	term_input
+Part 1 clause 7	7.10.4	Write options, including the Cor.3 `variable_names/1`	behavior	term_output
+Part 1 clause 7	7.10.5 a–e	Writing variables, numbers, atoms, and `'$VAR'(N)`; Cor.3 a1 writes a named variable unquoted	behavior	term_output
+Part 1 clause 7	7.11.2.1	`char_conversion`	behavior	converted_input
+Part 1 clause 7	7.12.2 c	`domain_error`, including Cor.2 `order`; Cor.3 removes `character_code_list`	behavior	position_errors
+Part 1 clause 7	7.12.2 d	`existence_error`	behavior	open_errors
+Part 1 clause 7	7.12.2 e	`permission_error`	behavior	input_errors past_end open_errors position_errors binary_output
+Part 1 clause 7	7.12.2 f	`representation_error`	behavior	invalid_utf8
+Part 1 clause 7	Cor.2 7.12.2 k	`uninstantiation_error`	behavior	open_errors
+Part 1 clause 8	8.6.1	`is/2`	behavior	wide_product negative_divisor unbound_operand
+Part 1 clause 8	8.9.3	`retract/1`	behavior	ticket_redo ticket_empty
+Part 1 clause 8	8.10.1	`findall/3`	behavior	collected ticket_empty
+Part 1 clause 8	8.10.2	`bagof/3`	behavior	witness_groups
+Part 1 clause 8	8.15.2	`once/1`	behavior	once_scope
+Part 1 clause 8	Cor.2 8.15.5	`false/0`	behavior	branch_rollback
+Part 1 clause 8	8.11.1	`current_input/1`	behavior	text_input
+Part 1 clause 8	8.11.2	`current_output/1`	behavior	text_output
+Part 1 clause 8	8.11.3	`set_input/1`	behavior	text_input binary_input
+Part 1 clause 8	8.11.4	`set_output/1`	behavior	text_output binary_output
+Part 1 clause 8	8.11.5	`open/4`	behavior	open_errors append_reset position_errors
+Part 1 clause 8	8.11.5.5	`open/3`	behavior	append_reset term_output
+Part 1 clause 8	8.11.6	`close/2`, `close/1`	behavior	text_input text_output past_end
+Part 1 clause 8	8.11.7	`flush_output/1`, `flush_output/0`	behavior	text_output binary_output
+Part 1 clause 8	8.11.8	`stream_property/2`	behavior	text_input text_end binary_input position_errors
+Part 1 clause 8	8.11.8.5	`at_end_of_stream/0`	behavior	text_input binary_input
+Part 1 clause 8	8.11.8.5	`at_end_of_stream/1`	behavior	text_input text_end binary_output
+Part 1 clause 8	8.11.9	`set_stream_position/2`	behavior	text_input text_end binary_input term_input position_errors
+Part 1 clause 8	8.12.1	`get_char/1,2`	behavior	text_input text_end append_reset input_errors
+Part 1 clause 8	8.12.1	`get_code/1,2`	behavior	text_input text_end invalid_utf8
+Part 1 clause 8	8.12.2	`peek_char/1,2`	behavior	text_input text_end input_errors
+Part 1 clause 8	8.12.2	`peek_code/1,2`	behavior	text_input text_end
+Part 1 clause 8	8.12.3	`put_char/1,2`	behavior	text_output term_output binary_output
+Part 1 clause 8	8.12.3	`put_code/1,2`	behavior	text_output
+Part 1 clause 8	8.12.3	`nl/0,1`	behavior	text_output
+Part 1 clause 8	8.13.1	`get_byte/1,2`	behavior	binary_input input_redo input_errors past_end
+Part 1 clause 8	8.13.2	`peek_byte/1,2`	behavior	binary_input
+Part 1 clause 8	Cor.1 8.13.3	`put_byte/1,2`	behavior	binary_output
+Part 1 clause 8	8.14.1	`read_term/2,3`	behavior	term_input
+Part 1 clause 8	Cor.1 8.14.1	`read/1,2`	behavior	term_input converted_input text_end
+Part 1 clause 8	8.14.2	`write_term/2,3`	behavior	term_output
+Part 1 clause 8	8.14.2.5	`writeq/1,2`	behavior	term_output
+Part 1 clause 8	8.14.2.5	`write/1,2`	behavior	term_output
+Part 1 clause 8	8.14.2.5	`write_canonical/1,2`	behavior	term_output
+Part 1 clause 8	8.14.5	`char_conversion/2`	behavior	converted_input
+Part 1 clause 8	8.14.6	`current_char_conversion/2`	behavior	converted_input
+Part 1 clause 9	9.1.1, Cor.2 7.9.2 i	The operation is chosen by operand types, and a wrong type gives `type_error(Type, Culprit)`	behavior	bad_operand
+Part 1 clause 9	9.1.2	Exceptional values surface as `evaluation_error(E)`	behavior	float_limits
+Part 1 clause 9	9.1.3	Integer operations and axioms	behavior	wide_product negative_divisor
+Part 1 clause 9	9.1.3.1	Integer division rounding	behavior	negative_divisor
+Part 1 clause 9	9.1.4	Float operations; division by zero is `zero_divisor`	behavior	float_limits
+Part 1 clause 9	9.1.4.1	Float rounding function	behavior	binary_ties
+Part 1 clause 9	9.1.4.2	Float result function and underflow	behavior	float_limits
+Part 1 clause 9	9.1.4.3	Approximate addition	behavior	binary_ties
+Part 1 clause 9	9.1.5	Mixed-mode operations; conversion overflow	behavior	float_limits
+Part 1 clause 9	9.1.6	Type conversion functions	behavior	binary_ties rounding
+Part 1 clause 9	9.1.6.1	Rounding axioms	behavior	rounding
+Part 1 clause 9	9.1.7	Examples of simple arithmetic	behavior	division_examples
+Part 1 clause 9	9.1.1	`(+)/2`	behavior	wide_product
+Part 1 clause 9	9.1.1	`(-)/2`	behavior	wide_product
+Part 1 clause 9	9.1.1	`(*)/2`	behavior	wide_product
+Part 1 clause 9	9.1.1	`(//)/2`	behavior	negative_divisor division_examples
+Part 1 clause 9	9.1.1	`rem/2`	behavior	negative_divisor
+Part 1 clause 9	9.1.1	`mod/2`	behavior	negative_divisor
+Part 1 clause 9	Cor.2 9.1.1	`(div)/2`	behavior	negative_divisor
+Part 1 clause 9	9.1.1	`(-)/1`	behavior	magnitude
+Part 1 clause 9	9.1.1	`abs/1`	behavior	magnitude
+Part 1 clause 9	9.1.1	`sign/1`	behavior	magnitude
+Part 1 clause 9	9.1.1	`float_integer_part/1`	behavior	fraction_parts
+Part 1 clause 9	9.1.1	`float_fractional_part/1`	behavior	fraction_parts
+Part 1 clause 9	9.1.1	`float/1`	behavior	binary_ties
+Part 1 clause 9	9.1.1	`floor/1`	behavior	rounding
+Part 1 clause 9	9.1.1	`truncate/1`	behavior	rounding
+Part 1 clause 9	9.1.1	`round/1`	behavior	rounding
+Part 1 clause 9	9.1.1	`ceiling/1`	behavior	rounding
+Part 1 clause 9	9.2	Result types follow the templates	behavior	roots fraction_parts
+Part 1 clause 9	9.3.1	`(**)/2`: the result is always a float	behavior	roots float_limits
+Part 1 clause 9	9.3.2	`sin/1`	behavior	angles
+Part 1 clause 9	9.3.3	`cos/1`	behavior	angles
+Part 1 clause 9	9.3.4	`atan/1`	behavior	angles
+Part 1 clause 9	9.3.5	`exp/1`	behavior	exp_log
+Part 1 clause 9	9.3.6	`log/1`	behavior	exp_log
+Part 1 clause 9	9.3.7	`sqrt/1`	behavior	roots float_limits
+Part 1 clause 9	Cor.2 9.3.8	`max/2`	behavior	extrema
+Part 1 clause 9	Cor.2 9.3.9	`min/2`	behavior	extrema
+Part 1 clause 9	Cor.2, Cor.3 9.3.10	`(^)/2`	behavior	bad_operand
+Part 1 clause 9	Cor.2 9.3.11	`asin/1`	behavior	angles
+Part 1 clause 9	Cor.2 9.3.12	`acos/1`	behavior	angles
+Part 1 clause 9	Cor.2 9.3.14	`tan/1`	behavior	angles
+Part 1 clause 9	Cor.2 9.3.15	`pi/0`	behavior	angles
+Part 1 clause 9	9.4	Bitwise functors on integers; negative operands	behavior	signed_bits
+Part 1 clause 9	9.4.1	`(>>)/2`	behavior	signed_bits
+Part 1 clause 9	9.4.2	`(<<)/2`	behavior	signed_bits
+Part 1 clause 9	9.4.3	`(/\)/2`	behavior	signed_bits bad_bit_operand
+Part 1 clause 9	9.4.4	`(\/)/2`	behavior	signed_bits bad_bit_operand
+Corrigenda 1, 2, and 3	Cor.1 4.1.3.5	Square root is defined for zero	behavior	roots
+Corrigenda 1, 2, and 3	Cor.1 9.1.7	Corrected examples 21, 23, 24, 48	behavior	division_examples
+Corrigenda 1, 2, and 3	Cor.1 9.3.5.4, 9.3.6.4	Corrected `exp` and `log` examples	behavior	exp_log
+Corrigenda 1, 2, and 3	Cor.1 9.4.1.4–9.4.4.4	Bitwise examples give `type_error(evaluable, foo/0)`	behavior	bad_bit_operand
+Corrigenda 1, 2, and 3	Cor.2 7.1.1.5	Witness variable list	behavior	witness_groups
+Corrigenda 1, 2, and 3	Cor.2 7.9.1	Error when no operation applies	behavior	bad_operand bad_bit_operand
+Corrigenda 1, 2, and 3	Cor.2 7.9.2 i	Type error names the expected type	behavior	bad_operand
+Corrigenda 1, 2, and 3	Cor.2 8.15.5	`false/0`	behavior	branch_rollback
+Corrigenda 1, 2, and 3	Cor.2 9.3.8	`max/2`	behavior	extrema
+Corrigenda 1, 2, and 3	Cor.2 9.3.9	`min/2`	behavior	extrema
+Corrigenda 1, 2, and 3	Cor.2 9.3.10	`(^)/2`	behavior	bad_operand
+Corrigenda 1, 2, and 3	Cor.2 9.3.11	`asin/1`	behavior	angles
+Corrigenda 1, 2, and 3	Cor.2 9.3.12	`acos/1`	behavior	angles
+Corrigenda 1, 2, and 3	Cor.2 9.3.14	`tan/1`	behavior	angles
+Corrigenda 1, 2, and 3	Cor.2 9.3.15	`pi/0`	behavior	angles
+Corrigenda 1, 2, and 3	Cor.3 9.3.10.3 e, 9.3.10.4	`(^)/2` with integers and a negative exponent gives `type_error(float, VX)` unless the base is 1, 0, or −1	behavior	bad_operand
 Part 2	6.2.5.3	`import/1`	behavior	module_lookup
+Corrigenda 1, 2, and 3	Cor.2 7.12.2 k	`uninstantiation_error`	behavior	open_errors
+Corrigenda 1, 2, and 3	Cor.1 8.13.3.4	Corrected `put_byte` examples	behavior	binary_output
+Corrigenda 1, 2, and 3	Cor.2 8.11.5.3 f	`open/4` with a bound stream argument	behavior	open_errors
+Corrigenda 1, 2, and 3	Cor.3 7.10.3	Left-to-right order for `variables/1`, `variable_names/1`, `singletons/1`	behavior	term_input
+Corrigenda 1, 2, and 3	Cor.3 3.206, 7.10.4	Write option `variable_names/1`; the leftmost element applies	behavior	term_output
+Corrigenda 1, 2, and 3	Cor.3 7.10.5 a1, a2	Writing a variable named in `variable_names/1` unquoted	behavior	term_output
+Corrigenda 1, 2, and 3	Cor.3 7.10.5 e1–e3	`'$VAR'(N)` uses variable notation with `numbervars(true)`, independently of `ignore_ops`; list and curly notation require `ignore_ops(false)`	behavior	term_output
+Corrigenda 1, 2, and 3	Cor.3 8.11.4.1 b	`set_output/1` succeeds	behavior	text_output binary_output
+Part 2	6.6.5, 6.6.6	Backtracking and defining-module execution	behavior	module_lookup
 Part 3	8.18.1.1	`phrase/2,3`	behavior	grammar mismatch
 Part 3	7.13.2	Terminals, non-terminals, and pushback	behavior	grammar mismatch
 Part 1 clause 8	Cor.1, Cor.2 8.16.4	`atom_chars/2`	review	atom_chars_partial atom_chars_variables atom_chars_mismatch atom_chars_length atom_chars_nonlist atom_chars_improper atom_chars_bad_character atom_chars_bad_after_mismatch atom_chars_bad_after_variable atom_chars_empty_bad_output atom_chars_unbound_partial atom_chars_rollback
