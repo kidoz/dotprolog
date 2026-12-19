@@ -458,7 +458,11 @@ reports invalid, unknown, cyclic or excessively large record references.
 registrations. `DPL4005`–`DPL4007` report missing types, signature mismatches and ambiguous
 bindings. `DPL4008` identifies an incompatible record class, constructor or property.
 Running `dotnet prolog lint --contract pricing.dpli pricing.pl` checks the declaration
-and recognizes the predicate without loading the library. Build the project to check the CLR method.
+and the known inputs to its calls without loading the library. The CLI, editor and SDK
+report [`DPL3056`](linting.md#clr-import-input-compatibility) at incompatible values.
+If the argument count is wrong, [`DPL3057`](linting.md#clr-import-argument-count)
+shows the expected signatures, including the final result argument.
+Building the project also checks the CLR method against the referenced assembly.
 
 Inputs are checked left to right. An unbound input raises `instantiation_error`, a wrong
 term kind raises `type_error/2` and an out-of-range integer raises `representation_error/1`.

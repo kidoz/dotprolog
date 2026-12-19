@@ -160,6 +160,7 @@ internal sealed class ContractMappingReader(List<Diagnostic> diagnostics, string
                     declaration.Term
                 );
             _currentFile = caller;
+            shape = shape with { MappingName = name };
             _resolved.Add(name, shape);
         }
         // A previously resolved mapping may be referenced under more collections.

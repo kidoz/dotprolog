@@ -66,19 +66,17 @@ internal static class DocumentDiagnostics
         var positions = new SourcePositions(text);
         JsonArray result = [];
         foreach (var diagnostic in diagnostics.OrderBy(item => item.Span.Start).ThenBy(item => item.Id, StringComparer.Ordinal))
-        {
-            result.Add(
-                (JsonNode)
-                    new JsonObject
-                    {
-                        ["range"] = positions.Range(diagnostic.Span),
-                        ["severity"] = diagnostic.Severity == DiagnosticSeverity.Error ? 1 : 2,
-                        ["code"] = diagnostic.Id,
-                        ["source"] = "DotProlog",
-                        ["message"] = diagnostic.Message,
-                    }
-            );
-        }
+            result.Add((JsonNode)Convert(positions, diagnostic));
         return result;
     }
+
+    internal static JsonObject Convert(SourcePositions positions, Diagnostic diagnostic) =>
+        new JsonObject
+        {
+            ["range"] = positions.Range(diagnostic.Span),
+            ["severity"] = diagnostic.Severity == DiagnosticSeverity.Error ? 1 : 2,
+            ["code"] = diagnostic.Id,
+            ["source"] = "DotProlog",
+            ["message"] = diagnostic.Message,
+        };
 }

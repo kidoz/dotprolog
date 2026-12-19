@@ -13,6 +13,7 @@ internal sealed class ImportGenerator
 
     private readonly List<(string Indicator, bool Construct, ContractType Type, string Path)> _exports = [];
 
+    internal IEnumerable<ContractImport> Imports => _imports.Select(entry => entry.Import);
     internal bool HasImports => _imports.Count != 0;
     internal bool HasDescriptors => HasImports || _exports.Count != 0;
 

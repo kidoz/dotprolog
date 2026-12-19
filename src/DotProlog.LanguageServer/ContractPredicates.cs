@@ -5,7 +5,7 @@ using DotProlog.Syntax;
 namespace DotProlog.LanguageServer;
 
 // Collected only from paired contracts accepted by ContractReader in this project snapshot.
-internal sealed partial class ContractPredicates
+internal sealed class ContractPredicates
 {
     // Foreign predicates have project scope. Their identity also includes the physical declaration.
     internal const string ForeignModule = "\0clr";
@@ -20,7 +20,7 @@ internal sealed partial class ContractPredicates
     );
 
     private readonly Dictionary<PredicateIndicator, PrologSourceSymbol?> _imports = [];
-    private readonly Dictionary<PredicateIndicator, ContractImport> _methods = [];
+    private readonly Dictionary<PredicateIndicator, ContractImport?> _methods = [];
     private readonly List<(
         string Source,
         PrologSourceSymbol Declaration,
@@ -29,6 +29,8 @@ internal sealed partial class ContractPredicates
     )> _exports = [];
 
     internal IReadOnlyDictionary<PredicateIndicator, PrologSourceSymbol?> Imports => _imports;
+
+    internal IReadOnlyDictionary<PredicateIndicator, ContractImport?> Methods => _methods;
 
     internal void Add(string path, string source, ParseResult parsed, ModuleContract contract, CancellationToken token)
     {
@@ -56,9 +58,10 @@ internal sealed partial class ContractPredicates
                 _exports.Add((source, declaration, contract, contract.Exports[exportIndex++]));
             else
             {
-                _methods[key] = contract.Imports[importIndex++];
+                var method = contract.Imports[importIndex++];
                 if (!_imports.TryAdd(key, declaration))
                     _imports[key] = null;
+                _methods[key] = _imports[key] is null ? null : method;
             }
         }
     }
@@ -88,7 +91,7 @@ internal sealed partial class ContractPredicates
             {
                 IsDeclaration = true,
             };
-            yield return hover.DescribeImport(site, _methods[key]);
+            yield return hover.DescribeImport(site, _methods[key]!);
         }
         if (_exports.Count == 0)
             yield break;

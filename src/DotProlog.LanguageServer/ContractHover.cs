@@ -50,7 +50,7 @@ internal sealed partial class ContractHover(string projectDirectory)
             {
                 if (remaining-- == 0 || text.Length >= MaxCharacters)
                     return false;
-                var (term, clr, nested) = DescribeType(type);
+                var (term, clr, nested) = type.Describe();
                 text.Append($"\n{indent}  {property}  {term} → {clr}");
                 if (nested is not null && !AppendRecord(nested, indent + "    "))
                     return false;
@@ -70,23 +70,5 @@ internal sealed partial class ContractHover(string projectDirectory)
                 text.Length--;
         }
         text.Append("\n…");
-    }
-
-    internal (string Term, string Clr, ImportType? Nested) DescribeType(ImportType type)
-    {
-        if (type.Element is { } element)
-        {
-            var (term, clr, nested) = DescribeType(element);
-            return type.Name == nameof(ImportType.Array)
-                ? ($"array({term})", $"{clr}[]", nested)
-                : ($"list({term})", $"IReadOnlyList<{clr}>", nested);
-        }
-        if (type.TypeName is { } name)
-        {
-            var term = _declarations.TryGetValue(type, out var info) ? $"record({info.Name})" : "record";
-            return (term, name, type);
-        }
-        var scalar = ContractType.FromMapping(type, default);
-        return (scalar.ToString(), scalar.ClrTypeName, null);
     }
 }

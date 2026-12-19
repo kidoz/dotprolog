@@ -71,6 +71,29 @@ VB `Integer`. The `semidet` export generates the following method in
 bool TryQuote(Product item, long quantity, out Quote result);
 ```
 
+## Check the CLR calls before running
+
+Starting at the repository root, lint both contracts together with the shared mappings.
+
+```console
+cd samples/MultilingualShop/Shop.Rules
+dotnet run --project ../../../src/DotProlog.Tool -- lint --warnings-as-errors --mapping models.dplmap --contract inventory.dpli --contract checkout.dpli inventory.pl checkout.pl
+cd ../../..
+```
+
+The sample passes. To see the check, temporarily replace `Percent` in the
+`calculate_price/4` call with `2147483648`. Lint reports `DPL3056` at that number
+because it exceeds the range of VB `Integer`. Restore `Percent` before continuing.
+
+To check an F# call, temporarily change `available_units(Item, Units)` in
+`inventory.pl` to `available_units(Item)`. The F# function takes one parameter,
+but the Prolog call needs two arguments. Warning `DPL3057` suggests
+`available_units(in(record(product)), out(integer))`. In VS Code, open **Quick Fix**
+on `available_units` and choose **Add missing CLR result argument (_)**. The
+warning clears when the call becomes `available_units(Item, _)`. The anonymous
+variable discards the stock count. Replace `_` with `Units` before running the
+sample so the checkout rule can compare the requested quantity with available stock.
+
 ## Change the policy
 
 In `Shop.Rules/checkout.pl`, change `Quantity >= 5` to `Quantity >= 4`. Rerun the

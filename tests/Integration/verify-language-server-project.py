@@ -19,7 +19,7 @@ def check_shop(command, repository):
     contracts = [rules / "inventory.dpli", rules / "checkout.dpli"]
     session = smoke.Session(command + ["--project", str(rules / "Shop.Rules.dplproj")])
     try:
-        session.initialize()
+        session.initialize(quick_fixes=True)
         for path in [mapping, *contracts, *(contract.with_suffix(".pl") for contract in contracts)]:
             assert session.diagnostic(path.as_uri(), None)["diagnostics"] == []
 
@@ -92,6 +92,55 @@ def check_shop(command, repository):
         session.close_document(mapping.as_uri())
         assert any(d["code"] == "DPL3056" for d in session.diagnostic(provider.as_uri(), 1)["diagnostics"])
         for path in (provider, client):
+            session.close_document(path.as_uri())
+            assert session.diagnostic(path.as_uri(), None)["diagnostics"] == []
+
+        def actions(path, warning, only="quickfix"):
+            session.send({"id": "fix", "method": "textDocument/codeAction", "params": {
+                "textDocument": {"uri": path.as_uri()}, "range": warning["range"],
+                "context": {"diagnostics": [warning], "only": [only]}}})
+            return session.reply("fix")["result"]
+
+        # A missing result or an extra argument suggests the visible contract without
+        # attaching navigation to a different predicate or reporting DPL3029 as well.
+        for path, before, after, signature in [
+            (provider, "available_units(Item, Units)", "available_units(Item)",
+             "available_units(in(record(product)), out(integer))"),
+            (client, "calculate_price(Item, Quantity, Percent, Quote)",
+             "calculate_price(Item, Quantity, Percent)",
+             "calculate_price(in(record(product)), in(integer), in(int32), out(record(quote)))"),
+            (client, "calculate_price(Item, Quantity, Percent, Quote)",
+             "calculate_price(Item, Quantity, Percent, Quote, extra)",
+             "calculate_price(in(record(product)), in(integer), in(int32), out(record(quote)))"),
+        ]:
+            text = path.read_text(encoding="utf-8").replace(before, after)
+            session.open(path.as_uri(), text, 2)
+            diagnostics = session.diagnostic(path.as_uri(), 2)["diagnostics"]
+            warning, = [d for d in diagnostics if d["code"] in ("DPL3057", "DPL3029")]
+            assert warning["code"] == "DPL3057" and warning["severity"] == 2, warning
+            assert signature in warning["message"], warning
+            start, end = (warning["range"][key] for key in ("start", "end"))
+            assert text.splitlines()[start["line"]][start["character"]:end["character"]] == before.split("(")[0]
+            assert request("definition", path, start) == []
+            assert actions(path, warning, "source.fixAll") == []
+            if after.endswith("extra)"):
+                assert actions(path, warning) == []
+            else:
+                action, = actions(path, warning)
+                assert action["kind"] == "quickfix" and action["diagnostics"] == [warning], action
+                change, = action["edit"]["documentChanges"]
+                assert change["textDocument"] == {"uri": path.as_uri(), "version": 2}, change
+                edit, = change["edits"]
+                position = dict(start, character=start["character"] + len(after) - 1)
+                assert edit == {"newText": ", _", "range": {"start": position, "end": position}}, edit
+                offset = text.index(after) + len(after) - 1
+                corrected = text[:offset] + edit["newText"] + text[offset:]
+                session.send({"method": "textDocument/didChange", "params": {
+                    "textDocument": {"uri": path.as_uri(), "version": 3},
+                    "contentChanges": [{"text": corrected}]}})
+                assert not any(d["code"] == "DPL3057" for d in session.diagnostic(path.as_uri(), 3)["diagnostics"])
+                assert actions(path, warning) == []  # stale client diagnostic
+                assert len(request("definition", path, start)) == 1
             session.close_document(path.as_uri())
             assert session.diagnostic(path.as_uri(), None)["diagnostics"] == []
 
@@ -206,7 +255,7 @@ def main(command):
         assert failed.returncode == 65, failed.stderr.decode()
         assert failed.stdout == b""
         assert b"overridable flag" in failed.stderr
-    print("PASS: MSBuild evaluation, configurations, flags, source removal, shop contracts, CLR input warnings, mapping overlays and glob reload")
+    print("PASS: MSBuild evaluation, configurations, flags, source removal, shop contracts, CLR input warnings, CLR arity warnings, result Quick Fix, mapping overlays and glob reload")
 
 
 if __name__ == "__main__":

@@ -132,7 +132,7 @@ public sealed class RenameTests : IDisposable
         workspace.Update(new DocumentSnapshot(Uri, "p. q. run :- p.", 2));
         Assert.Equal(-32803, Assert.Throws<AnalysisRequestException>(() => workspace.Rename(Uri, 0, 0, "q")).Code);
         Assert.Equal(-32602, Assert.Throws<AnalysisRequestException>(() => workspace.Rename(Uri, 0, 0, "write")).Code);
-        workspace.RenameConfigurationCurrent = false;
+        workspace.EditConfigurationCurrent = false;
         Assert.Null(workspace.PrepareRename(Uri, 0, 0));
         Assert.Equal(-32803, Assert.Throws<AnalysisRequestException>(() => workspace.Rename(Uri, 0, 0, "renamed")).Code);
     }

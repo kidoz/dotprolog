@@ -24,6 +24,7 @@ internal sealed class LanguageServer(
     private bool _signatureLabelOffsets;
     private bool _definitionLinks;
     private bool _versionedEdits;
+    private bool _quickFixes;
     private bool _initialized;
     private bool _shutdown;
 
@@ -133,6 +134,14 @@ internal sealed class LanguageServer(
                             && editCapabilities["documentChanges"] is JsonValue documentChanges
                             && documentChanges.TryGetValue<bool>(out var supportsChanges)
                             && supportsChanges;
+                        _quickFixes =
+                            _versionedEdits
+                            && capabilities["textDocument"] is JsonObject actionText
+                            && actionText["codeAction"] is JsonObject actionSupport
+                            && actionSupport["codeActionLiteralSupport"] is JsonObject literals
+                            && literals["codeActionKind"] is JsonObject kinds
+                            && kinds["valueSet"] is JsonArray values
+                            && values.Any(item => TryString(item, out var kind) && kind is "quickfix" or "");
                         var prepareRename =
                             capabilities["textDocument"] is JsonObject renameText
                             && renameText["rename"] is JsonObject renameCapabilities
@@ -194,6 +203,9 @@ internal sealed class LanguageServer(
                                             ["hoverProvider"] = true,
                                             ["definitionProvider"] = true,
                                             ["referencesProvider"] = true,
+                                            ["codeActionProvider"] = _quickFixes
+                                                ? new JsonObject { ["codeActionKinds"] = new JsonArray("quickfix") }
+                                                : JsonValue.Create(false),
                                             ["renameProvider"] =
                                                 _versionedEdits && prepareRename
                                                     ? new JsonObject { ["prepareProvider"] = true }
@@ -238,6 +250,38 @@ internal sealed class LanguageServer(
                         }
                         await analysis.DiskChangedAsync(changedUris).ConfigureAwait(false);
                         break;
+                    case "textDocument/codeAction" when request:
+                        var actionParams = RequireObject(body["params"]);
+                        var actionUri = RequireString(RequireObject(actionParams["textDocument"])["uri"]);
+                        DocumentSnapshot.Key(actionUri);
+                        var range = RequireObject(actionParams["range"]);
+                        var start = RequirePosition(range["start"]);
+                        var end = RequirePosition(range["end"]);
+                        var context = RequireObject(actionParams["context"]);
+                        if (start.CompareTo(end) > 0 || context["diagnostics"] is not JsonArray)
+                            throw new InvalidParametersException();
+                        // Diagnostics supplied by the editor can be stale. Use only the current snapshot.
+                        var enabled = _quickFixes && IncludesQuickFix(context);
+                        await analysis
+                            .RequestAsync(
+                                new PendingAnalysisRequest(
+                                    id!.ToJsonString(),
+                                    workspace =>
+                                        enabled
+                                            ? workspace.CodeActions(
+                                                actionUri,
+                                                start.Line,
+                                                start.Character,
+                                                end.Line,
+                                                end.Character
+                                            )
+                                            : new JsonArray(),
+                                    (result, error) => ReplyAnalysisAsync(id, result, error),
+                                    InvalidateOnChange: true
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        break;
                     case "textDocument/documentSymbol" when request:
                         var symbolUri = RequireString(RequireObject(RequireObject(body["params"])["textDocument"])["uri"]);
                         DocumentSnapshot.Key(symbolUri);
@@ -261,11 +305,7 @@ internal sealed class LanguageServer(
                         var positionParameters = RequireObject(body["params"]);
                         var positionUri = RequireString(RequireObject(positionParameters["textDocument"])["uri"]);
                         DocumentSnapshot.Key(positionUri);
-                        var position = RequireObject(positionParameters["position"]);
-                        var line = RequireInteger(position["line"]);
-                        var character = RequireInteger(position["character"]);
-                        if (line < 0 || character < 0)
-                            throw new InvalidParametersException();
+                        var (line, character) = RequirePosition(positionParameters["position"]);
                         var newName = method == "textDocument/rename" ? RequireString(positionParameters["newName"]) : null;
                         if (method is "textDocument/rename" or "textDocument/prepareRename" && !_versionedEdits)
                         {
@@ -428,6 +468,27 @@ internal sealed class LanguageServer(
 
     private static string RequireString(JsonNode? node) =>
         TryString(node, out var value) ? value : throw new InvalidParametersException();
+
+    private static (int Line, int Character) RequirePosition(JsonNode? node)
+    {
+        var position = RequireObject(node);
+        var line = RequireInteger(position["line"]);
+        var character = RequireInteger(position["character"]);
+        if (line < 0 || character < 0)
+            throw new InvalidParametersException();
+        return (line, character);
+    }
+
+    private static bool IncludesQuickFix(JsonObject context)
+    {
+        if (!context.ContainsKey("only"))
+            return true;
+        var kinds = context["only"] as JsonArray ?? throw new InvalidParametersException();
+        var include = false;
+        foreach (var kind in kinds)
+            include |= RequireString(kind) is "quickfix" or "";
+        return include;
+    }
 
     private static int RequireInteger(JsonNode? node) =>
         node is JsonValue json && json.TryGetValue<int>(out var value) ? value : throw new InvalidParametersException();

@@ -522,6 +522,90 @@ public sealed class ToolCommandTests : IDisposable
         Assert.Contains("DPL2018", strict, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("semantic")]
+    [InlineData("covington")]
+    public void ContractInputWarningIsDefaultAcrossFilesAndSupportsWarningPromotion(string profile)
+    {
+        var mapping = Source("models.dplmap", ":- clr_record(item, 'Demo.Inventory', row, [field('Qty', int32)]).\n");
+        var contract = Source(
+            "stock.dpli",
+            ":- clr_module('Stock').\n:- clr_import('Absent.Stock', 'Units', units/2, [in(record(item)), out(integer)]).\n"
+        );
+        var stock = Source("stock.pl", ":- module(stock, []).\n");
+        var client = Source("client.pl", ":- module(client, [run/1]).\nrun(N) :- units(row(bad), N).\n");
+        var canary = Source("canary.pl", ":- module(canary, []).\n:- initialization(halt(9)).\n");
+        string[] args = ["lint", "--profile", profile, "--mapping", mapping, "--contract", contract, stock, client, canary];
+
+        var (exit, _, error) = Execute(args);
+        Assert.Equal(0, exit);
+        Assert.Contains($"{client}(2,21): warning DPL3056", error, StringComparison.Ordinal);
+        Assert.Contains("Argument 1 of units/2 expects in(record(item)) for Absent.Stock.Units", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("DPL3029", error, StringComparison.Ordinal);
+        (exit, _, error) = Execute([.. args, "--enable-rule", "dpl3056", "--enable-rule", "DPL3056", "--warnings-as-errors"]);
+        Assert.Equal(1, exit);
+        Assert.Equal(1, error.Split("DPL3056", StringSplitOptions.None).Length - 1);
+
+        File.WriteAllText(client, ":- module(client, [run/1]).\nrun(N) :-\n    units(row(42), N).\n");
+        (exit, _, error) = Execute([.. args, "--warnings-as-errors"]);
+        Assert.DoesNotContain("DPL3056", error, StringComparison.Ordinal);
+        Assert.Equal(0, exit);
+    }
+
+    [Fact]
+    public void ContractInputWarningsNeedAUniqueValidDeclarationAndRespectFlagOverrides()
+    {
+        const string import = ":- clr_import('Shop.Provider', 'Read', read_label/2, [in(string), out(atom)]).\n";
+        var first = Source("first.dpli", ":- clr_module('First').\n" + import);
+        var second = Source("second.dpli", ":- clr_module('Second').\n" + import);
+        var source = Source("first.pl", "run :- read_label(\"input\", 42).\n");
+        var other = Source("second.pl", "other.\n");
+        string[] args = ["lint", "--contract", first, source, other];
+        var (_, _, error) = Execute(args);
+        Assert.Contains("DPL3056", error, StringComparison.Ordinal);
+        (_, _, error) = Execute([.. args, "--flag", "double_quotes=string"]);
+        Assert.DoesNotContain("DPL3056", error, StringComparison.Ordinal);
+        (_, _, error) = Execute([.. args, "--contract", second]);
+        Assert.DoesNotContain("DPL3056", error, StringComparison.Ordinal);
+        (_, _, error) = Execute("lint", "--enable-rule", "DPL3056", source);
+        Assert.DoesNotContain("DPL3056", error, StringComparison.Ordinal);
+        var (exit, _, strict) = Execute([.. args, "--mode", "strict-iso"]);
+        Assert.Equal(65, exit);
+        Assert.Contains("DPL2018", strict, StringComparison.Ordinal);
+        Assert.DoesNotContain("DPL3056", strict, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("semantic")]
+    [InlineData("covington")]
+    public void WrongImportArityReplacesOnlyTheMatchingUndefinedGoal(string profile)
+    {
+        var contract = Source(
+            "stock.dpli",
+            ":- clr_module('Stock').\n:- clr_import('Shop.Stock', 'Units', units/2, [in(atom), out(integer)]).\n"
+        );
+        var stock = Source("stock.pl", ":- module(stock, []).\n");
+        var client = Source("client.pl", ":- module(cart, [probe/0]).\nprobe :- units(book), unrelated.\n");
+        string[] args = ["lint", "--profile", profile, "--contract", contract, stock, client];
+        var (exit, _, error) = Execute(args);
+        Assert.Equal(0, exit);
+        Assert.Contains($"{client}(2,10): warning DPL3057", error, StringComparison.Ordinal);
+        Assert.Contains("units/1", error, StringComparison.Ordinal);
+        Assert.Contains("units/2 as units(in(atom), out(integer))", error, StringComparison.Ordinal);
+        Assert.Contains("cart:unrelated/0", error, StringComparison.Ordinal);
+        Assert.Equal(1, error.Split("DPL3029", StringSplitOptions.None).Length - 1);
+
+        File.WriteAllText(client, ":- module(cart, [probe/0]).\nprobe :-\n    units(book).\n");
+        (exit, _, error) = Execute([.. args, "--enable-rule", "dpl3057", "--enable-rule", "DPL3057", "--warnings-as-errors"]);
+        Assert.Equal(1, exit);
+        Assert.Equal(1, error.Split("DPL3057", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("DPL3029", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("DPL3056", error, StringComparison.Ordinal);
+        (_, _, error) = Execute("lint", client);
+        Assert.Contains("DPL3029", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("DPL3057", error, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ContractOutputRuleIsDefaultAndHonorsWarningsAsErrorsWithoutExecution()
     {

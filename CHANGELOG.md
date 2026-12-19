@@ -24,6 +24,15 @@ The format follows
   across modules in one project. Use `dotnet prolog lint --mapping FILE` to
   check shared declarations alone or with contracts.
 
+- Both CLI lint profiles and SDK façade generation now report `DPL3056` at
+  incompatible inputs to imported CLR methods, including calls in other files
+  and nested fields in shared records.
+- The editor, CLI lint and SDK builds suggest visible CLR signatures with
+  `DPL3057` when a call has too few or too many arguments. Each signature
+  includes the final argument for the method result. In VS Code, a Quick Fix
+  inserts `_` to discard that result when only the final argument is missing
+  and the import is unambiguous.
+
 - The `MultilingualShop` sample uses Prolog to check stock through F# and price
   orders through VB.NET. A C# console calls both rules using shared C# records.
 

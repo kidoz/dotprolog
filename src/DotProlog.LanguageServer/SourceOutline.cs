@@ -11,4 +11,8 @@ internal sealed record SourceOutline(
     IReadOnlyList<PrologCompletionIndex> Completions,
     IReadOnlyList<IReadOnlyList<PrologDefinitionSite>> Definitions,
     IReadOnlyList<PrologRenameAnalysis> Renames
-);
+)
+{
+    // Merging independently analyzed roots deliberately drops edits with uncertain ownership.
+    internal List<ResultArgumentFix> ResultFixes { get; } = [];
+}

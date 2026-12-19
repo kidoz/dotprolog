@@ -570,6 +570,116 @@ public sealed class ContractPredicateTests : IDisposable
         Assert.Equal(1, _workspace.SignatureHelp(_client, 0, call.Length + 2)!["activeParameter"]!.GetValue<int>());
     }
 
+    [Fact]
+    public void ResultFixTargetsTheParsedClosingParenthesisAndCurrentVersion()
+    {
+        const string text = "/* 😀 */ probe :- 'units'(\r\n  'a)b' /* ) */), units(book).";
+        var changes = _workspace.Update(new DocumentSnapshot(_client, text, 7));
+        var warnings = Assert.Single(changes, c => c.Uri == _client).Diagnostics;
+        var start = text.IndexOf("'units'", StringComparison.Ordinal);
+        Assert.Empty(_workspace.CodeActions(_client, 0, 0, 0, start));
+        Assert.Empty(_workspace.CodeActions(_client, 0, start + 7, 0, start + 7));
+        var fix = Assert.Single(_workspace.CodeActions(_client, 0, start, 0, start))!;
+        Assert.Equal("quickfix", fix["kind"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(warnings[0], Assert.Single(fix["diagnostics"]!.AsArray())));
+        var change = Assert.Single(fix["edit"]!["documentChanges"]!.AsArray())!;
+        Assert.Equal(_client, change["textDocument"]!["uri"]!.GetValue<string>());
+        Assert.Equal(7, change["textDocument"]!["version"]!.GetValue<int>());
+        var edit = Assert.Single(change["edits"]!.AsArray())!;
+        Assert.Equal(", _", edit["newText"]!.GetValue<string>());
+        var range = edit["range"]!;
+        Assert.True(JsonNode.DeepEquals(range["start"], range["end"]));
+        Assert.Equal(1, range["start"]!["line"]!.GetValue<int>());
+        Assert.Equal("  'a)b' /* ) */".Length, range["start"]!["character"]!.GetValue<int>());
+        Assert.Equal(2, _workspace.CodeActions(_client, 0, 0, 1, 100).Count);
+        _workspace.EditConfigurationCurrent = false;
+        Assert.Empty(_workspace.CodeActions(_client, 0, 0, 1, 100));
+        _workspace.EditConfigurationCurrent = true;
+        _workspace.Close(_client);
+        Assert.Empty(_workspace.CodeActions(_client, 0, 0, 1, 100));
+    }
+
+    [Fact]
+    public void ResultFixHandlesZeroInputMethodsAndWithdrawsOnContractChanges()
+    {
+        const string text = "probe :- count.";
+        const string api = Api + "\n:- clr_import('Shop.Stock', 'Count', count/1, [out(int32)]).";
+        _workspace.Update(new DocumentSnapshot(_client, text, 1));
+        JsonArray Actions() => _workspace.CodeActions(_client, 0, 9, 0, 14);
+        Assert.Empty(Actions());
+        _workspace.Update(new DocumentSnapshot(_api, api, 1));
+        var edit = Assert.Single(Actions())!["edit"]!["documentChanges"]![0]!["edits"]![0]!;
+        Assert.Equal("(_)", edit["newText"]!.GetValue<string>());
+        Assert.Equal(text.Length - 1, edit["range"]!["start"]!["character"]!.GetValue<int>());
+        var overload = api + "\n:- clr_import('Shop.Stock', 'More', count/2, [in(atom), out(int32)]).";
+        _workspace.Update(new DocumentSnapshot(_api, overload, 2));
+        Assert.Empty(Actions());
+        _workspace.Update(new DocumentSnapshot(_api, api, 3));
+        Assert.Single(Actions());
+        _workspace.Update(new DocumentSnapshot(_client, "probe :- count(_).", 2));
+        Assert.Empty(Actions());
+        Assert.Single(_workspace.Definition(_client, 0, 9, false));
+    }
+
+    [Theory]
+    [InlineData("probe :- units.")]
+    [InlineData("probe :- units(book, _, extra).")]
+    [InlineData("probe :- units(42).")]
+    [InlineData("probe :- units(book, _).")]
+    [InlineData("probe :- units(book). units(book).")]
+    [InlineData("probe :- units(book). units(book, 2).")]
+    [InlineData("probe :- write(units(book)).")]
+    [InlineData("probe --> units(book).")]
+    [InlineData("probe :- units(book). broken(")]
+    public void ResultFixNeverGuessesAtAnInputOrChangesAnUnrelatedGoal(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        _workspace.Update(new DocumentSnapshot(_client, text, 1));
+        Assert.Empty(_workspace.CodeActions(_client, 0, 0, 0, text.Length));
+    }
+
+    [Fact]
+    public void WrongArityHighlightsTheNameAndTracksUnsavedOverloadsWithoutBindingTheCall()
+    {
+        const string text = "/* 😀 */ probe :- units(book).";
+        var changes = _workspace.Update(new DocumentSnapshot(_client, text, 1));
+        var diagnostics = Assert.Single(changes, c => c.Uri == _client).Diagnostics;
+        var warning = Assert.Single(diagnostics)!;
+        Assert.Equal("DPL3057", warning["code"]!.GetValue<string>());
+        Assert.Equal(2, warning["severity"]!.GetValue<int>());
+        Assert.Contains("units/2 as units(in(atom), out(integer))", warning["message"]!.GetValue<string>());
+        var start = text.IndexOf("units", StringComparison.Ordinal);
+        Assert.Equal(start, warning["range"]!["start"]!["character"]!.GetValue<int>());
+        Assert.Equal(start + 5, warning["range"]!["end"]!["character"]!.GetValue<int>());
+        Assert.Empty(_workspace.Definition(_client, 0, start, false));
+        Assert.Single(_workspace.CodeActions(_client, 0, start, 0, start + 5));
+
+        var api = Api + "\n:- clr_import('Shop.Stock', 'Count', units/1, [out(int32)]).";
+        changes = _workspace.Update(new DocumentSnapshot(_api, api, 1));
+        Assert.Empty(Assert.Single(changes, c => c.Uri == _client).Diagnostics);
+        Assert.Single(_workspace.Definition(_client, 0, start, false));
+        Assert.Empty(_workspace.CodeActions(_client, 0, start, 0, start + 5));
+        changes = _workspace.Close(_api);
+        Assert.Equal(
+            "DPL3057",
+            Assert.Single(Assert.Single(changes, c => c.Uri == _client).Diagnostics)!["code"]!.GetValue<string>()
+        );
+        changes = _workspace.Update(new DocumentSnapshot(_client, "probe :- units(book, _).", 2));
+        Assert.Empty(Assert.Single(changes, c => c.Uri == _client).Diagnostics);
+    }
+
+    [Fact]
+    public void DuplicateImportsKeepTheOrdinaryUndefinedWarning()
+    {
+        var second = Path.ChangeExtension(_project.Sources[0], ".dpli");
+        File.WriteAllText(second, ":- clr_module('Cart').\n" + Import);
+        var duplicate = Start(_project with { Contracts = [.. _project.Contracts, second] });
+        var changes = duplicate.Update(new DocumentSnapshot(_client, "probe :- units(book).", 1));
+        var diagnostics = Assert.Single(changes, c => c.Uri == _client).Diagnostics;
+        Assert.Equal("DPL3029", Assert.Single(diagnostics)!["code"]!.GetValue<string>());
+        Assert.Empty(duplicate.CodeActions(_client, 0, 0, 0, 30));
+    }
+
     private static JsonNode[] InputWarnings(IEnumerable<DiagnosticPublication> changes, string uri) =>
         [
             .. changes

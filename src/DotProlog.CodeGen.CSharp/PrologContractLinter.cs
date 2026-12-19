@@ -5,7 +5,7 @@ using DotProlog.Syntax;
 namespace DotProlog.CodeGen.CSharp;
 
 /// <summary>Checks statically provable mismatches between Prolog clauses and their .NET contracts.</summary>
-public static class PrologContractLinter
+public static partial class PrologContractLinter
 {
     /// <summary>Analyzes contract exports against explicitly supplied, already-read source units.</summary>
     /// <param name="sources">Physical Prolog sources forming one analysis unit.</param>

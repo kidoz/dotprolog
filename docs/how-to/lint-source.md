@@ -487,6 +487,21 @@ dotnet run --project src/DotProlog.Tool -- lint --enable-rule DPL3046 --max-clau
 The option is inert without the rule, and the last repeated value wins. This is a written-body-size
 review hint, not an execution-cost estimate, complexity score, or automatic decomposition proposal.
 
+## Check arguments to imported CLR methods
+
+Pass all calling sources and paired contracts together, including any shared
+mappings. The [shop example](multilingual-shop.md#check-the-clr-calls-before-running)
+checks an F# method and a VB.NET method in one invocation.
+
+A call such as `units(42, N)` triggers `DPL3056` if `units/2` expects `in(atom)`.
+Use an atom such as `book` for that input. The final argument receives the result.
+
+If you omit the result and write `units(book)`, `DPL3057` suggests the signature
+`units(in(atom), out(integer))`. Use `units(book, _)` when the result is unneeded.
+The SDK also reports both warnings when it generates the façade. For a strict CI
+build, use `dotnet build Shop.Rules.dplproj -t:Rebuild -p:MSBuildTreatWarningsAsErrors=true`.
+Rebuilding ensures generation runs even when a previous incremental build is current.
+
 ## Fail CI on warnings
 
 ```console

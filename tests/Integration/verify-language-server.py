@@ -71,12 +71,18 @@ class Session:
     def changed(self, path, kind=2):
         self.send({"method": "workspace/didChangeWatchedFiles", "params": {"changes": [{"uri": path.as_uri(), "type": kind}]}})
 
-    def initialize(self, watch=False, hierarchical=False):
+    def initialize(self, watch=False, hierarchical=False, quick_fixes=False):
+        workspace = {"didChangeWatchedFiles": {"dynamicRegistration": watch}}
+        document = {"documentSymbol": {"hierarchicalDocumentSymbolSupport": hierarchical}}
+        if quick_fixes:
+            workspace["workspaceEdit"] = {"documentChanges": True}
+            document["codeAction"] = {"codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}}}
         self.send({"id": 1, "method": "initialize", "params": {"capabilities": {
-            "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": watch}},
-            "textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": hierarchical}}}}})
+            "workspace": workspace, "textDocument": document}}})
         reply = self.reply(1)
         assert reply["result"]["capabilities"]["textDocumentSync"]["change"] == 1
+        assert reply["result"]["capabilities"]["codeActionProvider"] == (
+            {"codeActionKinds": ["quickfix"]} if quick_fixes else False)
         self.send({"method": "initialized", "params": {}})
         if watch:
             registration = self.wait(lambda item: item.get("method") == "client/registerCapability")

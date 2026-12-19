@@ -256,9 +256,9 @@ public sealed class ContractNavigationTests : IDisposable
             Assert.Equal(-32803, Assert.Throws<AnalysisRequestException>(() => _workspace.Rename(uri, 0, column, "goods")).Code);
         }
 
-        _workspace.RenameConfigurationCurrent = false;
+        _workspace.EditConfigurationCurrent = false;
         Refused();
-        _workspace.RenameConfigurationCurrent = true;
+        _workspace.EditConfigurationCurrent = true;
         Edit("one.dpli", ":- clr_module('One').\n" + Export + "\n:- clr_export(", 1);
         Refused();
         Edit(

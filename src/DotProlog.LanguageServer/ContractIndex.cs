@@ -52,7 +52,7 @@ internal sealed class ContractIndex(string projectDirectory)
     }
 
     private bool Modern { get; init; }
-    private bool CanRename { get; init; }
+    internal bool DeclarationsComplete { get; init; }
 
     internal static ContractIndex? Create(
         ProjectConfiguration project,
@@ -71,7 +71,7 @@ internal sealed class ContractIndex(string projectDirectory)
         var index = new ContractIndex(Path.GetDirectoryName(project.ProjectPath)!)
         {
             Modern = project.Mode == PrologLanguageMode.Modern,
-            CanRename = complete && texts.Count == project.Mappings.Count + project.Contracts.Count,
+            DeclarationsComplete = complete && texts.Count == project.Mappings.Count + project.Contracts.Count,
         };
         var shared = project.Mappings.ToLookup(path => path, DocumentSnapshot.KeyComparer);
         foreach (var (path, text) in texts.OrderBy(pair => pair.Key, StringComparer.Ordinal))
@@ -274,7 +274,7 @@ internal sealed class ContractIndex(string projectDirectory)
 
     private Site? RenameOrigin(string file, int line, int character)
     {
-        if (!CanRename || _documents[file].At(line, character) is not { } site)
+        if (!DeclarationsComplete || _documents[file].At(line, character) is not { } site)
             return null;
         return Resolve(site.Owner, site.Key) is { Owner.Shared: true } ? site : null;
     }
@@ -292,7 +292,7 @@ internal sealed class ContractIndex(string projectDirectory)
         string newName
     )
     {
-        if (!CanRename)
+        if (!DeclarationsComplete)
             throw new AnalysisRequestException(
                 "Resolve incomplete or invalid project contracts and mappings before renaming a record."
             );

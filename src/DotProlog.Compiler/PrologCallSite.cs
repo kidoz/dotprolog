@@ -7,6 +7,7 @@ internal sealed record PrologCallSite(
     string FileName,
     SourceSpan Range,
     PredicateIndicator Predicate,
+    string? CallingModule,
     string? DefinitionModule,
     bool Grammar,
     PrologBuiltinDocumentation? Documentation,

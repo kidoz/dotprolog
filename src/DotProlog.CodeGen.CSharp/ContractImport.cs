@@ -14,4 +14,10 @@ public sealed record ContractImport(
     string PredicateName,
     IReadOnlyList<ImportType> Signature,
     SourceSpan Span
-);
+)
+{
+    internal static string PredicateText(string name) =>
+        char.IsLower(name[0]) && name.All(c => char.IsLetterOrDigit(c) || c == '_')
+            ? name
+            : "'" + name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal) + "'";
+}

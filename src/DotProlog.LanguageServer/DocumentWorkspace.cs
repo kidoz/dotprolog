@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using DotProlog.CodeGen.CSharp;
 using DotProlog.Compiler;
 using DotProlog.Runtime;
 using DotProlog.Syntax;
@@ -16,11 +17,36 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     private CancellationToken _analysisCancellation;
     private ReferenceIndex _references = new();
 
-    internal bool RenameConfigurationCurrent { get; set; } = true;
+    internal bool EditConfigurationCurrent { get; set; } = true;
+
+    internal JsonArray CodeActions(string uri, int startLine, int startCharacter, int endLine, int endCharacter)
+    {
+        var key = DocumentSnapshot.Key(uri);
+        JsonArray actions = [];
+        if (
+            !EditConfigurationCurrent
+            || !_documents.TryGetValue(key, out var document)
+            || !_outlines.TryGetValue(key, out var outline)
+            || outline.ResultFixes.Count == 0
+            || outline.Text != document.Text
+        )
+            return actions;
+
+        var positions = new SourcePositions(document.Text);
+        if (
+            positions.Offset(startLine, startCharacter) is not { } start
+            || positions.Offset(endLine, endCharacter) is not { } end
+        )
+            return actions;
+        foreach (var fix in outline.ResultFixes)
+            if (fix.Intersects(start, end))
+                actions.Add((JsonNode)fix.Action(_documents, key, positions));
+        return actions;
+    }
 
     internal JsonObject? PrepareRename(string uri, int line, int character)
     {
-        if (!RenameConfigurationCurrent)
+        if (!EditConfigurationCurrent)
             return null;
         var key = DocumentSnapshot.Key(uri);
         return Contracts is { } index && index.Contains(key)
@@ -30,7 +56,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
 
     internal JsonObject Rename(string uri, int line, int character, string newName)
     {
-        if (!RenameConfigurationCurrent)
+        if (!EditConfigurationCurrent)
             throw new AnalysisRequestException(-32803, "Project reevaluation failed; repair the project before rename.");
         var key = DocumentSnapshot.Key(uri);
         return Contracts is { } index && index.Contains(key)
@@ -101,7 +127,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         copy._published = new Dictionary<string, DiagnosticPublication>(_published, DocumentSnapshot.KeyComparer);
         copy._outlines = new Dictionary<string, SourceOutline>(_outlines, DocumentSnapshot.KeyComparer);
         copy._references = _references;
-        copy.RenameConfigurationCurrent = RenameConfigurationCurrent;
+        copy.EditConfigurationCurrent = EditConfigurationCurrent;
         return copy;
     }
 
@@ -444,8 +470,8 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         var symbols = PrologSourceSymbols.Analyze(model, _analysisCancellation);
         var hovers = PrologBuiltinHovers.Analyze(units, languageMode, _analysisCancellation);
         var completions = PrologCompletionIndex.Create(model, languageMode, predicates?.Imports, _analysisCancellation);
-        List<PrologCallSite> foreignCalls = [];
-        var definitions = PrologSourceDefinitions.Analyze(model, _analysisCancellation, predicates?.Imports, foreignCalls);
+        List<PrologCallSite> unresolvedCalls = [];
+        var definitions = PrologSourceDefinitions.Analyze(model, _analysisCancellation, predicates?.Imports, unresolvedCalls);
         var rename = PrologRenameAnalysis.Create(units, hasAnalysisGaps, _analysisCancellation);
         var outlines = sources.ToDictionary(
             item => item.Key,
@@ -462,8 +488,20 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         );
         if (contracts is not null && predicates is not null)
         {
-            if (findings is not null)
-                findings.AddRange(predicates.CheckInputs(foreignCalls, outlines, contracts.Hovers, _analysisCancellation));
+            if (findings is not null && unresolvedCalls.Count > 0)
+                PrologContractLinter.AddCallDiagnostics(
+                    model,
+                    unresolvedCalls,
+                    predicates.Methods,
+                    file => outlines.GetValueOrDefault(file)?.Definitions.Count ?? 0,
+                    findings,
+                    _analysisCancellation,
+                    contracts.DeclarationsComplete
+                    && !hasAnalysisGaps
+                    && !findings.Any(d => d.Severity == DiagnosticSeverity.Error)
+                        ? (warning, call) => ResultArgumentFix.Collect(outlines[call.FileName], warning, call)
+                        : null
+                );
             contracts.AddPredicateOutlines(
                 outlines,
                 predicates.Declarations(model, units, definitions, contracts.Hovers, _analysisCancellation)

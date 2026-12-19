@@ -11,6 +11,26 @@ public sealed record ImportType
         DescriptorLength = element is null ? name.Length : (long)name.Length + 1 + element.DescriptorLength;
     }
 
+    // Keep the source name for diagnostic and editor labels. It is absent from the CLR descriptor.
+    internal string? MappingName { get; init; }
+
+    internal (string Term, string Clr, ImportType? Nested) Describe()
+    {
+        if (Element is { } element)
+        {
+            var (term, clr, nested) = element.Describe();
+            return Name == nameof(ImportType.Array)
+                ? ($"array({term})", $"{clr}[]", nested)
+                : ($"list({term})", $"IReadOnlyList<{clr}>", nested);
+        }
+        if (TypeName is { } name)
+        {
+            return (MappingName is { } key ? $"record({(char.IsLower(key[0]) ? key : $"'{key}'")})" : "record", name, this);
+        }
+        var scalar = ContractType.FromMapping(this, default);
+        return (scalar.ToString(), scalar.ClrTypeName, null);
+    }
+
     // Cache these on each shape so checking a graph of shared records never expands it.
     internal int Depth { get; private init; }
     internal long DescriptorLength { get; private init; }

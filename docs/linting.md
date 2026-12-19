@@ -32,6 +32,8 @@ dotnet prolog lint --mapping FILE [--mapping FILE ...]
 | `--enable-rule DPL3053` | Accepted for compatibility; reachable later-fact contract output checking already runs by default |
 | `--enable-rule DPL3054` | Accepted for compatibility; reachable ground-guarded rule contract output checking already runs by default |
 | `--enable-rule DPL3055` | Warn about numeric goals and numeric closures in explicit calls |
+| `--enable-rule DPL3056` | Accepted for compatibility. CLR import input checking already runs by default |
+| `--enable-rule DPL3057` | Accepted explicitly. CLR import arity checking runs by default |
 | `--contract FILE` | Pair a `.dpli` contract with exactly one named `.pl` base name; repeatable |
 | `--mapping FILE` | Supply a shared `.dplmap` file to all named contracts. Repeat this option for multiple files. |
 | `--mode modern` or `--mode strict-iso` | Seed the reader's language mode; default `modern` |
@@ -108,6 +110,8 @@ These rules run in every profile:
 | `DPL3053` | A reachable later static fact has a ground output incompatible with its `.dpli` declaration |
 | `DPL3054` | A reachable ground-guarded rule has a ground output incompatible with its `.dpli` declaration |
 | `DPL3055` | A numeric literal is used as a goal or as the closure of a predefined call (opt-in) |
+| `DPL3056` | An input to a resolved CLR import cannot be converted to its declared type |
+| `DPL3057` | An unresolved goal has the same name as a visible CLR import with a different argument count |
 
 An underscore-prefixed name marks an intentionally unused variable:
 
@@ -471,19 +475,46 @@ covered by `DPL3052` and `DPL3053`, while `DPL3054` reports only rule heads. Inc
 physical locations and both language modes use the same rules. Silence does not prove whole-predicate
 correctness, general mode correctness, or determinism.
 
-### CLR input warnings in the editor
+### CLR import input compatibility
 
-With a project selected, the language server reports `DPL3056` when a call supplies
-a value that cannot be converted to the input type in `clr_import/4`. For example,
+Both lint profiles, SDK façade generation and the language server report `DPL3056`
+when a call supplies an incompatible input to a resolved `clr_import/4`. For example,
 the third input to `calculate_price/4` in MultilingualShop requires `int32`.
 In `calculate_price(Item, Quantity, 2147483648, Quote)`, the value exceeds the
-signed 32-bit limit. The editor highlights the number. If it is a percentage,
-a value such as `10` fits the declared type.
+signed 32-bit limit. The warning points to the number. A percentage such as `10`
+fits the declared type.
 
 The check covers signed integer ranges, finite floats, the atoms `true` and `false`,
 atoms, strings, proper lists, arrays and mapped records. It respects `double_quotes`
-and skips variables and the final result argument. This warning is specific to
-project analysis in the editor. CLI lint and SDK build behavior are unchanged.
+and reports the first offending subterm in each input. Variables, open tails and the
+final result argument remain unchecked. A goal can receive a warning even when the
+program catches the conversion error or never reaches the call.
+
+Pass the relevant sources, paired `--contract FILE` options and any shared
+`--mapping FILE` options together. Imports have project scope. Duplicate declarations,
+shadowed goals and ambiguous include contexts suppress the affected warning.
+Explicitly enabling `DPL3056` does not duplicate findings. API callers can pass
+all validated imports to `PrologContractLinter.AnalyzeImports` in one call.
+
+### CLR import argument count
+
+Both CLI profiles, SDK façade generation and the editor report `DPL3057` when a
+complete ordinary goal has the wrong number of arguments for a visible CLR import.
+For example, if the contract declares `units/2` with `[in(atom), out(integer)]`,
+`units(book)` omits the result. Write `units(book, N)` to capture it or
+`units(book, _)` to discard it. An imported method with no inputs still needs
+one result argument.
+
+The warning points to the predicate name. It lists up to four visible signatures
+in ascending arity order. Signatures with more than eight inputs show the first
+eight and the final output. The type labels describe the contract. Supply Prolog
+values or variables in the actual call.
+
+A valid local, imported Prolog or builtin call takes precedence. The check skips
+ambiguous declarations, implicit DCG arguments and closures with extra arguments.
+For a shared include, the suggested import must be visible in every context.
+The CLI and editor replace `DPL3029` only for the affected goal. Exact matches
+still receive the ordinary input checks.
 
 ### Opt-in numeric goals
 

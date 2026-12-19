@@ -322,9 +322,15 @@ Unfinished indirect calls need a resolved goal before the server offers hints.
 formats and unsaved changes in MultilingualShop. The VS Code tests check parameter
 selection while moving through an inserted snippet.
 
-### Input diagnostics for imported predicates
+### Argument diagnostics for imported predicates
 
-Project analysis collects complete CLR calls during the compiler's definition lookup.
+Project analysis retains unresolved goals during the compiler's definition lookup.
+The shared contract linter checks exact matches for incompatible inputs. When the
+arity differs, `DPL3057` suggests imports visible in every calling context. It
+highlights the predicate token and replaces the generic `DPL3029` on that goal.
+Only an exact match can bind to a declaration for navigation. An unsaved overload
+can therefore clear the warning and enable navigation in the same snapshot.
+
 The server issues warning `DPL3056` for each input that cannot pass the declared
 conversion. A shared include must resolve to the same import and yield the same
 mismatch in every context. Each clause retains its own `double_quotes` setting.
@@ -334,6 +340,22 @@ for records and collection elements. It reports the first offending subterm in e
 argument. A variable or open tail could still acquire a compatible value. The final
 argument unifies with the provider result. The check skips these unknowns, implicit
 arguments and ambiguous bindings. It never loads provider assemblies or runs goals.
+
+### Quick Fix for a missing CLR result
+
+The server advertises `textDocument/codeAction` for clients supporting literal
+`quickfix` actions and versioned `documentChanges`. On an open project source,
+a cursor or selection overlapping a `DPL3057` name can request **Add missing CLR
+result argument (_)**. The edit inserts `, _` before the parsed closing parenthesis
+or appends `(_)` to a bare call of a method with no inputs. The anonymous variable
+discards the return value. Use a named variable instead if the rule needs that value.
+
+The linter identifies candidates during analysis. A single import must accept all
+supplied inputs in every source context, with only the result position missing.
+Known input mismatches, overloads, operator notation, incomplete project analysis
+and failed reevaluation suppress the action. The server uses the current snapshot
+and ignores stale client diagnostics. Each action edits one call in one version of
+the open buffer. It does not participate in Fix All.
 
 `verify-language-server-project.py` exercises both providers in MultilingualShop.
 An unsaved field change in `models.dplmap` updates warnings in `inventory.pl`.

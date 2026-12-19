@@ -177,4 +177,7 @@ public static class LintDiagnosticIds
 
     /// <summary>A source argument cannot be converted to the input type of a resolved CLR import.</summary>
     public const string ContractInputTypeMismatch = "DPL3056";
+
+    /// <summary>An unresolved call has a different arity from a visible CLR import of the same name.</summary>
+    public const string ContractImportArityMismatch = "DPL3057";
 }

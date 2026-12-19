@@ -20,7 +20,7 @@ public static class PrologSourceDefinitions
         PrologLintProgramModel model,
         CancellationToken cancellationToken,
         IReadOnlyDictionary<PredicateIndicator, PrologSourceSymbol?>? foreign = null,
-        ICollection<PrologCallSite>? foreignCalls = null
+        ICollection<PrologCallSite>? unresolvedCalls = null
     )
     {
         var symbols = PrologSourceSymbols.Analyze(model, cancellationToken);
@@ -58,12 +58,14 @@ public static class PrologSourceDefinitions
             var targets = owner is { } module
                 ? definitions.GetValueOrDefault((module, site.Predicate.Name, site.Predicate.Arity)) ?? []
                 : [];
+            // Retain unresolved calls for contract diagnostics, including wrong arities.
+            if (site.IsUndefined && foreign is { Count: > 0 })
+                unresolvedCalls?.Add(site);
             // Only a definitely undefined goal can fall back to a foreign declaration.
             if (site.IsUndefined && foreign?.GetValueOrDefault(site.Predicate) is { } declaration)
             {
                 owner = declaration.Module;
                 targets = [declaration];
-                foreignCalls?.Add(site);
             }
             result.Add(new(site.FileName, site.Range, owner, site.Predicate.Name, site.Predicate.Arity, targets, site.Context));
         }

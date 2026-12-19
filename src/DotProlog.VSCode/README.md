@@ -17,6 +17,7 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Go to Definition and Find All References across Prolog clauses and CLR contracts.
 - Hover on an imported or exported predicate to see its CLR signature and argument mappings.
 - Complete imported CLR predicates with type information and editable argument placeholders.
+- See expected signatures when a CLR call has too few or too many arguments.
 - See input type warnings on CLR calls, including nested record fields and list elements.
 - Signature help highlights the current input or return value while you type a CLR call.
 - CLR directive completion and record name completion, definitions and references.
@@ -36,6 +37,13 @@ For example, if `units/2` declares `[in(atom), out(integer)]`, the editor underl
 `42` in `units(42, N)` with warning `DPL3056`. Use an atom such as `units(book, N)`.
 Variables may be bound by earlier goals, so the editor leaves them unchecked. The
 final argument receives the method result through unification.
+
+If you write `units(book)`, warning `DPL3057` highlights `units` and suggests
+`units(in(atom), out(integer))`. Write `units(book, N)` to use the result. To
+discard it, place the cursor on `units`, open **Quick Fix** (`Ctrl+.` or `Cmd+.`),
+and choose **Add missing CLR result argument (\_)**. The call becomes
+`units(book, _)`. This action requires one unambiguous import and all its inputs.
+For a method with no inputs, the same action changes `count` to `count(_)`.
 
 ![Parser diagnostics in the editor and Problems panel](images/diagnostics.jpg)
 

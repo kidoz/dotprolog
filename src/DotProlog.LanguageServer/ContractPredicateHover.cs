@@ -58,7 +58,7 @@ internal sealed partial class ContractHover
 
     internal ContractPredicates.Binding DescribeImport(PrologDefinitionSite site, ContractImport method)
     {
-        var types = method.Signature.Select(DescribeType).ToArray();
+        var types = method.Signature.Select(type => type.Describe()).ToArray();
         var signature = new StringBuilder($"static {types[^1].Clr} {method.TypeName}.{method.MethodName}(");
         signature.AppendJoin(", ", types.SkipLast(1).Select(type => type.Clr)).Append(')');
         Limit(signature);
@@ -98,21 +98,15 @@ internal sealed partial class ContractHover
 
     private StringBuilder Header(PrologDefinitionSite site, string kind, Determinism determinism)
     {
-        // Imports may use quoted Prolog names that are not CLR identifiers.
-        var name =
-            char.IsLower(site.Name[0]) && site.Name.All(c => char.IsLetterOrDigit(c) || c == '_')
-                ? site.Name
-                : "'"
-                    + site.Name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal)
-                    + "'";
+        var name = ContractImport.PredicateText(site.Name);
         var mode = determinism.ToString().ToLowerInvariant();
         return new StringBuilder().Append($"{kind} {name}/{site.Arity} · {mode} · {Location(site.FileName, site.Range.Line)}\n");
     }
 
-    private string Term(ContractType type) =>
+    private static string Term(ContractType type) =>
         type switch
         {
-            { RecordMapping: { } record } => DescribeType(record).Term,
+            { RecordMapping: { } record } => record.Describe().Term,
             { Element: { } element } => $"list({Term(element)})",
             _ => type.ToString(),
         };

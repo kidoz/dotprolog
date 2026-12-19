@@ -241,7 +241,7 @@ internal sealed class AnalysisScheduler : IAsyncDisposable
                         }
                     }
                     var publications = candidate.AnalyzeSnapshot(documents, disk, project, active.Token);
-                    candidate.RenameConfigurationCurrent = error is null;
+                    candidate.EditConfigurationCurrent = error is null;
                     active.Token.ThrowIfCancellationRequested();
                     await _gate.WaitAsync(active.Token).ConfigureAwait(false);
                     try

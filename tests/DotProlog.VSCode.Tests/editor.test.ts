@@ -609,6 +609,50 @@ suite("DotProlog in VS Code", () => {
                 preview: false,
             });
             const original = source.getText();
+            await replace(
+                source,
+                original.replace("units(book, N)", "units(book)"),
+            );
+            const arity = await check(source.uri, "DPL3057");
+            assert.ok(!arity.some((item) => item.code === "DPL3029"));
+            const mismatch = arity.find((item) => item.code === "DPL3057")!;
+            assert.equal(mismatch.severity, vscode.DiagnosticSeverity.Warning);
+            assert.equal(source.getText(mismatch.range), "units");
+            assert.ok(
+                mismatch.message.includes("units(in(atom), out(integer))"),
+            );
+            const actions = await vscode.commands.executeCommand<
+                vscode.CodeAction[]
+            >(
+                "vscode.executeCodeActionProvider",
+                source.uri,
+                mismatch.range,
+                vscode.CodeActionKind.QuickFix.value,
+            );
+            const fix = actions.find(
+                (action) =>
+                    action.title === "Add missing CLR result argument (_)",
+            );
+            assert.ok(fix?.edit);
+            assert.equal(fix.kind?.value, vscode.CodeActionKind.QuickFix.value);
+            assert.equal(fix.edit.size, 1);
+            const edits = fix.edit.get(source.uri);
+            assert.equal(edits.length, 1);
+            assert.equal(edits[0].newText, ", _");
+            assert.ok(edits[0].range.isEmpty);
+            assert.equal(
+                source.offsetAt(edits[0].range.start),
+                source.getText().indexOf("units(book)") + "units(book".length,
+            );
+            assert.ok(await vscode.workspace.applyEdit(fix.edit));
+            assert.equal(
+                source.getText(),
+                original.replace("units(book, N)", "units(book, _)"),
+            );
+            await eventually(
+                () => vscode.languages.getDiagnostics(source.uri),
+                (items) => !items.some((item) => item.code === "DPL3057"),
+            );
             await replace(source, original.replace("units(book", "units(42"));
             const warning = (await check(source.uri, "DPL3056")).find(
                 (item) => item.code === "DPL3056",

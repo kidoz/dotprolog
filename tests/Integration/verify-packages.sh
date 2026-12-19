@@ -629,7 +629,7 @@ printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(19,8): warning DPL3055'
 printf '%s\n' "$lint_output" | grep -F 'lint-numeric.pl(19,26): warning DPL3055'
 test "$(printf '%s\n' "$lint_output" | grep -cF 'warning DPL3055')" -eq 26
 
-# The packed SDK reports all three warnings through MSBuild without executing an unrelated source unit.
+# The packed SDK reports contract warnings without executing an unrelated source unit.
 dotnet new prolog-lib -n ContractLibrary --DotPrologVersion "$version" --Framework "$target_framework"
 printf '%s\n' ':- module(rules, [p/1, q/1, r/2]).' 'p(wrong).' 'q(1).' 'q(wrong).' \
     'r(1, 1) :- a = b.' 'r(1, wrong) :- true.' >ContractLibrary/rules.pl
@@ -638,6 +638,8 @@ printf '%s\n' ':- clr_module('\''Rules'\'').' \
     ':- clr_export(q/1, nondet, [out(value, integer)]).' \
     ':- clr_export(r/2, det, [in(item, integer), out(value, integer)]).' >ContractLibrary/rules.dpli
 printf '%s\n' ':- module(contract_canary, []).' ':- initialization(halt(9)).' >ContractLibrary/canary.pl
+echo ":- clr_import('System.Math', 'Abs', magnitude/2, [in(int32), out(int32)])." >>ContractLibrary/rules.dpli
+printf '%s\n' ':- module(client, [probe/1]).' 'probe(N) :- magnitude(bad, N), magnitude(42).' >ContractLibrary/client.pl
 sdk_log="$audit_root/sdk-contract.log"
 if ! dotnet build ContractLibrary/ContractLibrary.dplproj -c Release >"$sdk_log" 2>&1; then
     cat "$sdk_log" >&2
@@ -646,6 +648,21 @@ fi
 grep -F 'rules.pl(2,3): warning DPL3052' "$sdk_log"
 grep -F 'rules.pl(4,3): warning DPL3053' "$sdk_log"
 grep -F 'rules.pl(6,6): warning DPL3054' "$sdk_log"
+grep -F 'client.pl(2,23): warning DPL3056' "$sdk_log"
+grep -F 'client.pl(2,32): warning DPL3057' "$sdk_log"
+grep -F 'magnitude/2 as magnitude(in(int32), out(int32))' "$sdk_log"
 grep -F 'Output value of rules:p/1' "$sdk_log"
 grep -F 'Output value of rules:q/1' "$sdk_log"
 grep -F 'Output value of rules:r/2' "$sdk_log"
+
+# The packed tool must identify the same cross-file input, even without loading the provider.
+lint_output=$(dotnet tool exec --source "$package_feed" "DotProlog.Tool@$version" lint \
+    --contract ContractLibrary/rules.dpli ContractLibrary/rules.pl ContractLibrary/client.pl 2>&1)
+printf '%s\n' "$lint_output" | grep -F 'client.pl(2,23): warning DPL3056'
+printf '%s\n' "$lint_output" | grep -F 'Argument 1 of magnitude/2 expects in(int32) for System.Math.Abs'
+printf '%s\n' "$lint_output" | grep -F 'client.pl(2,32): warning DPL3057'
+printf '%s\n' "$lint_output" | grep -F 'magnitude/2 as magnitude(in(int32), out(int32))'
+if printf '%s\n' "$lint_output" | grep -F 'client.pl(2,32): warning DPL3029'; then
+    echo "lint duplicated the CLR arity warning" >&2
+    exit 1
+fi

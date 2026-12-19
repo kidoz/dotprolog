@@ -37,6 +37,50 @@ public sealed class ProtocolTests
     }
 
     [Fact]
+    public async Task QuickFixesRequireLiteralActionsAndVersionedWorkspaceEdits()
+    {
+        const string literal = """
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{
+                "workspace":{"workspaceEdit":{"documentChanges":true}},
+                "textDocument":{"codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["quickfix"]}}}}
+            }}}
+            """;
+        const string request = """
+            {"jsonrpc":"2.0","id":3,"method":"textDocument/codeAction","params":{
+                "textDocument":{"uri":"untitled:example.pl"},
+                "range":{"start":{"line":0,"character":1},"end":{"line":0,"character":2}},
+                "context":{"diagnostics":[]}
+            }}
+            """;
+        foreach (
+            var unsupported in new[]
+            {
+                literal.Replace("true", "false", StringComparison.Ordinal),
+                literal.Replace("quickfix", "refactor", StringComparison.Ordinal),
+            }
+        )
+        {
+            (_, var disabled) = await RunAsync(unsupported, request, Shutdown, Exit);
+            Assert.False(disabled[0]["result"]!["capabilities"]!["codeActionProvider"]!.GetValue<bool>());
+            Assert.Empty(disabled[1]["result"]!.AsArray());
+        }
+
+        (_, var messages) = await RunAsync(
+            literal,
+            request.Replace("\"character\":1", "\"character\":3", StringComparison.Ordinal),
+            request.Replace("[]", "[], \"only\":[1]", StringComparison.Ordinal),
+            request,
+            Shutdown,
+            Exit
+        );
+        var provider = messages[0]["result"]!["capabilities"]!["codeActionProvider"]!;
+        Assert.Equal("quickfix", Assert.Single(provider["codeActionKinds"]!.AsArray())!.GetValue<string>());
+        Assert.Equal(-32602, messages[1]["error"]!["code"]!.GetValue<int>());
+        Assert.Equal(-32602, messages[2]["error"]!["code"]!.GetValue<int>());
+        Assert.Empty(messages[3]["result"]!.AsArray());
+    }
+
+    [Fact]
     public async Task PublishesUnsavedDiagnosticsAndClearsOnChangeAndClose()
     {
         (var code, var messages) = await RunAsync(

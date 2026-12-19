@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Use **Add missing CLR result argument (_)** on `DPL3057` to discard the return
+  value when the call already supplies all inputs to a unique CLR import.
+
+- Show the expected signatures in warning `DPL3057` when a call has the wrong
+  number of arguments for a visible CLR import. The warning highlights the name
+  and includes the final result argument.
+
 - Warn when a known Prolog input cannot be passed to an imported CLR method.
   Follow warning `DPL3056` to the incompatible argument, record field or list element.
 - Show signature help for imported CLR predicates. Highlight the current input or

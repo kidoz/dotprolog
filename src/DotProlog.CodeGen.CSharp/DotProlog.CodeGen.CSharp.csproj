@@ -11,6 +11,7 @@
         <InternalsVisibleTo Include="DotProlog.CodeGen.CSharp.Tests" />
         <InternalsVisibleTo Include="DotProlog.Build.Tasks" />
         <InternalsVisibleTo Include="dotprolog-lsp" />
+        <InternalsVisibleTo Include="dotnet-prolog" />
         <InternalsVisibleTo Include="Integration.Tests" />
     </ItemGroup>
 </Project>

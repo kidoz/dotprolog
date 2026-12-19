@@ -268,6 +268,8 @@ public sealed class GeneratePrologFacade : Task
         if (!Log.HasLoggedErrors)
         {
             RecordAdditionalInputs(sources, languageMode, flagOverrides, libraryFiles, imports);
+            if (imports.HasImports && !Log.HasLoggedErrors && analysisSources is not null)
+                ReportDiagnostics(PrologContractLinter.AnalyzeImports(analysisSources, imports.Imports), string.Empty);
             if (imports.HasDescriptors && !Log.HasLoggedErrors)
             {
                 var descriptors = Path.Combine(OutputPath, "DotPrologImports.g.cs");

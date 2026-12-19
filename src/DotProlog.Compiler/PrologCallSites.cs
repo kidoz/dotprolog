@@ -181,6 +181,7 @@ internal static class PrologCallSites
                         clause.Source.FileName,
                         range,
                         predicate,
+                        module,
                         owner,
                         grammar,
                         help,

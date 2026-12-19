@@ -43,7 +43,11 @@ internal static class Program
         + "|"
         + LintDiagnosticIds.GroundRuleContractOutputTypeMismatch
         + "|"
-        + LintDiagnosticIds.NumericGoal;
+        + LintDiagnosticIds.NumericGoal
+        + "|"
+        + LintDiagnosticIds.ContractInputTypeMismatch
+        + "|"
+        + LintDiagnosticIds.ContractImportArityMismatch;
 
     private const int ExitLintWarnings = 1;
     private const int ExitSuccess = 0;
@@ -334,6 +338,8 @@ internal static class Program
                     LintDiagnosticIds.GroundRuleContractOutputTypeMismatch =>
                         LintDiagnosticIds.GroundRuleContractOutputTypeMismatch,
                     LintDiagnosticIds.NumericGoal => LintDiagnosticIds.NumericGoal,
+                    LintDiagnosticIds.ContractInputTypeMismatch => LintDiagnosticIds.ContractInputTypeMismatch,
+                    LintDiagnosticIds.ContractImportArityMismatch => LintDiagnosticIds.ContractImportArityMismatch,
                     _ => null,
                 };
                 if (rule is null)
@@ -574,16 +580,17 @@ internal static class Program
             }
         }
 
+        var imports = contracts.SelectMany(item => item.Contract.Imports).ToArray();
         lintOptions = lintOptions with
         {
             ForeignPredicates =
             [
-                .. contracts
-                    .SelectMany(item => item.Contract.Imports)
-                    .Select(import => new PredicateIndicator(import.PredicateName, import.Signature.Count)),
+                .. imports.Select(import => new PredicateIndicator(import.PredicateName, import.Signature.Count)),
             ],
         };
-        foreach (var diagnostic in PrologLinter.AnalyzeProgram(sources, lintOptions))
+        var diagnostics = PrologLinter.AnalyzeProgram(sources, lintOptions).ToList();
+        PrologContractLinter.AddImportDiagnostics(sources, imports, diagnostics, CancellationToken.None);
+        foreach (var diagnostic in diagnostics)
         {
             error.WriteLine(diagnostic.ToString());
             foundErrors |= diagnostic.Severity == DiagnosticSeverity.Error;

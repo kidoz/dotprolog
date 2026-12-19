@@ -289,6 +289,60 @@ public sealed class IncrementalBuildTests : IDisposable
     }
 
     [Fact]
+    public async Task ContractInputWarningsTrackIncludedCallsAcrossIncrementalBuilds()
+    {
+        Assert.SkipUnless(
+            Environment.GetEnvironmentVariable(OptInVariable) == "1",
+            $"Set {OptInVariable}=1 to run the toolchain integration tests."
+        );
+        await BuildTaskAssembly();
+        WriteProjectFile();
+        WriteModule("rules", "Rules");
+        await File.AppendAllTextAsync(
+            Path.Combine(_project, "rules.dpli"),
+            ":- clr_import('System.Math', 'Abs', magnitude/2, [in(int32), out(int32)]).\n",
+            TestContext.Current.CancellationToken
+        );
+        WriteExecutable("client.pl", ":- module(client, [probe/1]).\n:- include('calls.inc').\n");
+        var include = Path.Combine(_project, "calls.inc");
+        const string invalid = "probe(N) :- magnitude(bad, N), magnitude(42).\n";
+        await File.WriteAllTextAsync(include, invalid, TestContext.Current.CancellationToken);
+
+        var (exit, log) = await Build();
+        Assert.True(exit == 0, log);
+        Assert.Contains("calls.inc(1,23): warning DPL3056", log, StringComparison.Ordinal);
+        Assert.Contains("Argument 1 of magnitude/2 expects in(int32) for System.Math.Abs", log, StringComparison.Ordinal);
+        Assert.Contains("calls.inc(1,32): warning DPL3057", log, StringComparison.Ordinal);
+        Assert.Contains("magnitude/2 as magnitude(in(int32), out(int32))", log, StringComparison.Ordinal);
+        var output = Path.Combine(_project, "obj", "prolog");
+        Assert.Contains("calls.inc", await Read(Path.Combine(output, ".reads")), StringComparison.Ordinal);
+        var stamp = Path.Combine(output, ".generated");
+        var generated = File.GetLastWriteTimeUtc(stamp);
+        (exit, log) = await Build("--no-restore");
+        Assert.True(exit == 0, log);
+        Assert.Equal(generated, File.GetLastWriteTimeUtc(stamp));
+        Assert.DoesNotContain("DPL3056", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("DPL3057", log, StringComparison.Ordinal);
+
+        await File.WriteAllTextAsync(
+            include,
+            "probe(N) :- magnitude(2147483648, N), magnitude(42).\n",
+            TestContext.Current.CancellationToken
+        );
+        (exit, log) = await Build("--no-restore", "-p:MSBuildTreatWarningsAsErrors=true");
+        Assert.NotEqual(0, exit);
+        Assert.Contains("calls.inc(1,23): error DPL3056", log, StringComparison.Ordinal);
+        Assert.Contains("calls.inc(1,39): error DPL3057", log, StringComparison.Ordinal);
+
+        await File.WriteAllTextAsync(include, "probe(N) :- magnitude(-42, N).\n", TestContext.Current.CancellationToken);
+        (exit, log) = await Build("--no-restore", "-p:MSBuildTreatWarningsAsErrors=true");
+        Assert.True(exit == 0, log);
+        Assert.DoesNotContain("DPL3056", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("DPL3057", log, StringComparison.Ordinal);
+        Assert.True(File.GetLastWriteTimeUtc(stamp) > generated);
+    }
+
+    [Fact]
     public async Task ContractOutputWarningsUsePositionedMsBuildDiagnosticsWithoutExecution()
     {
         Assert.SkipUnless(
