@@ -14,6 +14,43 @@ public sealed class ChoicePointProtectionTests
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void RedoRestoresEveryArgumentAcrossNestedWideCalls(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        const int depth = 20;
+        const int padding = Machine.ArgumentRegisterCount - 3;
+        static string Repeat(string argument) => string.Join(",", Enumerable.Repeat(argument, padding));
+
+        // Keep a narrow alternative live while each recursive call saves 255 arguments.
+        // On redo the second clause checks every restored register against this level's N.
+        engine.ConsultOrThrow(
+            $"""
+            outer(X) :- N = {depth}, wide(N, {Repeat("N")}, X).
+            outer(done).
+            wide(N, {Repeat("_")}, X) :- N > 0, M is N - 1, wide(M, {Repeat("M")}, X).
+            wide(N, {Repeat("N")}, N).
+
+            """,
+            "wide.pl"
+        );
+        var answers = string.Join(",", Enumerable.Range(0, depth + 1));
+        Assert.True(engine.Query($"findall(X, outer(X), [{answers},done])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void ZeroArityAlternativesSurviveTheFirstArgumentSave(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow("twice. twice. pick(a). pick(b).\n", "zero.pl");
+        Assert.True(engine.Query("findall(ok, twice, [ok,ok])").Prove());
+        Assert.True(engine.Query("findall(X, (twice, pick(X)), [a,b,a,b])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void LiveAlternativesSurviveStackChoicePointAndHeapGrowth(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);

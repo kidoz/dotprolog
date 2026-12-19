@@ -30,7 +30,7 @@ public sealed class Machine : IDisposable
     private Cell[] _heap;
     private int _h;
 
-    private int[] _trail;
+    private int[] _trail = [];
     private int _tr;
 
     private readonly Dictionary<int, GlobalVariable> _globals = [];
@@ -60,7 +60,7 @@ public sealed class Machine : IDisposable
     private int _b;
     private int _b0;
 
-    private Cell[] _savedArguments;
+    private Cell[] _savedArguments = [];
     private int _savedTop;
 
     internal List<(Cell Left, Cell Right)> ComparisonWork { get; } = [];
@@ -73,9 +73,9 @@ public sealed class Machine : IDisposable
     private Cell[] _callableStack = new Cell[256];
     private int _callableTop;
 
-    private Cell[] _occursCheckStack = new Cell[256];
+    private Cell[] _occursCheckStack = [];
     private int _occursCheckTop;
-    private int[] _occursCheckVisited;
+    private int[] _occursCheckVisited = [];
     private int _occursCheckEpoch;
 
     private int _pc;
@@ -118,14 +118,10 @@ public sealed class Machine : IDisposable
     {
         ArgumentNullException.ThrowIfNull(program);
         // Replacement validation builds temporary clause terms but never executes goals.
-        // Keep the heap and its visit marks paired as they grow for larger clauses.
         // Keep each initial execution array below the large object heap threshold.
         _heap = new Cell[forSourceValidation ? 256 : 1 << 13];
-        _occursCheckVisited = new int[_heap.Length];
-        _trail = forSourceValidation ? [] : new int[1 << 12];
         _stack = forSourceValidation ? [] : new Cell[1 << 13];
         _choicePoints = forSourceValidation ? [] : new ChoicePoint[1 << 9];
-        _savedArguments = forSourceValidation ? [] : new Cell[1 << 12];
 
         _program = program;
         _symbols = program.Symbols;
@@ -2906,7 +2902,7 @@ public sealed class Machine : IDisposable
 
         if (_argumentCount > _savedArguments.Length - _savedTop)
         {
-            GrowArray(ref _savedArguments, (long)_savedTop + _argumentCount, Array.MaxLength);
+            GrowSavedArguments();
         }
 
         Array.Copy(_x, 0, _savedArguments, _savedTop, _argumentCount);
@@ -3019,6 +3015,16 @@ public sealed class Machine : IDisposable
 
     private bool OccursIn(int variableAddress, Cell term)
     {
+        // UnifyCore has already dereferenced both terms and handled variable pairs.
+        if (term.Tag != CellTag.Structure)
+            return false;
+
+        if (_occursCheckVisited.Length == 0)
+        {
+            GrowArray(ref _occursCheckStack, 256, Array.MaxLength);
+            GrowArray(ref _occursCheckVisited, _heap.Length, Array.MaxLength);
+        }
+
         var epoch = NextOccursCheckEpoch();
         _occursCheckTop = 0;
         PushOccursCheck(term);
@@ -3129,12 +3135,11 @@ public sealed class Machine : IDisposable
         {
             try
             {
-                // Allocate both arrays before replacing either so an allocation failure never
-                // leaves _heap and _occursCheckVisited with different lengths.
+                // Once allocated, visit marks grow atomically with the heap. No traversal
+                // spans heap growth, so the marks from earlier epochs need no copying.
                 var nextHeap = new Cell[capacity];
-                var nextVisited = new int[capacity];
+                int[] nextVisited = _occursCheckVisited.Length == 0 ? [] : new int[capacity];
                 Array.Copy(_heap, nextHeap, _h);
-                Array.Copy(_occursCheckVisited, nextVisited, _h);
                 _heap = nextHeap;
                 _occursCheckVisited = nextVisited;
             }
@@ -3182,24 +3187,16 @@ public sealed class Machine : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void GrowTrail()
     {
-        var capacity = MachineLimits.NextCapacity(_trail.Length, (long)_tr + 1, _maxTrailEntries);
-        if (capacity < 0)
+        // Keep short trails small, then skip intermediate copies for deep searches.
+        // Only spare capacity can be clamped. An entry past the limit must still fail.
+        var required = (long)_tr + 1;
+        var target = required switch
         {
-            throw CreateResourceError("memory");
-        }
-
-        if (capacity > _trail.Length)
-        {
-            try
-            {
-                Array.Resize(ref _trail, capacity);
-            }
-            catch (OutOfMemoryException)
-            {
-                throw CreateResourceError("memory");
-            }
-        }
-
+            <= 64 => 64,
+            <= 256 => 256,
+            _ => 4096,
+        };
+        GrowArray(ref _trail, Math.Max(required, Math.Min(target, _maxTrailEntries)), _maxTrailEntries);
         _trailLimit = Math.Min(_trail.Length, _maxTrailEntries);
     }
 
@@ -3225,6 +3222,21 @@ public sealed class Machine : IDisposable
         {
             GrowArray(ref _frozenUndo, (long)_frozenUndoTop + 1, _maxTrailEntries);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void GrowSavedArguments()
+    {
+        // Most queries save few arguments. Allow a full register set for wide calls,
+        // then skip intermediate copies on the way to the former initial capacity.
+        var required = (long)_savedTop + _argumentCount;
+        var target = required switch
+        {
+            <= 64 => 64,
+            <= ArgumentRegisterCount => ArgumentRegisterCount,
+            _ => Math.Max(4096, required),
+        };
+        GrowArray(ref _savedArguments, target, Array.MaxLength);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

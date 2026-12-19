@@ -58,6 +58,16 @@ The format follows
 
 ### Changed
 
+- Engines allocate the trail on the first reversible change. This saves
+  about 16 KB at startup on macOS Arm64. Searches that exceed 256 live
+  trail entries can allocate about 1.3 KB more on their first run.
+- Engines allocate space for saved arguments when backtracking first
+  requires it. This saves about 33 KB at startup on macOS Arm64.
+  Deep searches can allocate up to 2.6 KB more on their first run.
+
+- Engines allocate the occurs-check buffers on the first check of a
+  compound term. This saves about 35 KB at startup on macOS Arm64.
+
 - Registering builtins allocates about 28 KB less per engine and
   validating a reload allocates about 30 KB less on macOS Arm64.
 

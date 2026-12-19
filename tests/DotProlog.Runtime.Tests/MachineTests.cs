@@ -510,6 +510,29 @@ public sealed class MachineTests
     }
 
     [Fact]
+    public void FirstDeepOccursCheckRollsBackEarlierBindingsAndReusesItsStack()
+    {
+        var program = NewProgram();
+        using var machine = new Machine(program);
+        var pair = program.Symbols.InternFunctor("pair", 2);
+        var first = machine.CreateVariable();
+        var second = machine.CreateVariable();
+        var nested = second;
+        // Each descent leaves another argument pending on the traversal stack.
+        for (var i = 0; i < 512; i++)
+            nested = machine.CreateStructure(pair, [nested, Cell.Integer60(i)]);
+
+        var left = machine.CreateStructure(pair, [first, second]);
+        var right = machine.CreateStructure(pair, [Cell.Integer60(1), nested]);
+        Assert.False(machine.UnifyWithOccursCheck(left, right));
+        Assert.Equal(first, machine.Dereference(first));
+        Assert.Equal(second, machine.Dereference(second));
+        Assert.True(machine.UnifyWithOccursCheck(first, nested));
+        Assert.False(machine.UnifyWithOccursCheck(second, first));
+        Assert.Equal(second, machine.Dereference(second));
+    }
+
+    [Fact]
     public void FirstHeapReservationCanMaterializeMoreThanTheInitialCapacity()
     {
         using var machine = new Machine(NewProgram());

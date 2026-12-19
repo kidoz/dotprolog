@@ -104,8 +104,10 @@ public sealed class MachineResourceLimitTests
         Assert.Equal(new PrologAtom("memory"), caught!["R"]);
     }
 
-    [Fact]
-    public void TrailLimitRestoresBacktrackableSetargChangesCleanly()
+    [Theory]
+    [InlineData(20)]
+    [InlineData(300)]
+    public void TrailLimitRestoresBacktrackableSetargChangesCleanly(int limit)
     {
         using var engine = new PrologEngine();
         var loaded = engine.ConsultText(
@@ -117,10 +119,10 @@ public sealed class MachineResourceLimitTests
         );
         Assert.True(loaded.Success);
 
-        engine.Limits = new MachineLimits { MaxTrailEntries = 20 };
+        engine.Limits = new MachineLimits { MaxTrailEntries = limit };
 
         var caught = engine
-            .Query("T = box(initial), catch(mutate(100, T), error(resource_error(R), _), arg(1, T, Final))")
+            .Query("T = box(initial), catch(mutate(400, T), error(resource_error(R), _), arg(1, T, Final))")
             .Solutions()
             .FirstOrDefault();
 

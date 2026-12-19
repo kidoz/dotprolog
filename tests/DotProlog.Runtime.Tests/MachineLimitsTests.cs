@@ -94,6 +94,63 @@ public sealed class MachineLimitsTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(64)]
+    [InlineData(65)]
+    [InlineData(257)]
+    [InlineData(4097)]
+    public void ForcedTrailHonorsChangedLimitsAndRollsBackEveryBinding(int limit)
+    {
+        var program = new BytecodeProgram();
+        using var machine = new Machine(program) { Limits = new MachineLimits { MaxTrailEntries = limit } };
+        var variables = Enumerable.Range(0, limit + 1).Select(_ => machine.CreateVariable()).ToArray();
+        var nil = Cell.Atom(program.Symbols.EmptyList);
+        var left = machine.CreateList(variables, nil);
+        var right = machine.CreateList(Enumerable.Repeat(Cell.Integer60(42), variables.Length).ToArray(), nil);
+
+        AssertLimitAndRollback();
+        machine.Limits = new MachineLimits { MaxTrailEntries = variables.Length };
+        Assert.True(machine.CanUnify(left, right));
+        Assert.Equal(0, machine.TrailMark);
+        Assert.All(variables, variable => Assert.Equal(variable, machine.Dereference(variable)));
+
+        // The retained array now has enough room, but the lowered limit still applies.
+        machine.Limits = new MachineLimits { MaxTrailEntries = limit };
+        AssertLimitAndRollback();
+
+        void AssertLimitAndRollback()
+        {
+            var error = Assert.Throws<PrologException>(() => machine.CanUnify(left, right));
+            Assert.True(error.HasBall);
+            Assert.Equal("resource_error(memory)", error.Message);
+            Assert.Equal(0, machine.TrailMark);
+            Assert.All(variables, variable => Assert.Equal(variable, machine.Dereference(variable)));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 4)]
+    [InlineData(true, 300)]
+    [InlineData(false, 10_000)]
+    public void FirstOccursCheckCanTraverseAFullHeap(bool forSourceValidation, int limit)
+    {
+        var program = new BytecodeProgram();
+        using var machine = new Machine(program, forSourceValidation) { Limits = new MachineLimits { MaxHeapCells = limit } };
+        for (var i = 0; i < limit - 4; i++)
+            machine.CreateVariable();
+
+        var variable = machine.CreateVariable();
+        var independent = machine.CreateVariable();
+        var term = machine.CreateStructure(program.Symbols.InternFunctor("f", 1), [variable]);
+
+        Assert.False(machine.UnifyWithOccursCheck(term, variable));
+        Assert.Equal(variable, machine.Dereference(variable));
+        Assert.True(machine.UnifyWithOccursCheck(independent, term));
+        Assert.Equal(term, machine.Dereference(independent));
+        Assert.Throws<PrologException>(() => machine.CreateVariable());
+    }
+
+    [Theory]
     [InlineData(true, 300)]
     [InlineData(true, 5000)]
     [InlineData(false, 10_000)]

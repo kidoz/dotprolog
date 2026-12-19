@@ -51,6 +51,11 @@ cells. A fresh variable is a heap cell that refers to itself; binding changes th
 When a variable predates the newest choice point, binding it records the cell address on the trail.
 Backtracking restores the heap and unwinds the trail to undo those bindings.
 
+When checking whether a variable occurs in a compound term, the machine
+walks the term iteratively. It allocates a traversal stack and a table of
+visit marks on first use. Each traversal has its own epoch so it can stop
+at cycles and revisit heap addresses reused after backtracking.
+
 ## Execution machine
 
 The bytecode interpreter owns:
@@ -64,6 +69,17 @@ The bytecode interpreter owns:
 A Prolog call is a jump in one dispatch loop, not a recursive CLR method call. Tail calls can reuse
 their environments, so deterministic tail recursion runs at constant CLR stack depth. Ordinary
 failure is control state, not an exception.
+
+The machine allocates its trail on the first reversible change. Growth
+preserves the order of variable bindings and the markers for updates
+to terms, globals and frozen goals. Even after growth, a lower
+`MaxTrailEntries` limit takes effect before the next write.
+
+Each choice point records the starting offset and count of its saved
+arguments. The machine allocates their shared buffer on the first
+nonempty save. Growth preserves all live offsets. Backtracking restores
+the registers and resets the buffer position to the end of that choice
+point's arguments.
 
 Thrown balls use a detached `TermBuffer` copy so they survive heap restoration at `catch/3`.
 Exception copies preserve cycles with buffer-relative back edges, which are relocated when

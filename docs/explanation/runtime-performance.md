@@ -640,8 +640,8 @@ with an overall median of 4.45 ms before and 4.31 ms after.
 Before publishing a replacement, the loader compiles it in a private engine. That
 engine needs heap space to copy dynamic clauses. It never executes goals, so it can
 start with empty arrays for environments, trail entries, choice points and saved
-arguments. Its heap and occurs-check marks start at 256 cells and grow together,
-first to 4,096 and then to 65,536 cells. Larger requests and configured
+arguments. Its heap starts at 256 cells and grows first to 4,096 and
+then to 65,536 cells. Larger requests and configured
 limits use the same capacity checks as ordinary machines.
 
 A separate allocation probe around machine construction during validation measured
@@ -1456,14 +1456,14 @@ show no consistent latency improvement.
 
 ### Initial machine buffers
 
-An ordinary machine starts with 8,192 heap cells and as many visit
-marks, 8,192 environment stack cells and 512 choice points. The previous
-capacities were 65,536, 16,384 and 1,024 respectively. Each initial
-array now fits below the default large object heap threshold. The
-heap and visit marks grow together to 65,536 entries on first overflow,
-subject to the requested size and configured limits. Stack and choice
-point arrays still double when full. Replacement validation keeps its
-smaller starting buffers.
+An ordinary machine starts with 8,192 heap cells, 8,192 environment
+stack cells and 512 choice points. The previous capacities were
+65,536, 16,384 and 1,024 respectively. Each initial array now fits
+below the default large object heap threshold. The heap grows to
+65,536 entries on first overflow, subject to the requested size and
+configured limits. Stack and choice point arrays still double when
+full. Replacement validation keeps its smaller starting buffers.
+The measurements below predate deferred allocation of visit marks.
 
 Four alternating pairs of Release runs on 2026-12-18 compared `b81aa5f`
 with the smaller buffers on macOS Arm64, .NET 10.0.16, with tiered
@@ -2030,6 +2030,145 @@ bytes for each workload. First-load allocation stayed unchanged.
 | --- | ---: | ---: |
 | ISO corpus | 1,213,936 | 1,184,104 |
 | Greymere | 2,017,488 | 1,987,656 |
+
+### Deferring occurs-check storage
+
+A machine allocates its occurs-check traversal stack and visit marks
+when it first checks a variable against a compound term. Ordinary
+unification and checked bindings to atomic values need neither buffer.
+The first traversal sizes the visit table to the current heap capacity.
+Later heap growth replaces both arrays together. A traversal cannot
+grow the heap, so old visit marks need no copying.
+
+Release measurements on 2026-12-19 compared `a4bd7fd` with this change
+on macOS Arm64, .NET 10.0.16, with tiered compilation disabled. Eight
+alternating pairs of `--measure-startup Engine 1 12 32` runs covered 256
+warm constructions per build. Median managed allocation on the calling
+thread fell from 608,544 to 573,680 bytes (5.7%). Both builds recorded
+24 generation-zero and eight generation-two collections.
+
+In a separate probe with five warmups and 32 measured runs per mode,
+Modern and StrictIso showed the same costs. On the initial 8,192-cell
+heap, the first compound check allocated 34,864 bytes, exactly the
+amount saved at startup. In a second run the probe created 70,000
+variables before the first compound check. Growing the heap to 131,072
+cells allocated 786,480 fewer bytes, then the first check allocated
+526,384 bytes. The next 2,048 attempts to unify `X` with `f(X)` failed
+as expected and allocated no additional memory.
+
+Four alternating pairs of `--measure-reload-gc` runs covered 160 fresh
+cycles per workload per build. The smaller validation machine saved
+3,120 bytes per reload. Median reload allocation fell from 1,184,104
+to 1,180,984 bytes for the ISO corpus and from 1,987,656 to 1,984,536
+bytes for Greymere. Whole-cycle generation-two collections stayed at
+24 for the ISO corpus and rose from 20 to 24 for Greymere.
+
+### Saving arguments on the first choice point that needs them
+
+A new machine used to reserve 4,096 cells for argument registers saved
+across alternatives. It now starts with an empty buffer. A choice point
+that saves no arguments needs no storage. The first small save reserves
+64 cells. Wider calls can reserve 256 cells directly. Above 256 live
+cells, the buffer grows to 4,096 and doubles on later overflows. Skipping
+the intermediate sizes limits copying on deep searches.
+
+A temporary counter in `PushChoicePoint` measured the peak number of
+live saved arguments on the previous build. The 604 ISO cases peaked
+at five cells in both modes. Running the NaturalLanguage and TextGrammar
+samples in Modern mode used 63 and 62 respectively. A recursive walk
+with 2,201 live alternatives of arity two needed 4,402 cells.
+
+A Release probe on 2026-12-19 compared the preceding occurs-check change
+with the new buffer on macOS Arm64, .NET 10.0.16, with tiered compilation
+disabled. Each row gives the median managed bytes allocated on the
+calling thread over 32 fresh machines after five warmups. The probe
+pushed nested alternatives with `TryMeElse`, checked the arguments
+after each redo and exhausted the call. The final column includes
+construction and the first call. The deepest walk also grew the
+choice-point stack by the same amount in both builds.
+
+| Arity | Live alternatives | Saved cells | First call before → after | Net bytes saved |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 20 | 0 | 0 → 0 | 32,792 |
+| 1 | 64 | 64 | 0 → 536 | 32,256 |
+| 1 | 65 | 65 | 0 → 2,608 | 30,184 |
+| 255 | 1 | 255 | 0 → 2,072 | 30,720 |
+| 1 | 257 | 257 | 0 → 35,400 | −2,608 |
+| 255 | 21 | 5,355 | 65,560 → 100,424 | −2,072 |
+| 2 | 2,201 | 4,402 | 753,760 → 789,160 | −2,608 |
+
+Repeating the call on the same machine allocated zero bytes in every
+row on both builds. A query that grows past 256 cells can therefore
+pay for one or two smaller arrays on its first run.
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs
+covered 256 warm constructions per build. Median allocation fell from
+573,680 to 540,888 bytes (5.7%). Each build recorded 24 generation-zero
+and eight generation-two collections. Other builds were active on the
+host. Median warm time rose from 0.98 to 1.05 ms while the 95th
+percentile fell from 65.42 to 56.95 ms.
+
+After the integration builds finished, eight more pairs of
+`--measure-startup Engine 1 32 128` reproduced the same allocation
+figures over 1,024 warm constructions per build. Median warm time
+rounded to 496 µs on both builds. Four alternating pairs of
+`--measure-reload-gc` runs showed unchanged median reload allocation
+over 160 fresh cycles per workload per build. Generation-two collections
+per 160 full cycles rose from 24 to 28 for the ISO corpus and stayed
+at 24 for Greymere.
+
+### Allocating the trail on first use
+
+The machine previously reserved 4,096 trail entries at construction.
+Temporary counters at the four trail writes showed that the countdown
+needed none. Greymere peaked at 3 entries, TextGrammar at 35 and
+NaturalLanguage at 203. The 604 ISO cases peaked at 1,180 entries in
+both language modes. The new buffer grows to 64, 256 and 4,096 entries,
+then doubles. A configured limit can cap each allocation.
+
+A Release probe on 2026-12-19 compared the preceding saved-argument
+change with the new trail on macOS Arm64, .NET 10.0.16, with tiered
+compilation disabled. It created variables before a zero-argument
+choice point, bound them, then checked that redo restored every variable
+and the trail mark. Each row shows median managed bytes allocated on
+the calling thread over 32 fresh machines after five warmups. The last
+column includes construction and the first call.
+
+| Live entries | First call before → after | Net bytes saved |
+| ---: | ---: | ---: |
+| 0 | 0 → 0 | 16,408 |
+| 1–64 | 0 → 280 | 16,128 |
+| 65–256 | 0 → 1,328 | 15,080 |
+| 257–4,096 | 0 → 17,736 | −1,328 |
+| 4,097 | 32,792 → 50,528 | −1,328 |
+| 10,000 | 98,352 → 116,088 | −1,328 |
+
+The two smaller arrays account for the extra cost on long trails.
+Repeating the same call on the same machine allocated zero bytes at
+every tested depth on both builds.
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs
+covered 256 warm constructions per build. Median allocation fell from
+540,888 to 524,480 bytes (3.0%). Median time was 598 µs before and
+594 µs after, with other builds running. Each build recorded 24
+generation-zero and eight generation-two collections.
+
+Eight more pairs of `--measure-startup Engine 1 32 128` reproduced
+the same allocation figures over 1,024 warm constructions per build.
+Median time moved from 623 to 628 µs. Both builds recorded 80
+generation-zero and 40 generation-two collections.
+
+Four alternating pairs of `--measure-reload-gc` runs showed unchanged
+median reload allocation over 160 fresh cycles per workload per build.
+Generation-two collections across those cycles fell from 28 to 24 for
+the ISO corpus and held at 24 for Greymere.
+
+For a throughput check, six interleaved runs per build each timed 11
+batches of 500 successful `Reverse30` calls after two warmup batches.
+Median time per call moved from 27.00 to 26.85 µs on bytecode and
+from 26.34 to 25.80 µs on direct IL. Both paths allocated 15,840 bytes
+per call on both builds. The small timing differences under load do
+not establish a speedup.
 
 ## Local before/after evidence
 
