@@ -221,6 +221,33 @@ public sealed class SourceLoadingTests : IDisposable
     }
 
     [Fact]
+    public void DirectivesPublishOnlyNewDynamicAndMultifileClausesOnLoadAndReload()
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output };
+        engine.ConsultOrThrow(":- multifile(part/1). part(other).", "other.pl");
+        const string source = """
+            :- dynamic(entry/1).
+            :- multifile(part/1).
+            item(a). entry(a). part(a).
+            :- (findall(X, entry(X), A), write(A), findall(X, part(X), B), write(B)).
+            item(b). entry(b). part(b).
+            :- (findall(X, item(X), C), write(C), findall(X, entry(X), D), write(D), findall(X, part(X), E), write(E)).
+            item(c). entry(c). part(c).
+            """;
+
+        for (var i = 0; i < 2; i++)
+        {
+            output.GetStringBuilder().Clear();
+            engine.ConsultOrThrow(source, "batches.pl");
+            Assert.Equal("[a][other,a][a,b][a,b][other,a,b]", output.ToString());
+            Assert.True(engine.Query("findall(X, item(X), [a,b,c])").Prove());
+            Assert.True(engine.Query("findall(X, entry(X), [a,b,c])").Prove());
+            Assert.True(engine.Query("findall(X, part(X), [other,a,b,c])").Prove());
+        }
+    }
+
+    [Fact]
     public void DeclaringADynamicProcedureDynamicAgainKeepsItsClauses()
     {
         var file = Write("dynamic.pl", ":- dynamic p/1.\n");

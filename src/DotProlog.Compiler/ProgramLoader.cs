@@ -261,12 +261,12 @@ public sealed class ProgramLoader
         ];
         var dynamicPredicates = DeclareDynamicPredicates(unit, diagnostics, fileName);
         var accumulated = textClauses ?? [];
-        Dictionary<int, List<(SyntaxTerm Head, SyntaxTerm? Body)>> pending = [];
-        // ISO module bodies keep source goals for clause/2 and retract/1. Other load units
-        // store the resolved goals already held by pending, so they need no second copy.
+        // A directive publishes the clauses seen so far. Static predicates use the
+        // whole list, dynamic and multifile predicates only the unpublished suffix.
+        Dictionary<int, int> pendingStart = [];
+        // ISO module bodies keep the original goals for clause/2 and retract/1.
         Dictionary<int, List<(SyntaxTerm Head, SyntaxTerm? Body)>>? storedPending = forcedModule is null ? null : [];
         List<int> dirtyOrder = [];
-        HashSet<int> dirty = [];
 
         foreach (var item in unit.Items)
         {
@@ -302,15 +302,9 @@ public sealed class ProgramLoader
                     RetainIsoStaticClause(forcedModule, resolvedHead, clause.Body, allClauses.Count == 0);
                 }
 
+                if (pendingStart.TryAdd(functorId, allClauses.Count))
+                    dirtyOrder.Add(functorId);
                 allClauses.Add((resolvedHead, resolvedBody));
-
-                if (!pending.TryGetValue(functorId, out List<(SyntaxTerm, SyntaxTerm?)>? newClauses))
-                {
-                    newClauses = [];
-                    pending[functorId] = newClauses;
-                }
-
-                newClauses.Add((resolvedHead, resolvedBody));
                 if (storedPending is not null)
                 {
                     if (!storedPending.TryGetValue(functorId, out List<(SyntaxTerm, SyntaxTerm?)>? storedClauses))
@@ -320,10 +314,6 @@ public sealed class ProgramLoader
                     }
 
                     storedClauses.Add((resolvedHead, clause.Body));
-                }
-                if (dirty.Add(functorId))
-                {
-                    dirtyOrder.Add(functorId);
                 }
 
                 continue;
@@ -439,16 +429,24 @@ public sealed class ProgramLoader
         Module = unit.Module;
         return new LoadResult(diagnostics, directives, initialization);
 
+        List<(SyntaxTerm Head, SyntaxTerm? Body)> PendingClauses(int functorId)
+        {
+            var all = accumulated[functorId];
+            var start = pendingStart[functorId];
+            return start == 0 ? all : all.GetRange(start, all.Count - start);
+        }
+
         void FlushPredicates()
         {
             foreach (var functorId in dirtyOrder)
             {
                 if (dynamicPredicates.Contains(functorId) || _program.IsDynamic(functorId))
                 {
+                    var pending = PendingClauses(functorId);
                     EmitDynamicClauses(
                         functorId,
-                        pending[functorId],
-                        storedPending is null ? pending[functorId] : storedPending[functorId],
+                        pending,
+                        storedPending is null ? pending : storedPending[functorId],
                         forcedModule,
                         diagnostics,
                         fileName,
@@ -463,7 +461,7 @@ public sealed class ProgramLoader
                     var multifileClauses = _modules.AppendMultifileClauses(
                         unit.Module,
                         sourceIndicator,
-                        pending[functorId],
+                        PendingClauses(functorId),
                         _clauseSource
                     );
                     var previous = _program.EntryPointOf(functorId);
@@ -491,7 +489,7 @@ public sealed class ProgramLoader
                     continue;
                 }
 
-                EmitPredicate(functorId, accumulated[functorId], diagnostics, fileName, unitDefinitions, alreadyNormalized: true);
+                EmitPredicate(functorId, accumulated[functorId], diagnostics, fileName, unitDefinitions, normalizedUnit: unit);
             }
 
             if (_sourceDefinitions is not null)
@@ -499,9 +497,8 @@ public sealed class ProgramLoader
                 foreach (var id in dirtyOrder)
                     _sourceDefinitions[id] = _program.EntryPointOf(id);
             }
-            pending.Clear();
+            pendingStart.Clear();
             storedPending?.Clear();
-            dirty.Clear();
             dirtyOrder.Clear();
         }
 
@@ -2098,6 +2095,8 @@ public sealed class ProgramLoader
         internal List<PredicateIndicator> Discontiguous { get; } = [];
 
         internal List<LoadItem> Items { get; } = [];
+
+        internal ClauseCompiler? StaticCompiler { get; set; }
     }
 
     private sealed class IsoInterface(string module, SourceSpan span)
@@ -2431,7 +2430,7 @@ public sealed class ProgramLoader
         string? fileName,
         IReadOnlySet<int>? unitDefinitions,
         int? installed = null,
-        bool alreadyNormalized = false
+        LoadUnit? normalizedUnit = null
     )
     {
         var entry = _program.CodeLength;
@@ -2449,19 +2448,28 @@ public sealed class ProgramLoader
         // A compiled prefix can branch outside this range.
         var cache = installed is null ? ReloadCode : null;
         var constants = cache is null ? _constants : new ConstantPool(_program, cache);
-        var compiler = new ClauseCompiler(
-            _program,
-            constants,
-            diagnostics,
-            fileName,
-            unitDefinitions,
-            trustedImplementation: !_userPredicates,
-            allowImplementationHelpers: true,
-            sourceMap: SourceMap
-        )
+        // Ordinary static predicates in one unit share a constant pool, source map and
+        // diagnostics. Reloads need a private pool per predicate. Multifile clauses
+        // can contain raw host syntax and must still go through normalization.
+        var compiler = normalizedUnit?.StaticCompiler;
+        if (compiler is null || !compiler.CanReuseForNextPredicate)
         {
-            ClausesAreNormalized = alreadyNormalized,
-        };
+            compiler = new ClauseCompiler(
+                _program,
+                constants,
+                diagnostics,
+                fileName,
+                unitDefinitions,
+                trustedImplementation: !_userPredicates,
+                allowImplementationHelpers: true,
+                sourceMap: SourceMap
+            )
+            {
+                ClausesAreNormalized = normalizedUnit is not null,
+            };
+            if (normalizedUnit is not null && cache is null)
+                normalizedUnit.StaticCompiler = compiler;
+        }
 
         if (clauses.Count > 1 && _program.EmitFirstArgumentIndexing && _program.Symbols.GetFunctor(functorId).Arity >= 1)
         {

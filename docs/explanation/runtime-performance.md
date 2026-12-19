@@ -1539,6 +1539,53 @@ ISO cycles per build. Generation-zero collections fell from 100 to
 12 during the first file load and none during reload. Median allocation
 for the first load and reload stayed at 1,318,272 and 1,522,024 bytes.
 
+### Compiling the bundled libraries
+
+After parsing, the standard library's 689 clauses define 300 predicates.
+In a probe of `3bfe3ea`, emitting bytecode allocated 326,792 of the
+774,088 bytes spent compiling the library. Resolving and grouping
+clauses accounted for another 210,432 bytes.
+
+Ordinary static predicates in one source unit now reuse a clause
+compiler. Each clause starts with empty variable slots and a fresh cut
+scope. If the variable dictionary or the queue for nested head terms
+grows to hold more than 256 entries, the next predicate gets a fresh
+compiler. This avoids repeatedly clearing a large dictionary for
+subsequent predicates. Reloads with private constant pools and
+multifile contributions that can contain raw syntax keep separate
+compilers.
+
+The loader also records the first unpublished clause of each predicate
+instead of building a second list of resolved clauses. At a directive,
+static definitions use the whole list. Dynamic and multifile predicates
+only add the new clauses. ISO module bodies still retain original goals
+for `clause/2` and `retract/1`.
+
+On 2026-12-19, a Release probe on macOS Arm64, .NET 10.0.16, measured
+32 warm compilations per language mode after five warmups. The table
+shows median bytes allocated on the calling thread, excluding parsing.
+Both modes gave the same results.
+
+| Library | Before | Compiler reuse alone | Both changes |
+| --- | ---: | ---: | ---: |
+| Bootstrap | 26,448 | 25,584 | 24,680 |
+| Standard | 774,088 | 613,096 | 550,312 |
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs
+compared the same baseline with both changes, with tiered compilation
+disabled. Across 256 warm constructions per build, median allocation
+fell from 1,320,496 to 1,094,952 bytes (17.1%). Generation-zero
+collections fell from 48 to 32. Both builds recorded eight generation-two
+collections. Median time fell from 3.84 to 3.65 ms, with a lower median
+in five of eight pairs. Other builds were active on the host. The timing
+results are inconclusive. Every engine emitted 27,059 words.
+
+Four alternating pairs of `--measure-reload-gc` runs covered 160 fresh
+ISO cycles per build. Median allocation fell from 1,318,272 to 1,270,808
+bytes for the first load and from 1,522,032 to 1,437,032 for the reload.
+Generation-zero collections across the full cycles rose from 72 to 76.
+Generation-two collections stayed at 24.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

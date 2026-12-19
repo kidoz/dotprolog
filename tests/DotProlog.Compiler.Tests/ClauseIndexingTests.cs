@@ -11,6 +11,31 @@ namespace DotProlog.Compiler.Tests;
 /// </summary>
 public sealed class ClauseIndexingTests
 {
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void RejectedPredicateLeavesLaterIndexedAndSingleClausesIndependent(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        var arguments = string.Join(",", Enumerable.Repeat("_", Machine.ArgumentRegisterCount));
+        var parsed = TermReader.ReadProgram(
+            $$"""
+            bad(X, Y) :- too_many({{arguments}}).
+            pick(a, box(pair(Y, X)), X) :- Y = yes, !.
+            pick(a, _, fallback).
+            swap(X, Y, pair(Y, X)).
+
+            """
+        );
+        Assert.True(parsed.Success);
+        var result = new ProgramLoader(engine.Program, engine.Machine).Load(parsed.Clauses, "predicates.pl");
+        Assert.Equal(CompilerDiagnosticIds.ArityTooLarge, Assert.Single(result.Diagnostics).Id);
+
+        Assert.True(engine.Query("findall(V, pick(a, box(pair(yes, value)), V), [value])").Prove());
+        Assert.True(engine.Query("findall(V, pick(a, box(pair(no, value)), V), [fallback])").Prove());
+        Assert.True(engine.Query("swap(left, right, pair(right, left))").Prove());
+    }
+
     [Fact]
     public void LargeBucketsMergeWildcardAndRepeatedKeysInSourceOrder()
     {

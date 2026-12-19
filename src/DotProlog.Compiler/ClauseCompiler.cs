@@ -33,12 +33,17 @@ internal sealed class ClauseCompiler
     private readonly CompilationSourceMap? _sourceMap;
     private string? _sourceFileName;
     private readonly Dictionary<string, int> _slots;
+
     private Queue<(int Slot, CompoundTerm Term)>? _pendingHead;
     private int _slotCount;
     private bool _failed;
 
     /// <summary>Environment slot holding the barrier a <c>!</c> should cut to, or -1 for the clause barrier.</summary>
     private int _cutSlot = -1;
+
+    // Bound the scratch space carried from a wide predicate into later ones.
+    // Clearing a nonempty variable map touches its entire bucket array.
+    internal bool CanReuseForNextPredicate => _slots.Capacity <= 256 && (_pendingHead is null || _pendingHead.Capacity <= 256);
 
     internal ClauseCompiler(
         BytecodeProgram program,
@@ -111,7 +116,7 @@ internal sealed class ClauseCompiler
 
     private int CompileCore(SyntaxTerm rawHead, SyntaxTerm? body, out SyntaxTerm head, bool compactFacts)
     {
-        // Keep storage for sibling clauses, but no clause-local state.
+        // Reuse storage across clauses and predicates, but no clause-local state.
         _slots.Clear();
         _pendingHead?.Clear();
         _slotCount = 0;

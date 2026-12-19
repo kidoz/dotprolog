@@ -16,6 +16,11 @@ All notable changes to DotProlog are recorded here. The format follows
 
 ### Changed
 
+- Engine startup and source loading allocate less memory by reusing the
+  clause compiler within a source unit and keeping a single list of
+  resolved clauses per predicate. Directives still see clauses in source
+  order.
+
 - Engines reuse the parsed bootstrap and standard libraries. After the
   first engine, construction allocates about 780 KB less per engine.
   The shared syntax stays in memory. Each engine still compiles its own
