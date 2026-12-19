@@ -7,7 +7,7 @@ namespace Integration.Tests;
 internal static class BehaviorRunner
 {
     // Expected atoms are independent of the Prolog parser, writer and solution collectors.
-    // Keep snapshot before fresh and ticket_redo before ticket_empty. Each pair shares database state.
+    // Preserve query order. Later queries check database and flag changes made by earlier ones.
     internal static readonly (string Predicate, string Provider, int Arity, string[] Answers)[] Cases =
     [
         ("direct_cut", "pick", 1, ["a"]),
@@ -63,7 +63,76 @@ internal static class BehaviorRunner
         ("invalid_utf8", "open_fixture", 3, ["rejected"]),
         ("position_errors", "open_fixture", 3, ["unchanged"]),
         ("open_errors", "fixture_path", 2, ["protected"]),
+        ("type_order", "sorted_terms", 2, ["ranked"]),
+        ("number_order", "order_of", 3, ["exact"]),
+        ("atom_order", "order_of", 3, ["scalars"]),
+        ("compound_order", "order_of", 3, ["arity", "name", "arguments"]),
+        ("variable_order", "sorted_terms", 2, ["stable"]),
+        ("alias_order", "order_of", 3, ["distinct", "equal"]),
+        ("key_order", "sorted_pairs", 2, ["stable"]),
+        ("order_errors", "order_of", 3, ["order", "pair"]),
+        ("copy_sharing", "term_copy", 2, ["fresh", "independent"]),
+        ("copy_rollback", "term_copy", 2, ["bound", "clean"]),
+        ("variable_list", "variables_of", 2, ["ordered"]),
+        ("term_parts", "variables_of", 2, ["shared"]),
+        ("subsumption", "covers", 2, ["rigid"]),
+        ("occurs_guard", "checked_match", 2, ["rollback"]),
+        ("finite_shape", "is_finite", 1, ["shared", "cycle"]),
+        ("copy_cycle", "term_copy", 2, ["caught"]),
+        ("throw_cycle", "throw_loop", 0, ["preserved"]),
+        ("atom_splits", "join_atom", 3, ["start", "left", "right", "end"]),
+        ("atom_alias", "join_atom", 3, ["half"]),
+        ("atom_slices", "slice_atom", 5, ["overlapping", "empty", "scalars"]),
+        ("atom_roundtrip", "codes_of", 2, ["codes", "chars"]),
+        ("atom_errors", "codes_of", 2, ["surrogate", "partial", "character", "offset"]),
+        ("db_order", "db_front", 1, ["first", "same", "same", "last"]),
+        ("rule_sharing", "db_read", 2, ["linked", "fresh"]),
+        ("variable_rule", "db_add", 1, ["converted"]),
+        ("bad_heads", "db_add", 1, ["unbound", "number"]),
+        ("bad_bodies", "db_front", 1, ["nested", "alternative"]),
+        ("clause_view", "db_read", 2, ["start", "removed", "kept"]),
+        ("clause_after", "db_read", 2, ["start", "kept", "added"]),
+        ("retract_view", "db_take", 1, ["one", "two", "two"]),
+        ("retract_after", "db_call", 1, ["new"]),
+        ("selective_clear", "db_clear", 1, ["unbound", "survivor"]),
+        ("db_lifetime", "db_drop", 1, ["absent", "restored"]),
+        ("procedure_scope", "db_known", 1, ["hidden", "public"]),
+        ("import_boundary", "pick", 1, ["protected"]),
+        ("private_controls", "db_read", 2, ["call", "choice"]),
+        ("static_controls", "db_front", 1, ["call", "choice", "conjunction"]),
+        ("static_retract", "db_take", 1, ["denied"]),
+        ("unknown_policy", "db_call", 1, ["error", "fail", "restored"]),
+        ("call_validation", "db_call", 1, ["sequence", "branch"]),
+        ("condition_cut", "pick", 1, ["fallback", "outside", "corrected"]),
+        ("then_cut", "pick", 1, ["a", "again"]),
+        ("repeat_steps", "db_take", 1, ["red", "blue", "stop"]),
+        ("meta_choice", "db_call", 1, ["a", "a", "b", "outside"]),
+        ("malformed_term", "open_fixture", 3, ["recovered"]),
+        ("incomplete_term", "open_fixture", 3, ["recovered"]),
+        ("bad_number", "number_input", 2, ["chars", "codes"]),
+        ("bad_status", "stop_with", 1, ["unbound", "atom", "float"]),
+        ("sublist_bag", "subsequence_item", 2, ["a", "b"]),
+        ("sublist_set", "subsequence_item", 2, ["a", "b"]),
+        ("qualified_set", "set_member", 2, ["copied"]),
+        ("unqualified_set", "set_member", 2, ["shared"]),
+        ("bar_forms", "open_fixture", 3, ["parsed"]),
+        ("float_type", "value_of", 2, ["computed", "large", "valid"]),
+        ("code_errors", "codes_of", 2, ["element", "tail", "range"]),
+        ("arity_limit", "make_term", 3, ["maximum", "next", "large"]),
+        ("date_flag", "set_flag", 2, ["rejected"]),
+        ("alias_difference", "different_terms", 2, ["distinct", "unifiable"]),
+        ("negated_probe", "probe_answer", 1, ["short", "propagated"]),
     ];
+
+    internal static readonly (string Name, MachineLimits Limits, string Expected)[] Effects =
+    [
+        ("heap_bound", new MachineLimits { MaxHeapCells = 500 }, "memory"),
+        ("choice_bound", new MachineLimits { MaxChoicePoints = 8 }, "memory"),
+        ("input_fault", MachineLimits.None, "system"),
+        ("output_fault", MachineLimits.None, "system"),
+    ];
+
+    internal static readonly (string Name, int Status)[] Stops = [("stop_zero", 0), ("stop_status", 37)];
 
     internal static string Label(PrologLanguageMode mode, bool caller, bool provider) =>
         $"behavior/{mode}/{(caller ? "compiled" : "consulted")}-to-{(provider ? "compiled" : "consulted")}";
@@ -114,6 +183,57 @@ internal static class BehaviorRunner
         if (output.GetStringBuilder().Length != 0)
             throw new InvalidOperationException($"Unexpected {route} output: {output}");
 
+        CheckTarget("behavior_client", "host_effect", 2, compiledCaller);
+        CheckTarget("behavior_source", "host_operation", 1, compiledProvider);
+        foreach (var (name, limits, expected) in Effects)
+        {
+            Probe(name, MachineLimits.None, "ok");
+            Probe(name, limits, expected);
+            Probe(name, MachineLimits.None, "ok");
+        }
+
+        CheckTarget("behavior_client", "stop_test", 1, compiledCaller);
+        CheckTarget("behavior_source", "stop_now", 1, compiledProvider);
+        foreach (var (name, status) in Stops)
+        {
+            output.GetStringBuilder().Clear();
+            var result = engine.RunGoal($"behavior_client:stop_test({name})", out var diagnostics);
+            if (diagnostics.Count != 0 || result != RunResult.Halted || engine.Machine.ExitCode != status)
+                throw new InvalidOperationException(
+                    $"{route}/{name} expected Halted({status}), got {result}({engine.Machine.ExitCode})."
+                );
+            if (output.ToString().ReplaceLineEndings("\n") != name + "\n")
+                throw new InvalidOperationException($"{route}/{name} unexpected output: {output}");
+        }
+
+        void Probe(string name, MachineLimits limits, string expected)
+        {
+            var readFault = name == "input_fault" && expected == "system";
+            var writeFault = name == "output_fault" && expected == "system";
+            using var input = new ProbeReader(readFault);
+            using var writer = new ProbeWriter(writeFault);
+            engine.Input = input;
+            engine.Output = writer;
+            engine.Limits = limits;
+            try
+            {
+                var answers = engine.Query($"behavior_client:host_effect({name}, X)").Solutions().Take(2).ToArray();
+                if (answers.Length != 1 || answers[0]["X"] is not PrologAtom atom || atom.Name != expected)
+                    throw new InvalidOperationException(
+                        $"{route}/{name} expected one {expected}, got [{string.Join(",", answers.Select(a => a["X"]))}]."
+                    );
+                var text = name == "output_fault" && !writeFault ? "y" : "";
+                if (input.Triggered != readFault || writer.Triggered != writeFault || writer.ToString() != text)
+                    throw new InvalidOperationException($"{route}/{name} unexpected stream activity during {expected}.");
+            }
+            finally
+            {
+                engine.Input = TextReader.Null;
+                engine.Output = output;
+                engine.Limits = MachineLimits.None;
+            }
+        }
+
         void CheckTarget(string module, string name, int arity, bool compiled)
         {
             var program = engine.Program;
@@ -122,6 +242,36 @@ internal static class BehaviorRunner
                 throw new InvalidOperationException(
                     $"{route} expected {(compiled ? "compiled" : "consulted")} {module}:{name}/{arity}."
                 );
+        }
+    }
+
+    private sealed class ProbeReader(bool fail) : StringReader("x")
+    {
+        internal bool Triggered { get; private set; }
+
+        public override int Peek() => fail ? Inject() : base.Peek();
+
+        public override int Read() => fail ? Inject() : base.Read();
+
+        private int Inject()
+        {
+            Triggered = true;
+            throw new IOException("Injected input failure.");
+        }
+    }
+
+    private sealed class ProbeWriter(bool fail) : StringWriter
+    {
+        internal bool Triggered { get; private set; }
+
+        public override void Write(string? value)
+        {
+            if (fail)
+            {
+                Triggered = true;
+                throw new IOException("Injected output failure.");
+            }
+            base.Write(value);
         }
     }
 }

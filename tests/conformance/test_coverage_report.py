@@ -23,10 +23,12 @@ class CoverageTests(unittest.TestCase):
         names = {(suite, case) for suite, case, _, _ in self.plan}
         counts = Counter(suite.partition("/")[0] for suite, _ in names)
         self.assertEqual(counts, {
-            "logtalk": 762, "core": 174, "review": 125, "behavior": 54, "index": 6,
-            "boundary": 30, "host": 12, "reader": 580, "profile": 11,
-            "modules": 14, "moduleReject": 10, "moduleExamples": 16,
-            "grammars": 3, "grammarReject": 11, "grammarRules": 59, "grammarExamples": 43,
+            "logtalk": 762, "core": 174, "review": 125, "behavior": 113, "effects": 6, "index": 6,
+            "boundary": 30, "host": 12, "reader": 582, "profile": 11,
+            "profiles": 9, "extensions": 9,
+            "loading": 8, "sourceReject": 13,
+            "modules": 19, "moduleReject": 10, "moduleExamples": 16,
+            "grammars": 4, "grammarReject": 11, "grammarRules": 59, "grammarExamples": 43,
             "mixedSwiModules": 24, "mixedSwiGrammars": 48, "mixedGrammarUpdates": 30,
         })
         for suite, filename, pattern in [
@@ -34,6 +36,11 @@ class CoverageTests(unittest.TestCase):
             ("review", "strict_iso_review.pl", r"^iso_review_case\((\w+),"),
             ("boundary", "iso_builtin_boundaries.pl", r"^boundary_case\((\w+),"),
             ("host", "../DotProlog.Compiler.Tests/BuiltinBoundaryTests.cs", r'^\s*Check\("(\w+)",'),
+            ("profiles", "../Integration/ModuleRunner.cs", r'^\s*\("profiles", "(iso_profile_\w+)",'),
+            ("extensions", "../Integration/ModuleRunner.cs", r'^\s*\("extensions", "(iso_ext_\w+)",'),
+            ("extensions", "../Integration/ModuleConformanceTests.cs", r'^\s*\("(iso_ext_\w+)",'),
+            ("loading", "../Integration/ModuleRunner.cs", r'^\s*\("loading", "(iso_load_\w+)",'),
+            ("sourceReject", "../Integration/ModuleConformanceTests.cs", r'^\s*Reject\(\s*"(\w+)",'),
             ("modules", "../Integration/ModuleRunner.cs", r'^\s*\("modules", "(iso_\w+)",'),
             ("grammars", "../Integration/ModuleRunner.cs", r'^\s*\("grammars", "(iso_\w+)",'),
             ("grammarReject", "../Integration/ModuleConformanceTests.cs", r'^\s*Grammar\(\s*"(\w+)",'),
@@ -42,12 +49,48 @@ class CoverageTests(unittest.TestCase):
             text = (coverage.HERE / filename).read_text(encoding="utf-8")
             self.assertCountEqual(re.findall(pattern, text, re.M), [case for s, case in names if suite == s])
         self.assertEqual(len(self.rows), 2 * 511)
-        self.assertEqual(len(self.plan), 13334)
+        self.assertEqual(len(self.plan), 16011)
+
+    def test_every_required_row_has_two_distinct_named_cases_per_mode(self):
+        results = coverage.requirement_results(self.rows, coverage.reconcile(self.plan, []))
+        thin = [(r["mode"], r["area"], r["ref"], r["requirement"]) for r in results
+                if r["kind"] == "executable" and len({(suite, case) for suite, case, *_ in r["checks"]}) < 2]
+        self.assertEqual(thin, [])
+
+    def test_every_required_row_has_two_distinct_routes_per_mode(self):
+        results = coverage.requirement_results(self.rows, coverage.reconcile(self.plan, []))
+        thin = [(r["mode"], r["area"], r["ref"], r["requirement"]) for r in results
+                if r["kind"] == "executable" and r["routes"] < 2]
+        self.assertEqual(thin, [])
+
+    def test_local_fixtures_pair_the_same_cases_on_bytecode_and_direct_il(self):
+        for suite, count, suffix in [("core", 174, "-codes"), ("review", 125, ""), ("boundary", 30, "")]:
+            cases = {case for s, case, _, _ in self.plan if s == suite}
+            self.assertEqual(len(cases), count)
+            expected = {(suite, case, mode, backend + suffix) for case in cases
+                        for mode in coverage.MODES for backend in ("managed-vm", "managed-il")}
+            self.assertEqual({key for key in self.plan if key[0] == suite}, expected)
+
+    def test_proper_sublists_and_corrigenda_keep_their_specific_controls_in_each_mode(self):
+        expected = {
+            "7.1.6.4": {"behavior#sublist_bag", "behavior#sublist_set"},
+            "Cor.2 6.4, 6.4.8, 6.5.3": {"behavior#bar_forms", "loading#iso_load_layout", "reader#bad-term.%7C"},
+            "Cor.3 6.2.1": {"loading#iso_load_layout", "reader#layout.after", "reader#layout.comment"},
+            "Cor.3 7.12.2": {"behavior#float_type", "behavior#code_errors"},
+            "Cor.3 8.5.1.4": {"core#8.5.1/max_arity", "behavior#arity_limit"},
+            "Cor.3 8.10.3.4": {"behavior#qualified_set", "behavior#unqualified_set"},
+            "Cor.3 8.17.1.4": {"boundary#flag_domain", "behavior#date_flag"},
+        }
+        for mode in coverage.MODES:
+            for ref, cases in expected.items():
+                area = "Part 1 clause 7:" if ref == "7.1.6.4" else "Corrigenda "
+                row, = [r for r in self.rows if r[0] == mode and r[1].startswith(area) and r[2] == ref]
+                self.assertTrue(cases <= set(row[6].split()), (mode, ref))
 
     def test_behavior_queries_match_runner_and_cover_each_execution_path(self):
         source = (coverage.HERE / "../Integration/BehaviorRunner.cs").read_text(encoding="utf-8")
         queries = re.findall(r'^\s*\("(\w+)", "\w+", \d+, \[', source, re.M)
-        self.assertEqual(len(queries), 53)
+        self.assertEqual(len(queries), 112)
         self.assertEqual(len(set(queries)), len(queries))
         observed = {(case, mode, route) for suite, case, mode, route in self.plan if suite == "behavior"}
         self.assertEqual({case for case, _, _ in observed}, set(queries) | {"malformed"})
@@ -59,6 +102,51 @@ class CoverageTests(unittest.TestCase):
             self.assertEqual({p for c, m, p in observed if c == "malformed" and m == mode},
                              {"reject-consult", "reject-csharp", "reject-il", "reject-plc"})
 
+    def test_machine_limits_and_io_faults_require_hosts_and_halt_also_requires_processes(self):
+        source = (coverage.HERE / "../Integration/BehaviorRunner.cs").read_text(encoding="utf-8")
+        effects = {"heap_bound", "choice_bound", "input_fault", "output_fault"}
+        stops = {"stop_zero", "stop_status"}
+        self.assertCountEqual(re.findall(r'\("(\w+)", (?:new MachineLimits|MachineLimits.None)', source), effects)
+        self.assertCountEqual(re.findall(r'\("(stop_\w+)", \d+\)', source), stops)
+        for mode in coverage.MODES:
+            hosts = {r for s, c, m, r in self.plan if s == "behavior" and m == mode
+                     and c == "bad_status" and r != "nativeaot-il"}
+            self.assertEqual(len(hosts), 12)
+            for name in effects | stops:
+                paths = {r for s, c, m, r in self.plan if s == "effects" and m == mode and c == name}
+                extra = {"managed-plc", "nativeaot-plc"} if name in stops else set()
+                self.assertEqual(paths, hosts | extra, (mode, name))
+
+    def test_error_and_termination_requirements_keep_independent_cases(self):
+        expected = {
+            "7.12.2 h": {"host#memory_limit", "effects#heap_bound", "effects#choice_bound"},
+            "7.12.2 i": {"host#syntax_error", "behavior#malformed_term", "behavior#incomplete_term", "behavior#bad_number"},
+            "7.12.2 j": {"host#flush", "effects#input_fault", "effects#output_fault"},
+            "8.17.3": {"host#halt_zero", "effects#stop_zero"},
+            "8.17.4": {"host#halt_status", "behavior#bad_status", "effects#stop_status"},
+        }
+        for mode in coverage.MODES:
+            for ref, cases in expected.items():
+                row, = [r for r in self.rows if r[0] == mode and r[1].startswith("Part 1 ") and r[2] == ref]
+                self.assertTrue(cases <= set(row[6].split()), (mode, ref))
+
+    def test_database_and_control_requirements_have_cross_route_cases(self):
+        sections = {
+            "Part 1 clause 7:": {"7.5", "7.5.2", "7.5.3", "7.5.4", "7.6.1", "7.6.2", "7.6.3, 7.6.4",
+                                 "7.8", "7.8.3", "7.8.4", "7.8.5", "7.8.7", "7.8.8", "7.11.2.4"},
+            "Part 1 clause 8:": {"8.8.1", "8.8.2", "8.9.1", "8.9.2", "8.9.3", "8.9.4", "Cor.2 8.9.5", "8.15.3"},
+            "Corrigenda ": {"Cor.1 7.8.8.4", "Cor.2 7.8.3.4", "Cor.3 7.8.3.4", "Cor.2 8.9.3.3"},
+            "Part 2:": {"6.2.2", "6.6.4", "6.7.1", "7.3.1", "7.3.2"},
+        }
+        for mode in coverage.MODES:
+            for area, refs in sections.items():
+                rows = [r for r in self.rows if r[0] == mode and r[1].startswith(area) and r[2] in refs]
+                self.assertEqual({r[2] for r in rows}, refs)
+                for row in rows:
+                    cases = row[6].split()
+                    self.assertGreater(len(cases), 1, (mode, area, row[2]))
+                    self.assertTrue(any(c.startswith("behavior#") for c in cases), (mode, area, row[2]))
+
     def test_arithmetic_has_more_than_one_named_case_in_each_mode(self):
         results = coverage.requirement_results(self.rows, coverage.reconcile(self.plan, []))
         arithmetic = [row for row in results
@@ -66,6 +154,20 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual({row["mode"] for row in arithmetic}, set(coverage.MODES))
         for row in arithmetic:
             self.assertGreater(row["cases"], 1, (row["mode"], row["ref"], row["requirement"]))
+
+    def test_term_order_copying_cycles_and_atom_operations_have_cross_route_evidence(self):
+        refs = {"6.6", "7.2", "7.2.1", "7.2.2, 7.2.3", "7.2.4", "7.2.5", "8.2.2",
+                "Cor.2 8.3.11", "8.4.1", "Cor.2 8.4.2", "Cor.2 8.4.3", "Cor.2 8.4.4",
+                "8.5.4", "Cor.2 8.5.5", "8.16.1", "8.16.2", "8.16.3",
+                "Cor.1, Cor.2 8.16.4", "Cor.1, Cor.2 8.16.5", "8.16.6"}
+        for mode in coverage.MODES:
+            rows = [r for r in self.rows if r[0] == mode and r[1].startswith("Part 1 ")
+                    and r[2] in refs and r[5] == "executable"]
+            self.assertEqual({r[2] for r in rows}, refs)
+            for _, _, ref, title, _, _, mapped, _ in rows:
+                cases = mapped.split()
+                self.assertGreater(len(cases), 1, (mode, ref, title))
+                self.assertTrue(any(c.startswith("behavior#") for c in cases), (mode, ref, title))
 
     def test_stream_and_io_requirements_have_multiple_named_cases_in_both_modes(self):
         results = list(coverage.requirement_results(self.rows, coverage.reconcile(self.plan, [])))
@@ -85,10 +187,54 @@ class CoverageTests(unittest.TestCase):
                     self.assertTrue(required)
                     self.assertEqual([(r[2], r[3]) for r in required if not r[6]], [])
 
+    def test_language_profiles_pair_rejections_with_executions_of_the_same_file(self):
+        programs = {"consulted", "direct-il", "generated-csharp", "nativeaot"}
+        rejections = {"reject-consult", "reject-csharp", "reject-il"}
+        expected = set()
+        for file in (coverage.HERE / "profiles").glob("*.pl"):
+            suite = "extensions" if file.stem.startswith("iso_ext_") else "profiles"
+            for mode in coverage.MODES:
+                routes = rejections if suite == "extensions" and mode == "StrictIso" else programs
+                expected.update((suite, file.stem, mode, route) for route in routes)
+        self.assertEqual({key for key in self.plan if key[0] in ("profiles", "extensions")}, expected)
+
+    def test_every_extension_requirement_has_multiple_cases_in_both_modes(self):
+        refs = {f"5.5.{i}" for i in range(1, 12)} | {"5.5.1 note", "Cor.3 5.5.12"}
+        for mode in coverage.MODES:
+            rows = [r for r in self.rows if r[0] == mode and r[1].startswith("Part 1 clause 5:") and r[2] in refs]
+            self.assertEqual({r[2] for r in rows}, refs)
+            for row in rows:
+                cases = row[6].split()
+                self.assertGreater(len(cases), 1, (mode, row[2]))
+                self.assertTrue(any(c.startswith(("profiles#", "extensions#")) for c in cases), (mode, row[2]))
+
+    def test_source_loading_covers_all_directives_and_reports_each_route(self):
+        programs = {path.stem for path in (coverage.HERE / "loading").glob("*.pl")}
+        invalid = {case for suite, case, _, _ in self.plan if suite == "sourceReject"}
+        refs = {f"7.4.2.{i}" for i in range(1, 10)} | {"7.4.1", "7.4.2", "7.4.3"}
+        for mode in coverage.MODES:
+            for suite, names, routes in [
+                ("loading", programs, {"consulted", "direct-il", "generated-csharp", "nativeaot"}),
+                ("sourceReject", invalid, {"consult", "csharp", "il"}),
+            ]:
+                actual = {(case, route) for s, case, m, route in self.plan if m == mode and s == suite}
+                self.assertEqual(actual, {(case, route) for case in names for route in routes}, (mode, suite))
+            mapped = {r[2] for r in self.rows if r[0] == mode and r[1].startswith("Part 1 clause 7:")
+                      and "loading#" in r[6] and len(r[6].split()) > 1}
+            self.assertFalse(refs - mapped, (mode, refs - mapped))
+
+    def test_module_declarations_cover_both_valid_and_rejected_programs(self):
+        refs = {"6.2.1", "6.2.4.1", "6.2.4.2", "6.2.4.9", "6.2.5.1", "6.2.5.2", "6.2.5.4"}
+        for mode in coverage.MODES:
+            for ref in refs:
+                row, = [r for r in self.rows if r[0] == mode and r[1].startswith("Part 2:") and r[2] == ref]
+                suites = {name.partition("#")[0] for name in row[6].split()}
+                self.assertTrue({"modules", "moduleReject"} <= suites, (mode, ref))
+
     def test_module_routes_match_the_two_profiles(self):
         counts = Counter((s, m) for s, _, m, _ in self.plan if s.startswith("module"))
         self.assertEqual(counts, {
-            ("modules", "StrictIso"): 56, ("modules", "Modern"): 56,
+            ("modules", "StrictIso"): 76, ("modules", "Modern"): 76,
             ("moduleReject", "StrictIso"): 30, ("moduleReject", "Modern"): 21,
             ("moduleExamples", "StrictIso"): 160, ("moduleExamples", "Modern"): 100,
         })
@@ -98,7 +244,7 @@ class CoverageTests(unittest.TestCase):
     def test_grammar_routes_match_the_two_profiles(self):
         counts = Counter((s, m) for s, _, m, _ in self.plan if s.startswith("grammar"))
         self.assertEqual(counts, {
-            ("grammars", "StrictIso"): 12, ("grammars", "Modern"): 12,
+            ("grammars", "StrictIso"): 16, ("grammars", "Modern"): 16,
             ("grammarReject", "StrictIso"): 33, ("grammarReject", "Modern"): 33,
             ("grammarRules", "StrictIso"): 177, ("grammarRules", "Modern"): 6,
             ("grammarExamples", "StrictIso"): 430, ("grammarExamples", "Modern"): 286,

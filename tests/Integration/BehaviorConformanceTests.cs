@@ -21,6 +21,11 @@ public sealed class BehaviorConformanceTests : IDisposable
             Path.Combine(directory, $"behavior-{mode}-{route}.txt"),
             malformed ? ["malformed"] : BehaviorRunner.Cases.Select(item => item.Predicate)
         );
+        if (!malformed && route != "nativeaot-il")
+            File.WriteAllLines(
+                Path.Combine(directory, $"effects-{mode}-{route}.txt"),
+                BehaviorRunner.Effects.Select(item => item.Name).Concat(BehaviorRunner.Stops.Select(item => item.Name))
+            );
     }
 
     private static string Route(bool caller, bool provider, string backend) =>
@@ -43,6 +48,9 @@ public sealed class BehaviorConformanceTests : IDisposable
         File.WriteAllBytes(Path.Combine(directory, "bytes.in"), [0, 255, 84, 116, 0]);
         File.WriteAllBytes(Path.Combine(directory, "invalid.in"), [0xC3, 0x28]);
         File.WriteAllText(Path.Combine(directory, "terms.in"), "f(B,A,B,_,C).\nsecond.\n");
+        File.WriteAllText(Path.Combine(directory, "malformed.in"), "f(,).\n");
+        File.WriteAllText(Path.Combine(directory, "incomplete.in"), "unfinished(");
+        File.WriteAllText(Path.Combine(directory, "bar.in"), "[left,'|'|right]. '|'. 0'|.\n");
         File.WriteAllText(Path.Combine(directory, "empty.in"), "");
         File.WriteAllText(Path.Combine(directory, "guard.in"), "safe");
     }
@@ -263,7 +271,12 @@ public sealed class BehaviorConformanceTests : IDisposable
             Record(language, "reject-plc", malformed: true);
 
             var program = new StringBuilder(Sources(true, true, Files()).Compiled);
-            program.AppendLine(":- initialization(main).").AppendLine("main :-");
+            program
+                .AppendLine(":- initialization(main).")
+                .AppendLine(
+                    "main :- read(Command), (Command == end_of_file -> trace_answers ; behavior_client:stop_test(Command), write(returned))."
+                )
+                .AppendLine("trace_answers :-");
             // The shared queries have identical answers in both profiles. Check the
             // installed operator table as well so a dropped --mode is observable.
             program.AppendLine(
@@ -303,6 +316,35 @@ public sealed class BehaviorConformanceTests : IDisposable
             if (managed.Length != 0 || native.Length != 0)
                 throw new InvalidOperationException($"plc/{mode} managed=[{managed}] nativeaot=[{native}]");
             Record(language, "nativeaot-il");
+            var managedStops = await CheckStopsAsync("dotnet", ["PrologProgram.dll"], output, "managed-plc");
+            var nativeStops = await CheckStopsAsync(executable, [], publish, "nativeaot-plc");
+            if (managedStops.Length != 0 || nativeStops.Length != 0)
+                throw new InvalidOperationException($"plc/{mode} managed=[{managedStops}] nativeaot=[{nativeStops}]");
+
+            async Task<string> CheckStopsAsync(string command, string[] arguments, string directory, string route)
+            {
+                foreach (var (name, status) in BehaviorRunner.Stops)
+                {
+                    var (code, text) = await ChildProcess.RunAsync(
+                        command,
+                        arguments,
+                        directory,
+                        standardInput: name + ".\n",
+                        timeout: TimeSpan.FromSeconds(30)
+                    );
+                    if (text.ReplaceLineEndings("\n") != name + "\n")
+                        return $"{name} unexpected output: {text}";
+                    if (code != status)
+                        return $"{name} expected exit {status}, got {code}";
+                }
+                if (Environment.GetEnvironmentVariable("DOTPROLOG_EVIDENCE_DIRECTORY") is { Length: > 0 } evidence)
+                    await File.WriteAllLinesAsync(
+                        Path.Combine(evidence, $"effects-{language}-{route}.txt"),
+                        BehaviorRunner.Stops.Select(item => item.Name),
+                        token
+                    );
+                return "";
+            }
         }
         finally
         {
@@ -395,6 +437,58 @@ public sealed class BehaviorConformanceTests : IDisposable
     [InlineData("get_byte(S, B), B == 0", "peek_byte(S, B), B == 0", "input_redo answer 2 expected second, got exhaustion")]
     [InlineData("eof_action(error)", "eof_action(eof_code)", "past_end answer 1 expected text, got binary")]
     [InlineData("get_char(taken, s)", "get_char(taken, x)", "open_errors answer 1 expected protected, got exhaustion")]
+    [InlineData("z(99), a(0,0)", "z(99), a(0)", "compound_order answer 1 expected arity, got name")]
+    [InlineData("b-last,a-z,b-first", "b-first,a-z,b-last", "key_order answer 1 expected stable, got exhaustion")]
+    [InlineData("tree(A,pair(B,A),B)", "tree(A,pair(B,B),B)", "copy_sharing answer 1 expected fresh, got independent")]
+    [InlineData(
+        "unify_with_occurs_check(Left, Right)",
+        "Left = Right",
+        "occurs_guard answer 1 expected rollback, got exhaustion"
+    )]
+    [InlineData("throw(loop(T,V))", "throw(loop(T,_))", "throw_cycle answer 1 expected preserved, got exhaustion")]
+    [InlineData("join_atom(L, R, 'a😀b')", "join_atom(R, L, 'a😀b')", "atom_splits answer 1 expected start, got end")]
+    [InlineData("slice_atom(ababa,", "slice_atom(ababb,", "atom_slices answer 1 expected overlapping, got empty")]
+    [InlineData("db_front(queue_row(first))", "db_add(queue_row(first))", "db_order answer 1 expected first, got same")]
+    [InlineData("local(A))), var(A)", "local(_))), var(A)", "rule_sharing answer 1 expected linked, got exhaustion")]
+    [InlineData("view_row(kept).", "view_row(other).", "clause_view answer 3 expected kept, got other")]
+    [InlineData("active_row(new)", "active_row(stale)", "retract_after answer 1 expected new, got stale")]
+    [InlineData("record_row(V,V)", "record_row(V,_)", "selective_clear answer 2 expected survivor, got exhaustion")]
+    [InlineData(
+        "-> !, (X = Y ; X = again)",
+        "-> true, (X = Y ; X = again)",
+        "then_cut answer 3 expected exhaustion, got outside"
+    )]
+    [InlineData("step_row(blue).", "step_row(red).", "repeat_steps answer 2 expected blue, got red")]
+    [InlineData("'malformed.in'", "'terms.in'", "malformed_term answer 1 expected recovered, got exhaustion")]
+    [InlineData("'incomplete.in'", "'terms.in'", "incomplete_term answer 1 expected recovered, got exhaustion")]
+    [InlineData("[49,46,50,120]", "[49,46,50]", "bad_number answer 2 expected codes, got exhaustion")]
+    [InlineData("stop_with(bad)", "fail", "bad_status answer 2 expected atom, got float")]
+    [InlineData(
+        "functor(A, f, 255), functor(B, g, 255)",
+        "functor(A, f, 2), functor(B, g, 2)",
+        "heap_bound expected one memory, got [ok]"
+    )]
+    [InlineData("pending_choices(24)", "pending_choices(1)", "choice_bound expected one memory, got [ok]")]
+    [InlineData("get_char(user_input, x)", "true", "input_fault expected one system, got [ok]")]
+    [InlineData("put_char(user_output, y)", "true", "output_fault unexpected stream activity during ok")]
+    [InlineData("stop_now(stop_zero) :- halt.", "stop_now(stop_zero).", "stop_zero expected Halted(0), got Success(0)")]
+    [InlineData("stop_with(37)", "stop_with(38)", "stop_status expected Halted(37), got Halted(38)")]
+    [InlineData("subsequence_item(a, blue).", "", "sublist_bag answer 1 expected a, got unexpected")]
+    [InlineData(
+        "subsequence_item(a, blue).",
+        "subsequence_item(a, blue). subsequence_item(c, extra).",
+        "sublist_bag answer 3 expected exhaustion, got unexpected"
+    )]
+    [InlineData("setof(V, subsequence_item", "bagof(V, subsequence_item", "sublist_set answer 1 expected a, got unexpected")]
+    [InlineData("pair(U,V)^set_member", "set_member", "qualified_set answer 1 expected copied, got exhaustion")]
+    [InlineData("C == f(A), D == f(B)", "C == f(B), D == f(A)", "unqualified_set answer 1 expected shared, got exhaustion")]
+    [InlineData("Code == 124", "Code == 125", "bar_forms answer 1 expected parsed, got exhaustion")]
+    [InlineData("floor(7-2)", "floor(7.0-2)", "float_type answer 1 expected computed, got large")]
+    [InlineData("[97|end]), type_error", "[97,98]), type_error", "code_errors answer 2 expected tail, got range")]
+    [InlineData("TooMany is Max+1", "TooMany is Max", "arity_limit answer 2 expected next, got large")]
+    [InlineData("set_flag(date,", "set_flag(year,", "date_flag answer 1 expected rejected, got exhaustion")]
+    [InlineData("Left \\= Right.", "Left \\== Right.", "alias_difference answer 2 expected unifiable, got exhaustion")]
+    [InlineData("probe_answer(missing)", "probe_answer(first)", "negated_probe answer 2 expected propagated, got exhaustion")]
     public void FirstWrongAnswerIdentifiesTheRegression(string original, string replacement, string expected)
     {
         ArgumentNullException.ThrowIfNull(original);

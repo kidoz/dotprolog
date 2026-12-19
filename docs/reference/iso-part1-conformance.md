@@ -86,23 +86,36 @@ from `tests/conformance/evidence.tsv` and `coverage_report.py` before reading an
 
 | Evidence | Profile | Planned executions |
 |---|---|---:|
-| 174 named scenarios from the 604 local cases | Both modes on bytecode with `double_quotes=codes` | 348 |
-| 125 named review cases | Both modes on bytecode | 250 |
-| 30 built-in and arithmetic checks and 12 host checks | Both modes on bytecode | 84 |
-| 580 [reader inputs](iso-conformance-tracker.md#reader-corpus) | Both modes as source and through `read_term/3` | 2,320 |
+| 174 named scenarios from the 604 local cases | Both modes on bytecode and direct IL with `double_quotes=codes` | 696 |
+| 125 named review cases | Both modes on bytecode and direct IL | 500 |
+| 30 built-in and arithmetic checks | Both modes on bytecode and direct IL | 120 |
+| 12 host checks | Both modes on bytecode | 24 |
+| 582 [reader inputs](iso-conformance-tracker.md#reader-corpus) | Both modes as source and through `read_term/3` | 2,328 |
 | 11 language profile checks | Both modes on bytecode | 22 |
-| 53 [ordered queries](#shared-behavior-fixtures) and one malformed file | Both modes on 13 query routes and four rejection paths | 1,386 |
+| Nine [language mode programs](#language-mode-boundaries) | Both modes on four paths | 72 |
+| Nine [Modern extensions](#language-mode-boundaries) | Three StrictIso rejection paths and four Modern execution paths | 63 |
+| 112 [ordered queries](#shared-behavior-fixtures) and one malformed file | Both modes on 13 query routes and four rejection paths | 2,920 |
+| Four [resource and I/O checks](#error-recovery-and-termination) | Both modes on 12 embedded routes | 96 |
+| Two [termination checks](#error-recovery-and-termination) | Both modes on 12 embedded routes and two standalone processes | 56 |
+| Eight [source loading programs](#source-loading-and-diagnostics) | Both modes on four paths | 64 |
+| 13 [invalid sources](#source-loading-and-diagnostics) | Both modes on consultation and two emitters | 78 |
 | 762 pinned Logtalk cases | StrictIso with `double_quotes=codes` on eight paths | 6,096 |
 | 102 focused module, grammar and update queries | Both modes across six mixed paths | 1,224 |
-| 14 [module programs](iso-parts2-3-conformance.md#module-execution-checks) | Both modes on four paths | 112 |
+| 19 [module programs](iso-parts2-3-conformance.md#module-execution-checks) | Both modes on four paths | 152 |
 | Invalid module text | Ten StrictIso and seven Modern cases on three paths | 51 |
 | 16 independent module examples | 68 single-backend and 192 mixed executions | 260 |
-| Three [grammar programs](iso-parts2-3-conformance.md#grammar-execution-checks) | Both modes on four paths | 24 |
+| Four [grammar programs](iso-parts2-3-conformance.md#grammar-execution-checks) | Both modes on four paths | 32 |
 | 11 invalid grammar inputs | Both modes on three paths | 66 |
 | 59 independent grammar rules | StrictIso and two Modern rechecks on three preparation paths | 183 |
 | 43 independent grammar queries | 200 single-backend and 516 mixed executions | 716 |
 | Six [generated programs](#generated-indexing-checks) | Both modes, two variable spellings and eight execution paths | 192 |
-| Total | One platform | 13,334 |
+| Total | One platform | 16,011 |
+
+The inventory tests require at least two distinct named cases and at least
+two distinct execution routes for each executable requirement in each
+applicable mode. Each suite and case pair counts once across routes.
+Routes can also distinguish input paths such as source and stream reading.
+The two-route rule alone does not guarantee two compiler backends.
 
 Ten independent examples have [documented differences from upstream](iso-parts2-3-conformance.md#differences-from-upstream).
 The report labels 20 module executions, 12 grammar preparation checks and 140 grammar
@@ -115,6 +128,15 @@ goal, fails the gate.
 The profile cases in `ProfileConformanceTests` and `NativePredicateShadowingTests`
 check operator declarations, directives, flags, reserved names, extension
 predicates and their effects. Clause 5.1 e applies only to StrictIso.
+
+`LocalIsoConformanceTests` emits the core, review and boundary fixtures as
+direct IL. Before running each fixture, it checks that the case predicate and
+runner dispatch to compiled targets. The fixtures still use `call/1` for their
+goals, so these checks exercise compiled callers and runtime meta-calls.
+All 604 core cases must pass on each route. Only the 174 unique scenario IDs
+contribute to the report. Review and boundary cases must each yield one
+answer followed by exhaustion. Three negative controls check a wrong expected
+outcome, a missing answer and a duplicate answer.
 
 `BuiltinBoundaryTests` runs each named goal in `iso_builtin_boundaries.pl` and
 requires exactly one answer followed by exhaustion. For example, the `bagof/3`
@@ -162,7 +184,7 @@ dotnet test --project tests/DotProlog.Compiler.Tests/DotProlog.Compiler.Tests.cs
     DotProlog.Compiler.Tests.ProfileConformanceTests DotProlog.Compiler.Tests.NativePredicateShadowingTests
 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
   --filter-class Integration.Tests.BehaviorConformanceTests Integration.Tests.IndexConformanceTests \
-    Integration.Tests.ModuleConformanceTests
+    Integration.Tests.ModuleConformanceTests Integration.Tests.LocalIsoConformanceTests
 dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
   --filter-method '*PinnedIsoCorpusIsCompleteAndDirectCasesExecute' '*PinnedIsoCorpusExecutesThroughDirectIl' \
   '*PinnedIsoCorpusExecutesThroughGeneratedCSharpAndBothBoundaries' \
@@ -357,7 +379,7 @@ and expectation intact. Revisit the exclusion if a future upstream revision chan
 
 The local programs in `tests/conformance/behavior/` run in StrictIso and Modern.
 They have separate expectations from the pinned Logtalk corpus and do not change its totals.
-`tests/Integration/BehaviorRunner.cs` specifies the ordered answers to 53 queries.
+`tests/Integration/BehaviorRunner.cs` specifies the ordered answers to 112 queries.
 It checks each answer, including duplicates, then asks for one more to confirm exhaustion.
 
 The queries cover direct cut and `call(!)`, recovery after backtracking, a non-callable
@@ -390,6 +412,94 @@ variables in `findall/3`, and the ordered groups from `bagof/3`.
 `ticket_redo` retracts two identical facts and then a distinct fact.
 The next query checks that these removals survived backtracking.
 
+#### Failed unification and negation
+
+`alias_difference` compares pairs with shared and independent variables across
+a module call. It checks both outcomes of `\=/2` and verifies that the probe
+leaves the variables unbound and distinct. `negated_probe` gives a goal one
+answer followed by an exception. Negation must stop at the first answer.
+When the first clause cannot match, the exception must reach the caller.
+
+#### Proper sublists and corrigenda
+
+The provider interleaves answers for two keys. In `sublist_bag`, the first
+key selects positions 1, 3 and 5, preserving the duplicate in
+`[red,blue,red]`. The other selects positions 2, 4 and 6. The companion
+`sublist_set` requires each group to be sorted and free of duplicates.
+
+`qualified_set` retains the compound existential qualifier in the corrected
+`setof/3` example (Cor.3 8.10.3.4). The result must unify with
+`[a,b,f(b),f(a)]` and the quantified variables must remain free.
+`unqualified_set` removes the qualifier. That same output must now fail.
+Collecting into fresh variables must succeed and preserve the correspondence
+between each variable and its `f/1` term.
+
+| Case | What the test observes |
+|---|---|
+| `bar_forms` | The stream reader distinguishes a list separator, a quoted bar and the character code 124, then reaches end of file. The [source fixture](#source-loading-and-diagnostics) checks the same distinctions during loading. |
+| `float_type` | A computed integer and a large integer give `type_error(float, Culprit)` with the evaluated value. A float succeeds. |
+| `code_errors` | A non-integer element, an improper list and an out-of-range code give the specific integer, list and character code errors. None uses the removed `character_code_list` domain. |
+| `arity_limit` | At the reported maximum of 255 the first and last arguments are distinct fresh variables. One more argument and an arity of 2⁶⁴ both give `representation_error(max_arity)` and leave the result unbound. |
+| `date_flag` | Setting `date` to `'July 1988'` gives `domain_error(prolog_flag,date)`. A lookup still reports an unknown flag and enumeration omits it. |
+
+#### Error recovery and termination
+
+The shared queries exercise malformed and incomplete terms through
+`read_term/3` and `read/2`. Both require a caught syntax error and a successful
+read on a fresh stream. The state of the damaged stream is unspecified.
+`bad_number` checks the error term for malformed character and code lists
+and then converts a valid number. `bad_status` checks the instantiation and
+integer type errors from `halt/1` with a variable, an atom and a float.
+
+The `effects` suite runs on the four caller and provider combinations for
+each of direct IL, managed generated C# and NativeAOT generated C#. Each
+combination includes a fully consulted control. The host repeats each
+operation before, during and after a fault on the same engine, checking
+the answer, rollback of the protected binding and exhaustion.
+
+| Case | Fault and expected result |
+|---|---|
+| `heap_bound` | Two terms of arity 255 cross a 500-cell heap limit and raise `resource_error(memory)`. |
+| `choice_bound` | A finite recursion of depth 24 leaves alternatives open and crosses a limit of eight choice points. It raises `resource_error(memory)`. |
+| `input_fault`, `output_fault` | The standard reader or writer throws an `IOException`. The host verifies that the injection ran, Prolog caught `system_error` and the failed write left no output. |
+
+`stop_zero` and `stop_status` print a marker and halt inside `catch/3`.
+The embedded host requires `RunResult.Halted` with status 0 or 37.
+The standalone host starts the same published application with each command
+on standard input, once as managed IL and once as a native executable.
+Each process has a 30-second deadline. Its output must contain only the
+marker and its exit code must match. A handler, continuation or fallback
+that runs after the halt leaves extra output and fails the check.
+
+#### Database and control checks
+
+The caller passes terms to database operations in `behavior_source`. The host
+checks the execution path for both predicates before each query. Query order
+matters because a later query can observe changes made during backtracking.
+
+| Queries | Expected behavior |
+|---|---|
+| `db_order`, `rule_sharing`, `variable_rule` | Prepending and appending preserve repeated facts. Stored rules keep shared variables and resolve local goals in the provider. Each inspection returns fresh variables. A variable body becomes `call(behavior_source:X)`. |
+| `bad_heads`, `bad_bodies` | A variable head raises an instantiation error. A numeric head and malformed control bodies give callable type errors with the original culprit. Invalid bodies leave no definition. |
+| `clause_view`, `clause_after` | The active enumeration returns `[start,removed,kept]` even though the first answer triggers a deletion and insertion. The next enumeration returns `[start,kept,added]`. |
+| `retract_view`, `retract_after` | After the first removal the predicate is abolished and recreated. Redo returns both original duplicate clauses, and the next call finds only the replacement. |
+| `selective_clear`, `db_lifetime` | A repeated variable selects equal arguments without binding the pattern. Removing all clauses preserves the procedure. Abolishing it removes the indicator until a new assertion. |
+| `procedure_scope`, `import_boundary` | Hidden procedures stay local. An imported predicate can be called, but implicit inspection and modification raise the corresponding permission errors. Explicit inspection returns all three facts. |
+| `private_controls`, `static_controls`, `static_retract` | Inspecting private controls and changing static procedures raise distinct errors. A failed removal leaves the original answers intact. |
+| `unknown_policy`, `call_validation` | The provider switches from error to failure and back for undefined calls without changing the caller's flag. A malformed meta-call reports the whole qualified goal before any output. |
+| `condition_cut`, `then_cut`, `meta_choice` | A cut inside a condition or `call/1` leaves outer alternatives available. A cut in the selected branch discards the next clause and preserves choices made after the cut. |
+| `repeat_steps` | Redo consumes two rows, then exhaustion raises an exception. The handler supplies one final answer and terminates the repetition. |
+
+The focused managed checks also change the fixtures in memory to verify the
+first mismatch reported for incorrect clause order, sharing, visibility on
+redo, replacement, repeated variables, cut scope and repeated answers.
+
+```sh
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-method '*ConsultedAndDirectIlAnswers' '*FirstWrongAnswerIdentifiesTheRegression' \
+  --fail-skips on
+```
+
 #### File and stream checks
 
 The host prepares a private directory for each route. It replaces `__FILES__` in
@@ -413,6 +523,31 @@ variable order and sharing, character conversion, quoting and canonical list
 syntax. Invalid operations must preserve the next input. A bound stream
 argument or duplicate alias must leave an existing destination file intact.
 
+#### Term order, copying and atoms
+
+The 22 term and atom queries pass values between the caller and provider
+modules. The order checks distinguish floats from integers, compare adjacent
+integers 2⁶⁴ and 2⁶⁴ + 1 and check compound terms by arity, name and arguments from
+left to right. Sorting two permutations of the same variables must give the
+same identities in the same order. Either variable may come first. The
+`keysort/2` case includes duplicate pairs and values in descending order
+within a key, so dropping duplicates or sorting the values changes the answer.
+
+The copy checks bind a variable in a copy and verify that the source and a
+second copy remain independent. They also check sharing, variable traversal
+order and rollback on redo. The `occurs_guard` query requires
+`unify_with_occurs_check/2` to reject direct and indirect cycles and undo
+earlier bindings. The tests for existing cycles record
+[DotProlog behavior](iso-processor-characteristics.md#occurs-check-and-cyclic-terms).
+Ordinary cycle creation is undefined by ISO. DotProlog rejects copying a cycle
+with `representation_error(cyclic_term)` and preserves sharing in a thrown
+cyclic term. The host receives only the answer labels.
+
+The atom checks compare U+E000 and U+10000 by code point, enumerate the four
+splits of `'a😀b'` in order and check empty and overlapping substrings.
+Character and code lists must round-trip with partial tails. Invalid offsets,
+surrogate codes and invalid list elements must give the expected formal error.
+
 #### Malformed source and running the fixtures
 
 Consultation and both emitters must reject `malformed.pl` with `DPL0003` at line 1,
@@ -435,6 +570,95 @@ and NativeAOT. For direct IL published by `plc --aot`, the tests compare both
 the managed and native output with the expected language profile, ordered answers
 and an end marker for each query. The `nativeaot-il` route records success only
 after both programs pass.
+
+### Language mode boundaries
+
+`ModuleConformanceTests` reads the programs in `tests/conformance/profiles/`.
+Each program runs in a fresh engine. The host checks whether the entry point
+is interpreted or compiled, requires exactly one answer followed by exhaustion,
+and checks the complete output. It supplies the expected mode to `verify/1`
+independently of the program's own flags.
+
+The nine `iso_profile_*` programs run in both modes on consulted bytecode,
+direct IL, generated C# and NativeAOT. The earlier `profile` cases still run
+as separate host tests. Search for `profiles#` in the evidence map to find
+the new runtime cases.
+
+| Program suffix | Behavior under test |
+|---|---|
+| `arithmetic` | StrictIso raises an evaluable type error for direct and constructed `rdiv/2` expressions. Modern reduces equivalent fractions to the same value. |
+| `control` | Calling a constructed soft cut in StrictIso raises a permission error before any output. Modern preserves duplicate solutions and suppresses the fallback. |
+| `conversion` | Four identical input terms check the initial identity mapping, a conversion, disabling it and restoring identity. |
+| `flags` | StrictIso excludes `occurs_check` from enumeration and rejects reads and changes. Modern enforces it, preserves it after an invalid update and allows switching it off. |
+| `operators` | Both modes preserve standard operators and leave the table intact after a conflicting declaration. The initial extension operators and quoted output differ. |
+| `options` | Both modes reject invalid spacing without printing the term. Only Modern accepts `spacing(next_argument)`. |
+| `output` | Direct and constructed calls to `writeln/1` write two lines in Modern. StrictIso reports an unavailable procedure and the recovery goal still writes. |
+| `reserved` | StrictIso distinguishes modification and access errors for a constructed reserved name. Modern can insert, read and remove the clause. |
+| `shadow` | User definitions of `between/3` and `'*->'/2` keep their answers and alternatives through direct and meta-calls in both modes. |
+
+The nine `iso_ext_*` files each use one Modern extension. The same bytes must
+pass on all four Modern paths and fail in StrictIso during consultation, C#
+generation and IL emission. Cases cover backquotes, Unicode escapes, grouped
+digits, rational literals, infix `xor`, soft cut, a goal directive, a reserved
+predicate definition and a reserved dynamic declaration. StrictIso must report
+the expected diagnostic and source span without writing output. The emitters
+must agree with consultation and leave no C# text or IL bytes. The report
+records these successful rejections separately from executions under Modern.
+
+Run the fast checks from the repository root with this command.
+
+```sh
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-method '*ConsultedAndDirectIlPrograms' '*StrictIsoRejectsModernExtensionsBeforeEmission' \
+  --fail-skips on
+```
+
+The [full class command](#source-loading-and-diagnostics) also runs the generated
+C# and NativeAOT cases. See [language modes](../explanation/language-modes.md)
+for the differences between the profiles.
+
+### Source loading and diagnostics
+
+`ModuleConformanceTests` runs each program in `tests/conformance/loading/` in a fresh
+engine in StrictIso and Modern. The consulted path reads an actual file. Direct IL,
+generated C# and NativeAOT use the same source with its full path so nested relative
+references resolve from the referring file. The runner checks the installed predicate
+type and requires exactly one answer to `verify/0` followed by exhaustion.
+
+| Program | What the test observes |
+|---|---|
+| `iso_load_declarations` | Empty dynamic, multifile and discontiguous procedures exist and fail on a call. Scattered clauses keep their order and the empty dynamic procedure accepts an assertion. |
+| `iso_load_include` | Nested relative includes insert clauses in place. Including the same leaf again contributes another answer. |
+| `iso_load_multifile` | Two files contribute ordered clauses. Loading the first file again through alternate relative paths adds no clauses and preserves duplicates from distinct files. |
+| `iso_load_initialization` | Loading and installing are silent. The ensured unit initializes once before the parent. The included goal keeps its position among the parent's goals. An earlier goal calls a later definition. The exact output is `oncefirstinlinelast`. |
+| `iso_load_layout` | The reader distinguishes three uses of the bar character. A block comment and a line comment after the last clause contain apparent clauses that must be ignored. |
+| `iso_load_operators` | Changing associativity changes the next parse tree. Removing the operator clears its table entry. |
+| `iso_load_reader` | Operator, quote and character conversion directives in included text affect the next parent clause. The earlier clause stays unchanged. |
+| `iso_load_quotes` | Under DotProlog’s [load unit rules](../explanation/language-modes.md#defaults-and-local-directives-have-different-scopes), the ensured unit starts with `chars`, switches to `codes` and leaves the parent using `atom`. |
+
+`InvalidSourceIsRejectedBeforeEmission` creates a temporary source tree for each mode.
+It checks malformed declaration lists and indicators, invalid or missing file arguments,
+an include cycle and syntax errors in both kinds of dependency. Each case must report
+one error with the expected identifier, originating file, offset, length, line and column.
+The C# and IL emitters must return the same diagnostic as consultation and produce no
+source or assembly bytes. The exact diagnostic format and the order across separate
+load units are DotProlog regression checks.
+
+Run the consultation, direct IL and diagnostic checks with the following command.
+
+```sh
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-method 'Integration.Tests.ModuleConformanceTests.ConsultedAndDirectIlPrograms' \
+                  'Integration.Tests.ModuleConformanceTests.InvalidSourceIsRejectedBeforeEmission'
+```
+
+To include generated C# and NativeAOT, run the full class with both build options enabled.
+
+```sh
+DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 DOTPROLOG_RUN_AOT_TESTS=1 \
+dotnet test --project tests/Integration/Integration.Tests.csproj -c Release -- \
+  --filter-class Integration.Tests.ModuleConformanceTests
+```
 
 ### Generated indexing checks
 
@@ -575,7 +799,7 @@ These results cover the tested programs and platforms.
 | 6.4.7 back quoted strings | The standard defines back quoted strings without assigning a token or term, so `StrictIso` reports a syntax error; `Modern` reads it as an atom; delimiters, escapes, and continuations are covered | R/D/I/A/P |
 | 6.4.8 other tokens | punctuation, end token, and Corrigendum 2 bar-token behavior are covered | R/D/I |
 | 6.5 character set | Required characters and the documented Unicode extension classes are recognized explicitly | R/D/I/P |
-| 6.6 collating sequence | Character codes and atom ordering use the shared Unicode code-point model in both modes | R/D/I/P |
+| 6.6 collating sequence | Character codes and atom ordering use the shared Unicode code-point model in both modes | R/D/I/C/CB/BC/A/P |
 
 ## Clause 7 language concepts and semantics
 
@@ -588,17 +812,17 @@ These results cover the tested programs and platforms.
 | 7.1.4 atoms and Booleans | Atom identity, one-character atoms, and `true`/`false` option values are enforced | R/D/I/A |
 | 7.1.5 compounds | Functor identity, arity, and recursive term structure are preserved | R/D/I/C/A |
 | 7.1.6 related terms | Variants, renamed copies, iterated goals, list prefixes, sorted lists, and predicate indicators are covered | R/D/I/A |
-| 7.2 standard order | Variables precede floats, floats precede integers, integers precede atoms, and atoms precede compounds | R/D/I/C/A/P |
-| 7.2 variable stability | Variable ordering remains stable during a sorting operation | R/D/I/A |
+| 7.2 standard order | Variables precede floats, floats precede integers, integers precede atoms, and atoms precede compounds | R/D/I/C/CB/BC/A/P |
+| 7.2 variable stability | Variable ordering remains stable during a sorting operation | R/D/I/C/CB/BC/A |
 | 7.3 unification | Iterative unification, rollback, aliasing, and ordinary failure follow the Herbrand behavior | R/D/I/C/CB/BC/A |
-| 7.3 occurs check | `unify_with_occurs_check/2` rejects only cycle-creating bindings and terminates on existing rational trees | R/D/I/A |
+| 7.3 occurs check | `unify_with_occurs_check/2` rejects only cycle-creating bindings and terminates on existing rational trees | R/D/I/C/CB/BC/A |
 | 7.4 undefined source features | Ill-formed and unsupported declarations are rejected without changing earlier program state | R/I/C/A |
 | 7.4.2.1 `dynamic/1` | Indicators are validated before clauses and declare logical-update-view procedures | R/I/C/A |
 | 7.4.2.2 `multifile/1` | Static and dynamic clauses aggregate across source units with declaration validation | R/I/C/A |
-| 7.4.2.3 `discontiguous/1` | Scattered clauses are accepted only under a valid declaration | R/I/C/A |
+| 7.4.2.3 `discontiguous/1` | Declared scattered clauses retain their order and empty declared procedures exist | R/I/C/A |
 | 7.4.2.4 `op/3` directive | Arguments and permission rules match `op/3`; the new table applies at the source position | R/I/C/A |
 | 7.4.2.5 `char_conversion/2` directive | Arguments match the builtin and conversion applies at the source position | R/I/C/A |
-| 7.4.2.6 `initialization/1` | Goals are validated at their source position and execute after preparation in source order | R/I/C/A/P |
+| 7.4.2.6 `initialization/1` | Goals run after preparation in source order within a unit, with ensured dependencies initialized first | R/I/C/A/P |
 | 7.4.2.7 `include/1` | Included text is spliced at the directive with shared lexical state, relative paths, and cycle detection | R/I/C/A/P |
 | 7.4.2.8 `ensure_loaded/1` | Canonical source identity gives load-once semantics at the directive position | R/I/C/A/P |
 | 7.4.2.9 `set_prolog_flag/2` | Validation matches the builtin and the load-unit value applies to following source | R/I/C/A/P |
@@ -654,10 +878,10 @@ variants.
 
 | Subclause | Predicates | Evidence |
 |---|---|---|
-| 8.2 | `=/2`, `unify_with_occurs_check/2`, `\=/2`, `subsumes_term/2` | R/D/I/C/A |
-| 8.3 | `var/1`, `atom/1`, `integer/1`, `float/1`, `atomic/1`, `compound/1`, `nonvar/1`, `number/1`, `callable/1`, `ground/1`, `acyclic_term/1` | R/D/I/C/A |
-| 8.4 | `==/2`, `\==/2`, `@</2`, `@=</2`, `@>/2`, `@>=/2`, `compare/3`, `sort/2`, `keysort/2` | R/D/I/C/A |
-| 8.5 | `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `term_variables/2` | R/D/I/C/A |
+| 8.2 | `=/2`, `unify_with_occurs_check/2`, `\=/2`, `subsumes_term/2` | R/D/I/C/CB/BC/A |
+| 8.3 | `var/1`, `atom/1`, `integer/1`, `float/1`, `atomic/1`, `compound/1`, `nonvar/1`, `number/1`, `callable/1`, `ground/1`, `acyclic_term/1` | R/D/I/C/CB/BC/A |
+| 8.4 | `==/2`, `\==/2`, `@</2`, `@=</2`, `@>/2`, `@>=/2`, `compare/3`, `sort/2`, `keysort/2` | R/D/I/C/CB/BC/A |
+| 8.5 | `functor/3`, `arg/3`, `=../2`, `copy_term/2`, `term_variables/2` | R/D/I/C/CB/BC/A |
 | 8.6 | `is/2` | R/D/I/C/A |
 | 8.7 | `=:=/2`, `=\=/2`, `</2`, `=</2`, `>/2`, `>=/2` | R/D/I/C/A |
 | 8.8 | `clause/2`, `current_predicate/1` with whole-indicator validation and stable answers on retry (GAP-20, GAP-73) | R/D/I/C/CB/BC/A |
@@ -674,7 +898,7 @@ variants.
 | 8.14.3-4 | `op/3`, `current_op/3` | R/D/I/C/A |
 | 8.14.5-6 | `char_conversion/2`, `current_char_conversion/2` | R/D/I/C/CB/BC/A |
 | 8.15 | `\+/1`, `once/1`, `repeat/0`, `call/2..8`, `false/0` | R/D/I/C/A |
-| 8.16 | `atom_length/2`, `atom_concat/3`, `sub_atom/5`, `atom_chars/2`, `atom_codes/2`, `char_code/2`, `number_chars/2`, `number_codes/2` | R/D/I/C/A |
+| 8.16 | `atom_length/2`, `atom_concat/3`, `sub_atom/5`, `atom_chars/2`, `atom_codes/2`, `char_code/2`, `number_chars/2`, `number_codes/2` | R/D/I/C/CB/BC/A |
 | 8.17 | `set_prolog_flag/2`, `current_prolog_flag/2`, `halt/0`, `halt/1` | R/D/I/A/P |
 
 Character-code literals follow §6.4.2.1 and §6.4.4 in source input and in numeric

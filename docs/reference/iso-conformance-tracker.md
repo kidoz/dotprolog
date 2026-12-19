@@ -1060,15 +1060,15 @@ qualified controls. Both fixes use the same normalized rule for execution and in
 ### Reader corpus
 
 [`IsoReaderCorpusTests`](https://github.com/kidoz/dotprolog/blob/main/tests/DotProlog.Compiler.Tests/IsoReaderCorpusTests.cs)
-contains 580 original input configurations derived from Part 1 clause 6 and the three
+contains 582 original input configurations derived from Part 1 clause 6 and the three
 corrigenda. This suite is independent of the historical 365 inputs. Its IDs identify
 the family and example, such as `control.escaped-quote.n` or `declared.xfy`. Each
 case fixes the source text, terminator, quote flag and any operator declarations.
 
 | Mode | Expected terms | Syntax errors | Representation errors | Total |
 |---|---:|---:|---:|---:|
-| StrictIso | 402 | 177 | 1 | 580 |
-| Modern | 434 | 145 | 1 | 580 |
+| StrictIso | 404 | 177 | 1 | 582 |
+| Modern | 436 | 145 | 1 | 582 |
 
 Run the suite from the repository root with the .NET SDK. The cases require no ISO
 PDFs, network access or external Prolog installation.

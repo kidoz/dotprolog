@@ -137,11 +137,12 @@ witness_groups(X) :-
 ticket_redo(X) :- take_ticket(X).
 ticket_empty(empty) :- findall(X, take_ticket(X), L), L == [].
 
-% Part 1, 7.10 and 8.11–8.14. A failed operation or a normal return is not an exception.
-stream_error(Goal, Expected) :-
+% Compare formal errors by identity. Neither ordinary failure nor success counts as a throw.
+expect_error(Goal, Expected) :-
     catch((call(Goal), Result = returned), error(Formal,_), Result = caught(Formal)),
     Result == caught(Expected).
 
+% Part 1, 7.10 and 8.11–8.14.
 text_input(restored) :-
     current_input(Old), open_fixture('text.in', S, [alias(letters),reposition(true)]),
     ground(S), S \== Old, stream_property(S, alias(letters)), stream_property(S, type(text)),
@@ -177,12 +178,12 @@ input_redo(X) :-
     ).
 past_end(text) :-
     open_fixture('empty.in', S, [eof_action(error)]), get_code(S, -1),
-    stream_error(get_char(S, _), permission_error(input,past_end_of_stream,S)),
-    stream_error(get_code(S, bad), type_error(integer,bad)), close(S).
+    expect_error(get_char(S, _), permission_error(input,past_end_of_stream,S)),
+    expect_error(get_code(S, bad), type_error(integer,bad)), close(S).
 past_end(binary) :-
     open_fixture('empty.in', S, [type(binary),eof_action(error),alias(octets)]),
-    get_byte(S, -1), stream_error(get_byte(octets, _), permission_error(input,past_end_of_stream,octets)),
-    stream_error(get_byte(S, 256), type_error(in_byte,256)), close(S, [force(true)]).
+    get_byte(S, -1), expect_error(get_byte(octets, _), permission_error(input,past_end_of_stream,octets)),
+    expect_error(get_byte(S, 256), type_error(in_byte,256)), close(S, [force(true)]).
 append_reset(resumed) :-
     fixture_path('append.out', Path), open(Path, write, W), put_char(W, a), close(W),
     open(Path, read, S, [eof_action(reset)]), get_char(S, a), get_char(S, end_of_file),
@@ -198,7 +199,7 @@ text_output(visible) :-
     close(sink), current_output(After), After == Old.
 binary_output(visible) :-
     fixture_path('bytes.out', Path), current_output(Old), open(Path, write, S, [type(binary)]),
-    set_output(S), stream_error(put_char(S, a), permission_error(output,binary_stream,S)),
+    set_output(S), expect_error(put_char(S, a), permission_error(output,binary_stream,S)),
     emit_bytes(S), flush_output(S), set_output(Old),
     open(Path, read, R, [type(binary)]), get_byte(R, 0), get_byte(R, 255),
     get_byte(R, 84), get_byte(R, 116), get_byte(R, 0), at_end_of_stream(R), close(R), close(S).
@@ -222,24 +223,344 @@ converted_input(mapped) :-
 % A rejected operation must leave the next input or the existing file intact.
 input_errors(text) :-
     open_fixture('text.in', S, [alias(chars)]),
-    stream_error(get_byte(chars, _), permission_error(input,text_stream,chars)),
-    stream_error(get_char(S, bad), type_error(in_character,bad)), get_char(S, 'A'), close(S).
+    expect_error(get_byte(chars, _), permission_error(input,text_stream,chars)),
+    expect_error(get_char(S, bad), type_error(in_character,bad)), get_char(S, 'A'), close(S).
 input_errors(binary) :-
     open_fixture('bytes.in', S, [type(binary),alias(raw)]),
-    stream_error(peek_char(raw, _), permission_error(input,binary_stream,raw)),
-    stream_error(get_byte(S, -2), type_error(in_byte,-2)), get_byte(S, 0), close(S).
+    expect_error(peek_char(raw, _), permission_error(input,binary_stream,raw)),
+    expect_error(get_byte(S, -2), type_error(in_byte,-2)), get_byte(S, 0), close(S).
 invalid_utf8(rejected) :-
-    open_fixture('invalid.in', S, []), stream_error(get_code(S, _), representation_error(character)), close(S).
+    open_fixture('invalid.in', S, []), expect_error(get_code(S, _), representation_error(character)), close(S).
 position_errors(unchanged) :-
     open_fixture('text.in', S, [reposition(false),alias(fixed)]),
     stream_property(S, reposition(false)), stream_property(S, position(P)),
-    stream_error(set_stream_position(fixed, P), permission_error(reposition,stream,fixed)),
-    stream_error(set_stream_position(S, bad), domain_error(stream_position,bad)),
+    expect_error(set_stream_position(fixed, P), permission_error(reposition,stream,fixed)),
+    expect_error(set_stream_position(S, bad), domain_error(stream_position,bad)),
     get_code(S, 65), close(S).
 open_errors(protected) :-
-    fixture_path('guard.in', Path), stream_error(open(Path, write, bound, []), uninstantiation_error(bound)),
+    fixture_path('guard.in', Path), expect_error(open(Path, write, bound, []), uninstantiation_error(bound)),
     fixture_path('text.in', Other), open(Other, read, S, [alias(taken)]),
-    stream_error(open(Path, write, _, [alias(taken)]), permission_error(open,source_sink,alias(taken))),
-    get_char(taken, 'A'), close(S), stream_error(get_char(taken, _), existence_error(stream,taken)),
+    expect_error(open(Path, write, _, [alias(taken)]), permission_error(open,source_sink,alias(taken))),
+    get_char(taken, 'A'), close(S), expect_error(get_char(taken, _), existence_error(stream,taken)),
     open(Path, read, R, [alias(taken)]), R \== S, get_char(taken, s), close(R).
+
+% Part 1, 7.2 and 8.4. Compare the sorted list by identity, without binding its variables.
+type_order(ranked) :-
+    sorted_terms([box(a),z,1,V,1.0,-7,8.0,-0.5,a,1,V], L),
+    L == [V,-0.5,1.0,8.0,-7,1,a,z,box(a)], var(V),
+    V @< -0.5, 8.0 @< -7, 1.0 \== 1, 1 @< a, a @< box(a).
+number_order(exact) :-
+    order_of(A, 18446744073709551616, 18446744073709551617),
+    order_of(B, -18446744073709551616, -18446744073709551617),
+    order_of(C, 1.0000000000000002, 1.0), order_of(D, 1.0, 1),
+    [A,B,C,D] == ['<','>','>','<'].
+atom_order(scalars) :-
+    char_code(Bmp, 57344), char_code(High, 65536),
+    order_of(A, Bmp, High), order_of(B, abc, ab), order_of(C, 'Z', a),
+    [A,B,C] == ['<','>','<'], High @> Bmp.
+compound_order(arity) :- order_of(O, z(99), a(0,0)), O == (<).
+compound_order(name) :- order_of(O, a(z,z), b(a,a)), O == (<).
+compound_order(arguments) :-
+    order_of(O, t(p(1,9),z), t(p(2,0),a)), O == (<),
+    t(p(1,9),z) @< t(p(2,0),a), t(p(2,0),a) @>= t(p(1,9),z),
+    order_of(P, t(p(1,9),z), t(p(1,9),a)), P == (>).
+variable_order(stable) :-
+    sorted_terms([X,Y,X], First), sorted_terms([Y,X,Y], Second),
+    First == Second, First = [A,B], A @< B, B @> A,
+    (A == X -> B == Y ; A == Y, B == X), var(X), var(Y), X \== Y.
+alias_order(distinct) :-
+    order_of(O, pair(X,X), pair(X,Y)), (O == (<) ; O == (>)), var(X), var(Y), X \== Y,
+    pair(X,X) \== pair(X,Y), \+ (pair(X,X) == pair(X,Y)).
+alias_order(equal) :-
+    X = Y, order_of(O, pair(X,X), pair(X,Y)), O == (=),
+    pair(X,X) == pair(X,Y), X @=< Y, Y @>= X, var(X).
+key_order(stable) :-
+    sorted_pairs([b-last,a-z,b-first,a-z,a-a], Pairs),
+    Pairs == [a-z,a-z,a-a,b-last,b-first].
+order_errors(order) :- expect_error(order_of(wrong, a, b), domain_error(order,wrong)).
+order_errors(pair) :-
+    expect_error(sorted_pairs([a-X,bad], Out), type_error(pair,bad)), var(X), var(Out).
+
+% Part 1, 7.1.6 and 8.5. Sharing within a copy must not connect it to its source.
+copy_sharing(fresh) :-
+    term_copy(tree(A,pair(B,A),B), T), T = tree(C,pair(D,E),F),
+    C == E, D == F, C \== D, C \== A, C \== B, D \== A, D \== B,
+    var(C), var(D), C = kept, E == kept, var(A), var(B), var(D), A \== B.
+copy_sharing(independent) :-
+    term_copy(f(X,X), A), term_copy(f(X,X), B), A \== B,
+    A = f(one,one), B = f(two,two), var(X).
+copy_rollback(Result) :-
+    ( term_copy(pair(X,X), pair(Y,a)), Y == a, var(X), Result = bound
+    ; var(Y), var(X), X \== Y, \+ term_copy(pair(X,X), pair(a,b)), var(X), Result = clean
+    ).
+variable_list(ordered) :-
+    Shared = branch(B,A,B), variables_of(t(Shared,C,Shared,A,D), Vars),
+    Vars == [B,A,C,D], sort(Vars, [_,_,_,_]), var(A), var(B), var(C), var(D).
+term_parts(shared) :-
+    T = tree(A,leaf(A),B), functor(T, Name, Arity), Name == tree, Arity == 3,
+    arg(2, T, Leaf), Leaf == leaf(A), T =.. Parts, Parts == [tree,A,leaf(A),B],
+    Built =.. Parts, Built == T, variables_of(Built, Vars), Vars == [A,B], A \== B.
+subsumption(rigid) :-
+    covers(pair(X,X), pair(A,A)), \+ covers(pair(X,X), pair(A,B)),
+    \+ covers(pair(X,Y), pair(Y,b)), X \== Y, A \== B, var(X), var(Y), var(A), var(B).
+occurs_guard(rollback) :-
+    (checked_match(pair(A,X), pair(bound,f(X))) -> fail ; var(A), var(X)),
+    X = g(Y), \+ checked_match(Y, h(X)), var(Y), checked_match(X, g(ok)), Y == ok.
+finite_shape(shared) :-
+    T = node(X), is_finite(pair(T,T)), \+ ground(T), X = leaf, ground(T), is_finite(T).
+
+% DotProlog also accepts already cyclic values. Return only ground answer labels to the host.
+finite_shape(cycle) :- X = f(Y), Y = g(X), \+ is_finite(X), \+ is_finite(Y).
+copy_cycle(caught) :-
+    X = node(X), expect_error(term_copy(X, Out), representation_error(cyclic_term)),
+    var(Out), term_copy(ok, Out), Out == ok.
+throw_cycle(preserved) :-
+    catch((throw_loop, Result = returned), loop(T,V), Result = caught),
+    Result == caught, T = node(A,Tail), T == Tail, A == V, var(V), \+ acyclic_term(T),
+    V = saved, arg(1, Tail, saved).
+
+% Part 1, 8.16. Include every split, empty slice and overlapping match.
+atom_splits(X) :-
+    join_atom(L, R, 'a😀b'),
+    ( L-R == ''-'a😀b' -> X = start
+    ; L-R == a-'😀b' -> X = left
+    ; L-R == 'a😀'-b -> X = right
+    ; L-R == 'a😀b'-'' -> X = end
+    ; X = unexpected
+    ).
+atom_alias(half) :-
+    findall(A, join_atom(A, A, '😀a😀a'), L), L == ['😀a'],
+    \+ join_atom(B, B, abc), var(B), join_atom('😀', a, Whole), Whole == '😀a'.
+atom_slices(overlapping) :-
+    findall(B-L-A, slice_atom(ababa, B, L, A, aba), Matches),
+    Matches == [0-3-2,2-3-0].
+atom_slices(empty) :-
+    findall(B-A, slice_atom('a😀', B, 0, A, ''), Ends), Ends == [0-2,1-1,2-0].
+atom_slices(scalars) :-
+    findall(B-C-A, slice_atom('a😀a', B, 1, A, C), All),
+    All == [0-a-2,1-'😀'-1,2-a-0], \+ slice_atom('a😀a', 2, 2, _, _).
+atom_roundtrip(codes) :-
+    codes_of('a😀a', [A|Tail]), A == 97, Tail == [128512,97],
+    codes_of(T, [97,128512,97]), T == 'a😀a', atom_length(T, 3), char_code('😀', 128512).
+atom_roundtrip(chars) :-
+    chars_of('a😀a', [C,'😀',C]), C == a, chars_of('a😀a', [a|Tail]), Tail == ['😀',a],
+    chars_of(T, [a,'😀',a]), T == 'a😀a', atom_length('', 0).
+atom_errors(surrogate) :-
+    expect_error(codes_of(_, [97,55296]), representation_error(character_code)).
+atom_errors(partial) :-
+    expect_error(codes_of(_, [97|T]), instantiation_error), var(T).
+atom_errors(character) :-
+    expect_error(chars_of(ab, [X,too_long]), type_error(character,too_long)), var(X).
+atom_errors(offset) :-
+    expect_error(slice_atom(ab, -1, _, _, _), domain_error(not_less_than_zero,-1)).
+
+% Database terms cross into the provider. Compare the returned clauses here.
+db_order(X) :-
+    db_add(queue_row(same)), db_add(queue_row(same)),
+    db_front(queue_row(first)), db_add(queue_row(last)),
+    db_read(queue_row(X), true).
+
+rule_sharing(linked) :-
+    db_add((paired(A,A) :- local(A))), var(A), A = changed,
+    db_read(paired(X,Y), Body), var(X), X == Y, Body == local(X),
+    db_call(paired(source,source)), \+ db_call(paired(client,client)).
+rule_sharing(fresh) :-
+    db_read(paired(X,_), First), db_read(paired(Y,_), Second),
+    var(X), var(Y), X \== Y, First == local(X), Second == local(Y),
+    db_take((paired(U,V) :- Saved)), var(U), U == V, Saved == local(U),
+    \+ db_read(paired(_,_),_).
+
+variable_rule(converted) :-
+    db_add((run_action(G) :- G)), var(G),
+    db_read(run_action(X), Body), var(X), Body == call(behavior_source:X),
+    db_call(run_action(true)), \+ db_call(run_action(fail)),
+    db_take((run_action(Y) :- Removed)), var(Y), Removed == call(behavior_source:Y).
+
+bad_heads(unbound) :-
+    expect_error(db_add((Head :- true)), instantiation_error), var(Head).
+bad_heads(number) :-
+    expect_error(db_add((42 :- true)), type_error(callable,42)).
+bad_bodies(nested) :-
+    Bad = (true,4),
+    expect_error(db_front((bad_rule :- Bad)), type_error(callable,Bad)),
+    \+ db_known(bad_rule/0).
+bad_bodies(alternative) :-
+    Bad = (fail ; (true,4)),
+    expect_error(db_front((bad_rule :- Bad)), type_error(callable,Bad)),
+    \+ db_known(bad_rule/0).
+
+% An open enumeration retains its original clauses, including a removed one.
+clause_view(X) :-
+    db_read(view_row(X),true),
+    (X == start -> db_take(view_row(removed)), db_add(view_row(added)) ; true).
+clause_after(X) :- db_read(view_row(X),true).
+
+% Redo of retract/1 must never erase the replacement definition.
+retract_view(X) :-
+    db_take(active_row(X)),
+    (X == one -> db_drop(active_row/1), db_add(active_row(new)) ; true).
+retract_after(X) :- db_call(active_row(X)).
+
+selective_clear(unbound) :-
+    db_add(record_row(a,a)), db_add(record_row(a,b)), db_add(record_row(b,b)),
+    db_clear(record_row(V,V)), var(V).
+selective_clear(survivor) :-
+    findall(A-B, db_call(record_row(A,B)), Rows), Rows == [a-b].
+db_lifetime(absent) :-
+    db_clear(record_row(_,_)), db_known(record_row/2),
+    \+ db_call(record_row(_,_)), db_drop(record_row/2),
+    \+ db_known(record_row/2), \+ db_read(record_row(_,_),_).
+db_lifetime(restored) :-
+    db_add(record_row(back,again)), db_known(record_row/2),
+    db_call(record_row(back,again)).
+
+% Local, imported, private and static procedures have different permissions.
+procedure_scope(hidden) :-
+    db_known(view_row/1), \+ current_predicate(view_row/1),
+    db_known(local/1), local(client).
+procedure_scope(public) :-
+    current_predicate(pick/1), db_known(pick/1),
+    findall(X, clause(behavior_source:pick(X),true), Values), Values == [a,a,b].
+import_boundary(protected) :-
+    expect_error(clause(pick(_),_), permission_error(access,implicit,pick/1)),
+    expect_error(assertz(pick(extra)), permission_error(modify,implicit,pick/1)),
+    findall(X, pick(X), Values), Values == [a,a,b].
+private_controls(call) :-
+    expect_error(db_read(call(_),_), permission_error(access,private_procedure,call/1)).
+private_controls(choice) :-
+    expect_error(db_read((_ ; _),_), permission_error(access,private_procedure,(;)/2)).
+static_controls(call) :-
+    expect_error(db_front((call(_) :- true)), permission_error(modify,static_procedure,call/1)).
+static_controls(choice) :-
+    expect_error(db_front(((_ ; _) :- true)), permission_error(modify,static_procedure,(;)/2)).
+static_controls(conjunction) :-
+    expect_error(db_front(((_,_) :- true)), permission_error(modify,static_procedure,(',')/2)).
+static_retract(denied) :-
+    expect_error(db_take(pick(_)), permission_error(modify,static_procedure,pick/1)),
+    findall(X, pick(X), Values), Values == [a,a,b].
+
+unknown_policy(error) :-
+    expect_error(db_call(absent_row(a)), existence_error(procedure,behavior_source:absent_row/1)).
+unknown_policy(fail) :-
+    db_unknown(fail), \+ db_call(absent_row(a)),
+    current_prolog_flag(unknown,error).
+unknown_policy(restored) :-
+    db_unknown(error),
+    expect_error(db_call(absent_row(a)), existence_error(procedure,behavior_source:absent_row/1)).
+
+% Check the entire term before any subgoal, including the first write.
+call_validation(sequence) :-
+    Goal = (write(3),3), expect_error(db_call(Goal), type_error(callable,behavior_source:Goal)).
+call_validation(branch) :-
+    Goal = (true ; (fail,4)), expect_error(db_call(Goal), type_error(callable,behavior_source:Goal)).
+
+% The condition is opaque to cut. A cut in the then branch reaches the caller.
+condition_cut(X) :- ((pick(_), !, fail -> X = wrong ; X = fallback) ; X = outside).
+condition_cut(corrected) :- pick(b), (((! -> fail), true) ; true).
+then_cut(X) :- (pick(Y) -> !, (X = Y ; X = again) ; X = wrong).
+then_cut(outside).
+repeat_steps(X) :-
+    catch((repeat, (db_take(step_row(X)) -> true ; throw(no_more_steps))),
+          no_more_steps, X = stop).
+meta_choice(X) :- db_call((pick(X), call(!))).
+meta_choice(outside).
+
+% A syntax error leaves the stream state unspecified. Recover on a fresh stream.
+malformed_term(recovered) :-
+    open_fixture('malformed.in', S, []),
+    catch((V = bound, read_term(S, T, []), fail), error(syntax_error(Why), _),
+          (nonvar(Why), var(V), var(T))),
+    close(S), fresh_term.
+incomplete_term(recovered) :-
+    open_fixture('incomplete.in', S, []),
+    catch((read(S, T), fail), error(syntax_error(Why), _), (nonvar(Why), var(T))),
+    close(S), fresh_term.
+fresh_term :- open_fixture('terms.in', S, []), read(S, f(A,B,A,_,_)), A \== B, close(S).
+
+bad_number(Kind) :-
+    (Kind = chars ; Kind = codes),
+    catch((number_input(Kind, N), fail), error(Formal, _),
+          (Formal == syntax_error(illegal_number), var(N))),
+    number_codes(N, [52,50]), N == 42.
+bad_status(unbound) :-
+    catch((stop_with(V), fail), error(Formal, _), (Formal == instantiation_error, var(V))).
+bad_status(atom) :-
+    catch((stop_with(bad), fail), error(Formal, _), Formal == type_error(integer,bad)).
+bad_status(float) :-
+    catch((stop_with(1.0), fail), error(Formal, _), Formal == type_error(integer,1.0)).
+
+host_effect(Name, Result) :-
+    catch((V = bound, host_operation(Name), Result = ok), error(Formal, _),
+          (var(V), (Formal == resource_error(memory) -> Result = memory
+                  ; Formal == system_error -> Result = system
+                  ; Result = unexpected))).
+
+% Halt must bypass the handler, the continuation and the pending alternative.
+stop_test(Name) :-
+    write(Name), nl,
+    (catch(stop_now(Name), _, write(caught)), write(continued) ; write(fallback)).
+
+% A witness selects an ordered subsequence, potentially skipping several items.
+sublist_bag(X) :-
+    bagof(V, subsequence_item(K,V), Bag),
+    ( K-Bag == a-[red,blue,red] -> X = a
+    ; K-Bag == b-[two,one,one] -> X = b
+    ; X = unexpected
+    ).
+sublist_set(X) :-
+    setof(V, subsequence_item(K,V), Set),
+    ( K-Set == a-[blue,red] -> X = a
+    ; K-Set == b-[one,two] -> X = b
+    ; X = unexpected
+    ).
+
+% Cor.3 8.10.3.4, example 20. The quantified variables are copied independently.
+qualified_set(copied) :-
+    setof(X, pair(U,V)^set_member(X,[V,U,f(U),f(V)]), [a,b,f(b),f(a)]),
+    var(U), var(V), U \== V.
+unqualified_set(shared) :-
+    \+ setof(X, set_member(X,[V,U,f(U),f(V)]), [a,b,f(b),f(a)]),
+    setof(Y, set_member(Y,[V,U,f(U),f(V)]), [A,B,C,D]),
+    var(A), var(B), A \== B, C == f(A), D == f(B),
+    (A == U, B == V ; A == V, B == U).
+
+bar_forms(parsed) :-
+    open_fixture('bar.in', S, []),
+    read(S, List), read(S, Bar), read(S, Code), read(S, End), close(S),
+    List == '.'(left, '.'('|', right)), Bar == ('|'), Code == 124, End == end_of_file.
+
+float_type(computed) :- arithmetic_error(floor(7-2), type_error(float,5)).
+float_type(large) :- arithmetic_error(truncate(2^80), type_error(float,1208925819614629174706176)).
+float_type(valid) :- value_of(floor(5.25), N), N == 5.
+code_errors(element) :- expect_error(codes_of(_, [97,bad]), type_error(integer,bad)).
+code_errors(tail) :- expect_error(codes_of(_, [97|end]), type_error(list,[97|end])).
+code_errors(range) :- expect_error(codes_of(_, [1114112]), representation_error(character_code)).
+
+arity_limit(maximum) :-
+    current_prolog_flag(max_arity, Max), Max == 255, make_term(T, edge, Max),
+    arg(1, T, First), arg(Max, T, Last), var(First), var(Last), First \== Last,
+    First = start, Last = finish, make_term(T, F, N), F == edge, N == Max.
+arity_limit(next) :-
+    current_prolog_flag(max_arity, Max), TooMany is Max+1,
+    expect_error(make_term(T, edge, TooMany), representation_error(max_arity)), var(T).
+arity_limit(large) :-
+    expect_error(make_term(T, edge, 18446744073709551616), representation_error(max_arity)), var(T).
+
+date_flag(rejected) :-
+    expect_error(set_flag(date, 'July 1988'), domain_error(prolog_flag,date)),
+    expect_error(current_prolog_flag(date, _), domain_error(prolog_flag,date)),
+    \+ (current_prolog_flag(Name, _), Name == date).
+
+% Equal variable occurrences constrain both positions even across a module call.
+alias_difference(distinct) :-
+    different_terms(pair(A,A), pair(red,blue)), var(A), A = free.
+alias_difference(unifiable) :-
+    \+ different_terms(pair(A,A), pair(red,red)), var(A),
+    \+ different_terms(pair(A,B), pair(red,blue)), var(A), var(B), A \== B.
+
+% A first success rules out negation without asking for the throwing alternative.
+negated_probe(wrong) :- \+ probe_answer(_).
+negated_probe(short) :- \+ \+ probe_answer(X), var(X).
+negated_probe(propagated) :-
+    catch((\+ probe_answer(missing), fail), Ball, Ball == probe_redo).
 :- end_body(behavior_client).

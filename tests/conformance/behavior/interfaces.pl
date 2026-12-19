@@ -2,11 +2,18 @@
 :- module(behavior_source).
 :- export([pick/1, late/1, invalid/0, guarded/0, current_item/1, change/0, imported/1, token//1,
            value_of/2, quotient/1, signal/1, group_value/2, take_ticket/1,
-           fixture_path/2, open_fixture/3, emit_text/1, emit_bytes/1, emit_terms/1]).
+           fixture_path/2, open_fixture/3, emit_text/1, emit_bytes/1, emit_terms/1,
+           order_of/3, sorted_terms/2, sorted_pairs/2, term_copy/2, variables_of/2,
+           checked_match/2, covers/2, is_finite/1, throw_loop/0, join_atom/3,
+           slice_atom/5, codes_of/2, chars_of/2,
+           db_front/1, db_add/1, db_read/2, db_take/1, db_clear/1, db_drop/1,
+           db_known/1, db_call/1, db_unknown/1, number_input/2, stop_with/1,
+           host_operation/1, stop_now/1, subsequence_item/2, set_member/2,
+           make_term/3, set_flag/2, different_terms/2, probe_answer/1]).
 :- end_module(behavior_source).
 :- module(behavior_client).
 :- export([direct_cut/1, opaque_cut/1, redo_throw/1, deferred_error/1, unreachable/1,
-           negation/1, conditional/1, failed_unification/1,
+           negation/1, conditional/1, failed_unification/1, alias_difference/1, negated_probe/1,
            snapshot/1, fresh/1, module_lookup/1, grammar/1, mismatch/1,
            wide_product/1, negative_divisor/1, division_examples/1,
            magnitude/1, fraction_parts/1, rounding/1, binary_ties/1,
@@ -17,5 +24,19 @@
            ticket_empty/1, text_input/1, text_end/1, binary_input/1, input_redo/1, past_end/1,
            append_reset/1, text_output/1, binary_output/1, term_output/1,
            term_input/1, converted_input/1, input_errors/1, invalid_utf8/1,
-           position_errors/1, open_errors/1]).
+           position_errors/1, open_errors/1,
+           type_order/1, number_order/1, atom_order/1, compound_order/1, variable_order/1,
+           alias_order/1, key_order/1, order_errors/1, copy_sharing/1, copy_rollback/1,
+           variable_list/1, term_parts/1, subsumption/1, occurs_guard/1, finite_shape/1,
+           copy_cycle/1, throw_cycle/1, atom_splits/1, atom_alias/1, atom_slices/1,
+           atom_roundtrip/1, atom_errors/1,
+           db_order/1, rule_sharing/1, variable_rule/1, bad_heads/1,
+           bad_bodies/1, clause_view/1, clause_after/1, retract_view/1,
+           retract_after/1, selective_clear/1, db_lifetime/1, procedure_scope/1,
+           import_boundary/1, private_controls/1, static_controls/1, static_retract/1,
+           unknown_policy/1, call_validation/1, condition_cut/1, then_cut/1,
+           repeat_steps/1, meta_choice/1, malformed_term/1, incomplete_term/1,
+           bad_number/1, bad_status/1, host_effect/2, stop_test/1,
+           sublist_bag/1, sublist_set/1, qualified_set/1, unqualified_set/1,
+           bar_forms/1, float_type/1, code_errors/1, arity_limit/1, date_flag/1]).
 :- end_module(behavior_client).

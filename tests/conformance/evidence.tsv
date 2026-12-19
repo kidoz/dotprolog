@@ -3,18 +3,96 @@ Part 1 clause 7	7.1.6.1	Variants	index	index_0 index_1 index_2 index_31337 index
 Part 1 clause 7	7.7.1–7.7.3	Execution model, answers, goal delivery	index	index_0 index_1 index_2 index_31337 index_65536 index_20261218
 Part 1 clause 7	7.7.4–7.7.6	Success, failure, re-execution	index	index_0 index_1 index_2 index_31337 index_65536 index_20261218
 Part 1 clause 7	7.7.7	Clause selection; the `unknown` flag	index	index_0 index_1 index_2 index_31337 index_65536 index_20261218
+Part 1 clause 6	6.1.2 c	Integer value of decimal, binary, octal, hex, and character code constants	behavior	bar_forms
+Part 1 clause 6	6.1.2 c	Integer value of decimal, binary, octal, hex, and character code constants	loading	iso_load_layout
+Part 1 clause 6	6.3.5, 6.3.5.1	List notation	behavior	bar_forms
+Part 1 clause 6	6.3.5, 6.3.5.1	List notation	loading	iso_load_layout
+Part 1 clause 6	Cor.2 6.4, 6.4.8	Bar token	behavior	bar_forms
+Part 1 clause 6	Cor.2 6.4, 6.4.8	Bar token	loading	iso_load_layout
+Part 1 clause 6	6.4.4	Integer tokens, including `0'` character codes	behavior	bar_forms
+Part 1 clause 6	6.4.4	Integer tokens, including `0'` character codes	loading	iso_load_layout
+Part 1 clause 6	6.5.3	Solo characters, including the Cor.2 bar	behavior	bar_forms
+Part 1 clause 6	6.5.3	Solo characters, including the Cor.2 bar	loading	iso_load_layout
+Part 1 clause 6	6.4.1	Layout text and comments; `/* */` does not nest	loading	iso_load_layout
+Part 1 clause 6	Cor.3 6.2.1	Prolog text may end with layout text	loading	iso_load_layout
+Part 1 clause 7	7.1.6.3	Iterated-goal term; Cor.3 applies it only to a term of the form `^(_, G)`	behavior	qualified_set unqualified_set
+Part 1 clause 7	7.1.6.4	Proper sublists	behavior	sublist_bag sublist_set
+Part 1 clause 7	7.1.6.5	Sorted lists	behavior	sublist_set unqualified_set
+Part 1 clause 7	7.12.2 b	`type_error` for each valid type, with the Cor.2 changes and the Cor.3 `float` type	behavior	float_type code_errors
+Part 1 clause 7	7.12.2 c	`domain_error`, including Cor.2 `order`; Cor.3 removes `character_code_list`	behavior	date_flag
+Part 1 clause 7	7.12.2 f	`representation_error`	behavior	arity_limit code_errors
+Part 1 clause 8	8.5.1	`functor/3`	behavior	arity_limit
+Part 1 clause 8	8.5.2	`arg/3`	behavior	arity_limit
+Part 1 clause 8	8.10.2	`bagof/3`	behavior	sublist_bag
+Part 1 clause 8	8.10.3	`setof/3`	behavior	sublist_set qualified_set unqualified_set
+Part 1 clause 8	8.10.2, 8.10.3	`^` makes variables existential	behavior	qualified_set unqualified_set
+Part 1 clause 8	Cor.1 8.14.1	`read/1,2`	behavior	bar_forms
+Part 1 clause 8	Cor.1, Cor.2 8.16.5	`atom_codes/2`	behavior	code_errors
+Part 1 clause 8	8.17.1	`set_prolog_flag/2`	behavior	date_flag
+Part 1 clause 8	8.17.2	`current_prolog_flag/2`	behavior	date_flag arity_limit
+Part 1 clause 9	9.1.1	`floor/1`	behavior	float_type
+Part 1 clause 9	9.1.1	`truncate/1`	behavior	float_type
+Corrigenda 1, 2, and 3	Cor.2 6.4, 6.4.8, 6.5.3	The bar token and bar char	behavior	bar_forms
+Corrigenda 1, 2, and 3	Cor.2 6.4, 6.4.8, 6.5.3	The bar token and bar char	loading	iso_load_layout
+Corrigenda 1, 2, and 3	Cor.2 6.4, 6.4.8, 6.5.3	The bar token and bar char	reader	bad-term.%7C list.tail list.quoted-bar right.%7C
+Corrigenda 1, 2, and 3	Cor.2 8.16.5.3	`atom_codes/2` errors	behavior	code_errors
+Corrigenda 1, 2, and 3	Cor.3 6.2.1	Prolog text may end with layout text	loading	iso_load_layout
+Corrigenda 1, 2, and 3	Cor.3 6.2.1	Prolog text may end with layout text	reader	layout.after layout.comment layout.empty-comment
+Corrigenda 1, 2, and 3	Cor.3 7.1.6.3 a	Iterated-goal term only for `^(_, G)`	behavior	qualified_set unqualified_set
+Corrigenda 1, 2, and 3	Cor.3 7.12.2	`float` type added; `character_code_list` domain removed	behavior	float_type code_errors
+Corrigenda 1, 2, and 3	Cor.3 8.5.1.4	`functor/3` beyond `max_arity`	behavior	arity_limit
+Corrigenda 1, 2, and 3	Cor.3 8.10.3.4	`setof/3` example 20 restores the 1995 list and must succeed with the existential qualifier retained	behavior	qualified_set unqualified_set
+Corrigenda 1, 2, and 3	Cor.3 8.17.1.4	`set_prolog_flag(date, 'July 1988')` gives `domain_error(prolog_flag, date)`	behavior	date_flag
+Part 1 clause 5	5.1 c	Reject text and read-terms whose syntax does not conform	behavior	malformed_term incomplete_term
+Part 1 clause 6	6.2.2	A data read-term ends with an end token and may have priority 1201	behavior	malformed_term incomplete_term
+Part 1 clause 7	7.8.9	`catch/3`	behavior	malformed_term incomplete_term bad_number bad_status
+Part 1 clause 7	7.8.9	`catch/3`	effects	heap_bound choice_bound input_fault output_fault
+Part 1 clause 7	7.10.2.3	Standard streams (table 40)	effects	input_fault output_fault
+Part 1 clause 7	7.12, 7.12.1	Errors and their effect	behavior	malformed_term incomplete_term bad_number bad_status
+Part 1 clause 7	7.12, 7.12.1	Errors and their effect	effects	heap_bound choice_bound input_fault output_fault
+Part 1 clause 7	7.12.2 a	`instantiation_error`	behavior	bad_status
+Part 1 clause 7	7.12.2 b	`type_error` for each valid type, with the Cor.2 changes and the Cor.3 `float` type	behavior	bad_status
+Part 1 clause 7	7.12.2 h	`resource_error`	effects	heap_bound choice_bound
+Part 1 clause 7	7.12.2 i	`syntax_error`	behavior	malformed_term incomplete_term bad_number
+Part 1 clause 7	7.12.2 j	`system_error`	effects	input_fault output_fault
+Part 1 clause 8	8.12.1	`get_char/1,2`	effects	input_fault
+Part 1 clause 8	8.12.3	`put_char/1,2`	effects	output_fault
+Part 1 clause 8	8.14.1	`read_term/2,3`	behavior	malformed_term
+Part 1 clause 8	Cor.1 8.14.1	`read/1,2`	behavior	malformed_term incomplete_term
+Part 1 clause 8	Cor.2 8.16.7	`number_chars/2`	behavior	bad_number
+Part 1 clause 8	Cor.2 8.16.8	`number_codes/2`	behavior	bad_number
+Part 1 clause 8	8.17.3	`halt/0`	effects	stop_zero
+Part 1 clause 8	8.17.4	`halt/1`	behavior	bad_status
+Part 1 clause 8	8.17.4	`halt/1`	effects	stop_status
+Corrigenda 1, 2, and 3	Cor.1 8.14.1.4	Read examples; stream state after an incomplete term is undefined	behavior	incomplete_term
 Part 1 clause 5	5.1 c	Reject text and read-terms whose syntax does not conform	behavior	malformed
+Part 1 clause 6	6.6	Collating sequence	behavior	atom_order
+Part 1 clause 7	7.1.1	Variables	behavior	variable_order alias_order copy_sharing
+Part 1 clause 7	7.1.1.1–7.1.1.4	Variable sets, existential variables, free variables	behavior	variable_list
+Part 1 clause 7	7.1.2	Integers	behavior	number_order
+Part 1 clause 7	7.1.5	Compound terms	behavior	term_parts
+Part 1 clause 7	7.1.6.1	Variants	behavior	copy_sharing
+Part 1 clause 7	7.1.6.2	Renamed copies	behavior	copy_sharing copy_rollback
+Part 1 clause 7	7.1.6.5	Sorted lists	behavior	type_order variable_order key_order
+Part 1 clause 7	Cor.2 7.1.6.9	List prefix	behavior	atom_roundtrip atom_errors
+Part 1 clause 7	7.2	Term order: variable, float, integer, atom, compound	behavior	type_order
+Part 1 clause 7	7.2.1	Variable order is implementation dependent and stable while sorting	behavior	variable_order alias_order
+Part 1 clause 7	7.2.2, 7.2.3	Floats and integers by value	behavior	type_order number_order
+Part 1 clause 7	7.2.4	Atoms by collating sequence	behavior	atom_order
+Part 1 clause 7	7.2.5	Compounds by arity, name, then arguments	behavior	compound_order
+Part 1 clause 7	7.3.1, 7.3.2	Most general unifier; the Herbrand algorithm	behavior	alias_order copy_rollback
+Part 1 clause 7	7.3.3, 7.3.4	STO and NSTO; `unify_with_occurs_check/2`	behavior	occurs_guard
 Part 1 clause 7	7.8.4	`!/0`	behavior	direct_cut opaque_cut
 Part 1 clause 7	7.8.3	`call/1`	behavior	opaque_cut
-Part 1 clause 7	7.8.9	`catch/3`	behavior	redo_throw division_redo nested_unwind
-Part 1 clause 7	7.8.10	`throw/1`	behavior	redo_throw nested_unwind
-Part 1 clause 7	7.7.4–7.7.6	Success, failure, re-execution	behavior	redo_throw unreachable division_redo branch_rollback once_scope then_scope
-Part 1 clause 7	7.12.2 b	`type_error` for each valid type, with the Cor.2 changes and the Cor.3 `float` type	behavior	deferred_error bad_operand bad_bit_operand input_errors past_end
-Part 1 clause 7	7.8.5	`(',')/2`	behavior	unreachable
+Part 1 clause 7	7.8.9	`catch/3`	behavior	redo_throw division_redo nested_unwind copy_cycle throw_cycle
+Part 1 clause 7	7.8.10	`throw/1`	behavior	redo_throw nested_unwind throw_cycle
+Part 1 clause 7	7.7.4–7.7.6	Success, failure, re-execution	behavior	redo_throw unreachable division_redo branch_rollback once_scope then_scope atom_splits copy_rollback
+Part 1 clause 7	7.12.2 b	`type_error` for each valid type, with the Cor.2 changes and the Cor.3 `float` type	behavior	deferred_error bad_operand bad_bit_operand input_errors past_end order_errors atom_errors
+Part 1 clause 7	7.8.5	`(',')/2`	behavior	unreachable meta_choice call_validation
 Part 1 clause 7	7.5.4	Logical update view	behavior	snapshot fresh
 Part 1 clause 7	7.7.8, 7.7.9	Backtracking; side effects survive it	behavior	snapshot fresh ticket_redo ticket_empty input_redo
-Part 1 clause 8	8.15.1	`(\+)/1`	behavior	negation
-Part 1 clause 8	8.2.3	`(\=)/2`	behavior	failed_unification
+Part 1 clause 8	8.15.1	`(\+)/1`	behavior	negation negated_probe
+Part 1 clause 8	8.2.3	`(\=)/2`	behavior	failed_unification alias_difference
 Part 1 clause 7	7.8.8	if-then-else	behavior	conditional
 Part 1 clause 7	Cor.2 7.1.1.5	Witness variable list	behavior	witness_groups
 Part 1 clause 7	7.4.2.1	`dynamic/1`	behavior	ticket_redo
@@ -31,11 +109,11 @@ Part 1 clause 7	7.9.2 f	`underflow`	behavior	float_limits
 Part 1 clause 7	7.9.2 g, h	`zero_divisor` and `undefined`	behavior	float_limits division_redo
 Part 1 clause 7	7.11.1.4	`integer_rounding_function`	behavior	negative_divisor
 Part 1 clause 7	7.12, 7.12.1	Errors and their effect	behavior	nested_unwind division_redo
-Part 1 clause 7	7.12.2 a	`instantiation_error`	behavior	unbound_operand
+Part 1 clause 7	7.12.2 a	`instantiation_error`	behavior	unbound_operand atom_errors
 Part 1 clause 7	7.12.2 g	`evaluation_error`	behavior	float_limits division_redo
 Part 1 clause 7	7.1.2.1	Bytes	behavior	binary_input binary_output
-Part 1 clause 7	7.1.2.2	Character codes and their byte mapping	behavior	text_input text_output
-Part 1 clause 7	7.1.4, 7.1.4.1	Atoms and the character set	behavior	text_input
+Part 1 clause 7	7.1.2.2	Character codes and their byte mapping	behavior	text_input text_output atom_roundtrip atom_errors
+Part 1 clause 7	7.1.4, 7.1.4.1	Atoms and the character set	behavior	text_input atom_splits atom_roundtrip
 Part 1 clause 7	7.10.1, 7.10.1.1	Sources, sinks, and I/O modes	behavior	append_reset
 Part 1 clause 7	7.10.2.1	Stream-terms	behavior	text_input open_errors
 Part 1 clause 7	7.10.2.2	Stream aliases	behavior	text_input open_errors
@@ -53,14 +131,83 @@ Part 1 clause 7	7.10.3	Read options; Cor.3 fixes left-to-right order	behavior	te
 Part 1 clause 7	7.10.4	Write options, including the Cor.3 `variable_names/1`	behavior	term_output
 Part 1 clause 7	7.10.5 a–e	Writing variables, numbers, atoms, and `'$VAR'(N)`; Cor.3 a1 writes a named variable unquoted	behavior	term_output
 Part 1 clause 7	7.11.2.1	`char_conversion`	behavior	converted_input
-Part 1 clause 7	7.12.2 c	`domain_error`, including Cor.2 `order`; Cor.3 removes `character_code_list`	behavior	position_errors
+Part 1 clause 7	7.12.2 c	`domain_error`, including Cor.2 `order`; Cor.3 removes `character_code_list`	behavior	position_errors order_errors atom_errors
 Part 1 clause 7	7.12.2 d	`existence_error`	behavior	open_errors
 Part 1 clause 7	7.12.2 e	`permission_error`	behavior	input_errors past_end open_errors position_errors binary_output
-Part 1 clause 7	7.12.2 f	`representation_error`	behavior	invalid_utf8
+Part 1 clause 7	7.12.2 f	`representation_error`	behavior	invalid_utf8 atom_errors
 Part 1 clause 7	Cor.2 7.12.2 k	`uninstantiation_error`	behavior	open_errors
+Part 1 clause 8	8.2.1	`(=)/2`	behavior	alias_order term_parts
+Part 1 clause 8	8.2.2	`unify_with_occurs_check/2`	behavior	occurs_guard
+Part 1 clause 8	Cor.2 8.2.4	`subsumes_term/2`	behavior	subsumption
+Part 1 clause 8	8.3.1	`var/1`	behavior	copy_sharing copy_rollback variable_list
+Part 1 clause 8	Cor.2 8.3.10	`ground/1`	behavior	finite_shape
+Part 1 clause 8	Cor.2 8.3.11	`acyclic_term/1`	behavior	finite_shape throw_cycle
+Part 1 clause 8	8.4.1	`(==)/2`, `(\==)/2`	behavior	alias_order copy_sharing
+Part 1 clause 8	8.4.1	`(@<)/2`, `(@=<)/2`, `(@>)/2`, `(@>=)/2`	behavior	type_order variable_order alias_order compound_order
+Part 1 clause 8	Cor.2 8.4.2	`compare/3`	behavior	number_order atom_order compound_order alias_order order_errors
+Part 1 clause 8	Cor.2 8.4.3	`sort/2`	behavior	type_order variable_order
+Part 1 clause 8	Cor.2 8.4.4	`keysort/2`	behavior	key_order order_errors
+Part 1 clause 8	8.5.1	`functor/3`	behavior	term_parts
+Part 1 clause 8	8.5.2	`arg/3`	behavior	term_parts throw_cycle
+Part 1 clause 8	8.5.3	`(=..)/2`	behavior	term_parts
+Part 1 clause 8	8.5.4	`copy_term/2`	behavior	copy_sharing copy_rollback copy_cycle
+Part 1 clause 8	Cor.2 8.5.5	`term_variables/2`	behavior	variable_list term_parts
+Part 1 clause 8	8.16.1	`atom_length/2`	behavior	atom_roundtrip
+Part 1 clause 8	8.16.2	`atom_concat/3`	behavior	atom_splits atom_alias
+Part 1 clause 8	8.16.3	`sub_atom/5`	behavior	atom_slices atom_errors
+Part 1 clause 8	Cor.1, Cor.2 8.16.4	`atom_chars/2`	behavior	atom_roundtrip atom_errors
+Part 1 clause 8	Cor.1, Cor.2 8.16.5	`atom_codes/2`	behavior	atom_roundtrip atom_errors
+Part 1 clause 8	8.16.6	`char_code/2`	behavior	atom_roundtrip atom_order
 Part 1 clause 8	8.6.1	`is/2`	behavior	wide_product negative_divisor unbound_operand
 Part 1 clause 8	8.9.3	`retract/1`	behavior	ticket_redo ticket_empty
-Part 1 clause 8	8.10.1	`findall/3`	behavior	collected ticket_empty
+Part 1 clause 7	7.5	The database	behavior	db_order db_lifetime
+Part 1 clause 7	7.5.2	Built-ins and control constructs are static	behavior	static_controls static_retract
+Part 1 clause 7	7.5.3	Private and public procedures	behavior	procedure_scope private_controls
+Part 1 clause 7	7.5.4	Logical update view	behavior	clause_view clause_after retract_view retract_after
+Part 1 clause 7	7.6.1	Converting a term to a clause head	behavior	rule_sharing variable_rule bad_heads
+Part 1 clause 7	7.6.2	Converting a term to a clause body	behavior	variable_rule bad_bodies call_validation
+Part 1 clause 7	7.6.3, 7.6.4	Converting a clause back to a term	behavior	rule_sharing variable_rule db_order
+Part 1 clause 7	7.7.4–7.7.6	Success, failure, re-execution	behavior	repeat_steps meta_choice
+Part 1 clause 7	7.7.7	Clause selection; the `unknown` flag	behavior	unknown_policy
+Part 1 clause 7	7.7.8, 7.7.9	Backtracking; side effects survive it	behavior	clause_view clause_after retract_view retract_after selective_clear db_lifetime
+Part 1 clause 7	7.8	Control constructs are static	behavior	static_controls private_controls
+Part 1 clause 7	7.8.3	`call/1`	behavior	call_validation meta_choice variable_rule
+Part 1 clause 7	7.8.4	`!/0`	behavior	condition_cut then_cut meta_choice
+Part 1 clause 7	7.8.6	`(;)/2`	behavior	condition_cut then_cut
+Part 1 clause 7	7.8.7	`(->)/2`	behavior	condition_cut
+Part 1 clause 7	7.8.8	if-then-else	behavior	condition_cut then_cut
+Part 1 clause 7	7.8.9	`catch/3`	behavior	repeat_steps call_validation
+Part 1 clause 7	7.8.10	`throw/1`	behavior	repeat_steps
+Part 1 clause 7	7.11.2.4	`unknown`	behavior	unknown_policy
+Part 1 clause 7	7.12.2 a	`instantiation_error`	behavior	bad_heads
+Part 1 clause 7	7.12.2 b	`type_error` for each valid type, with the Cor.2 changes and the Cor.3 `float` type	behavior	bad_heads bad_bodies call_validation
+Part 1 clause 7	7.12.2 d	`existence_error`	behavior	unknown_policy
+Part 1 clause 7	7.12.2 e	`permission_error`	behavior	private_controls static_controls static_retract import_boundary
+Part 1 clause 8	8.8.1	`clause/2`	behavior	rule_sharing variable_rule clause_view clause_after private_controls
+Part 1 clause 8	8.8.2	`current_predicate/1`	behavior	procedure_scope db_lifetime bad_bodies
+Part 1 clause 8	8.9.1	`asserta/1`	behavior	db_order bad_bodies static_controls
+Part 1 clause 8	8.9.2	`assertz/1`	behavior	db_order rule_sharing variable_rule bad_heads
+Part 1 clause 8	8.9.3	`retract/1`	behavior	retract_view retract_after static_retract rule_sharing
+Part 1 clause 8	8.9.4	`abolish/1`	behavior	db_lifetime retract_view retract_after
+Part 1 clause 8	Cor.2 8.9.5	`retractall/1`	behavior	selective_clear db_lifetime
+Part 1 clause 8	8.15.3	`repeat/0`	behavior	repeat_steps
+Part 1 clause 8	8.17.1	`set_prolog_flag/2`	behavior	unknown_policy
+Part 1 clause 8	8.17.2	`current_prolog_flag/2`	behavior	unknown_policy
+Corrigenda 1, 2, and 3	Cor.1 7.8.8.4	Corrected if-then-else example	behavior	condition_cut
+Corrigenda 1, 2, and 3	Cor.2 7.8.3.4	`call/1` example 6	behavior	call_validation
+Corrigenda 1, 2, and 3	Cor.3 7.8.3.4	`call/1` examples use term-to-body conversion	behavior	call_validation variable_rule
+Corrigenda 1, 2, and 3	Cor.2 8.9.3.3	`retract/1` on a static procedure is a `modify` error	behavior	static_retract
+Corrigenda 1, 2, and 3	Cor.2 8.9.5	`retractall/1`	behavior	selective_clear db_lifetime
+Part 2	6.2.2	Accessibility and unique visible procedures	behavior	procedure_scope import_boundary
+Part 2	6.6.4	Clause selection and unknown procedures	behavior	unknown_policy
+Part 2	6.6.5, 6.6.6	Backtracking and defining-module execution	behavior	rule_sharing meta_choice
+Part 2	6.7.1	`call/1`	behavior	variable_rule call_validation meta_choice
+Part 2	7.3.1	`clause/2`	behavior	procedure_scope import_boundary
+Part 2	7.3.2	`current_predicate/1`	behavior	procedure_scope
+Part 2	7.4.2	`assertz/1`	behavior	import_boundary rule_sharing
+Part 2	7.4.3	`retract/1`	behavior	retract_view
+Part 2	7.4.4	`abolish/1`	behavior	retract_view db_lifetime
+Part 1 clause 8	8.10.1	`findall/3`	behavior	collected ticket_empty atom_alias atom_slices
 Part 1 clause 8	8.10.2	`bagof/3`	behavior	witness_groups
 Part 1 clause 8	8.15.2	`once/1`	behavior	once_scope
 Part 1 clause 8	Cor.2 8.15.5	`false/0`	behavior	branch_rollback
@@ -168,6 +315,16 @@ Corrigenda 1, 2, and 3	Cor.3 3.206, 7.10.4	Write option `variable_names/1`; the 
 Corrigenda 1, 2, and 3	Cor.3 7.10.5 a1, a2	Writing a variable named in `variable_names/1` unquoted	behavior	term_output
 Corrigenda 1, 2, and 3	Cor.3 7.10.5 e1–e3	`'$VAR'(N)` uses variable notation with `numbervars(true)`, independently of `ignore_ops`; list and curly notation require `ignore_ops(false)`	behavior	term_output
 Corrigenda 1, 2, and 3	Cor.3 8.11.4.1 b	`set_output/1` succeeds	behavior	text_output binary_output
+Corrigenda 1, 2, and 3	Cor.2 7.1.6.9	List prefix	behavior	atom_roundtrip atom_errors
+Corrigenda 1, 2, and 3	Cor.2 8.2.4	`subsumes_term/2`	behavior	subsumption
+Corrigenda 1, 2, and 3	Cor.2 8.5.5	`term_variables/2`	behavior	variable_list term_parts
+Corrigenda 1, 2, and 3	Cor.1 8.16.4.1, 8.16.5.1	`atom_chars/2` and `atom_codes/2` with a partial list	behavior	atom_roundtrip
+Corrigenda 1, 2, and 3	Cor.2 7.12.2 b	`pair` added and `variable` removed as types	behavior	order_errors
+Corrigenda 1, 2, and 3	Cor.2 7.12.2 c	`order` domain	behavior	order_errors
+Corrigenda 1, 2, and 3	Cor.2 8.3.9–8.3.11	`callable/1`, `ground/1`, `acyclic_term/1`	behavior	finite_shape
+Corrigenda 1, 2, and 3	Cor.2 8.4.2–8.4.4	`compare/3`, `sort/2`, `keysort/2`	behavior	type_order number_order key_order
+Corrigenda 1, 2, and 3	Cor.2 8.16.4.3	`atom_chars/2` errors	behavior	atom_errors
+Corrigenda 1, 2, and 3	Cor.2 8.16.5.3	`atom_codes/2` errors	behavior	atom_errors
 Part 2	6.6.5, 6.6.6	Backtracking and defining-module execution	behavior	module_lookup
 Part 3	8.18.1.1	`phrase/2,3`	behavior	grammar mismatch
 Part 3	7.13.2	Terminals, non-terminals, and pushback	behavior	grammar mismatch
@@ -459,6 +616,34 @@ Part 1 clause 7	7.4.2.7	`include/1`	host	reader_directives
 Part 1 clause 7	7.4.2.8	`ensure_loaded/1`	host	prepare_files
 Part 1 clause 7	7.4.2.9	`set_prolog_flag/2` directive	host	reader_directives
 Part 1 clause 7	7.4.3	Clauses; declared procedures without clauses exist	host	prepare_files
+Part 1 clause 5	5.1 a	Prepare all conforming text for execution	loading	iso_load_declarations iso_load_include iso_load_initialization iso_load_multifile iso_load_operators iso_load_quotes iso_load_reader
+Part 1 clause 5	5.1 c	Reject text and read-terms whose syntax does not conform	sourceReject	included_syntax ensured_syntax
+Part 1 clause 6	6.2, 6.2.1	Prolog text is a sequence of directives and clauses	loading	iso_load_include iso_load_initialization
+Part 1 clause 6	6.2.1.1, 6.2.1.2	Directives and clauses	loading	iso_load_declarations iso_load_include
+Part 1 clause 6	6.3.4, tables 5 and 6	Operator notation, associativity, and brackets	loading	iso_load_operators iso_load_reader
+Part 1 clause 6	6.3.7	Double-quoted lists under `codes`, `chars`, and `atom`	loading	iso_load_reader iso_load_quotes
+Part 1 clause 7	7.1.6.6–7.1.6.8	Predicate indicators and their sequences and lists	loading	iso_load_declarations
+Part 1 clause 7	7.1.6.6–7.1.6.8	Predicate indicators and their sequences and lists	sourceReject	dynamic_tail multifile_name discontiguous_tail
+Part 1 clause 7	7.4.1	Undefined features of Prolog text	loading	iso_load_multifile iso_load_initialization
+Part 1 clause 7	7.4.2	Directives	loading	iso_load_declarations iso_load_include iso_load_initialization iso_load_multifile iso_load_operators iso_load_quotes iso_load_reader
+Part 1 clause 7	7.4.2.1	`dynamic/1`	loading	iso_load_declarations
+Part 1 clause 7	7.4.2.1	`dynamic/1`	sourceReject	dynamic_tail dynamic_arity
+Part 1 clause 7	7.4.2.2	`multifile/1`	loading	iso_load_declarations iso_load_multifile
+Part 1 clause 7	7.4.2.2	`multifile/1`	sourceReject	multifile_name multifile_arity
+Part 1 clause 7	7.4.2.3	`discontiguous/1`	loading	iso_load_declarations iso_load_include
+Part 1 clause 7	7.4.2.3	`discontiguous/1`	sourceReject	discontiguous_name discontiguous_tail
+Part 1 clause 7	7.4.2.4	`op/3` directive	loading	iso_load_operators iso_load_reader
+Part 1 clause 7	7.4.2.5	`char_conversion/2` directive	loading	iso_load_reader
+Part 1 clause 7	7.4.2.6	`initialization/1`	loading	iso_load_initialization
+Part 1 clause 7	7.4.2.7	`include/1`	loading	iso_load_include iso_load_initialization iso_load_reader
+Part 1 clause 7	7.4.2.7	`include/1`	sourceReject	include_type include_missing include_cycle included_syntax
+Part 1 clause 7	7.4.2.8	`ensure_loaded/1`	loading	iso_load_multifile iso_load_initialization iso_load_quotes
+Part 1 clause 7	7.4.2.8	`ensure_loaded/1`	sourceReject	ensure_type ensure_missing ensured_syntax
+Part 1 clause 7	7.4.2.9	`set_prolog_flag/2` directive	loading	iso_load_quotes iso_load_reader
+Part 1 clause 7	7.4.3	Clauses; declared procedures without clauses exist	loading	iso_load_declarations
+Part 1 clause 7	7.5.1	Preparation gives the initial database	loading	iso_load_declarations iso_load_include iso_load_multifile
+Part 1 clause 7	7.11.2.1	`char_conversion`	loading	iso_load_reader
+Part 1 clause 7	7.11.2.5	`double_quotes`	loading	iso_load_reader iso_load_quotes
 Part 1 clause 7	7.5	The database	boundary	database_order rule_round_trip
 Part 1 clause 7	7.5.1	Preparation gives the initial database	host	prepare_files
 Part 1 clause 7	7.5.2	Built-ins and control constructs are static	boundary	static_control
@@ -678,6 +863,42 @@ Part 1 clause 5	5.5.9	Extra built-in predicates	profile	extension_definitions
 Part 1 clause 5	5.5.10	Extra evaluable functors	profile	rational_division
 Part 1 clause 5	5.5.11	Reserved atoms	profile	reserved_name
 Part 1 clause 5	Cor.3 5.5.12	Extra options and errors for invalid options	profile	write_spacing
+Part 1 clause 5	5.1 e	Offer a strictly conforming mode that rejects implementation specific features in text and during execution	profiles	iso_profile_arithmetic iso_profile_control iso_profile_flags iso_profile_options iso_profile_output iso_profile_reserved
+Part 1 clause 5	5.1 e	Offer a strictly conforming mode that rejects implementation specific features in text and during execution	extensions	iso_ext_backquotes iso_ext_control iso_ext_digits iso_ext_directive iso_ext_dynamic iso_ext_escape iso_ext_operator iso_ext_rational iso_ext_reserved
+Part 1 clause 5	5.2	Conforming and strictly conforming Prolog text	profiles	iso_profile_shadow
+Part 1 clause 5	5.3	Conforming and strictly conforming goals	profiles	iso_profile_output iso_profile_shadow
+Part 1 clause 5	5.5.1	Extra syntax must not change the meaning of conforming text	profiles	iso_profile_operators iso_profile_shadow
+Part 1 clause 5	5.5.1	Extra syntax must not change the meaning of conforming text	extensions	iso_ext_backquotes iso_ext_digits iso_ext_escape iso_ext_operator iso_ext_rational
+Part 1 clause 5	5.5.1 note	An infix and a postfix operator with the same name only as an extension	profiles	iso_profile_operators
+Part 1 clause 5	5.5.2	Extra predefined operators	profiles	iso_profile_operators
+Part 1 clause 5	5.5.2	Extra predefined operators	extensions	iso_ext_operator
+Part 1 clause 5	5.5.3	Another initial character-conversion mapping	profiles	iso_profile_conversion
+Part 1 clause 5	5.5.4	Extra types	profiles	iso_profile_arithmetic
+Part 1 clause 5	5.5.4	Extra types	extensions	iso_ext_rational
+Part 1 clause 5	5.5.5	Extra directives	extensions	iso_ext_directive
+Part 1 clause 5	5.5.6	Extra side effects	profiles	iso_profile_output iso_profile_options
+Part 1 clause 5	5.5.6	Extra side effects	extensions	iso_ext_directive
+Part 1 clause 5	5.5.7	Extra control constructs	profiles	iso_profile_control iso_profile_shadow
+Part 1 clause 5	5.5.7	Extra control constructs	extensions	iso_ext_control
+Part 1 clause 5	5.5.8	Extra flags	profiles	iso_profile_flags
+Part 1 clause 5	5.5.9	Extra built-in predicates	profiles	iso_profile_output iso_profile_shadow
+Part 1 clause 5	5.5.10	Extra evaluable functors	profiles	iso_profile_arithmetic
+Part 1 clause 5	5.5.10	Extra evaluable functors	extensions	iso_ext_operator iso_ext_rational
+Part 1 clause 5	5.5.11	Reserved atoms	profiles	iso_profile_reserved
+Part 1 clause 5	5.5.11	Reserved atoms	extensions	iso_ext_reserved iso_ext_dynamic
+Part 1 clause 5	Cor.3 5.5.12	Extra options and errors for invalid options	profiles	iso_profile_options
+Part 1 clause 6	6.3.4.3	Operators are atoms; one per class and name; no infix and postfix pair; `','` cannot be changed	profiles	iso_profile_operators
+Part 1 clause 6	6.3.4.4, table 7	Initial operator table	profiles	iso_profile_operators
+Part 1 clause 6	6.4.2.1	Quoted characters and escapes; octal and hex escapes need a closing `\`	extensions	iso_ext_escape
+Part 1 clause 6	6.4.4	Integer tokens, including `0'` character codes	extensions	iso_ext_digits iso_ext_rational
+Part 1 clause 6	6.4.7	Back-quoted strings have no standard token or term	extensions	iso_ext_backquotes
+Part 1 clause 7	7.11.2.1	`char_conversion`	profiles	iso_profile_conversion
+Part 1 clause 8	8.14.2	`write_term/2,3`	profiles	iso_profile_options
+Part 1 clause 8	Cor.2 8.14.3	`op/3`	profiles	iso_profile_operators
+Part 1 clause 8	Cor.1 8.14.4	`current_op/3`	profiles	iso_profile_operators
+Corrigenda 1, 2, and 3	Cor.3 5.5.12	Extra options and errors for invalid options	profiles	iso_profile_options
+Corrigenda 1, 2, and 3	Cor.1 8.14.4.1	`current_op/3` unifies all three arguments	profiles	iso_profile_operators
+Corrigenda 1, 2, and 3	Cor.2 6.3.4.4	`div` and prefix `+` added to table 7	profiles	iso_profile_operators
 Part 1 clause 6	6.1.2 a	Same-named variables in a read-term are one variable, and each `_` is distinct	reader	variable.%CE%A3 variable.A_b variable.X variable.X0 variable._0 variable._X variable.__ variable.anonymous variable.case variable.shared-tail
 Part 1 clause 6	6.1.2 b	Atom names, including `[]` and `{}` with or without inner layout	reader	braces.layout list.layout name.%5B%5D name.%7B%7D quoted-name.%5B%5D quoted-name.%7B%7D
 Part 1 clause 6	6.1.2 c	Integer value of decimal, binary, octal, hex, and character code constants	reader	character.apostrophe integer.0b11111111 integer.0o377 integer.0xff integer.255 integer.big-decimal integer.big-hex
@@ -688,14 +909,14 @@ Part 1 clause 6	6.2.2	A data read-term ends with an end token and may have prior
 Part 1 clause 6	6.3.1.1	Number tokens are terms of priority 0	reader	tight.chain tight.numbers
 Part 1 clause 6	6.3.1.2	`-` followed by a numeric literal is a negative number, including after layout, a comment, or with `-` quoted	reader	float.-%202.5 integer.comment-minus integer.minus-compound integer.quoted-minus negative.0 negative.0b0 negative.0b1 negative.0b1000 negative.0b10000 negative.0b100000000 negative.0b10000000000000000 negative.0b10000000000000000000000000000000 negative.0b100000000000000000000000000000000000000000000000000001 negative.0b111 negative.0b1111 negative.0b11111111 negative.0b1111111111111111 negative.0o0 negative.0o1 negative.0o10 negative.0o17 negative.0o177777 negative.0o20 negative.0o200000 negative.0o20000000000 negative.0o377 negative.0o400 negative.0o400000000000000001 negative.0o7 negative.0x0 negative.0x1 negative.0x10 negative.0x100 negative.0x10000 negative.0x20000000000001 negative.0x7 negative.0x8 negative.0x80000000 negative.0xf negative.0xff negative.0xffff negative.1 negative.15 negative.16 negative.2147483648 negative.255 negative.256 negative.65535 negative.65536 negative.7 negative.8 negative.9007199254740993
 Part 1 clause 6	6.3.1.3	An operator atom as an operand has priority 1201	reader	grouped.%2A grouped.%2B grouped.%3A- grouped.%3B grouped.%3D grouped.- grouped.mod operand.%2A operand.%2B operand.%3A- operand.%3B operand.%3D operand.- operand.mod
-Part 1 clause 6	6.3.2	Variables are terms of priority 0	reader	tight.variables
+Part 1 clause 6	6.3.2	Variables are terms of priority 0	reader	tight.variables tight.anonymous
 Part 1 clause 6	6.3.3	Functional notation needs `(` immediately after the name	reader	bad-term.1%28a%29 bad-term.X%28a%29 bad-term.f%20%28a%29 bad-term.f%28%29 bad-term.f%28X%29%28b%29 bad-term.f%2F%2A%2A%2F%28a%29 functor.empty-braces functor.empty-list prefix.adjacent prefix.separated
 Part 1 clause 6	6.3.3.1	Arguments have priority 999 or less, and a comma is not an atom	reader	argument.%2A argument.%2B argument.%3A- argument.%3B argument.%3D argument.- argument.1000 argument.999 argument.mod bad-term.%2C bad-term.f%28%2Ca%29 bad-term.f%28a%2C%29 bad-term.f%28a%2C%2Cb%29 bad-term.f%28a%3Bb%29 bad-term.f%28a%7Cb%29 functor.comma
 Part 1 clause 6	6.3.4, tables 5 and 6	Operator notation, associativity, and brackets	reader	bracketed.%2A%2A bracketed.%3A- bracketed.%3C bracketed.%3D bracketed.%3D%3A%3D bracketed.%3D%3C bracketed.%3D%3D bracketed.%3D%5C%3D bracketed.%3D.. bracketed.%3E bracketed.%3E%3D bracketed.%40%3C bracketed.%5C%3D bracketed.--%3E bracketed.is left.%2A left.%2B left.%2F left.%2F%2F left.%2F%5C left.%3C%3C left.%3E%3E left.%5C%2F left.- left.mod left.rem nonassoc.%2A%2A nonassoc.%3A- nonassoc.%3C nonassoc.%3D nonassoc.%3D%3A%3D nonassoc.%3D%3C nonassoc.%3D%3D nonassoc.%3D%5C%3D nonassoc.%3D.. nonassoc.%3E nonassoc.%3E%3D nonassoc.%40%3C nonassoc.%5C%3D nonassoc.--%3E nonassoc.is precedence.bracketed-prefix precedence.conditional precedence.control precedence.prefix precedence.product precedence.sum right.%2C right.%3A right.%3B right.%5E right.%7C right.-%3E
 Part 1 clause 6	6.3.4.1	Operand priorities; `op (` versus `op(`	reader	precedence.bracketed-prefix precedence.prefix prefix.adjacent prefix.separated
 Part 1 clause 6	6.3.4.2	Prefix, infix, and postfix operators	reader	declared.fx declared.fy declared.xf declared.xfx declared.xfy declared.yf declared.yfx
 Part 1 clause 6	6.3.4.3	Operators are atoms; one per class and name; no infix and postfix pair; `','` cannot be changed	profile	operator_conflicts
-Part 1 clause 6	Cor.2 6.3.4.3	The bar token stands for <code>'&#124;'</code> when it is an operator	reader	right.%7C
+Part 1 clause 6	Cor.2 6.3.4.3	The bar token stands for <code>'&#124;'</code> when it is an operator	reader	right.%7C bar.grouped
 Part 1 clause 6	Cor.2 6.3.4.3	`[]` and `{}` cannot be operators	review	op_empty_curly op_empty_list
 Part 1 clause 6	Cor.2 6.3.4.3	<code>'&#124;'</code> can only be an infix operator of priority 1001 or more, and the bar is not an atom	review	op_bar_low op_bar_prefix op_bar_boundary
 Part 1 clause 6	Cor.2 6.3.4.3	<code>'&#124;'</code> can only be an infix operator of priority 1001 or more, and the bar is not an atom	reader	bad-term.%7C list.quoted-bar
@@ -729,37 +950,41 @@ Part 2	5.1	Module text	modules	iso_module_boundaries iso_module_clauses
 Part 2	5.1	Module text	moduleReject	wrong_interface_end wrong_body_end missing_interface
 Part 2	5.2.1	`:` is `op(600, xfy)`; per-module operator tables	modules	iso_module_boundaries iso_module_context
 Part 2	6.1.1.1–6.1.1.3	Qualified terms and the qualifying module	modules	iso_module_boundaries iso_module_retrieval iso_module_meta
-Part 2	6.1.1.4	Metapredicate mode indicators	modules	iso_module_meta
+Part 2	6.1.1.4	Metapredicate mode indicators	modules	iso_module_meta iso_module_trace
 Part 2	6.2	Interfaces and bodies	modules	iso_module_boundaries iso_module_clauses
 Part 2	6.2	Qualified `call/1`, `catch/3`, and built-in metapredicates set the context	modules	iso_module_controls iso_module_meta
 Part 2	6.2.1	Module `user` and its interface	moduleReject	late_user
+Part 2	6.2.1	Module `user` and its interface	modules	iso_module_user
 Part 2	6.2.3	Module interface	modules	iso_module_reexports iso_module_meta iso_module_boundaries
 Part 2	6.2.4.1	`module/1`	moduleReject	duplicate
+Part 2	6.2.4.1	`module/1`	modules	iso_module_user
 Part 2	6.2.4.2	`export/1`	modules	iso_module_boundaries iso_module_visibility
 Part 2	6.2.4.2	`export/1`	moduleReject	body_export
-Part 2	6.2.4.3	`reexport/2`	modules	iso_module_reexports
-Part 2	6.2.4.4	`reexport/1`	modules	iso_module_reexports
+Part 2	6.2.4.3	`reexport/2`	modules	iso_module_reexports iso_module_selection
+Part 2	6.2.4.4	`reexport/1`	modules	iso_module_reexports iso_module_selection
 Part 2	6.2.4.5	`metapredicate/1`	modules	iso_module_meta iso_module_reexports
-Part 2	6.2.4.6	Interface `op/3`	modules	iso_module_boundaries
-Part 2	6.2.4.7	Interface `char_conversion/2`	modules	iso_module_boundaries
-Part 2	6.2.4.8	Interface `set_prolog_flag/2`	modules	iso_module_boundaries
+Part 2	6.2.4.6	Interface `op/3`	modules	iso_module_boundaries iso_module_readers
+Part 2	6.2.4.7	Interface `char_conversion/2`	modules	iso_module_boundaries iso_module_readers
+Part 2	6.2.4.8	Interface `set_prolog_flag/2`	modules	iso_module_boundaries iso_module_readers
 Part 2	6.2.4.9	`end_module/1`	moduleReject	wrong_interface_end
+Part 2	6.2.4.9	`end_module/1`	modules	iso_module_user
 Part 2	6.2.5	Module bodies	modules	iso_module_clauses iso_module_execution
 Part 2	6.2.5.1	`body/1`	moduleReject	missing_interface
+Part 2	6.2.5.1	`body/1`	modules	iso_module_user
 Part 2	6.2.5.2	`import/2`	moduleReject	bad_selection
 Part 2	6.2.5.2	`import/2`	modules	iso_module_boundaries iso_module_reexports
 Part 2	6.2.5.3	`import/1`	modules	iso_module_reexports iso_module_visibility
 Part 2	6.2.5.4	`end_body/1` and reader state across bodies	modules	iso_module_execution iso_module_boundaries
 Part 2	6.2.5.4	`end_body/1` and reader state across bodies	moduleReject	wrong_body_end
 Part 2	6.2.6	Clauses in bodies	modules	iso_module_clauses iso_library_names
-Part 2	6.2.6.1	Examples	modules	iso_library_names
-Part 2	6.3	The complete database	modules	iso_module_retrieval
+Part 2	6.2.6.1	Examples	modules	iso_library_names iso_module_selection
+Part 2	6.3	The complete database	modules	iso_module_retrieval iso_module_user
 Part 2	6.3.1, 6.3.2	Visible database	modules	iso_module_reexports iso_module_visibility iso_module_clauses
 Part 2	6.4	`:` sets the calling context	modules	iso_module_controls iso_module_meta
-Part 2	6.4.1	Built-in metapredicates	modules	iso_module_meta
-Part 2	6.4.2	Context-sensitive built-ins	modules	iso_module_context
+Part 2	6.4.1	Built-in metapredicates	modules	iso_module_meta iso_module_trace
+Part 2	6.4.2	Context-sensitive built-ins	modules	iso_module_context iso_module_readers
 Part 2	6.4.3	Meta-arguments are qualified	modules	iso_module_meta iso_module_reexports
-Part 2	6.4.4.1	Trace metapredicate example	modules	iso_module_meta
+Part 2	6.4.4.1	Trace metapredicate example	modules	iso_module_meta iso_module_trace
 Part 2	6.5.1	Converting a term to a clause head	modules	iso_module_assertions iso_module_errors
 Part 2	6.5.2	Converting a term to a clause body	modules	iso_module_conversion iso_module_assertions
 Part 2	6.5.3	Converting a clause body back to a term	modules	iso_module_conversion iso_module_assertions
@@ -767,12 +992,12 @@ Part 2	6.6.1–6.6.3	Execution with a context module and import search	modules	i
 Part 2	6.6.2	Goal delivery and the initial context	modules	iso_module_updates iso_library_names
 Part 2	6.6.4	Clause selection and unknown procedures	modules	iso_module_execution
 Part 2	6.6.5, 6.6.6	Backtracking and defining-module execution	modules	iso_module_execution iso_module_clauses
-Part 2	6.6.7	Built-ins reach the calling context	modules	iso_module_context
+Part 2	6.6.7	Built-ins reach the calling context	modules	iso_module_context iso_module_readers
 Part 2	6.7.1	`call/1`	modules	iso_module_controls
-Part 2	6.7.2	`catch/3`	modules	iso_module_controls
-Part 2	6.7.3	`throw/1`	modules	iso_module_controls
+Part 2	6.7.2	`catch/3`	modules	iso_module_controls iso_module_recovery
+Part 2	6.7.3	`throw/1`	modules	iso_module_controls iso_module_recovery
 Part 2	6.8	Predicate properties	modules	iso_module_visibility iso_module_reexports
-Part 2	6.9.1	`colon_sets_calling_context`	modules	iso_module_meta
+Part 2	6.9.1	`colon_sets_calling_context`	modules	iso_module_meta iso_module_trace
 Part 2	6.10.1	Additional error types, domains, and permissions	modules	iso_module_errors iso_module_updates
 Part 2	7.2.1	`current_module/1`	modules	iso_module_visibility
 Part 2	7.2.2	`predicate_property/2`	modules	iso_module_visibility iso_module_meta iso_module_errors
@@ -800,7 +1025,7 @@ Part 3	7.4.4	Restrictions on grammar rule heads	grammarReject	control_head prede
 Part 3	7.5.1	Rules for `NT//N` combined with clauses for `NT/(N+2)`	grammars	iso_grammar_preparation
 Part 3	7.13.1	Grammar rule format; invalid semicontexts	grammarReject	numeric_body variable_pushback open_pushback improper_pushback invalid_pushback
 Part 3	7.13.2	Terminals, non-terminals, and pushback	grammars	iso_grammar_preparation
-Part 3	7.13.3	Non-terminal indicators	grammars	iso_grammar_preparation
+Part 3	7.13.3	Non-terminal indicators	grammars	iso_grammar_preparation iso_grammar_routes
 Part 3	7.13.4	Undefined non-terminals	grammars	iso_grammar_controls iso_grammar_preparation
 Part 3	7.13.5	Logical expansion	grammars	iso_grammar_preparation
 Part 3	7.14.1	`[]//0`	grammars	iso_grammar_controls iso_grammar_preparation
@@ -817,7 +1042,7 @@ Part 3	7.14.11	`(\+)//1`	grammars	iso_grammar_preparation
 Part 3	7.14.12	`(->)//2` outside if-then-else	grammars	iso_grammar_controls iso_grammar_preparation
 Part 3	8.18.1.1	`phrase/2,3`	grammars	iso_grammar_preparation iso_grammar_sentences
 Part 3	8.18.1.3	`phrase` errors a–h	grammars	iso_grammar_preparation
-Part 3	8.18.1.4	Examples	grammars	iso_grammar_sentences
+Part 3	8.18.1.4	Examples	grammars	iso_grammar_sentences iso_grammar_routes
 Part 3	8.18.1.5	`phrase/2` is `phrase(G, S0, [])`	grammars	iso_grammar_preparation iso_grammar_sentences
 Part 3	7.13.2	Terminals, non-terminals, and pushback	grammarRules	logtalk/dcgs_terminal_list_01 logtalk/dcgs_terminal_list_02 logtalk/dcgs_terminal_list_03 logtalk/dcgs_terminal_list_04 logtalk/dcgs_terminal_list_05 logtalk/dcgs_terminal_list_06
 Part 3	7.13.2	Terminals, non-terminals, and pushback	grammarRules	logtalk/dcgs_terminal_string_01 logtalk/dcgs_terminal_string_02 logtalk/dcgs_terminal_string_03

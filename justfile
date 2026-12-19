@@ -114,7 +114,7 @@ iso-coverage:
         DotProlog.Compiler.Tests.ProfileConformanceTests DotProlog.Compiler.Tests.NativePredicateShadowingTests || failed=1
     dotnet test --project tests/Integration/Integration.Tests.csproj -c Release --no-ansi -- --fail-skips on \
       --filter-class Integration.Tests.BehaviorConformanceTests Integration.Tests.IndexConformanceTests \
-        Integration.Tests.ModuleConformanceTests || failed=1
+        Integration.Tests.ModuleConformanceTests Integration.Tests.LocalIsoConformanceTests || failed=1
     dotnet test --project tests/Integration/Integration.Tests.csproj -c Release --no-ansi -- --fail-skips on \
       --filter-method '*PinnedIsoCorpusIsCompleteAndDirectCasesExecute' '*PinnedIsoCorpusExecutesThroughDirectIl' \
       '*PinnedIsoCorpusExecutesThroughGeneratedCSharpAndBothBoundaries' \

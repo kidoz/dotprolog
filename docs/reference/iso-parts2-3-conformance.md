@@ -50,7 +50,7 @@ module. Plain aliases are limited to the Modern `module/2` extension.
 
 ### Module execution checks
 
-`ModuleConformanceTests` runs 14 module programs and three [grammar programs](#grammar-execution-checks)
+`ModuleConformanceTests` runs 19 module programs and four [grammar programs](#grammar-execution-checks)
 in StrictIso and Modern.
 Each program gets a fresh engine. The runner checks the entry point before calling
 the verification goal on consulted bytecode, direct IL, generated C# and a NativeAOT
@@ -61,6 +61,20 @@ For example, `iso_module_boundaries.pl` gives one module a private operator,
 character conversion and a different double-quote setting. A second module imports
 one predicate. The checks distinguish the imported answers from the same name in
 `user` and verify that the reader settings stay in the defining module.
+
+Five other programs check module boundaries from different directions.
+
+- `iso_module_user.pl` combines implicit and explicit clauses in `user` and
+  retrieves a separate definition of the same predicate from another module.
+- `iso_module_selection.pl` follows a selective reexport through a second,
+  full reexport. Only the selected library predicate reaches the client.
+- `iso_module_readers.pl` reads the same input under two sets of operators,
+  character conversions and quote settings, then checks the client's settings.
+- `iso_module_trace.pl` checks the calling context and variable sharing as
+  a metapredicate returns successive answers.
+- `iso_module_recovery.pl` checks which module handles a throw on backtracking,
+  which bindings unwind and which variables stay shared in the caught term.
+  It also checks that a rethrow reaches the outer handler.
 
 Seven malformed inputs must produce matching diagnostics during consultation,
 C# generation and IL emission in both modes. StrictIso also rejects three
@@ -111,7 +125,7 @@ unreachable-variable branches checked through generated and consulted execution.
 
 ### Grammar execution checks
 
-The [module test command](#module-execution-checks) also runs three grammar programs
+The [module test command](#module-execution-checks) also runs four grammar programs
 on consulted bytecode, direct IL, generated C# and NativeAOT in both modes.
 
 - `iso_grammar_preparation.pl` combines grammar rules with ordinary clauses and checks
@@ -121,6 +135,12 @@ on consulted bytecode, direct IL, generated C# and NativeAOT in both modes.
 - `iso_grammar_sentences.pl` parses and generates sentences. The host independently
   combines six subjects with 14 verb phrases. It checks all 84 answers in order and
   verifies that both `phrase/2` and `phrase/3` with an empty remainder stop there.
+- `iso_grammar_routes.pl` imports two non-terminals, checks their expanded
+  arities, generates all four routes in order and verifies that parsing
+  preserves the unconsumed list, including an open tail.
+
+For each of these five module programs and the route grammar, a StrictIso test
+changes one detail in memory and checks that the verification goal fails.
 
 Eleven invalid inputs cover rule heads, bodies, pushback lists and declarations.
 Consultation and both compilers must return identical diagnostics, and rejected

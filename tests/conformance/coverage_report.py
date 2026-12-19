@@ -52,9 +52,14 @@ def routes(suite, case, mode):
         for host in ("managed", "nativeaot"):
             for route in logtalk_matrix.ROUTES:
                 yield f"{host}/{route}"
-    elif suite in ("modules", "grammars"):
+    elif suite == "extensions":
+        if mode == "StrictIso":
+            yield from ("reject-consult", "reject-csharp", "reject-il")
+        else:
+            yield from PROGRAM_ROUTES
+    elif suite in ("profiles", "loading", "modules", "grammars"):
         yield from PROGRAM_ROUTES
-    elif suite in ("moduleReject", "grammarReject"):
+    elif suite in ("sourceReject", "moduleReject", "grammarReject"):
         yield from ("consult", "csharp", "il")
     elif suite == "grammarRules":
         if mode == "StrictIso" or (suite, case) in DIFFERENCES:
@@ -70,10 +75,12 @@ def routes(suite, case, mode):
     elif suite == "reader":
         yield "source"
         yield "stream"
-    elif suite in ("review", "boundary", "host", "profile"):
+    elif suite in ("host", "profile"):
         yield "managed-vm"
+    elif suite in ("review", "boundary"):
+        yield from ("managed-vm", "managed-il")
     elif suite == "core":
-        yield "managed-vm-codes"
+        yield from ("managed-vm-codes", "managed-il-codes")
     elif suite == "index":
         for variant in ("original", "renamed"):
             for backend in ("managed-vm", "managed-il", "nativeaot-il"):
@@ -82,11 +89,13 @@ def routes(suite, case, mode):
             # The generated C# emitter always enables first-argument indexing.
             for host in ("managed", "nativeaot"):
                 yield f"{host}-csharp-indexed-{variant}"
-    elif suite == "behavior":
-        if case == "malformed":
-            yield from ("reject-consult", "reject-csharp", "reject-il", "reject-plc")
-            return
-        yield "nativeaot-il"
+    elif suite == "behavior" and case == "malformed":
+        yield from ("reject-consult", "reject-csharp", "reject-il", "reject-plc")
+    elif suite in ("behavior", "effects"):
+        if suite == "behavior":
+            yield "nativeaot-il"
+        elif case in ("stop_zero", "stop_status"):
+            yield from ("managed-plc", "nativeaot-plc")
         for host, compiler in (("managed", "il"), ("managed-runner", "csharp"), ("nativeaot-runner", "csharp")):
             for caller in ("vm", compiler):
                 for provider in ("vm", compiler):

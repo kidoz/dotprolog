@@ -46,7 +46,7 @@ public sealed class IsoReaderCorpusTests
     public void InventoryHasDistinctInputs()
     {
         Assert.Equal(Corpus.Count, Corpus.Values.Select(c => (c.Text + c.End, c.Quotes, c.Setup)).Distinct().Count());
-        Assert.Equal(580, Corpus.Count);
+        Assert.Equal(582, Corpus.Count);
         Assert.Equal(178, Corpus.Values.Count(c => c.Strict is null));
         Assert.Equal(146, Corpus.Values.Count(c => c.Modern is null));
     }
@@ -480,6 +480,7 @@ public sealed class IsoReaderCorpusTests
         yield return Both("precedence.sum", "(a+b)*c", Term("*", Term("+", a, b), c));
         yield return Both("precedence.control", "a,b;c", Term(";", Term(",", a, b), c));
         yield return Both("precedence.conditional", "a->b;c", Term(";", Term("->", a, b), c));
+        yield return Both("bar.grouped", "(a | b) | c", Term("|", Term("|", a, b), c));
         yield return Both("precedence.prefix", @"a = \+ ;(a,b)", null);
         yield return Both("precedence.bracketed-prefix", @"a = (\+ ;(a,b))", Term("=", a, Term(@"\+", Term(";", a, b))));
         yield return new("extension.soft-cut", "a *-> b", null, Term("*->", a, b));
@@ -492,6 +493,8 @@ public sealed class IsoReaderCorpusTests
         var variables = Term("joins", x, x);
         yield return new("tight.numbers", "1 joins 2", numbers, numbers, Setup: tight);
         yield return new("tight.variables", "X joins X", variables, variables, Setup: tight);
+        var anonymous = Term("joins", new PrologVariable("left"), new PrologVariable("right"));
+        yield return new("tight.anonymous", "_ joins _", anonymous, anonymous, Setup: tight);
         yield return new("tight.chain", "1 joins 2 joins 3", null, null, Setup: tight);
 
         const string prefix = ":- op(500, fy, pre).\n";
