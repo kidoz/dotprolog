@@ -33,8 +33,7 @@ public class StaticIndexBenchmarks
                 _ => Cell.Integer60(i % 7),
             };
         }
-        var id =
-            Workload == "Public" ? program.AddStaticIndex(addresses, keys) : program.AddReloadIndex([.. addresses], [.. keys]);
+        var id = Workload == "Public" ? program.AddStaticIndex(addresses, keys) : program.AddReloadIndex(addresses, keys);
         _table = program.StaticIndex(id);
 
         for (var i = 0; i < Requests; i++)

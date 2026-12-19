@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DotProlog.Runtime;
 using DotProlog.Syntax;
 
@@ -35,6 +36,7 @@ internal sealed class ClauseCompiler
     private readonly Dictionary<string, int> _slots;
 
     private Queue<(int Slot, CompoundTerm Term)>? _pendingHead;
+    private StructureScratch? _structures;
     private int _slotCount;
     private bool _failed;
 
@@ -489,7 +491,7 @@ internal sealed class ClauseCompiler
 
     // A later consultation can supply '*->'/2. Take the ordinary call path in that case,
     // leaving the surrounding disjunction intact. Only the inline control can prune its else.
-    private int EmitSoftCutReplacement(CompoundTerm goal, bool isLast)
+    private int EmitSoftCutReplacement(CompoundTerm goal, bool isLast, int previousEnd = -1)
     {
         var functor = FunctorOf(goal);
         var control = _program.Emit(OpCode.JumpUnlessUserDefined, functor, 0) + 2;
@@ -503,7 +505,7 @@ internal sealed class ClauseCompiler
         }
 
         _program.Emit(OpCode.Call, functor, 2);
-        var end = _program.Emit(OpCode.Jump, 0) + 1;
+        var end = _program.Emit(OpCode.Jump, previousEnd) + 1;
         _program.Patch(control, _program.CodeLength);
         return end;
     }
@@ -515,10 +517,13 @@ internal sealed class ClauseCompiler
         // running program assembles is not depth-bounded the way reader output is. A ladder of
         // if-then-elses is such a chain: every rung opens its own choice point and commits only
         // that one, so the rungs are laid out one after another and share one end.
-        List<int> ends = [];
+        // Until the end address is known, each exit jump's operand links to the
+        // previous operand in this disjunction. Nested choices have their own chain.
+        var pendingEnd = -1;
 
         while (true)
         {
+            int alternative;
             if (
                 left is CompoundTerm { Name: "->" or "*->", Arity: 2 } rung
                 && (rung.Name != "*->" || !HasUserDefinition(FunctorOf(rung)))
@@ -537,10 +542,10 @@ internal sealed class ClauseCompiler
 
                 var slot = AllocateTemporary();
                 var conditionSlot = AllocateTemporary();
-                var alternative = _program.Emit(OpCode.TryBranch, slot, 0) + 2;
+                alternative = _program.Emit(OpCode.TryBranch, slot, 0) + 2;
                 if (soft)
                 {
-                    ends.Add(EmitSoftCutReplacement(rung, isLast: false));
+                    pendingEnd = EmitSoftCutReplacement(rung, isLast: false, previousEnd: pendingEnd);
                 }
                 _program.Emit(OpCode.MarkBarrier, conditionSlot);
 
@@ -550,22 +555,17 @@ internal sealed class ClauseCompiler
                 // only removes the branch to the else goal.
                 _program.Emit(soft ? OpCode.SoftCut : OpCode.CutTo, slot);
                 CompileSequence(rung.Arguments[1], isTail: false);
-                ends.Add(_program.Emit(OpCode.Jump, 0) + 1);
-
-                _program.Patch(alternative, _program.CodeLength);
-                _program.Emit(OpCode.TrustMe);
             }
             else
             {
                 var slot = AllocateTemporary();
-                var alternative = _program.Emit(OpCode.TryBranch, slot, 0) + 2;
-
+                alternative = _program.Emit(OpCode.TryBranch, slot, 0) + 2;
                 CompileSequence(left, isTail: false);
-                ends.Add(_program.Emit(OpCode.Jump, 0) + 1);
-
-                _program.Patch(alternative, _program.CodeLength);
-                _program.Emit(OpCode.TrustMe);
             }
+
+            pendingEnd = _program.Emit(OpCode.Jump, pendingEnd) + 1;
+            _program.Patch(alternative, _program.CodeLength);
+            _program.Emit(OpCode.TrustMe);
 
             if (right is not CompoundTerm { Name: ";", Arity: 2 } rest)
             {
@@ -577,9 +577,11 @@ internal sealed class ClauseCompiler
             right = rest.Arguments[1];
         }
 
-        foreach (var end in ends)
+        while (pendingEnd >= 0)
         {
-            _program.Patch(end, _program.CodeLength);
+            var previous = _program.Code[pendingEnd];
+            _program.Patch(pendingEnd, _program.CodeLength);
+            pendingEnd = previous;
         }
 
         EmitReturnIfLast(isLast);
@@ -631,6 +633,12 @@ internal sealed class ClauseCompiler
         EmitReturnIfLast(isLast);
     }
 
+    [InlineArray(16)]
+    private struct BranchTerms
+    {
+        private SyntaxTerm _first;
+    }
+
     /// <summary>
     /// Creates every variable <paramref name="construct"/> mentions for the first time, before the
     /// construct pushes its choice point.
@@ -643,14 +651,14 @@ internal sealed class ClauseCompiler
     /// </remarks>
     private void CreateVariablesBeforeBranching(SyntaxTerm construct)
     {
-        List<SyntaxTerm> work = [construct];
+        BranchTerms buffer = default;
+        Span<SyntaxTerm> work = buffer;
+        work[0] = construct;
+        var count = 1;
 
-        while (work.Count > 0)
+        while (count > 0)
         {
-            var term = work[^1];
-            work.RemoveAt(work.Count - 1);
-
-            switch (term)
+            switch (work[--count])
             {
                 // An anonymous variable is never read back, so each occurrence can stay branch-local.
                 case VariableTerm { IsAnonymous: false } variable when !_slots.ContainsKey(variable.Name):
@@ -662,7 +670,24 @@ internal sealed class ClauseCompiler
                 }
 
                 case CompoundTerm compound:
-                    work.AddRange(compound.Arguments);
+                    // Visit arguments right to left to preserve variable slot numbering.
+                    for (var i = 0; i < compound.Arity; i++)
+                    {
+                        var argument = compound.Arguments[i];
+                        if (argument is not (CompoundTerm or VariableTerm))
+                            continue;
+
+                        if (count == work.Length)
+                        {
+                            // A wide term can fill several doublings in one pass.
+                            var remaining = compound.Arity - i;
+                            var larger = new SyntaxTerm[checked(Math.Max(work.Length * 2, count + remaining))];
+                            work.CopyTo(larger);
+                            work = larger;
+                        }
+
+                        work[count++] = argument;
+                    }
                     break;
 
                 default:
@@ -692,7 +717,7 @@ internal sealed class ClauseCompiler
             }
 
             case CompoundTerm nested:
-                BuildStructure(nested, OpCode.PutStructureArgument, 0);
+                BuildStructure(nested, 0);
                 break;
 
             default:
@@ -730,7 +755,7 @@ internal sealed class ClauseCompiler
                 }
 
                 case CompoundTerm nested:
-                    BuildStructure(nested, OpCode.PutStructureArgument, i);
+                    BuildStructure(nested, i);
                     break;
 
                 default:
@@ -740,96 +765,78 @@ internal sealed class ClauseCompiler
         }
     }
 
-    private void BuildStructure(CompoundTerm term, OpCode target, int targetIndex)
+    private void BuildStructure(CompoundTerm term, int argumentIndex)
     {
-        // Inner structures must exist on the heap before the outer one references them. The walk is
-        // explicit rather than recursive because a term a running program builds — a long list, for
-        // one — is not depth-bounded the way reader output is. Temporary slots are still allocated
-        // outermost first and instructions are still emitted innermost first, so the code is what
-        // the recursive shape produced.
-        List<StructureFrame> pending = [new(term, target, targetIndex)];
+        if (!CheckArity(term.Arity, term.Span))
+            return;
 
-        while (pending.Count > 0)
+        // Reserve slots outside in, but emit children before their parent. Only a
+        // descent needs scratch space. A flat term can be emitted directly.
+        var scratch = _structures;
+        _structures = null;
+        var nextArgument = 0;
+        var firstChild = 0;
+        while (true)
         {
-            var frame = pending[^1];
-
-            if (!frame.Checked)
+            if (nextArgument < term.Arity)
             {
-                frame.Checked = true;
-                if (CheckArity(frame.Term.Arity, frame.Term.Span))
-                {
-                    frame.ChildSlots = new int[frame.Term.Arity];
-                }
-            }
-
-            if (frame.ChildSlots is not null)
-            {
-                // Descend into the next nested structure; the frame resumes behind it on the next visit.
-                while (frame.NextArgument < frame.Term.Arity)
-                {
-                    var index = frame.NextArgument;
-                    if (frame.Term.Arguments[index] is CompoundTerm nested)
-                    {
-                        var slot = AllocateTemporary();
-                        frame.ChildSlots[index] = slot;
-                        frame.NextArgument = index + 1;
-                        pending.Add(new StructureFrame(nested, OpCode.PutStructureSlot, slot));
-                        break;
-                    }
-
-                    frame.ChildSlots[index] = -1;
-                    frame.NextArgument++;
-                }
-
-                if (pending[^1] != frame)
-                {
+                if (term.Arguments[nextArgument++] is not CompoundTerm nested)
                     continue;
-                }
 
-                _program.Emit(frame.Target, FunctorOf(frame.Term), frame.TargetIndex);
+                scratch ??= new StructureScratch();
+                scratch.ChildSlots.Add(AllocateTemporary());
+                if (!CheckArity(nested.Arity, nested.Span))
+                    continue;
 
-                for (var i = 0; i < frame.Term.Arity; i++)
+                scratch.Parents.Push((term, nextArgument, firstChild));
+                term = nested;
+                nextArgument = 0;
+                firstChild = scratch.ChildSlots.Count;
+                continue;
+            }
+
+            // The root goes to an argument register. A nested term's result
+            // slot immediately precedes the slots for its own children.
+            if (firstChild == 0)
+                _program.Emit(OpCode.PutStructureArgument, FunctorOf(term), argumentIndex);
+            else
+                _program.Emit(OpCode.PutStructureSlot, FunctorOf(term), scratch!.ChildSlots[firstChild - 1]);
+
+            var child = firstChild;
+            for (var i = 0; i < term.Arity; i++)
+            {
+                switch (term.Arguments[i])
                 {
-                    if (frame.ChildSlots[i] >= 0)
-                    {
-                        _program.Emit(OpCode.UnifyValue, frame.ChildSlots[i]);
-                        continue;
-                    }
-
-                    switch (frame.Term.Arguments[i])
-                    {
-                        case VariableTerm variable:
-                        {
-                            var isFirst = ResolveSlot(variable, out var slot);
-                            _program.Emit(isFirst ? OpCode.UnifyVariable : OpCode.UnifyValue, slot);
-                            break;
-                        }
-
-                        default:
-                            _program.Emit(OpCode.UnifyConstant, ConstantIndexOf(frame.Term.Arguments[i]));
-                            break;
-                    }
+                    case CompoundTerm:
+                        _program.Emit(OpCode.UnifyValue, scratch!.ChildSlots[child++]);
+                        break;
+                    case VariableTerm variable:
+                        var isFirst = ResolveSlot(variable, out var slot);
+                        _program.Emit(isFirst ? OpCode.UnifyVariable : OpCode.UnifyValue, slot);
+                        break;
+                    default:
+                        _program.Emit(OpCode.UnifyConstant, ConstantIndexOf(term.Arguments[i]));
+                        break;
                 }
             }
 
-            // A structure whose arity was rejected emits nothing; the clause has already failed.
-            pending.RemoveAt(pending.Count - 1);
+            // Release just this term's children, leaving its siblings intact.
+            if (child > firstChild)
+                scratch!.ChildSlots.RemoveRange(firstChild, child - firstChild);
+            if (scratch is null || !scratch.Parents.TryPop(out var parent))
+                break;
+            (term, nextArgument, firstChild) = parent;
         }
+
+        // Keep only small, fully drained buffers across calls.
+        if (scratch is not null && scratch.Parents.Capacity <= 256 && scratch.ChildSlots.Capacity <= 256)
+            _structures = scratch;
     }
 
-    private sealed class StructureFrame(CompoundTerm term, OpCode target, int targetIndex)
+    private sealed class StructureScratch
     {
-        internal CompoundTerm Term { get; } = term;
-
-        internal OpCode Target { get; } = target;
-
-        internal int TargetIndex { get; } = targetIndex;
-
-        internal int[]? ChildSlots { get; set; }
-
-        internal int NextArgument { get; set; }
-
-        internal bool Checked { get; set; }
+        internal Stack<(CompoundTerm Term, int NextArgument, int FirstChild)> Parents { get; } = new();
+        internal List<int> ChildSlots { get; } = [];
     }
 
     private int FunctorOf(CompoundTerm term) => _program.Symbols.InternFunctor(term.Name, term.Arity);

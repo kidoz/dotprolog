@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using DotProlog.Runtime;
 using DotProlog.Syntax;
 
@@ -187,7 +189,7 @@ public sealed class ProgramLoader
                 {
                     var remaining = _modules.AppendMultifileClauses(module, indicator, [], source);
                     var installed = _modules.CompiledMultifileEntry(module, indicator);
-                    if (remaining.Count == 0 && installed is int target)
+                    if (remaining.Length == 0 && installed is int target)
                         _program.DefinePredicate(id, target);
                     else
                         EmitPredicate(id, remaining, diagnostics ??= [], source.File, null, installed);
@@ -214,18 +216,15 @@ public sealed class ProgramLoader
         string? fileName,
         Func<int, RunResult>? directiveExecutor,
         string? forcedModule = null,
-        Dictionary<int, List<(SyntaxTerm Head, SyntaxTerm? Body)>>? textClauses = null
+        Dictionary<int, ClauseGroup>? textClauses = null
     )
     {
         _unitDoubleQuotes = _program.Flags.DoubleQuotes;
         List<Diagnostic> diagnostics = [];
-        List<int> directives = [];
-        List<int> initialization = [];
-        var main = -1;
 
         // Reading happens in two passes. The first settles which module the unit belongs to and what
         // it defines; only then can a call in a body be told from one to somewhere else.
-        var unit = new LoadUnit { Module = forcedModule ?? ModuleTable.UserModule };
+        var unit = new LoadUnit([], new(clauses.Count)) { Module = forcedModule ?? ModuleTable.UserModule };
         if (!Collect(clauses, unit, diagnostics, fileName))
         {
             return new LoadResult(diagnostics, [], []);
@@ -234,6 +233,24 @@ public sealed class ProgramLoader
         {
             _modules.UserTextPrepared = true;
         }
+        return CompileUnit(unit, diagnostics, fileName, directiveExecutor, forcedModule, textClauses);
+    }
+
+    private LoadResult CompileUnit(
+        LoadUnit unit,
+        List<Diagnostic> diagnostics,
+        string? fileName,
+        Func<int, RunResult>? directiveExecutor = null,
+        string? forcedModule = null,
+        Dictionary<int, ClauseGroup>? textClauses = null,
+        List<int>? bundledGroupStarts = null
+    )
+    {
+        List<int> directives = [];
+        List<int> initialization = [];
+        var main = -1;
+
+        _modules.DefineAll(unit.Module, unit.Defines);
         DeclareMultifilePredicates(unit);
 
         var resolver = new ModuleResolver(
@@ -253,81 +270,37 @@ public sealed class ProgramLoader
                     )
                 : null
         );
-        HashSet<int> unitDefinitions =
-        [
-            .. unit.Defines.Select(indicator =>
-                _program.Symbols.InternFunctor(ModuleTable.QualifiedName(unit.Module, indicator.Name), indicator.Arity)
-            ),
-        ];
-        var dynamicPredicates = DeclareDynamicPredicates(unit, diagnostics, fileName);
-        var accumulated = textClauses ?? [];
-        // A directive publishes the clauses seen so far. Static predicates use the
-        // whole list, dynamic and multifile predicates only the unpublished suffix.
-        Dictionary<int, int> pendingStart = [];
-        // ISO module bodies keep the original goals for clause/2 and retract/1.
-        Dictionary<int, List<(SyntaxTerm Head, SyntaxTerm? Body)>>? storedPending = forcedModule is null ? null : [];
-        List<int> dirtyOrder = [];
-
-        foreach (var item in unit.Items)
+        HashSet<int> unitDefinitions = new(unit.Defines.Count);
+        foreach (var indicator in unit.Defines)
         {
-            if (item is ClauseItem clause)
-            {
-                var resolvedHead = resolver.ResolveHead(clause.Head);
-                SourceMap?.SetDocument(resolvedHead, SourceMap.DocumentOf(clause.Head, fileName));
-                if (!TryGetHeadFunctor(resolvedHead, out var functorId))
-                {
-                    Report(
-                        diagnostics,
-                        CompilerDiagnosticIds.InvalidClauseHead,
-                        "A clause head must be an atom or a compound term.",
-                        clause.Head.Span,
-                        fileName
-                    );
-                    continue;
-                }
+            var id = _program.Symbols.InternFunctor(ModuleTable.QualifiedName(unit.Module, indicator.Name), indicator.Arity);
+            unitDefinitions.Add(id);
+            if (bundledGroupStarts is not null && (_program.IsDynamic(id) || _modules.IsMultifile(unit.Module, indicator)))
+                bundledGroupStarts = null;
+        }
+        if (bundledGroupStarts is not null)
+        {
+            EmitBundledPredicates(unit, bundledGroupStarts, resolver, unitDefinitions, diagnostics, fileName);
+            return new LoadResult(diagnostics, directives, initialization);
+        }
 
-                if (!accumulated.TryGetValue(functorId, out List<(SyntaxTerm, SyntaxTerm?)>? allClauses))
-                {
-                    allClauses = [];
-                    accumulated[functorId] = allClauses;
-                }
+        var dynamicPredicates = DeclareDynamicPredicates(unit, diagnostics, fileName);
+        // One declaration can name many predicates without supplying any clauses.
+        var predicateCount = Math.Min(unit.Defines.Count, unit.Clauses.Count);
+        var accumulated = textClauses ?? new Dictionary<int, ClauseGroup>(predicateCount);
+        // ISO module bodies keep the original goals for clause/2 and retract/1.
+        Dictionary<int, ClauseGroup>? storedPending = forcedModule is null ? null : [];
+        List<int> dirtyOrder = new(predicateCount);
 
-                var dynamicPredicate = dynamicPredicates.Contains(functorId) || _program.IsDynamic(functorId);
-                var resolvedBody =
-                    clause.Body is null ? null
-                    : dynamicPredicate && forcedModule is null ? resolver.ResolveGoalTerm(clause.Body)
-                    : resolver.ResolveGoal(clause.Body, clauseBody: forcedModule is not null);
-                if (forcedModule is not null && !dynamicPredicate)
-                {
-                    RetainIsoStaticClause(forcedModule, resolvedHead, clause.Body, allClauses.Count == 0);
-                }
-
-                if (pendingStart.TryAdd(functorId, allClauses.Count))
-                    dirtyOrder.Add(functorId);
-                allClauses.Add((resolvedHead, resolvedBody));
-                if (storedPending is not null)
-                {
-                    if (!storedPending.TryGetValue(functorId, out List<(SyntaxTerm, SyntaxTerm?)>? storedClauses))
-                    {
-                        storedClauses = [];
-                        storedPending[functorId] = storedClauses;
-                    }
-
-                    storedClauses.Add((resolvedHead, clause.Body));
-                }
-
-                continue;
-            }
-
-            FlushPredicates();
-            var directiveItem = (DirectiveItem)item;
+        var nextClause = 0;
+        foreach (var directiveItem in unit.Directives)
+        {
+            FlushPredicates(directiveItem.ClauseCount);
             var goal = directiveItem.Goal;
             var sourceFile = SourceMap?.DocumentOf(goal, fileName) ?? fileName;
             if (goal is CompoundTerm { Name: "ensure_loaded", Arity: 1 } ensureLoaded)
             {
-                LoadDependency(() =>
-                    EnsureLoaded(ensureLoaded, diagnostics, directiveItem.SourceFile, directiveItem.SourceDepth)
-                );
+                LoadDependency(ensureLoaded, diagnostics, directiveItem.SourceFile, directiveItem.SourceDepth);
                 if (_halted)
                     break;
                 continue;
@@ -410,7 +383,7 @@ public sealed class ProgramLoader
 
         if (_halted)
             return new LoadResult(diagnostics, [], []);
-        FlushPredicates();
+        FlushPredicates(unit.Clauses.Count);
         DefineDeclaredEmptyPredicates();
 
         // SWI-Prolog starts the main goal once everything else has loaded and initialized.
@@ -429,24 +402,72 @@ public sealed class ProgramLoader
         Module = unit.Module;
         return new LoadResult(diagnostics, directives, initialization);
 
-        List<(SyntaxTerm Head, SyntaxTerm? Body)> PendingClauses(int functorId)
+        void FlushPredicates(int clauseCount)
         {
-            var all = accumulated[functorId];
-            var start = pendingStart[functorId];
-            return start == 0 ? all : all.GetRange(start, all.Count - start);
-        }
+            // Resolve only the clauses before this directive. Executing it may
+            // change how a later body is resolved, or stop the load altogether.
+            while (nextClause < clauseCount)
+            {
+                var clause = unit.Clauses[nextClause++];
+                var resolvedHead = resolver.ResolveHead(clause.Head);
+                SourceMap?.SetDocument(resolvedHead, SourceMap.DocumentOf(clause.Head, fileName));
+                if (!TryGetHeadFunctor(resolvedHead, out var functorId))
+                {
+                    Report(
+                        diagnostics,
+                        CompilerDiagnosticIds.InvalidClauseHead,
+                        "A clause head must be an atom or a compound term.",
+                        clause.Head.Span,
+                        fileName
+                    );
+                    continue;
+                }
 
-        void FlushPredicates()
-        {
+                if (!accumulated.TryGetValue(functorId, out var allClauses))
+                {
+                    allClauses = new ClauseGroup();
+                    accumulated[functorId] = allClauses;
+                }
+
+                var dynamicPredicate = dynamicPredicates.Contains(functorId) || _program.IsDynamic(functorId);
+                var resolvedBody =
+                    clause.Body is null ? null
+                    : dynamicPredicate && forcedModule is null ? resolver.ResolveGoalTerm(clause.Body)
+                    : resolver.ResolveGoal(clause.Body, clauseBody: forcedModule is not null);
+                if (forcedModule is not null && !dynamicPredicate)
+                {
+                    RetainIsoStaticClause(forcedModule, resolvedHead, clause.Body, allClauses.Count == 0);
+                }
+
+                if (allClauses.PublishedCount == allClauses.Count)
+                    dirtyOrder.Add(functorId);
+                allClauses.Add((resolvedHead, resolvedBody));
+                if (storedPending is not null)
+                {
+                    if (!storedPending.TryGetValue(functorId, out var storedClauses))
+                    {
+                        storedClauses = new ClauseGroup();
+                        storedPending[functorId] = storedClauses;
+                    }
+
+                    storedClauses.Add((resolvedHead, clause.Body));
+                }
+            }
+
             foreach (var functorId in dirtyOrder)
             {
+                // Static predicates are recompiled in full. Dynamic and multifile
+                // predicates publish only the suffix added since the last directive.
+                var group = accumulated[functorId];
+                var clauses = group.Clauses;
+                var pending = clauses[group.PublishedCount..];
+                group.PublishedCount = clauses.Length;
                 if (dynamicPredicates.Contains(functorId) || _program.IsDynamic(functorId))
                 {
-                    var pending = PendingClauses(functorId);
                     EmitDynamicClauses(
                         functorId,
                         pending,
-                        storedPending is null ? pending : storedPending[functorId],
+                        storedPending is null ? pending : storedPending[functorId].Clauses,
                         forcedModule,
                         diagnostics,
                         fileName,
@@ -461,7 +482,7 @@ public sealed class ProgramLoader
                     var multifileClauses = _modules.AppendMultifileClauses(
                         unit.Module,
                         sourceIndicator,
-                        PendingClauses(functorId),
+                        pending.ToArray(),
                         _clauseSource
                     );
                     var previous = _program.EntryPointOf(functorId);
@@ -489,7 +510,7 @@ public sealed class ProgramLoader
                     continue;
                 }
 
-                EmitPredicate(functorId, accumulated[functorId], diagnostics, fileName, unitDefinitions, normalizedUnit: unit);
+                EmitPredicate(functorId, clauses, diagnostics, fileName, unitDefinitions, normalizedUnit: unit);
             }
 
             if (_sourceDefinitions is not null)
@@ -497,7 +518,6 @@ public sealed class ProgramLoader
                 foreach (var id in dirtyOrder)
                     _sourceDefinitions[id] = _program.EntryPointOf(id);
             }
-            pendingStart.Clear();
             storedPending?.Clear();
             dirtyOrder.Clear();
         }
@@ -521,6 +541,39 @@ public sealed class ProgramLoader
                 else if (_sourceDefinitions is not null && !_modules.IsMultifile(unit.Module, indicator))
                     (_emptyDeclarations ??= []).Add(functorId);
             }
+        }
+    }
+
+    private void EmitBundledPredicates(
+        LoadUnit unit,
+        List<int> starts,
+        ModuleResolver resolver,
+        HashSet<int> unitDefinitions,
+        List<Diagnostic> diagnostics,
+        string? fileName
+    )
+    {
+        // Resolve the entire unit in source order before emitting any code, just as FlushPredicates does.
+        // Only an engine that rewrites a head or goal needs a private copy of the clause list.
+        ReadOnlySpan<(SyntaxTerm Head, SyntaxTerm? Body)> clauses = CollectionsMarshal.AsSpan(unit.Clauses);
+        (SyntaxTerm Head, SyntaxTerm? Body)[]? resolved = null;
+        for (var i = 0; i < clauses.Length; i++)
+        {
+            var (head, body) = clauses[i];
+            var resolvedHead = resolver.ResolveHead(head);
+            var resolvedBody = body is null ? null : resolver.ResolveGoal(body);
+            if (!ReferenceEquals(head, resolvedHead) || !ReferenceEquals(body, resolvedBody))
+                (resolved ??= clauses.ToArray())[i] = (resolvedHead, resolvedBody);
+        }
+
+        if (resolved is not null)
+            clauses = resolved;
+        for (var i = 1; i < starts.Count; i++)
+        {
+            var group = clauses[starts[i - 1]..starts[i]];
+            if (!TryGetHeadFunctor(group[0].Head, out var id))
+                throw new InvalidOperationException("A prepared library clause lost its callable head.");
+            EmitPredicate(id, group, diagnostics, fileName, unitDefinitions, normalizedUnit: unit);
         }
     }
 
@@ -794,7 +847,7 @@ public sealed class ProgramLoader
         List<int> initialization = [];
         // The module-qualified functor identifies a procedure across every body in
         // this text. Each flush sees its earlier clauses, but never a later body.
-        Dictionary<int, List<(SyntaxTerm Head, SyntaxTerm? Body)>> textClauses = [];
+        Dictionary<int, ClauseGroup> textClauses = [];
         foreach (var body in bodies)
         {
             var definition = _modules.Catalog.Declare(body.Module);
@@ -958,21 +1011,18 @@ public sealed class ProgramLoader
                 return false;
             }
 
-            var head = clause is CompoundTerm { Name: ":-", Arity: 2 } rule ? rule.Arguments[0] : clause;
+            var (head, _) = SplitClause(clause);
             if (head is CompoundTerm { Name: ":", Arity: 2 })
             {
                 ReportInvalidIsoModuleText(diagnostics, "A module clause head must be unqualified.", head, fileName);
                 return true;
             }
 
-            if (head is not (AtomTerm or CompoundTerm))
+            if (!TryHeadIndicator(head, out var predicate))
             {
                 return false; // Collect diagnoses malformed heads.
             }
 
-            var predicate = head is CompoundTerm compound
-                ? new PredicateIndicator(compound.Name, compound.Arity)
-                : new PredicateIndicator(((AtomTerm)head).Name, 0);
             if (IsPredefinedProcedure(predicate))
             {
                 ReportInvalidIsoModuleText(diagnostics, "A module clause cannot define a predefined procedure.", head, fileName);
@@ -1386,13 +1436,22 @@ public sealed class ProgramLoader
     /// also decide how a file that file loads is read, so a library would mean something different
     /// depending on which file imported it first.
     /// </summary>
-    private void LoadDependency(Action load)
+    private void LoadDependency(
+        CompoundTerm declaration,
+        List<Diagnostic> diagnostics,
+        string? sourceFile,
+        int sourceDepth,
+        LoadUnit? importer = null
+    )
     {
         var selected = _program.Flags.DoubleQuotes;
         _program.Flags.DoubleQuotes = _unitDoubleQuotes;
         try
         {
-            load();
+            if (importer is null)
+                EnsureLoaded(declaration, diagnostics, sourceFile, sourceDepth);
+            else
+                UseModule(declaration, importer, diagnostics, sourceFile, sourceDepth);
         }
         finally
         {
@@ -1465,7 +1524,7 @@ public sealed class ProgramLoader
                             continue;
                         }
 
-                        LoadDependency(() => UseModule(import, unit, diagnostics, sourceFile, sourceDepth));
+                        LoadDependency(import, diagnostics, sourceFile, sourceDepth, importer: unit);
                         if (_halted)
                             return false;
                         continue;
@@ -1519,11 +1578,11 @@ public sealed class ProgramLoader
                 }
 
                 SourceMap?.SetDocument(goal, SourceMap.DocumentOf(rawClause, fileName));
-                unit.Items.Add(new DirectiveItem(goal, sourceDepth, sourceFile));
+                unit.Directives.Add(new DirectiveItem(unit.Clauses.Count, goal, sourceDepth, sourceFile));
                 continue;
             }
 
-            var head = clause;
+            SyntaxTerm head;
             SyntaxTerm? body = null;
 
             // A grammar rule becomes an ordinary clause before anything else looks at it, so the
@@ -1570,47 +1629,29 @@ public sealed class ProgramLoader
 
                 body = translated;
             }
-            else if (clause is CompoundTerm { Name: ":-", Arity: 2 } rule)
+            else
             {
-                head = rule.Arguments[0];
-                body = rule.Arguments[1];
+                (head, body) = SplitClause(clause);
             }
 
-            switch (head)
+            if (!TryHeadIndicator(head, out var predicate))
             {
-                case AtomTerm atom:
-                    AddDefinition(new(atom.Name, 0), atom);
-                    break;
-
-                case CompoundTerm compound:
-                    AddDefinition(new(compound.Name, compound.Arity), compound);
-                    break;
-
-                default:
-                    Report(
-                        diagnostics,
-                        CompilerDiagnosticIds.InvalidClauseHead,
-                        "A clause head must be an atom or a compound term.",
-                        head.Span,
-                        fileName
-                    );
-                    continue;
+                Report(
+                    diagnostics,
+                    CompilerDiagnosticIds.InvalidClauseHead,
+                    "A clause head must be an atom or a compound term.",
+                    head.Span,
+                    fileName
+                );
+                continue;
             }
 
+            AddDefinition(predicate, head);
             SourceMap?.SetDocument(head, SourceMap.DocumentOf(rawClause, fileName));
-            unit.Items.Add(new ClauseItem(head, body));
+            unit.Clauses.Add((head, body));
         }
 
-        if (conflict)
-        {
-            return false;
-        }
-
-        foreach (var predicate in unit.Defines)
-        {
-            _modules.Define(unit.Module, predicate);
-        }
-        return true;
+        return !conflict;
 
         // A later plain source also belongs to user. Check its definitions before
         // emitting any clauses or replacing the existing import in the catalog.
@@ -2079,14 +2120,130 @@ public sealed class ProgramLoader
         return true;
     }
 
+    // Most predicates have one or two clauses. Keep those in the group itself
+    // and allocate a larger buffer only when a third clause arrives.
+    private sealed class ClauseGroup
+    {
+        [InlineArray(2)]
+        private struct Pair
+        {
+            private (SyntaxTerm Head, SyntaxTerm? Body) _first;
+        }
+
+        private Pair _pair;
+        private (SyntaxTerm Head, SyntaxTerm? Body)[]? _many;
+
+        internal int Count { get; private set; }
+        internal int PublishedCount { get; set; }
+
+        internal ReadOnlySpan<(SyntaxTerm Head, SyntaxTerm? Body)> Clauses =>
+            _many is null ? _pair[..Count] : _many.AsSpan(0, Count);
+
+        internal void Add((SyntaxTerm Head, SyntaxTerm? Body) clause)
+        {
+            if (Count < 2)
+            {
+                _pair[Count++] = clause;
+                return;
+            }
+
+            if (_many is null)
+            {
+                _many = new (SyntaxTerm, SyntaxTerm?)[4];
+                _pair[..].CopyTo(_many);
+                _pair = default;
+            }
+            else if (Count == _many.Length)
+            {
+                Array.Resize(ref _many, checked(Count * 2));
+            }
+            _many[Count++] = clause;
+        }
+    }
+
+    private static (SyntaxTerm Head, SyntaxTerm? Body) SplitClause(SyntaxTerm clause) =>
+        clause is CompoundTerm { Name: ":-", Arity: 2 } rule ? (rule.Arguments[0], rule.Arguments[1]) : (clause, null);
+
+    private static bool TryHeadIndicator(SyntaxTerm head, out PredicateIndicator indicator)
+    {
+        switch (head)
+        {
+            case AtomTerm atom:
+                indicator = new(atom.Name, 0);
+                return true;
+            case CompoundTerm compound:
+                indicator = new(compound.Name, compound.Arity);
+                return true;
+            default:
+                indicator = default;
+                return false;
+        }
+    }
+
+    // Only the two fixed libraries have a first pass independent of the engine.
+    // Keep the input collections private and read-only after construction.
+    internal sealed class BundledLibrary
+    {
+        private readonly string _name;
+        private readonly IReadOnlyList<SyntaxTerm>? _source;
+        private readonly HashSet<PredicateIndicator> _defines = [];
+        private readonly List<(SyntaxTerm Head, SyntaxTerm? Body)> _clauses;
+        private readonly List<int>? _groupStarts = [];
+
+        internal BundledLibrary(string source, string name)
+        {
+            _name = name;
+            var parsed = TermReader.ReadProgram(source, name);
+            if (!parsed.Success)
+                throw new PrologException($"The {name} library failed to parse: {string.Join("; ", parsed.Diagnostics)}");
+
+            // Directives and grammar expansion depend on the target engine.
+            // If either library gains one, keep the ordinary loader's first pass.
+            _clauses = new(parsed.Clauses.Count);
+            PredicateIndicator previous = default;
+            foreach (var raw in parsed.Clauses)
+            {
+                var (head, body) = SplitClause(TermNormalizer.Normalize(raw, DoubleQuotesMode.Codes, codePoints: true));
+                if (
+                    raw is CompoundTerm { Name: ":-", Arity: 1 } or CompoundTerm { Name: "-->", Arity: 2 }
+                    || !TryHeadIndicator(head, out var indicator)
+                )
+                {
+                    _source = parsed.Clauses;
+                    return;
+                }
+
+                // A predicate split across runs needs the ordinary loader to gather its alternatives.
+                if (_defines.Add(indicator))
+                    _groupStarts?.Add(_clauses.Count);
+                else if (indicator != previous)
+                    _groupStarts = null;
+                previous = indicator;
+                _clauses.Add((head, body));
+            }
+            _groupStarts?.Add(_clauses.Count);
+        }
+
+        internal void Load(BytecodeProgram program, Machine machine, ModuleTable modules)
+        {
+            // A unit's compiler and its variable slots must never be shared across engines.
+            var loader = new ProgramLoader(program, machine, modules, userPredicates: false);
+            var loaded = _source is null
+                ? loader.CompileUnit(new LoadUnit(_defines, _clauses), [], _name, bundledGroupStarts: _groupStarts)
+                : loader.Load(_source, _name);
+            if (!loaded.Success)
+                throw new PrologException($"The {_name} library failed to compile: {string.Join("; ", loaded.Diagnostics)}");
+        }
+    }
+
     /// <summary>What one unit of loading knows about itself.</summary>
-    private sealed class LoadUnit
+    private sealed class LoadUnit(HashSet<PredicateIndicator> defines, List<(SyntaxTerm Head, SyntaxTerm? Body)> clauses)
     {
         internal string Module { get; set; } = ModuleTable.UserModule;
 
         internal bool HasModuleDeclaration { get; set; }
 
-        internal HashSet<PredicateIndicator> Defines { get; } = [];
+        internal HashSet<PredicateIndicator> Defines { get; } = defines;
 
         internal List<(PredicateIndicator Indicator, SyntaxTerm Item)> Dynamic { get; } = [];
 
@@ -2094,7 +2251,9 @@ public sealed class ProgramLoader
 
         internal List<PredicateIndicator> Discontiguous { get; } = [];
 
-        internal List<LoadItem> Items { get; } = [];
+        internal List<(SyntaxTerm Head, SyntaxTerm? Body)> Clauses { get; } = clauses;
+
+        internal List<DirectiveItem> Directives { get; } = [];
 
         internal ClauseCompiler? StaticCompiler { get; set; }
     }
@@ -2121,11 +2280,7 @@ public sealed class ProgramLoader
         internal List<SyntaxTerm> Clauses { get; } = [];
     }
 
-    private abstract record LoadItem;
-
-    private sealed record ClauseItem(SyntaxTerm Head, SyntaxTerm? Body) : LoadItem;
-
-    private sealed record DirectiveItem(SyntaxTerm Goal, int SourceDepth, string? SourceFile) : LoadItem;
+    private readonly record struct DirectiveItem(int ClauseCount, SyntaxTerm Goal, int SourceDepth, string? SourceFile);
 
     /// <summary>
     /// Applies a valid <c>double_quotes</c> directive while collecting, because it changes how
@@ -2227,8 +2382,8 @@ public sealed class ProgramLoader
     /// <summary>Compiles each clause of a dynamic predicate separately and adds it to the database.</summary>
     private void EmitDynamicClauses(
         int functorId,
-        List<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
-        List<(SyntaxTerm Head, SyntaxTerm? Body)> storedClauses,
+        ReadOnlySpan<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
+        ReadOnlySpan<(SyntaxTerm Head, SyntaxTerm? Body)> storedClauses,
         string? module,
         List<Diagnostic> diagnostics,
         string? fileName,
@@ -2245,7 +2400,7 @@ public sealed class ProgramLoader
         if (_clauseSource is { } source)
             RetirePreviousClauses(predicate, source);
 
-        for (var index = 0; index < clauses.Count; index++)
+        for (var index = 0; index < clauses.Length; index++)
         {
             (var head, var body) = clauses[index];
             var compiler = new ClauseCompiler(
@@ -2425,7 +2580,7 @@ public sealed class ProgramLoader
 
     private void EmitPredicate(
         int functorId,
-        IReadOnlyList<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
+        ReadOnlySpan<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
         List<Diagnostic> diagnostics,
         string? fileName,
         IReadOnlySet<int>? unitDefinitions,
@@ -2471,14 +2626,14 @@ public sealed class ProgramLoader
                 normalizedUnit.StaticCompiler = compiler;
         }
 
-        if (clauses.Count > 1 && _program.EmitFirstArgumentIndexing && _program.Symbols.GetFunctor(functorId).Arity >= 1)
+        if (clauses.Length > 1 && _program.EmitFirstArgumentIndexing && _program.Symbols.GetFunctor(functorId).Arity >= 1)
         {
             var indexed = EmitIndexedPredicate(functorId, clauses, diagnostics, compiler, constants, cache);
             _program.DefinePredicate(functorId, installed is null ? indexed : entry, _userPredicates);
             return;
         }
 
-        if (clauses.Count == 0)
+        if (clauses.Length == 0)
         {
             _program.Emit(OpCode.Fail);
         }
@@ -2486,15 +2641,15 @@ public sealed class ProgramLoader
         var pendingAlternative = -1;
         var constantStart = _program.ConstantCount;
         var errors = diagnostics.Count;
-        for (var i = 0; i < clauses.Count; i++)
+        for (var i = 0; i < clauses.Length; i++)
         {
-            if (clauses.Count > 1)
+            if (clauses.Length > 1)
             {
                 if (i == 0)
                 {
                     pendingAlternative = _program.Emit(OpCode.TryMeElse, 0) + 1;
                 }
-                else if (i < clauses.Count - 1)
+                else if (i < clauses.Length - 1)
                 {
                     _program.Patch(pendingAlternative, _program.CodeLength);
                     pendingAlternative = _program.Emit(OpCode.RetryMeElse, 0) + 1;
@@ -2521,7 +2676,7 @@ public sealed class ProgramLoader
     /// </summary>
     private int EmitIndexedPredicate(
         int functorId,
-        IReadOnlyList<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
+        ReadOnlySpan<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
         List<Diagnostic> diagnostics,
         ClauseCompiler compiler,
         ConstantPool constants,
@@ -2542,10 +2697,12 @@ public sealed class ProgramLoader
                 : null;
 
         var errors = diagnostics.Count;
-        List<int> addresses = new(clauses.Count);
-        List<Cell> keys = new(clauses.Count);
-        foreach ((var head, var body) in clauses)
+        var addresses = new int[clauses.Length];
+        var keys = new Cell[clauses.Length];
+        var count = 0;
+        for (var i = 0; i < clauses.Length; i++)
         {
+            var (head, body) = clauses[i];
             var constantStart = _program.ConstantCount;
             var address = compiler.Compile(head, body, out var normalizedHead, compactFacts: cache is not null);
             if (address < 0)
@@ -2562,10 +2719,19 @@ public sealed class ProgramLoader
                     constantStart,
                     constants,
                     original,
-                    addresses.Count
+                    count
                 );
-            addresses.Add(address);
-            keys.Add(FirstArgumentSyntaxKey(normalizedHead));
+            addresses[count] = address;
+            keys[count] = FirstArgumentSyntaxKey(normalizedHead);
+            count++;
+        }
+
+        // Rejected clauses have no entry. Keep the keys and addresses aligned
+        // without copying either array on a successful load.
+        if (count != clauses.Length)
+        {
+            Array.Resize(ref addresses, count);
+            Array.Resize(ref keys, count);
         }
 
         if (cache is not null)
@@ -2576,8 +2742,8 @@ public sealed class ProgramLoader
         }
         var index =
             _sourceDefinitions is not null && _program.ReuseDynamicCode && SourceMap is null
-                ? _program.AddSourceIndex(stub, [.. addresses], [.. keys])
-                : _program.AddStaticIndex([.. addresses], [.. keys]);
+                ? _program.AddSourceIndex(stub, addresses, keys)
+                : _program.AddStaticIndex(addresses, keys);
         _program.Patch(stub + 1, index);
         return stub;
     }
@@ -2606,20 +2772,13 @@ public sealed class ProgramLoader
 
     private bool TryGetHeadFunctor(SyntaxTerm head, out int functorId)
     {
-        switch (head)
+        if (TryHeadIndicator(head, out var indicator))
         {
-            case AtomTerm atom:
-                functorId = _program.Symbols.InternFunctor(atom.Name, 0);
-                return true;
-
-            case CompoundTerm compound:
-                functorId = _program.Symbols.InternFunctor(compound.Name, compound.Arity);
-                return true;
-
-            default:
-                functorId = -1;
-                return false;
+            functorId = _program.Symbols.InternFunctor(indicator.Name, indicator.Arity);
+            return true;
         }
+        functorId = -1;
+        return false;
     }
 
     private PredicateIndicator SourceIndicatorOf(string module, int functorId)

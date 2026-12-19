@@ -205,6 +205,37 @@ public sealed class SourceLoadingTests : IDisposable
     }
 
     [Fact]
+    public void ConsecutiveDirectivesSeeEachClauseOnceAsGroupsGrow()
+    {
+        using var output = new StringWriter();
+        using var engine = new PrologEngine { Output = output };
+        const string source = """
+            :- dynamic(entry/1).
+            :- multifile(part/1).
+            :- write(start).
+            item(a). entry(a). part(a).
+            item(b). entry(b). part(b).
+            :- (findall(X, item(X), L), write(L)).
+            :- (findall(X, entry(X), L), write(L)).
+            item(c). entry(c). part(c).
+            :- (findall(X, part(X), L), write(L)).
+            item(d). entry(d). part(d).
+            item(e). entry(e). part(e).
+            :- (findall(X, item(X), L), write(L)).
+
+            """;
+
+        for (var i = 0; i < 2; i++)
+        {
+            output.GetStringBuilder().Clear();
+            engine.ConsultOrThrow(source, "growing.pl");
+            Assert.Equal("start[a,b][a,b][a,b,c][a,b,c,d,e]", output.ToString());
+            Assert.True(engine.Query("findall(X, entry(X), [a,b,c,d,e])").Prove());
+            Assert.True(engine.Query("findall(X, part(X), [a,b,c,d,e])").Prove());
+        }
+    }
+
+    [Fact]
     public void DeclaringAStaticProcedureDynamicIsALoadDiagnostic()
     {
         var file = Write("static.pl", ":- dynamic length/2.\n");

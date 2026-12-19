@@ -83,8 +83,8 @@ public class ReloadBenchmarks : IDisposable
         foreach (var shape in shapes)
         {
             var program = new BytecodeProgram();
-            var keys = Enumerable.Repeat(ClauseIndexing.AnyKey, clauses).ToList();
-            var addresses = Enumerable.Range(1, clauses).ToList();
+            var keys = Enumerable.Repeat(ClauseIndexing.AnyKey, clauses).ToArray();
+            var addresses = Enumerable.Range(1, clauses).ToArray();
             long allocated = 0;
             for (var v = 0; v < versions; v++)
             {

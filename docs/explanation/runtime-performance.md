@@ -1586,6 +1586,451 @@ bytes for the first load and from 1,522,032 to 1,437,032 for the reload.
 Generation-zero collections across the full cycles rose from 72 to 76.
 Generation-two collections stayed at 24.
 
+### Sizing loader collections and building clause indexes
+
+The loader knows the size of the source unit before collection and the
+number of distinct predicate indicators after it. It uses those counts
+to reserve space. Each directive visits only the predicates with new
+clauses, so even a directive after every clause avoids repeatedly
+clearing a dictionary sized for the entire file.
+
+For indexed predicates the compiler writes each successful clause's
+address and first-argument key to the same position in two arrays. A
+rejected clause takes no position. Only a rejection requires trimming
+the arrays. Reloads still copy entries into runtime-owned storage so
+older choice points keep their original tables.
+
+A Release probe on 2026-12-19 compared `9bd5a0e` with these changes on
+macOS Arm64, .NET 10.0.16, with tiered compilation disabled. The table
+breaks down managed bytes allocated on the calling thread during
+standard-library compilation, excluding parsing. Both language modes
+gave the same totals over 32 measured runs each after five warmups.
+
+| Work | Before | After |
+| --- | ---: | ---: |
+| Collect source items and register definitions | 154,032 | 127,744 |
+| Prepare and group predicates | 191,416 | 159,848 |
+| Resolve heads and bodies | 34,096 | 34,096 |
+| Build first-argument indexes | 59,576 | 26,688 |
+| Other bytecode emission | 106,216 | 106,216 |
+| Other loader work | 4,976 | 4,976 |
+| **Total** | **550,312** | **459,568** |
+
+Bootstrap compilation fell from 24,680 to 24,000 bytes. Across eight
+alternating pairs of `--measure-startup Engine 1 12 32` runs, median
+allocation for 256 warm constructions per build fell from 1,094,952
+to 1,003,528 bytes (8.3%). Every engine emitted 27,059 words. Both builds
+recorded 32 generation-zero and eight generation-two collections.
+Median time rose from 3.33 to 3.50 ms. Each build was faster in four
+pairs while other builds ran on the host. Timing was inconclusive.
+
+Four alternating pairs of `--measure-reload-gc` runs covered 160 fresh
+ISO cycles per build. Median allocation fell from 1,270,808 to 1,247,536
+bytes for the first load and from 1,437,032 to 1,398,288 for the reload.
+Both builds recorded 76 generation-zero and 24 generation-two collections
+across those cycles.
+
+### Reserving space for engine symbols
+
+In both language modes a new engine interns 625 atoms and 569 functors
+before it loads user code. Registering the standard library's predicate
+names alone allocated 64,352 bytes as the two symbol dictionaries and
+their reverse lookup lists grew.
+
+Before registering builtins, the engine now requests space for 768 entries
+in each dictionary and 1,024 in each list. On .NET 10 these requests
+produce the same capacities the collections previously reached at startup.
+The lists keep their normal doubling sequence as a program adds symbols.
+An earlier trial with 768 slots in the lists moved the growth thresholds
+and cost nearly 1 MB extra at 50,000 added symbols. Standalone symbol
+tables, standalone bytecode programs and replacement validators keep
+their existing initial sizes.
+
+On 2026-12-19, a Release probe on macOS Arm64, .NET 10.0.16, compared
+the loader and index changes above with the same build plus the symbol
+reservation. The table shows median managed bytes allocated on the calling
+thread over 32 runs per mode after five warmups, excluding parsing.
+
+| Phase | Before | After |
+| --- | ---: | ---: |
+| Setup including builtins, Modern | 519,136 | 546,464 |
+| Setup including builtins, StrictIso | 514,504 | 541,832 |
+| Bootstrap compilation, either mode | 24,000 | 11,880 |
+| Standard-library compilation, either mode | 459,568 | 387,000 |
+
+With tiered compilation disabled, eight alternating pairs of
+`--measure-startup Engine 1 12 32` runs gave 256 warm constructions per
+build. Median allocation fell from 1,003,528 to 946,168 bytes (5.7%).
+Each engine emitted 27,059 words. Both builds recorded 32 generation-zero
+and eight generation-two collections. Median time fell from 4.11 to
+4.01 ms, with a lower median in five of eight pairs. Other builds ran
+on the host, so the timing is inconclusive.
+
+A separate probe interned up to 65,536 distinct unary functors using
+preconstructed names. The cumulative saving including engine construction
+was 57,360 bytes at all 24 checkpoints. Both builds assigned identical
+atom and functor IDs. Across four alternating pairs of
+`--measure-reload-gc` runs, median first-load and reload allocations
+for the ISO corpus and Greymere were unchanged.
+
+### Building compound arguments
+
+The clause compiler now emits a flat compound argument without allocating
+a traversal stack or a slot array. For nested terms it saves each parent,
+the next argument to visit and the start of that parent's child slots.
+Only compound children need slots. Each child receives its slot on descent
+and is emitted before its parent. This preserves the order of variable
+bindings and bytecode instructions.
+
+The compiler reuses the empty stack and slot list only when each has
+capacity for at most 256 entries. A deeper or wider term can grow either
+buffer as needed. The compiler releases its reference to oversized buffers
+when it finishes the argument.
+
+A Release probe on 2026-12-19 compared the symbol reservation above with
+the same build plus this change on macOS Arm64, .NET 10.0.16, with tiered
+compilation disabled. The table shows median managed bytes allocated on
+the calling thread over 32 compilations per mode after five warmups.
+Parsing is excluded. Both modes gave the same results.
+
+| Library | Before | After |
+| --- | ---: | ---: |
+| Bootstrap | 11,880 | 11,888 |
+| Standard | 387,000 | 339,040 |
+
+For the standard library, a separate trace counted 48,768 bytes for the
+original traversal frames, lists and slot arrays. Allocating and growing
+the new buffers used 800 bytes.
+The extra reference on each clause compiler costs eight bytes even when
+it never needs the buffers. Across eight alternating pairs of
+`--measure-startup Engine 1 12 32` runs, median allocation for 256 warm
+constructions per build fell from 946,168 to 898,216 bytes (5.1%).
+Both builds emitted 27,059 words per engine and recorded 32 generation-zero
+and eight generation-two collections. Median time fell from 3.94 to
+3.76 ms, with a lower median in five of eight pairs. Other builds ran
+on the host, so the timing is inconclusive.
+
+Four alternating pairs of `--measure-reload-gc` runs covered 160 fresh
+cycles per workload per build. Median reload allocation fell from
+1,398,288 to 1,392,952 bytes for the ISO corpus and from 2,256,304 to
+2,207,976 for Greymere.
+
+A separate probe compiled a prebuilt unary term at 14 depths from 1 to
+100,000 into a preallocated bytecode buffer. The instruction streams
+matched at every depth. At depth 100,000, compilation allocated 5,244,328
+bytes, down from 10,098,272.
+
+### Grouping clauses in source order
+
+Of the standard library's 300 predicates, 137 have one clause and 105
+have two. Each group now holds its first two clauses directly. The third
+clause moves them into a growable array. The group also tracks how many
+clauses it has published. A separate trace measured 31,880 bytes for the
+groups and their arrays, down from 43,576 bytes for the lists and their
+arrays.
+
+The first pass stores head and body pairs together. Each directive records
+the number of clauses that precede it. The second pass resolves clauses up
+to that position before executing the directive. Consecutive directives
+therefore see the same definitions unless a directive changes them.
+Static predicates use the whole group. Dynamic and multifile predicates
+receive only the new clauses, and the module catalog keeps its own copy
+of each multifile contribution. The loader calls `ensure_loaded/1` and
+`use_module` handlers directly. This avoids allocating a closure for each
+source term, even when the file has no dependencies.
+
+On 2026-12-19, a Release probe on macOS Arm64, .NET 10.0.16, compared
+the build with the compound argument changes above to three successive
+loader revisions. Tiered compilation was disabled. The table shows median
+managed bytes allocated on the calling thread, excluding parsing, over
+32 runs per mode after five warmups. Both modes gave the same results.
+
+| Loader revision | Bootstrap | Standard |
+| --- | ---: | ---: |
+| Before | 11,888 | 339,040 |
+| Compact clause groups | 11,384 | 320,144 |
+| Separate clause and directive lists | 11,184 | 276,104 |
+| Direct dependency calls | 10,936 | 242,976 |
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs gave
+256 warm constructions per build. Median allocation fell from 898,216
+to 801,200 bytes (10.8%). Generation-zero collections fell from 32 to 16.
+Both builds recorded eight generation-two collections and emitted 27,059
+words per engine. With other builds running, median time rose from
+2.47 to 3.33 ms. The revised loader was faster in two of eight pairs.
+
+After the builds finished, eight more pairs with
+`--measure-startup Engine 1 32 128` reproduced the same allocation
+figures across 1,024 warm constructions per build. Median time changed
+from 1.37 to 1.35 ms, with the revised loader faster in five pairs.
+The measurements show a consistent allocation reduction. The timing
+difference was too small to establish a speedup.
+
+Across four alternating pairs of `--measure-reload-gc` runs, median reload
+allocation for 160 fresh cycles per workload fell from 1,392,952 to
+1,246,984 bytes for the ISO corpus and from 2,207,976 to 2,124,824 for
+Greymere. Separate probes produced identical bytecode at 11 group sizes
+from one to 65,536 clauses and with 32,768 interleaved directives.
+All 11 directive-only inputs used less memory. For 4,097 directives the
+loader allocated 1,750,272 bytes, down from 1,848,592.
+
+### Module catalog allocation
+
+The catalog used to create an empty clause list for each predicate.
+It now creates the list when the module first retains a static clause
+for `clause/2`. Replacing a definition leaves the old list available to
+suspended queries. A fresh query sees the replacement. When validating
+a reload, the loader sizes the copy of each module's predicate and
+import dictionaries from the live declarations.
+
+A Release probe on 2026-12-19 compared the clause grouping revision above
+with these catalog changes on macOS Arm64, .NET 10.0.16, with tiered
+compilation disabled. Registering 300 predicates after four bootstrap
+predicates allocated 31,960 bytes, down from 41,560. The 9,600-byte
+difference accounts for the entire reduction in standard library
+compilation. The table shows median managed bytes on the calling thread
+over 32 compilations per mode after five warmups, excluding parsing.
+Modern and StrictIso gave the same results.
+
+| Library | Before | After |
+| --- | ---: | ---: |
+| Bootstrap | 10,936 | 10,808 |
+| Standard | 242,976 | 233,376 |
+
+Across eight alternating pairs of `--measure-startup Engine 1 12 32`
+runs, median allocation for 256 warm constructions per build fell from
+801,200 to 791,472 bytes (1.2%). Both builds emitted 27,059 words per
+engine and recorded 16 generation-zero and eight generation-two
+collections. Median time changed from 3.28 to 3.03 ms. Individual
+process medians ranged from 1.52 to 3.54 ms, so timing was inconclusive.
+
+A separate probe copied two modules with 300 exported predicates in one
+and 300 matching imports in the other. Copying their declarations and
+reader state allocated 79,736 bytes, down from 120,776. Across four
+alternating pairs of `--measure-reload-gc` runs, median reload allocation
+for 160 fresh cycles per workload fell from 1,246,984 to 1,220,768
+bytes for the ISO corpus and from 2,124,824 to 2,086,096 for Greymere.
+
+### Resolving control chains
+
+The resolver walks the right side of conjunctions, disjunctions and
+conditionals in source order. It copies links only when a goal changes.
+A later change can require copying earlier links, but the resolver never
+resolves those goals a second time. Unchanged tails stay shared with the
+input. The walk uses constant temporary space regardless of chain length.
+
+On 2026-12-19, a Release probe on macOS Arm64, .NET 10.0.16, compared
+the catalog revision above with the new resolver. Tiered compilation
+was disabled. In both Modern and StrictIso, resolving the 508 standard
+library rule bodies returned the original syntax. The old resolver
+allocated 34,096 bytes across 323 of those bodies. The new one allocated
+zero. Median managed bytes on the calling thread over 32 compilations
+per mode after five warmups, excluding parsing, were identical in both
+modes.
+
+| Library | Before | After |
+| --- | ---: | ---: |
+| Bootstrap | 10,808 | 10,504 |
+| Standard | 233,376 | 199,280 |
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs gave
+256 warm constructions per build. Median allocation fell from 791,472
+to 757,072 bytes (4.3%). Both builds emitted 27,059 words per engine and
+recorded 16 generation-zero and eight generation-two collections.
+Median time changed from 3.52 to 3.49 ms. Each build was faster in four
+pairs, so timing was inconclusive.
+
+Across four alternating pairs of `--measure-reload-gc` runs, median reload
+allocation for 160 fresh cycles per workload fell from 1,220,768 to
+1,215,344 bytes for the ISO corpus and from 2,086,096 to 2,045,776 for
+Greymere.
+
+A separate probe resolved prebuilt chains of 100,000 control operators.
+An unchanged chain went from 4,194,656 bytes to zero. Changing only
+the first goal took 448 bytes. Changing only the last required copying
+all the links and took 13,600,312 bytes, down from 17,794,984. A further
+2,048 generated trees produced matching results and diagnostic order
+for direct calls, clause bodies and goals passed as terms.
+
+### Compiling branches and disjunctions
+
+Before emitting a choice point, the compiler assigns slots to named
+variables in every branch. It visits arguments from right to left as
+before, skipping constants. A local buffer holds 16 pending terms.
+Larger walks grow into a managed array that the compiler releases
+after the scan.
+
+Each disjunction needs to patch its exit jumps once it knows where
+execution should resume. While compiling, the compiler uses each jump's
+target operand to record the preceding jump that needs patching. Nested
+disjunctions have separate chains. All the jumps receive their final
+targets before the compiler finishes the clause.
+
+On 2026-12-19, a Release probe on macOS Arm64, .NET 10.0.16, compared
+the resolver revision above with these compiler changes. Tiered compilation
+was disabled. The standard library required 108 variable scans and 102
+disjunctions. The old lists allocated 22,768 and 7,600 bytes respectively.
+The largest scan had 12 pending terms. The new compiler needed no heap
+storage for either task on this library.
+
+Median managed bytes allocated on the calling thread over 32 compilations
+per mode after five warmups, excluding parsing, were identical for
+Modern and StrictIso.
+
+| Library | Before | After |
+| --- | ---: | ---: |
+| Bootstrap | 10,504 | 10,040 |
+| Standard | 199,280 | 168,912 |
+
+Across eight alternating pairs of `--measure-startup Engine 1 12 32`
+runs, median allocation for 256 warm constructions per build fell from
+757,072 to 726,240 bytes (4.1%). Both builds emitted 27,059 words per
+engine and recorded 16 generation-zero and eight generation-two
+collections. Median time changed from 3.50 to 3.38 ms. The revised
+compiler was faster in six pairs. Other builds ran concurrently, so
+timing was inconclusive.
+
+Across four alternating pairs of `--measure-reload-gc` runs, median
+reload allocation for 160 fresh cycles per workload fell from 1,215,344
+to 1,213,936 bytes for the ISO corpus and from 2,045,776 to 2,017,488
+for Greymere.
+
+A separate probe compiled a prebuilt chain of 100,000 `fail` alternatives
+followed by `true` with preallocated code storage. Median allocation fell
+from 3,146,584 bytes to zero. A chain of 4,096 nested alternatives still
+needed a larger variable buffer and used 65,472 bytes, down from 885,376.
+The instruction streams matched. The two builds also produced identical
+code, constants, clause entry addresses and diagnostics for 2,048
+generated clauses per language mode.
+
+### Preparing bundled predicate definitions once
+
+The bootstrap and standard libraries contain ordinary facts and rules.
+Their predicate indicators and normalized head/body pairs depend only
+on the source. The engine now prepares these collections once, replacing
+the cache of complete parsed clauses. Each engine still registers the
+definitions in source order, resolves goals and emits its own bytecode.
+Ordinary source loading is unchanged. A bundled source with directives
+or grammar rules also takes the ordinary path.
+
+On 2026-12-19, a Release probe on macOS Arm64, .NET 10.0.16, compared
+the branch compiler revision above with the new loader. Tiered compilation
+was disabled. The table shows median managed bytes allocated on the
+calling thread over 32 runs per mode after five warmups. Modern and
+StrictIso gave the same results. Preparation includes reading the source.
+The probe repeated that stage for measurement. In the engine it runs only
+on first use.
+
+| Library and stage | Before | After |
+| --- | ---: | ---: |
+| Bootstrap preparation | 15,768 | 16,416 |
+| Bootstrap compilation per engine | 10,040 | 5,016 |
+| Standard library preparation | 785,360 | 821,656 |
+| Standard library compilation per engine | 168,912 | 128,240 |
+
+The standard library previously allocated 22,232 bytes per engine to
+grow the set of 300 predicate indicators. The remaining savings include
+reusing the 689 clause pairs and skipping source-file setup for these
+embedded definitions.
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs gave
+256 warm constructions per build. Median allocation fell from 726,240
+to 680,544 bytes (6.3%). Median first construction in each process fell
+from 1,763,608 to 1,742,784 bytes. Both builds emitted 27,059 words per
+engine. Generation-zero collections rose from 16 to 24 while both builds
+recorded eight generation-two collections.
+
+Eight more pairs with `--measure-startup Engine 1 32 128` reproduced
+the same warm allocation figures over 1,024 constructions per build.
+Both builds recorded 88 generation-zero and 40 generation-two
+collections. Median warm time fell from 3.93 to 0.86 ms. The revised
+loader was faster in every pair, but concurrent builds limit how far
+these timings generalize.
+
+In five fresh processes per build, all 20 disposed engines per process
+were collectible. Median live managed memory after collection fell from
+1,877,712 to 1,784,304 bytes. Across four alternating pairs of
+`--measure-reload-gc` runs, median reload allocation over 160 fresh cycles
+per workload stayed at 1,213,936 bytes for the ISO corpus and 2,017,488
+for Greymere.
+
+### Reusing bundled clause groups
+
+All four bootstrap predicates and all 300 standard library predicates
+occupy contiguous runs in their respective sources. The loader records
+the start of each run and the end of the last one during preparation.
+Each engine resolves all clauses in source order before emitting the
+first predicate. If resolution changes a head or goal, the engine copies
+the clause list privately. Otherwise it compiles directly from the
+shared clauses. An interleaved predicate or an existing dynamic or
+multifile declaration sends the unit through ordinary grouping.
+
+The same Release probe on 2026-12-19 measured median managed bytes on
+macOS Arm64, .NET 10.0.16, with tiered compilation disabled. Each mode
+had five warmups and 32 measured runs. Modern and StrictIso agreed.
+
+| Library and stage | Before | After |
+| --- | ---: | ---: |
+| Bootstrap preparation | 16,416 | 16,552 |
+| Bootstrap compilation per engine | 5,016 | 4,232 |
+| Standard library preparation | 821,656 | 825,968 |
+| Standard library compilation per engine | 128,240 | 84,960 |
+
+Preparing the boundaries once allocates an extra 4,448 bytes. Skipping
+the grouping tables and clause buffers saves 44,064 bytes per engine.
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs and
+eight more with `--measure-startup Engine 1 32 128` both showed a drop
+from 680,544 to 636,480 median warm bytes (6.5%). Across the 1,280 warm
+constructions per build, each build recorded 112 generation-zero and
+48 generation-two collections. Concurrent builds made timings variable.
+In the longer run the median fell from 0.62 to 0.59 ms, while the 95th
+percentile rose from 2.76 to 5.89 ms. Repeating the longer run after
+the integration builds finished reproduced the allocation figures.
+Median warm time fell from 545 to 514 µs and the 95th percentile from
+841 to 792 µs in that repeat.
+
+Bytecode, constants, atom and functor order and predicate entry points
+matched across 216 sequential and parallel engine constructions per
+build. All 20 disposed engines in each of five fresh processes per build
+were collectible. Four alternating pairs of `--measure-reload-gc` runs
+showed unchanged median reload allocation over 160 fresh cycles per
+workload, at 1,213,936 bytes for the ISO corpus and 2,017,488 for Greymere.
+
+### Registering builtins by functor ID
+
+The registry stores the functor ID for each builtin. The compiler and
+linter use it directly, avoiding a round trip through a `name/arity`
+string. Calling `BuiltinRegistry.NameOf` now formats a string on demand.
+If atom interning repairs an unpaired surrogate, the registry keeps the
+original display text for that registration.
+
+Core registration reserves space for 256 entries. The current set has
+215 builtins. The tables grow normally beyond that capacity. Reload
+validation reserves one entry per distinct builtin functor in the live
+program, even if a host registered the same predicate several times.
+
+On 2026-12-19, a Release probe on macOS Arm64, .NET 10.0.16, measured
+managed allocations on the calling thread with tiered compilation
+disabled. Five warmups and 32 measured runs per mode gave the same
+medians for Modern and StrictIso. Registering the core set fell from
+40,376 to 12,432 bytes. The field for exceptional display names adds
+eight bytes to each registry, leaving a net saving of 27,936 bytes
+per engine.
+
+Eight alternating pairs of `--measure-startup Engine 1 12 32` runs
+covered 256 warm constructions per build. Median allocation fell from
+636,480 to 608,544 bytes (4.4%). Both builds recorded 24 generation-zero
+and eight generation-two collections.
+
+Four alternating pairs of `--measure-reload-gc` runs covered 160 fresh
+cycles per workload per build. Median reload allocation fell by 29,832
+bytes for each workload. First-load allocation stayed unchanged.
+
+| Workload | Reload before | Reload after |
+| --- | ---: | ---: |
+| ISO corpus | 1,213,936 | 1,184,104 |
+| Greymere | 2,017,488 | 1,987,656 |
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

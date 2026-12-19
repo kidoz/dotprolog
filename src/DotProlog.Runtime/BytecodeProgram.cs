@@ -849,14 +849,14 @@ public sealed class BytecodeProgram
             : null;
     }
 
-    internal int AddReloadIndex(List<int> addresses, List<Cell> keys)
+    internal int AddReloadIndex(ReadOnlySpan<int> addresses, ReadOnlySpan<Cell> keys)
     {
-        var count = keys.Count;
-        if (addresses.Count != count)
-            throw new ArgumentException("Clause addresses and keys must be parallel lists.", nameof(keys));
+        var count = keys.Length;
+        if (addresses.Length != count)
+            throw new ArgumentException("Clause addresses and keys must be parallel spans.", nameof(keys));
         if (count >= BucketThreshold)
         {
-            _staticIndexes.Add(CreateLargeReloadIndex([.. addresses], CollectionsMarshal.AsSpan(keys)));
+            _staticIndexes.Add(CreateLargeReloadIndex(addresses.ToArray(), keys));
             return _staticIndexes.Count - 1;
         }
 
@@ -869,8 +869,8 @@ public sealed class BytecodeProgram
             _reloadKeys = new Cell[pageSize];
             _reloadUsed = 0;
         }
-        addresses.CopyTo(_reloadAddresses, _reloadUsed);
-        keys.CopyTo(_reloadKeys, _reloadUsed);
+        addresses.CopyTo(_reloadAddresses.AsSpan(_reloadUsed));
+        keys.CopyTo(_reloadKeys.AsSpan(_reloadUsed));
         _staticIndexes.Add(new StaticClauseIndex(_reloadAddresses, _reloadKeys, _reloadUsed, count));
         _reloadUsed += count;
         return _staticIndexes.Count - 1;

@@ -26,6 +26,17 @@ public sealed class SourceSpineDepthTests
         AssertSucceedsOnSmallStack(source, Digits(length));
     }
 
+    [Fact]
+    public void ALongBodyListPreservesSiblingStructuresAndSharedVariables()
+    {
+        const int length = 20_000;
+        var source =
+            $"build(X, T) :- T = packet(left(X), {List("leaf(X)", length)}, right(X)).\n"
+            + Goal("build(X, packet(left(a), L, right(a))), L = [leaf(a)|_], length(L, N), write(X-N)");
+
+        AssertSucceedsOnSmallStack(source, "a-20000");
+    }
+
     [Theory]
     [InlineData(600)]
     [InlineData(20_000)]

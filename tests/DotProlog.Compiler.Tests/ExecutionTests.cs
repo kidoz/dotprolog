@@ -7,6 +7,21 @@ namespace DotProlog.Compiler.Tests;
 public sealed class ExecutionTests
 {
     [Fact]
+    public void CompiledBuiltinReferencesFollowFirstUseAndPreserveArity()
+    {
+        var program = new BytecodeProgram();
+        var unary = program.Builtins.Register("a/b", 1, static _ => true);
+        var binary = program.Builtins.Register("a/b", 2, static _ => true);
+        var start = program.Emit(OpCode.CallBuiltin, binary, 2);
+        program.Emit(OpCode.CallBuiltin, unary, 1);
+        program.Emit(OpCode.CallBuiltin, binary, 2);
+
+        var model = CompiledProgramModel.Create(program, start, [], []);
+        Assert.Equal([("a/b", 2), ("a/b", 1)], model.Builtins.Select(id => model.Functors[id]));
+        Assert.Equal([0, 1, 0], model.Instructions.Select(instruction => instruction.FirstReference));
+    }
+
+    [Fact]
     public void ReusedClauseCompilerResetsSlotsAndFailureState()
     {
         using var engine = new PrologEngine();
@@ -33,6 +48,45 @@ public sealed class ExecutionTests
         model = CompiledProgramModel.Create(engine.Program, recovered, [], []);
         Assert.Equal(OpCode.Allocate, model.Instructions[0].OpCode);
         Assert.Equal(0, model.Instructions[0].First);
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void SiblingStructuresShareVariablesAcrossArgumentsAndGoals(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            pair(A, B, A-B).
+            build(X, P, Q) :-
+                pair(tree(a, left(X, leaf(Y)), Y, right(leaf(Z), X)), box(Z, Y), P),
+                pair(flat(Y, X), wrap(inner(Z), Y), Q).
+
+            """,
+            "siblings.pl"
+        );
+        const string goal = "build(x, tree(a, left(x, leaf(y)), y, right(leaf(z), x))-box(z, y), flat(y, x)-wrap(inner(z), y))";
+        Assert.True(engine.Query(goal).Prove());
+        Assert.False(engine.Query("build(x, tree(_, left(_, leaf(y)), other, _)-_, _)").Prove());
+    }
+
+    [Fact]
+    public void RejectedNestedArgumentDoesNotAffectTheNextClause()
+    {
+        using var engine = new PrologEngine();
+        var arguments = string.Join(",", Enumerable.Repeat("_", Machine.ArgumentRegisterCount));
+        var parsed = TermReader.ReadProgram(
+            $$"""
+            make(X, T) :- T = outer(left(X), invalid({{arguments}}), right(X)).
+            make(X, T) :- T = outer(left(X), middle(inner(X)), right(X)).
+
+            """
+        );
+        Assert.True(parsed.Success);
+        var result = new ProgramLoader(engine.Program, engine.Machine).Load(parsed.Clauses, "nested.pl");
+        Assert.Equal(CompilerDiagnosticIds.ArityTooLarge, Assert.Single(result.Diagnostics).Id);
+        Assert.True(engine.Query("findall(T, make(a,T), [outer(left(a), middle(inner(a)), right(a))])").Prove());
     }
 
     [Fact]

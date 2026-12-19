@@ -854,6 +854,34 @@ public sealed class ModuleTests : IDisposable
         );
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void EmptyStaticDeclarationCanBeRefilledWhileAnEarlierReaderIsSuspended(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(":- module(store). :- end_module(store).\n", "interface.pl");
+        void Load(string facts) =>
+            engine.ConsultOrThrow($":- body(store). :- discontiguous(item/1). {facts} :- end_body(store).\n", "items.pl");
+
+        Load("");
+        var clauses = engine.Query("clause(store:item(X), true)");
+        Assert.Empty(clauses.Solutions());
+        Load("item(a). item(b).");
+        using (var earlier = clauses.Solutions().GetEnumerator())
+        {
+            Assert.True(earlier.MoveNext());
+            Assert.Equal("a", earlier.Current["X"].ToString());
+            Load("");
+            Load("item(c). item(c).");
+            Assert.True(earlier.MoveNext());
+            Assert.Equal("b", earlier.Current["X"].ToString());
+            Assert.False(earlier.MoveNext());
+        }
+
+        Assert.Equal(["c", "c"], clauses.Solutions().Select(s => s["X"].ToString()));
+    }
+
     private static PrologEngine GrammarClient(PrologLanguageMode mode)
     {
         var engine = new PrologEngine(mode);
@@ -1170,6 +1198,59 @@ public sealed class ModuleTests : IDisposable
         Assert.Equal("p", originalCall.Name);
         Assert.Same(originalGoals, term.Arguments[0]);
         Assert.Same(term, new ModuleResolver(new ModuleTable(), ModuleTable.UserModule, [new("p", 1)]).ResolveGoal(term));
+    }
+
+    [Fact]
+    public void ControlResolutionCopiesThroughTheLastChangeAndSharesTheRemainingGoals()
+    {
+        var term = Assert.Single(TermReader.ReadProgram("true, p, fail, p, true, fail.").Clauses);
+        var resolver = new ModuleResolver(new ModuleTable(), "local", [new("p", 0)]);
+        var original = term;
+        var resolved = resolver.ResolveGoalTerm(term);
+
+        for (var i = 0; i < 4; i++)
+        {
+            var before = Assert.IsType<CompoundTerm>(original);
+            var after = Assert.IsType<CompoundTerm>(resolved);
+            Assert.NotSame(before, after);
+            Assert.Equal(before.Span, after.Span);
+            Assert.Equal(before.NameSpan, after.NameSpan);
+            Assert.Equal(",", after.Name);
+            if (i is 1 or 3)
+            {
+                var call = Assert.IsType<CompoundTerm>(after.Arguments[0]);
+                Assert.Equal(":", call.Name);
+                Assert.Equal("local", Assert.IsType<AtomTerm>(call.Arguments[0]).Name);
+                Assert.Same(before.Arguments[0], call.Arguments[1]);
+            }
+            else
+            {
+                Assert.Same(before.Arguments[0], after.Arguments[0]);
+            }
+
+            original = before.Arguments[1];
+            resolved = after.Arguments[1];
+        }
+
+        Assert.Same(original, resolved);
+    }
+
+    [Fact]
+    public void ControlResolutionVisitsEachReservedNameOnceWhenOnlyTheFinalCallChanges()
+    {
+        var term = Assert.Single(TermReader.ReadProgram("'$first', ('$second' -> true ; '$last').").Clauses);
+        List<string> visited = [];
+        var resolver = new ModuleResolver(
+            new ModuleTable(),
+            "local",
+            [new("$last", 0)],
+            reservedName: goal => visited.Add(Assert.IsType<AtomTerm>(goal).Name)
+        );
+
+        var resolved = Assert.IsType<CompoundTerm>(resolver.ResolveGoal(term));
+        var choice = Assert.IsType<CompoundTerm>(resolved.Arguments[1]);
+        Assert.Equal(ModuleTable.QualifiedName("local", "$last"), Assert.IsType<AtomTerm>(choice.Arguments[1]).Name);
+        Assert.Equal(["$first", "$second", "$last"], visited);
     }
 
     [Fact]
@@ -2601,6 +2682,34 @@ public sealed class ModuleTests : IDisposable
         Assert.True(engine.Query("clause(memo:item(Y), B), call(B), Y == one").Prove());
         Assert.True(engine.Query("retract((memo:item(X) :- _))").Prove());
         Assert.False(engine.Query("memo:item(_)").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void LaterModuleBodyKeepsOriginalDynamicRulesInOrder(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow(
+            """
+            :- module(store). :- end_module(store).
+            :- body(store).
+            :- dynamic(item/1).
+            item(a). item(b).
+            local(c).
+            :- end_body(store).
+            :- body(store).
+            item(X) :- local(X).
+            item(d). item(e).
+            :- end_body(store).
+
+            """,
+            "bodies.pl"
+        );
+
+        Assert.True(engine.Query("findall(X, store:item(X), [a,b,c,d,e])").Prove());
+        Assert.True(engine.Query("retract((store:item(X) :- local(X)))").Prove());
+        Assert.True(engine.Query("findall(X, store:item(X), [a,b,d,e])").Prove());
     }
 
     [Fact]

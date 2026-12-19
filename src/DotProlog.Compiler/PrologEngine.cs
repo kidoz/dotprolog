@@ -19,16 +19,16 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
     // Loading the bundled libraries emits about 27,000 words in either mode.
     private const int LibraryCodeCapacity = 32 * 1024;
+
     internal const int MaxSourceChainDepth = 64;
     internal const string SourceChainDepthExceeded = "DPL1020";
 
-    // Both sources are fixed, directive-free implementation clauses. Share only the
-    // reader output. Each engine still lowers it into its own symbols and bytecode.
-    private static readonly Lazy<IReadOnlyList<SyntaxTerm>> BootstrapClauses = new(static () =>
-        ReadLibrary(BootstrapLibrary.Source, "bootstrap")
+    // The bundled sources are fixed. Each engine still owns its symbols, catalog and bytecode.
+    private static readonly Lazy<ProgramLoader.BundledLibrary> Bootstrap = new(static () =>
+        new(BootstrapLibrary.Source, "bootstrap")
     );
-    private static readonly Lazy<IReadOnlyList<SyntaxTerm>> StandardClauses = new(static () =>
-        ReadLibrary(StandardLibrary.Source, "library")
+    private static readonly Lazy<ProgramLoader.BundledLibrary> Standard = new(static () =>
+        new(StandardLibrary.Source, "library")
     );
 
     private readonly ModuleTable _modules;
@@ -71,15 +71,18 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     public PrologEngine(PrologLanguageMode languageMode, PrologFlagOverrides? flagOverrides = null)
     {
         Program = new BytecodeProgram(languageMode, flagOverrides, new int[LibraryCodeCapacity]);
+        // Builtins and libraries intern about 625 atoms and 570 functors. Keep
+        // the lists on their normal doubling sequence for larger user programs.
+        Program.Symbols.EnsureAtomAndFunctorCapacity(dictionaryCapacity: 768, listCapacity: 1024);
         _modules = new ModuleTable(Program.Modules);
         CoreBuiltins.RegisterAll(Program);
         Machine = new Machine(Program);
         Program.RuntimeCompiler = this;
 
-        // The loader normalizes quoted literals under the source unit's double_quotes flag.
+        // The bundled sources use codes regardless of the host's reader settings.
         Program.Flags.DoubleQuotes = DoubleQuotesMode.Codes;
-        LoadLibrary(BootstrapClauses.Value, "bootstrap");
-        LoadLibrary(StandardClauses.Value, "library");
+        Bootstrap.Value.Load(Program, Machine, _modules);
+        Standard.Value.Load(Program, Machine, _modules);
         Program.PrepareLibraryExtensions();
         Program.Flags.DoubleQuotes = Program.InitialDoubleQuotes;
     }
@@ -103,6 +106,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         Program.CharacterConversions.ReplaceWith(program.CharacterConversions);
         Program.Flags.ReplaceWith(program.Flags);
         _modules = live._modules.CopyForPreparation(Program.Modules);
+        Program.Builtins.EnsureCapacity(program.Builtins.DistinctFunctorCount);
         for (var id = 0; id < program.Symbols.FunctorCount; id++)
         {
             var builtin = program.Builtins.TryGetId(id, out _);
@@ -126,29 +130,6 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         }
         Machine = new Machine(Program, forSourceValidation: true);
         Program.RuntimeCompiler = this;
-    }
-
-    /// <summary>Compiles one of the built-in libraries, which must not fail.</summary>
-    private void LoadLibrary(IReadOnlyList<SyntaxTerm> clauses, string name)
-    {
-        var loaded = new ProgramLoader(Program, Machine, _modules, userPredicates: false).Load(clauses, name);
-
-        if (!loaded.Success)
-        {
-            throw new PrologException($"The {name} library failed to compile: {string.Join("; ", loaded.Diagnostics)}");
-        }
-    }
-
-    private static IReadOnlyList<SyntaxTerm> ReadLibrary(string source, string fileName)
-    {
-        // Use the reader's default Modern syntax regardless of which host constructs the first engine.
-        var parsed = TermReader.ReadProgram(source, fileName);
-        if (!parsed.Success)
-        {
-            throw new PrologException($"The {fileName} library failed to parse: {string.Join("; ", parsed.Diagnostics)}");
-        }
-
-        return parsed.Clauses;
     }
 
     private ParseResult ReadTerm(string text)

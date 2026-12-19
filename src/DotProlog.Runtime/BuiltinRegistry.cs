@@ -11,8 +11,9 @@ public sealed class BuiltinRegistry
 
     private readonly List<PrologBuiltin> _implementations = [];
     private readonly List<PrologRetry?> _retries = [];
-    private readonly List<string> _names = [];
+    private readonly List<int> _functors = [];
     private readonly Dictionary<int, int> _idByFunctor = [];
+    private Dictionary<int, string>? _displayOverrides;
 
     internal BuiltinRegistry(BytecodeProgram program)
         : this(program.Symbols) => _program = program;
@@ -22,6 +23,14 @@ public sealed class BuiltinRegistry
     {
         ArgumentNullException.ThrowIfNull(symbols);
         _symbols = symbols;
+    }
+
+    internal void EnsureCapacity(int capacity)
+    {
+        _implementations.EnsureCapacity(capacity);
+        _retries.EnsureCapacity(capacity);
+        _functors.EnsureCapacity(capacity);
+        _idByFunctor.EnsureCapacity(capacity);
     }
 
     /// <summary>Installs a generated set of static imports after checking every indicator for conflicts.</summary>
@@ -57,11 +66,15 @@ public sealed class BuiltinRegistry
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(implementation);
 
-        var functorId = _symbols.InternFunctor(name, arity);
+        var atom = _symbols.InternAtom(name);
+        var functorId = _symbols.InternFunctor(atom, arity);
         var id = _implementations.Count;
+        // Atom interning repairs unpaired surrogates. NameOf preserves the host's original spelling.
+        if (name != _symbols.AtomName(atom))
+            (_displayOverrides ??= [])[id] = $"{name}/{arity}";
         _implementations.Add(implementation);
         _retries.Add(null);
-        _names.Add($"{name}/{arity}");
+        _functors.Add(functorId);
         _idByFunctor[functorId] = id;
         return id;
     }
@@ -84,13 +97,16 @@ public sealed class BuiltinRegistry
     public bool TryGetId(int functorId, out int builtinId) => _idByFunctor.TryGetValue(functorId, out builtinId);
 
     /// <summary>Returns the display name of builtin <paramref name="builtinId"/>, such as <c>write/1</c>.</summary>
-    public string NameOf(int builtinId) => _names[builtinId];
+    public string NameOf(int builtinId) =>
+        _displayOverrides?.GetValueOrDefault(builtinId) ?? _symbols.DescribeFunctor(_functors[builtinId]);
 
-    /// <summary>The explicitly registered <c>name/arity</c> signatures, in registration order.</summary>
-    internal IReadOnlyList<string> RegisteredNames => _names;
+    // Each registration keeps its own ID even when a later one replaces the lookup for that functor.
+    internal IReadOnlyList<int> RegisteredFunctors => _functors;
+
+    internal int DistinctFunctorCount => _idByFunctor.Count;
 
     internal PrologBuiltin Implementation(int builtinId) => _implementations[builtinId];
 
     internal PrologRetry Retry(int builtinId) =>
-        _retries[builtinId] ?? throw new PrologException($"{_names[builtinId]} is not a nondeterministic builtin.");
+        _retries[builtinId] ?? throw new PrologException($"{NameOf(builtinId)} is not a nondeterministic builtin.");
 }

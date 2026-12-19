@@ -36,6 +36,31 @@ public sealed class ClauseIndexingTests
         Assert.True(engine.Query("swap(left, right, pair(right, left))").Prove());
     }
 
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void RejectedIndexedClauseLeavesOnlySuccessfulEntriesInSourceOrder(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        var arguments = string.Join(",", Enumerable.Repeat("_", Machine.ArgumentRegisterCount));
+        var parsed = TermReader.ReadProgram(
+            $$"""
+            pick(a, first).
+            pick(b, rejected) :- too_many({{arguments}}).
+            pick(_, fallback).
+            pick(b, last).
+
+            """
+        );
+        Assert.True(parsed.Success);
+        var result = new ProgramLoader(engine.Program, engine.Machine).Load(parsed.Clauses, "indexed.pl");
+        Assert.Equal(CompilerDiagnosticIds.ArityTooLarge, Assert.Single(result.Diagnostics).Id);
+
+        Assert.True(engine.Query("findall(V, pick(a, V), [first, fallback])").Prove());
+        Assert.True(engine.Query("findall(V, pick(b, V), [fallback, last])").Prove());
+        Assert.True(engine.Query("findall(V, pick(_, V), [first, fallback, last])").Prove());
+    }
+
     [Fact]
     public void LargeBucketsMergeWildcardAndRepeatedKeysInSourceOrder()
     {

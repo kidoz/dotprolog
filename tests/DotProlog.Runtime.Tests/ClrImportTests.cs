@@ -209,7 +209,7 @@ public sealed class ClrImportTests
         PrologBuiltin adapter = static _ => true;
         registry.RegisterImports([("same", 1, adapter)]);
         registry.RegisterImports([("same", 1, adapter)]);
-        Assert.Single(registry.RegisteredNames);
+        Assert.Equal(program.Symbols.InternFunctor("same", 1), Assert.Single(registry.RegisteredFunctors));
         program.DefinePredicate(program.Symbols.InternFunctor("defined", 1), 0);
         Assert.Throws<InvalidOperationException>(() => registry.RegisterImports([("defined", 1, adapter)]));
     }

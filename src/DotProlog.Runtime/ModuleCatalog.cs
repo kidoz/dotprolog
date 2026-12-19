@@ -97,6 +97,7 @@ public sealed class ModuleDefinition
     {
         target.InterfacePrepared = InterfacePrepared;
         target.ReaderState = ReaderState.Copy();
+        target.EnsurePredicateCapacity(_predicates.Count);
         foreach (var (indicator, source) in _predicates)
         {
             var predicate = target.Predicate(indicator);
@@ -107,6 +108,7 @@ public sealed class ModuleDefinition
             predicate.Multifile = source.Multifile;
             predicate.MetapredicateTemplate = source.MetapredicateTemplate;
         }
+        target._imports.EnsureCapacity(_imports.Count);
         foreach (var (indicator, from) in _imports)
             target._imports.Add(indicator, from);
         if (_isoImports is not null)
@@ -146,6 +148,8 @@ public sealed class ModuleDefinition
 
     /// <summary>Returns the next body-start reader state recorded while parsing.</summary>
     public bool TryTakePreparedBody(out ModuleReaderState? state) => _preparedBodies.TryDequeue(out state);
+
+    internal void EnsurePredicateCapacity(int count) => _predicates.EnsureCapacity(count);
 
     /// <summary>Predicates defined or declared by this module.</summary>
     public IReadOnlyCollection<ModulePredicateDefinition> Predicates => _predicates.Values;
@@ -258,7 +262,8 @@ public sealed record ModuleReaderState(OperatorTable Operators, CharacterConvers
 /// <summary>ISO properties known for one procedure defined by a module.</summary>
 public sealed class ModulePredicateDefinition
 {
-    private List<ModuleClauseDefinition> _clauses = [];
+    // Only static ISO module clauses need detached terms for clause/2.
+    private List<ModuleClauseDefinition>? _clauses;
 
     internal ModulePredicateDefinition(ModulePredicateIndicator indicator, string definingModule)
     {
@@ -296,20 +301,20 @@ public sealed class ModulePredicateDefinition
     public void AddStaticClause(ReadOnlySpan<Cell> cells, int root) => AddStaticClause(cells, root, null);
 
     internal void AddStaticClause(ReadOnlySpan<Cell> cells, int root, string? file) =>
-        _clauses.Add(new ModuleClauseDefinition(TermBuffer.FromCells(cells), root, file));
+        (_clauses ??= []).Add(new ModuleClauseDefinition(TermBuffer.FromCells(cells), root, file));
 
     // A suspended clause/2 keeps its original list and upper bound in its
     // choice point. Replacing the list releases all intervening definitions.
     internal void BeginStaticDefinition(string? file)
     {
         if (!Multifile)
-            _clauses = [];
-        else if (file is not null && _clauses.Exists(clause => clause.File == file))
+            _clauses = null;
+        else if (file is not null && _clauses?.Exists(clause => clause.File == file) == true)
             _clauses = _clauses.FindAll(clause => clause.File != file);
     }
 
     /// <summary>The retained static clauses, in preparation order.</summary>
-    internal IReadOnlyList<ModuleClauseDefinition> StaticClauses => _clauses;
+    internal IReadOnlyList<ModuleClauseDefinition> StaticClauses => _clauses is null ? [] : _clauses;
 }
 
 /// <summary>A detached term for a static module clause.</summary>

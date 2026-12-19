@@ -265,36 +265,52 @@ internal sealed class ModuleResolver
             && !_modules.Defines(ModuleTable.UserModule, indicator);
     }
 
-    // The right-hand side of a sequence or a choice continues the same chain. It is followed by
-    // this loop rather than by a recursive call, so a body of any length costs a bounded number of
-    // frames. Each link keeps its resolved first goal until the end of the chain is known.
+    // Follow the right-hand chain iteratively. Each copy points at the original suffix
+    // until a later change requires extending the copy. Unchanged chains need no storage.
     private CompoundTerm ResolveControl(CompoundTerm spine, bool clauseBody, SyntaxTerm? qualifier, bool asTerm)
     {
-        List<(CompoundTerm Compound, SyntaxTerm First)> links = [];
+        var result = spine;
+        SyntaxTerm[]? tail = null;
+        var pending = spine;
         var current = spine;
-        CompoundTerm resolved;
 
         while (true)
         {
             var first = ResolveGoal(current.Arguments[0], clauseBody, qualifier, asTerm);
             var second = current.Arguments[1];
+            var next = second is CompoundTerm term && IsControl(term, qualifier) ? term : null;
+            if (next is null)
+                second = ResolveGoal(second, clauseBody, qualifier, asTerm);
 
-            if (second is not CompoundTerm continuation || !IsControl(continuation, qualifier))
+            if (!ReferenceEquals(first, current.Arguments[0]) || !ReferenceEquals(second, current.Arguments[1]))
             {
-                resolved = WithArguments(current, first, ResolveGoal(second, clauseBody, qualifier, asTerm));
-                break;
+                // Copy skipped links without resolving their goals or reporting diagnostics again.
+                while (!ReferenceEquals(pending, current))
+                {
+                    Append(pending, pending.Arguments[0], pending.Arguments[1]);
+                    pending = (CompoundTerm)pending.Arguments[1];
+                }
+
+                Append(current, first, second);
+                if (next is not null)
+                    pending = next;
             }
 
-            links.Add((current, first));
-            current = continuation;
+            if (next is null)
+                return result;
+            current = next;
         }
 
-        for (var i = links.Count - 1; i >= 0; i--)
+        void Append(CompoundTerm link, SyntaxTerm first, SyntaxTerm second)
         {
-            resolved = WithArguments(links[i].Compound, links[i].First, resolved);
+            SyntaxTerm[] arguments = [first, second];
+            var copy = link with { Arguments = Array.AsReadOnly(arguments) };
+            if (tail is null)
+                result = copy;
+            else
+                tail[1] = copy;
+            tail = arguments;
         }
-
-        return resolved;
     }
 
     private IReadOnlyList<SyntaxTerm> ResolveMetaArguments(CompoundTerm compound, int[] meta, bool grouped)

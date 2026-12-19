@@ -13,6 +13,8 @@ public static class CoreBuiltins
     {
         ArgumentNullException.ThrowIfNull(program);
         var registry = program.Builtins;
+        // The core set has just over 200 entries. Standalone registries can stay small.
+        registry.EnsureCapacity(256);
 
         registry.Register("true", 0, static _ => true);
         registry.Register("fail", 0, static _ => false);

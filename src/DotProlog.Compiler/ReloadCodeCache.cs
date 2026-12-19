@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using DotProlog.Runtime;
 
 namespace DotProlog.Compiler;
@@ -155,21 +154,14 @@ internal sealed class ReloadCodeCache
         }
     }
 
-    internal int PublishIndex(
-        BytecodeProgram program,
-        string file,
-        int definition,
-        List<int> addresses,
-        List<Cell> keys,
-        int original
-    )
+    internal int PublishIndex(BytecodeProgram program, string file, int definition, int[] addresses, Cell[] keys, int original)
     {
         // A table's identity includes every occurrence in source order, even
         // when several positions point at the same pinned clause.
         var blocks = Group(file, IndexGroup);
         var hash = new HashCode();
         hash.Add(OpCode.EnterStatic);
-        for (var i = 0; i < addresses.Count; i++)
+        for (var i = 0; i < addresses.Length; i++)
         {
             hash.Add(addresses[i]);
             hash.Add(keys[i]);
@@ -194,8 +186,7 @@ internal sealed class ReloadCodeCache
             if (program.Code[address] != (int)OpCode.EnterStatic)
                 return false;
             var old = program.StaticIndex(program.Code[address + 1]);
-            return old.Addresses.SequenceEqual(CollectionsMarshal.AsSpan(addresses))
-                && old.Keys.SequenceEqual(CollectionsMarshal.AsSpan(keys));
+            return old.Addresses.SequenceEqual(addresses) && old.Keys.SequenceEqual(keys);
         }
     }
 

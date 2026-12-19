@@ -1,3 +1,6 @@
+using DotProlog.Runtime;
+using DotProlog.Syntax;
+
 namespace DotProlog.Compiler.Tests;
 
 /// <summary>
@@ -6,6 +9,106 @@ namespace DotProlog.Compiler.Tests;
 /// </summary>
 public sealed class StandardLibraryTests
 {
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void BundledLibrariesPreserveSourceRegistrationOrder(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        var program = new BytecodeProgram(mode, new() { DoubleQuotes = DoubleQuotesMode.Codes });
+        var modules = new ModuleTable(program.Modules);
+        CoreBuiltins.RegisterAll(program);
+        using var machine = new Machine(program);
+
+        Load(BootstrapLibrary.Source, "bootstrap");
+        Load(StandardLibrary.Source, "library");
+
+        var actual = engine.Program;
+        Assert.Equal(
+            program.Modules.Declare("user").Predicates.Select(p => p.Indicator),
+            actual.Modules.Declare("user").Predicates.Select(p => p.Indicator)
+        );
+        Assert.Equal(program.Symbols.AtomCount, actual.Symbols.AtomCount);
+        for (var id = 0; id < program.Symbols.AtomCount; id++)
+            Assert.Equal(program.Symbols.AtomName(id), actual.Symbols.AtomName(id));
+        Assert.Equal(program.Symbols.FunctorCount, actual.Symbols.FunctorCount);
+        for (var id = 0; id < program.Symbols.FunctorCount; id++)
+            Assert.Equal(program.Symbols.GetFunctor(id), actual.Symbols.GetFunctor(id));
+
+        void Load(string source, string name)
+        {
+            var parsed = TermReader.ReadProgram(source, name);
+            Assert.True(parsed.Success);
+            var loader = new ProgramLoader(program, machine, modules, userPredicates: false);
+            Assert.True(loader.Load(parsed.Clauses, name).Success);
+        }
+    }
+
+    [Theory]
+    [InlineData(":- dynamic(item/1). item(original).", "retract(item(original)), \\+ item(_)")]
+    [InlineData("item --> [token].", "item([token], [])")]
+    public void LibraryDirectivesAndGrammarRulesUseTheOrdinaryLoader(string source, string goal)
+    {
+        var library = new ProgramLoader.BundledLibrary($"prefix. {source}\n", "example");
+        foreach (var mode in new[] { PrologLanguageMode.Modern, PrologLanguageMode.StrictIso })
+        {
+            using var engine = new PrologEngine(mode);
+            library.Load(engine.Program, engine.Machine, new ModuleTable(engine.Program.Modules));
+            Assert.True(engine.Query($"prefix, {goal}").Prove());
+        }
+    }
+
+    [Theory]
+    [InlineData("item(a). item(b). item(a). item(one, two).")]
+    [InlineData("item(a). item(one, two). item(b). item(a).")]
+    public void BundledClausesPreserveOrderAndMultiplicityByArity(string source)
+    {
+        var library = new ProgramLoader.BundledLibrary(source, "example");
+        using var engine = new PrologEngine();
+        library.Load(engine.Program, engine.Machine, new ModuleTable(engine.Program.Modules));
+        Assert.True(engine.Query("item(one, two), findall(X, item(X), [a,b,a])").Prove());
+    }
+
+    [Fact]
+    public void BundledRulesResolveImportsSeparatelyForEachEngine()
+    {
+        var library = new ProgramLoader.BundledLibrary("item(first). item(X) :- supply(X). item(last).", "example");
+        using var first = new PrologEngine();
+        first.ConsultOrThrow(":- module(provider, []). supply(imported).", "provider.pl");
+        var modules = new ModuleTable(first.Program.Modules);
+        Assert.True(modules.TryImport("user", new PredicateIndicator("supply", 1), "provider", out _));
+        library.Load(first.Program, first.Machine, modules);
+
+        using var second = new PrologEngine();
+        second.ConsultOrThrow("supply(local).", "local.pl");
+        library.Load(second.Program, second.Machine, new ModuleTable(second.Program.Modules));
+        Assert.True(first.Query("findall(X, item(X), [first,imported,last])").Prove());
+        Assert.True(second.Query("findall(X, item(X), [first,local,last])").Prove());
+    }
+
+    [Fact]
+    public void BundledClausesRespectAnExistingDynamicDeclaration()
+    {
+        var library = new ProgramLoader.BundledLibrary("item(a). item(b).", "example");
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow(":- dynamic(item/1). item(original).", "dynamic.pl");
+        library.Load(engine.Program, engine.Machine, new ModuleTable(engine.Program.Modules));
+        Assert.True(engine.Query("retract(item(a)), findall(X, item(X), [original,b])").Prove());
+    }
+
+    [Fact]
+    public void BundledClausesAppendToAnExistingMultifilePredicate()
+    {
+        using var engine = new PrologEngine();
+        var modules = new ModuleTable(engine.Program.Modules);
+        modules.DeclareMultifile("user", new PredicateIndicator("item", 1));
+        var first = new ProgramLoader.BundledLibrary("item(original).", "first");
+        var second = new ProgramLoader.BundledLibrary("item(a). item(b).", "second");
+        first.Load(engine.Program, engine.Machine, modules);
+        second.Load(engine.Program, engine.Machine, modules);
+        Assert.True(engine.Query("findall(X, item(X), [original,a,b])").Prove());
+    }
+
     [Theory]
     [InlineData("atom_length(hello, N), write(N)", "5")]
     [InlineData("atom_length('', N), write(N)", "0")]

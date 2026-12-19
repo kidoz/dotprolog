@@ -17,8 +17,8 @@ public sealed class MachineTests
     public void StaticIndexesMatchLinearSearchAcrossCollisionsAndRetries(int count, int chainLength)
     {
         var program = new BytecodeProgram();
-        var addresses = Enumerable.Range(100, count).ToList();
-        var keys = Enumerable.Range(0, count).Select(i => Cell.Integer60(i)).ToList();
+        var addresses = Enumerable.Range(100, count).ToArray();
+        var keys = Enumerable.Range(0, count).Select(i => Cell.Integer60(i)).ToArray();
         // Equal high and low halves cancel in the integer hash. Interleave
         // distinct colliding keys, duplicate answers and wildcards.
         const long stride = (1L << 32) + 1;
@@ -28,10 +28,10 @@ public sealed class MachineTests
         keys[17] = ClauseIndexing.AnyKey;
         keys[19] = Cell.Atom(21);
         var first = program.StaticIndex(program.AddReloadIndex(addresses, keys));
-        var callerKeys = keys.ToArray();
+        Cell[] callerKeys = [.. keys];
         var registered = program.StaticIndex(program.AddStaticIndex([.. addresses], callerKeys));
         Array.Fill(callerKeys, Cell.Integer60(-1));
-        addresses.Reverse();
+        Array.Reverse(addresses);
         var second = program.StaticIndex(program.AddReloadIndex(addresses, keys));
         Assert.True(first.Keys.Overlaps(second.Keys));
         Cell[] calls =
@@ -67,7 +67,7 @@ public sealed class MachineTests
         var addresses = Enumerable.Range(1, 64).ToArray();
         var keys = addresses.Select(i => wildcards ? ClauseIndexing.AnyKey : Cell.Integer60(i * stride)).ToArray();
         var registered = program.StaticIndex(program.AddStaticIndex(addresses, [.. keys]));
-        var reload = program.StaticIndex(program.AddReloadIndex([.. addresses], [.. keys]));
+        var reload = program.StaticIndex(program.AddReloadIndex(addresses, keys));
         foreach (var key in new[] { Cell.Integer60(63 * stride), Cell.Integer60(0) })
         {
             for (var from = 0; from <= keys.Length; from++)
@@ -93,7 +93,7 @@ public sealed class MachineTests
         keys[1] = Cell.Atom(0);
         keys[^2] = Cell.Integer60(-1);
         var registered = program.StaticIndex(program.AddStaticIndex(addresses, keys));
-        var reload = program.StaticIndex(program.AddReloadIndex([.. addresses], [.. keys]));
+        var reload = program.StaticIndex(program.AddReloadIndex(addresses, keys));
         Cell[] calls = [Cell.Atom(0), Cell.Integer60(-1), Cell.Integer60(distinct), ClauseIndexing.AnyKey];
         foreach (var key in calls.Concat(Enumerable.Range(0, distinct).Select(i => Cell.Integer60(i))))
         {
@@ -116,8 +116,8 @@ public sealed class MachineTests
     public void ReloadIndexesShareOnlyIdenticalOrderedKeysAndKeepSeparateAddresses(int count)
     {
         var program = new BytecodeProgram();
-        var addresses = Enumerable.Range(100, count).ToList();
-        var keys = Enumerable.Range(0, count).Select(i => Cell.Integer60(i % 5)).ToList();
+        var addresses = Enumerable.Range(100, count).ToArray();
+        var keys = Enumerable.Range(0, count).Select(i => Cell.Integer60(i % 5)).ToArray();
         keys[1] = Cell.Reference(0);
         var first = program.StaticIndex(program.AddReloadIndex(addresses, keys));
         (keys[0], keys[1]) = (keys[1], keys[0]);
@@ -125,8 +125,8 @@ public sealed class MachineTests
         (keys[0], keys[1]) = (keys[1], keys[0]);
         addresses[0] = 900;
         var next = program.StaticIndex(program.AddReloadIndex(addresses, keys));
-        keys.Clear();
-        addresses.Clear();
+        Array.Clear(keys);
+        Array.Clear(addresses);
 
         Assert.True(first.Keys.Overlaps(next.Keys));
         Assert.False(first.Keys.Overlaps(reordered.Keys));
@@ -145,7 +145,7 @@ public sealed class MachineTests
         var addresses = Enumerable.Range(100, 32).ToArray();
         var keys = Enumerable.Range(0, 32).Select(i => Cell.Integer60(i)).ToArray();
         program.AddStaticIndex(addresses, keys);
-        var reload = program.StaticIndex(program.AddReloadIndex([.. addresses], [.. keys]));
+        var reload = program.StaticIndex(program.AddReloadIndex(addresses, keys));
         keys[0] = Cell.Reference(0);
         Assert.Equal(Cell.Integer60(0), reload.Keys[0]);
         Assert.Equal(-1, reload.NextMatch(0, Cell.Integer60(99)));
@@ -161,8 +161,8 @@ public sealed class MachineTests
         {
             var count = sizes[version % sizes.Length];
             var first = version * 100;
-            var addresses = Enumerable.Range(first, count).ToList();
-            var keys = Enumerable.Range(0, count).Select(Key).ToList();
+            var addresses = Enumerable.Range(first, count).ToArray();
+            var keys = Enumerable.Range(0, count).Select(Key).ToArray();
             tables.Add((program.AddReloadIndex(addresses, keys), first, count));
         }
 

@@ -418,6 +418,18 @@ public sealed class ModuleTable
     public void Define(string module, PredicateIndicator predicate) =>
         Catalog.Declare(module).Predicate(ToRuntime(predicate)).Defined = true;
 
+    internal void DefineAll(string module, HashSet<PredicateIndicator> predicates)
+    {
+        if (predicates.Count == 0)
+            return;
+
+        var definition = Catalog.Declare(module);
+        // A reload can redefine every predicate already in the catalog.
+        definition.EnsurePredicateCapacity(predicates.Count);
+        foreach (var predicate in predicates)
+            definition.Predicate(ToRuntime(predicate)).Defined = true;
+    }
+
     /// <summary>Whether a module contains or declares a local procedure.</summary>
     public bool Defines(string module, PredicateIndicator predicate) =>
         Catalog.TryGet(module, out var definition)
@@ -482,12 +494,14 @@ public sealed class ModuleTable
         string module,
         PredicateIndicator predicate,
         IEnumerable<(SyntaxTerm Head, SyntaxTerm? Body)> clauses
-    ) => AppendMultifileClauses(module, predicate, clauses, null);
+    ) => AppendMultifileClauses(module, predicate, [.. clauses], null);
 
-    internal IReadOnlyList<(SyntaxTerm Head, SyntaxTerm? Body)> AppendMultifileClauses(
+    // The catalog owns this snapshot. The loader can continue extending the
+    // same predicate after a directive without changing earlier contributions.
+    internal (SyntaxTerm Head, SyntaxTerm? Body)[] AppendMultifileClauses(
         string module,
         PredicateIndicator predicate,
-        IEnumerable<(SyntaxTerm Head, SyntaxTerm? Body)> clauses,
+        (SyntaxTerm Head, SyntaxTerm? Body)[] clauses,
         DynamicClauseSource? source
     )
     {
@@ -502,7 +516,7 @@ public sealed class ModuleTable
         {
             accumulated.RemoveAll(part => part.Source == source && !ReferenceEquals(part.Source, source));
         }
-        accumulated.Add(new Contribution(source, [.. clauses]));
+        accumulated.Add(new Contribution(source, clauses));
         return [.. accumulated.SelectMany(part => part.Clauses)];
     }
 

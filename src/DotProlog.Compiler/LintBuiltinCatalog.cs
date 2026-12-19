@@ -30,26 +30,21 @@ internal static class LintBuiltinCatalog
         for (var functorId = 0; functorId < program.Symbols.FunctorCount; functorId++)
         {
             if (program.IsDefined(functorId))
-            {
-                var functor = program.Symbols.GetFunctor(functorId);
-                result.Add(new PredicateIndicator(program.Symbols.AtomName(functor.NameAtom), functor.Arity));
-            }
+                AddPredicate(functorId);
         }
 
-        foreach (var signature in program.Builtins.RegisteredNames)
-        {
-            var separator = signature.LastIndexOf('/');
-            result.Add(
-                new PredicateIndicator(
-                    signature[..separator],
-                    int.Parse(signature[(separator + 1)..], System.Globalization.CultureInfo.InvariantCulture)
-                )
-            );
-        }
+        foreach (var functorId in program.Builtins.RegisteredFunctors)
+            AddPredicate(functorId);
 
         AddLibrary(result, BootstrapLibrary.Source);
         AddLibrary(result, StandardLibrary.Source);
         return result;
+
+        void AddPredicate(int functorId)
+        {
+            var functor = program.Symbols.GetFunctor(functorId);
+            result.Add(new PredicateIndicator(program.Symbols.AtomName(functor.NameAtom), functor.Arity));
+        }
     }
 
     private static void AddLibrary(HashSet<PredicateIndicator> result, string source)

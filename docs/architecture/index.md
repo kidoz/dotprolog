@@ -194,12 +194,17 @@ The standard library is split by what requires direct machine access. Term sorti
 because it depends on the runtime's standard-order comparison; list relations such as `append/3`
 are Prolog because their declarative definitions are clearer.
 
-The compiler embeds the bootstrap and standard library Prolog sources. On first
-use, the engine parses them with the default Modern reader and keeps the syntax
-trees for later engines. Each engine compiles those clauses under the
-`double_quotes` convention `codes` into its own symbol table and bytecode before
-loading user source. Replacing a predicate affects only that engine. A deployed
-NativeAOT application needs no separate standard-library files.
+The compiler embeds the bootstrap and standard library Prolog sources. On
+first use, the engine parses them with the default Modern reader, normalizes
+quoted text as character codes and keeps the predicate indicators and clause
+head/body pairs for later engines. When each predicate occupies a single
+run of clauses, the engine also records where each run starts. Each engine
+registers definitions in its own module catalog, resolves goals in source
+order and emits its own bytecode. Rewritten clauses stay private to that
+engine. Interleaved predicates and existing dynamic or multifile declarations
+use ordinary grouping. Directives and grammar rules also require the ordinary
+first pass. A deployed NativeAOT application needs no separate standard-library
+files.
 
 ## SDK and generated facades
 
@@ -281,8 +286,13 @@ No NativeAOT-reachable path uses:
 - dynamic assembly loading; or
 - reflection-based predicate discovery.
 
-Builtins use explicit registration. Runtime consultation appends bytecode to the existing program,
-so a native executable can load and execute a `.pl` file it did not see during publish.
+Builtins use explicit registration. A builtin ID indexes its implementation,
+retry handler and functor ID in the program's registry. The compiler and
+linter read the name and arity through the symbol table. Replacing a
+registration changes future lookups while existing bytecode retains its
+original builtin ID. Runtime consultation appends bytecode to the existing
+program, so a native executable can load and execute a `.pl` file it did not
+see during publish.
 
 ## Code map
 

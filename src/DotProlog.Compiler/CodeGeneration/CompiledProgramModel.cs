@@ -85,17 +85,12 @@ internal sealed class CompiledProgramModel
 
                 case OpCode.CallBuiltin:
                 {
-                    var display = program.Builtins.NameOf(instruction.First);
-                    var slash = display.LastIndexOf('/');
-                    var name = display[..slash];
-                    var arity = int.Parse(display.AsSpan(slash + 1), CultureInfo.InvariantCulture);
-                    var functorId = program.Symbols.InternFunctor(name, arity);
-                    var functor = AddFunctor(program, model, functors, functorId);
                     if (!builtins.TryGetValue(instruction.First, out var reference))
                     {
+                        var functorId = program.Builtins.RegisteredFunctors[instruction.First];
                         reference = model.Builtins.Count;
                         builtins[instruction.First] = reference;
-                        model.Builtins.Add(functor);
+                        model.Builtins.Add(AddFunctor(program, model, functors, functorId));
                     }
 
                     instruction.FirstReference = reference;

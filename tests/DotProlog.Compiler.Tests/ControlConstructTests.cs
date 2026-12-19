@@ -62,6 +62,53 @@ public sealed class ControlConstructTests
     }
 
     [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void WideFailedBranchLeavesFreshVariablesForNestedAlternatives(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        var variables = string.Join(",", Enumerable.Range(1, 64).Select(i => $"V{i}"));
+        var values = string.Join(",", Enumerable.Repeat("bound", 64));
+        engine.ConsultOrThrow(
+            $$"""
+            pick(Result) :-
+                ( row({{variables}}) = row({{values}}), fail
+                ; (V1 = a ; V1 = b), (var(V32) -> V64 = ok ; V64 = stale)
+                ; V1 = c, V64 = last
+                ),
+                Result = pair(V1, V64).
+
+            """,
+            "wide.pl"
+        );
+
+        Assert.True(engine.Query("findall(R, pick(R), L), L == [pair(a,ok),pair(b,ok),pair(c,last)]").Prove());
+    }
+
+    [Fact]
+    public void NestedSoftCutAndItsReplacementResumeAtTheSameContinuation()
+    {
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow(
+            """
+            pick(Result) :-
+                ( X = first
+                ; (fail *-> Y = lost ; true *-> Y = inline ; Y = fallback), X = inner(Y)
+                ; X = last
+                ),
+                Result = seen(X).
+
+            """,
+            "choice.pl"
+        );
+        Assert.True(engine.Query("findall(R, pick(R), L), L == [seen(first),seen(inner(inline)),seen(last)]").Prove());
+
+        engine.ConsultOrThrow("'*->'(true, X = inline) :- X = replacement.\n", "replacement.pl");
+        const string expected = "[seen(first),seen(inner(replacement)),seen(inner(fallback)),seen(last)]";
+        Assert.True(engine.Query($"findall(R, pick(R), L), L == {expected}").Prove());
+    }
+
+    [Theory]
     [InlineData(10, "big")]
     [InlineData(1, "small")]
     public void IfThenElseCommitsToTheBranchTheConditionSelects(int input, string expected)

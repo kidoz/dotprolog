@@ -5,6 +5,28 @@ namespace DotProlog.Runtime.Tests;
 public sealed class SymbolTableTests
 {
     [Fact]
+    public void ReservingAndOutgrowingCapacityPreservesDenseSymbolIds()
+    {
+        var symbols = new SymbolTable();
+        var firstAtom = symbols.AtomCount;
+        var firstFunctor = symbols.FunctorCount;
+        symbols.EnsureAtomAndFunctorCapacity(dictionaryCapacity: 24, listCapacity: 32);
+
+        for (var i = 0; i < 128; i++)
+        {
+            var name = $"p{i}";
+            Assert.Equal(firstAtom + i, symbols.InternAtom(name));
+            Assert.Equal(firstFunctor + 2 * i, symbols.InternFunctor(name, 1));
+            Assert.Equal(firstFunctor + 2 * i + 1, symbols.InternFunctor(name, 2));
+        }
+
+        Assert.Equal(symbols.ListFunctor, symbols.InternFunctor(".", 2));
+        Assert.Equal("p0", symbols.AtomName(firstAtom));
+        Assert.Equal(firstFunctor, symbols.InternFunctor("p0", 1));
+        Assert.Equal(new Functor(firstAtom, 2), symbols.GetFunctor(firstFunctor + 1));
+    }
+
+    [Fact]
     public void InterningTheSameAtomTwiceYieldsTheSameIdentifier()
     {
         var symbols = new SymbolTable();

@@ -29,6 +29,40 @@ The format follows
 
 ### Changed
 
+- Registering builtins allocates about 28 KB less per engine and
+  validating a reload allocates about 30 KB less on macOS Arm64.
+
+- Engines reuse the predicate names, arities, normalized clauses and
+  clause group boundaries of the bundled libraries. Together these
+  changes save about 90 KB per warm engine construction on macOS Arm64.
+
+- The compiler uses a small local buffer to scan branch variables and
+  tracks disjunction exits in the bytecode as it builds it. Warm engine
+  construction allocates about 31 KB less on macOS Arm64.
+
+- Resolving conjunctions, disjunctions and conditionals reuses unchanged
+  goals without building a temporary list. Warm engine construction
+  allocates about 34 KB less on macOS Arm64.
+
+- The module catalog allocates clause lists only when needed and reserves
+  space for declarations when checking a reload. Warm engine construction
+  allocates about 10 KB less on macOS Arm64.
+
+- The loader stores the first two clauses of each predicate together and
+  avoids creating callbacks for dependency loading. Warm engine
+  construction allocates about 97 KB less on macOS Arm64.
+
+- The clause compiler reuses temporary storage when building nested
+  arguments. Warm engine construction allocates about 48 KB less on
+  macOS Arm64.
+
+- New engines reserve space for builtin and library symbols, saving about
+  57 KB per engine on macOS Arm64. Atom and functor IDs are unchanged.
+
+- The loader reserves space for predicates and builds first-argument
+  indexes directly in arrays. Together these changes save about 91 KB
+  per engine on macOS Arm64.
+
 - Engine startup and source loading allocate less memory by reusing the
   clause compiler within a source unit and keeping a single list of
   resolved clauses per predicate. Directives still see clauses in source

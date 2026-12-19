@@ -76,6 +76,14 @@ public sealed class SymbolTable
     /// <summary>Number of distinct functors interned so far.</summary>
     public int FunctorCount => _functors.Count;
 
+    internal void EnsureAtomAndFunctorCapacity(int dictionaryCapacity, int listCapacity)
+    {
+        _atomIds.EnsureCapacity(dictionaryCapacity);
+        _atomNames.EnsureCapacity(listCapacity);
+        _functorIds.EnsureCapacity(dictionaryCapacity);
+        _functors.EnsureCapacity(listCapacity);
+    }
+
     /// <summary>
     /// Returns the identifier for <paramref name="name"/>, interning it if necessary. When characters
     /// are code points, interned text is well-formed: an unpaired surrogate becomes U+FFFD, and the
