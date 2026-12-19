@@ -11,6 +11,31 @@ namespace DotProlog.Compiler.Tests;
 /// </summary>
 public sealed class ChoicePointProtectionTests
 {
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void LiveAlternativesSurviveStackChoicePointAndHeapGrowth(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        var loaded = engine.ConsultText(
+            """
+            chain(0, end) :- !.
+            chain(N, link(T)) :- M is N - 1, chain(M, T).
+
+            walk(0, X) :- !, chain(5000, T), unify_with_occurs_check(X, T).
+            walk(N, X) :- M is N - 1, walk(M, X), nonvar(X).
+            walk(N, X) :- N = 1200, X = fallback.
+
+            """,
+            "growth.pl"
+        );
+        Assert.True(loaded.Success, string.Join(Environment.NewLine, loaded.Diagnostics));
+
+        // Keep a frame and an alternative at every level. The leaf grows the heap
+        // before redo must restore the unbound argument in the middle of the chain.
+        Assert.True(engine.Query("findall(K, (walk(2200, X), functor(X, K, _)), [link, fallback])").Prove());
+    }
+
     [Fact]
     public void SolutionsSurviveAUserPredicateCallAfterAnLcoReturn()
     {

@@ -94,11 +94,12 @@ public sealed class MachineLimitsTests
     }
 
     [Theory]
-    [InlineData(300)]
-    [InlineData(5000)]
-    public void ValidationHeapGrowthHonorsLimitsBetweenCapacities(int limit)
+    [InlineData(true, 300)]
+    [InlineData(true, 5000)]
+    [InlineData(false, 10_000)]
+    public void HeapGrowthHonorsLimitsBetweenCapacities(bool forSourceValidation, int limit)
     {
-        using var machine = new Machine(new BytecodeProgram(), forSourceValidation: true)
+        using var machine = new Machine(new BytecodeProgram(), forSourceValidation)
         {
             Limits = new MachineLimits { MaxHeapCells = limit },
         };

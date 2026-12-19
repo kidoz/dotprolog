@@ -641,7 +641,7 @@ Before publishing a replacement, the loader compiles it in a private engine. Tha
 engine needs heap space to copy dynamic clauses. It never executes goals, so it can
 start with empty arrays for environments, trail entries, choice points and saved
 arguments. Its heap and occurs-check marks start at 256 cells and grow together,
-first to 4,096 and then to the usual 65,536 cells. Larger requests and configured
+first to 4,096 and then to 65,536 cells. Larger requests and configured
 limits use the same capacity checks as ordinary machines.
 
 A separate allocation probe around machine construction during validation measured
@@ -1407,8 +1407,11 @@ includes engine construction, the first load and the reload. In
 each cycle covers a single reload. Disposal and CSV output are outside
 the measurements. No collection is forced.
 
-The `cycle_us` and `reload_us` columns give elapsed microseconds.
-`reload_bytes` counts managed allocations on the calling thread.
+The `construct_`, `first_load_` and `reload_` columns split a fresh
+cycle into engine construction, first file load and reload. The first
+two groups are zero in reused mode. Each `_us` column gives elapsed
+microseconds and each `_bytes` column counts managed allocations on
+the calling thread.
 The `gen0` and `gen2` columns report changes in process-wide
 `GC.CollectionCount` during each interval. A generation-two collection
 also collects generation zero, so the counts overlap. Compare both
@@ -1450,6 +1453,51 @@ the count again fell from 80 to 64. The 95th percentile rose from
 4.57 to 4.73 ms on fresh engines and from 3.60 to 3.77 ms on reused
 engines. The allocation savings were repeatable, and the measurements
 show no consistent latency improvement.
+
+### Initial machine buffers
+
+An ordinary machine starts with 8,192 heap cells and as many visit
+marks, 8,192 environment stack cells and 512 choice points. The previous
+capacities were 65,536, 16,384 and 1,024 respectively. Each initial
+array now fits below the default large object heap threshold. The
+heap and visit marks grow together to 65,536 entries on first overflow,
+subject to the requested size and configured limits. Stack and choice
+point arrays still double when full. Replacement validation keeps its
+smaller starting buffers.
+
+Four alternating pairs of Release runs on 2026-12-18 compared `b81aa5f`
+with the smaller buffers on macOS Arm64, .NET 10.0.16, with tiered
+compilation disabled. Both builds used the same measurement code.
+Across 128 warm constructions per build (`--measure-startup Engine 1 12 32`),
+median allocation fell from 2,903,264 to 2,100,448 bytes (27.7%).
+Generation-two collections fell from 43 to four.
+
+In `--measure-reload-gc`, 160 fresh ISO cycles per build gave these
+generation-two collection counts. Each collection is counted in the
+phase where it occurred, even if earlier allocations contributed.
+
+| Build | Construction | First load | Reload | Full cycle |
+| --- | ---: | ---: | ---: | ---: |
+| Before | 30 | 32 | 1 | 63 |
+| Smaller buffers | 12 | 12 | 0 | 24 |
+
+Median reload allocation held at 1,522,024 bytes. Other builds were
+running on the host. Median cycle time went from 13.01 to 13.20 ms,
+and the 95th percentile from 34.67 to 53.92 ms.
+
+Four more alternating pairs after the integration tests finished gave
+the same median construction allocations. Full-cycle generation-two
+collections fell from 64 to 24. Median cycle time rose from 13.68 to
+14.48 ms and the 95th percentile from 41.78 to 43.77 ms. Other host
+workloads were still active. Neither comparison showed a latency gain.
+
+Large queries pay for resizing once. A separate probe ran the growth
+test in `ChoicePointProtectionTests` twice per engine in each language
+mode. It kept 2,200 alternatives live while building a term 5,000 links
+deep. Over 15 fresh engines per mode after three warmups, the median
+allocation for construction, loading and the first query increased by
+213,088 bytes. The second query allocated the same 3,807,176 bytes on
+both builds. Both runs returned the two expected answers in order.
 
 ## Local before/after evidence
 

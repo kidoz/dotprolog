@@ -13,6 +13,13 @@ All notable changes to DotProlog are recorded here. The format follows
   scalar, text, array and read-only list signatures at build time and generates
   direct calls. Modern typed exports also support string terms alongside atoms.
 
+### Changed
+
+- New engines allocate about 803 KB less memory up front. The heap,
+  environment stack and choice-point stack grow as needed. A deep query
+  can allocate more on its first run, and the engine keeps the enlarged
+  buffers for later calls. Configured memory limits still apply.
+
 ## [0.19.0] — 2026-12-18
 
 ### Added

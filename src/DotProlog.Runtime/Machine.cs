@@ -16,7 +16,7 @@ public sealed class Machine : IDisposable
     /// <summary>Number of argument registers, which also bounds predicate arity.</summary>
     public const int ArgumentRegisterCount = 256;
 
-    private const int DefaultHeapCells = 1 << 16;
+    private const int LargeHeapCells = 1 << 16;
     private const int FrameHeaderSize = 4;
     private const int FrameContinuation = 0;
     private const int FrameEnvironment = 1;
@@ -119,11 +119,12 @@ public sealed class Machine : IDisposable
         ArgumentNullException.ThrowIfNull(program);
         // Replacement validation builds temporary clause terms but never executes goals.
         // Keep the heap and its visit marks paired as they grow for larger clauses.
-        _heap = new Cell[forSourceValidation ? 256 : DefaultHeapCells];
+        // Keep each initial execution array below the large object heap threshold.
+        _heap = new Cell[forSourceValidation ? 256 : 1 << 13];
         _occursCheckVisited = new int[_heap.Length];
         _trail = forSourceValidation ? [] : new int[1 << 12];
-        _stack = forSourceValidation ? [] : new Cell[1 << 14];
-        _choicePoints = forSourceValidation ? [] : new ChoicePoint[1 << 10];
+        _stack = forSourceValidation ? [] : new Cell[1 << 13];
+        _choicePoints = forSourceValidation ? [] : new ChoicePoint[1 << 9];
         _savedArguments = forSourceValidation ? [] : new Cell[1 << 12];
 
         _program = program;
@@ -3111,11 +3112,11 @@ public sealed class Machine : IDisposable
     private void GrowHeap(int required)
     {
         var requested = (long)_h + required;
-        if (_heap.Length < DefaultHeapCells)
+        if (_heap.Length < LargeHeapCells)
         {
-            // A large dynamic clause can fill the validation heap in one pass. Skip the
-            // intermediate doublings on the way to the normal starting capacity.
-            var target = _heap.Length < 4096 ? 4096 : DefaultHeapCells;
+            // Validation starts small. Skip intermediate copies once a large clause
+            // or query outgrows the initial buffers.
+            var target = _heap.Length < 4096 ? 4096 : LargeHeapCells;
             requested = Math.Max(requested, Math.Min(target, _maxHeapCells));
         }
         var capacity = MachineLimits.NextCapacity(_heap.Length, requested, _maxHeapCells);

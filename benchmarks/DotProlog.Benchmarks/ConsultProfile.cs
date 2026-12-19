@@ -58,15 +58,26 @@ internal static class ConsultProfile
         Console.WriteLine(FormattableString.Invariant($"{source},{operation},{loads},{times[loads / 2]:F1},{bytes[loads / 2]}"));
     }
 
-    private readonly record struct ReloadSample(
-        double CycleUs,
-        int CycleGen0,
-        int CycleGen2,
-        double ReloadUs,
-        long Bytes,
-        int Gen0,
-        int Gen2
-    );
+    private readonly record struct Counters(long Timestamp, long Bytes, int Gen0, int Gen2)
+    {
+        public static Counters Read() =>
+            new(Stopwatch.GetTimestamp(), GC.GetAllocatedBytesForCurrentThread(), GC.CollectionCount(0), GC.CollectionCount(2));
+
+        public Phase Since(Counters start) =>
+            new(
+                Stopwatch.GetElapsedTime(start.Timestamp, Timestamp).TotalMicroseconds,
+                Bytes - start.Bytes,
+                Gen0 - start.Gen0,
+                Gen2 - start.Gen2
+            );
+    }
+
+    private readonly record struct Phase(double Us, long Bytes, int Gen0, int Gen2)
+    {
+        public string ToCsv() => FormattableString.Invariant($"{Us:F1},{Bytes},{Gen0},{Gen2}");
+    }
+
+    private readonly record struct ReloadSample(Phase Cycle, Phase Reload, Phase Construction, Phase FirstLoad);
 
     // Measure the full cycle too. An allocation change can move a collection
     // between setup and reload without changing the total number of collections.
@@ -78,6 +89,7 @@ internal static class ConsultProfile
         var samples = new ReloadSample[iterations];
         Console.WriteLine(
             "source,engine,iteration,cycle_us,cycle_gen0,cycle_gen2,reload_us,reload_bytes,reload_gen0,reload_gen2"
+                + ",construct_us,construct_bytes,construct_gen0,construct_gen2,first_load_us,first_load_bytes,first_load_gen0,first_load_gen2"
         );
         foreach (var source in Sources)
             Measure(source, reuse: false);
@@ -93,33 +105,22 @@ internal static class ConsultProfile
 
             for (var i = -warmups; i < iterations; i++)
             {
-                var cycleGen0 = GC.CollectionCount(0);
-                var cycleGen2 = GC.CollectionCount(2);
-                var cycleStart = Stopwatch.GetTimestamp();
+                var cycleStart = Counters.Read();
                 using var fresh = reuse ? null : CreateEngine();
+                var constructed = reuse ? cycleStart : Counters.Read();
                 if (fresh is not null)
                     Check(source, fresh.ConsultFile(path));
-                var engine = shared ?? fresh!;
 
-                var gen0 = GC.CollectionCount(0);
-                var gen2 = GC.CollectionCount(2);
-                var bytes = GC.GetAllocatedBytesForCurrentThread();
-                var start = Stopwatch.GetTimestamp();
-                var result = engine.ConsultFile(path);
-                var end = Stopwatch.GetTimestamp();
-                var allocated = GC.GetAllocatedBytesForCurrentThread() - bytes;
-                var endGen0 = GC.CollectionCount(0);
-                var endGen2 = GC.CollectionCount(2);
+                var reloadStart = reuse ? cycleStart : Counters.Read();
+                var result = (shared ?? fresh!).ConsultFile(path);
+                var end = Counters.Read();
                 Check(source, result);
                 if (i >= 0)
                     samples[i] = new ReloadSample(
-                        Stopwatch.GetElapsedTime(cycleStart, end).TotalMicroseconds,
-                        endGen0 - cycleGen0,
-                        endGen2 - cycleGen2,
-                        Stopwatch.GetElapsedTime(start, end).TotalMicroseconds,
-                        allocated,
-                        endGen0 - gen0,
-                        endGen2 - gen2
+                        end.Since(cycleStart),
+                        end.Since(reloadStart),
+                        constructed.Since(cycleStart),
+                        reloadStart.Since(constructed)
                     );
             }
 
@@ -129,7 +130,7 @@ internal static class ConsultProfile
                 var s = samples[i];
                 Console.WriteLine(
                     FormattableString.Invariant(
-                        $"{source},{mode},{i},{s.CycleUs:F1},{s.CycleGen0},{s.CycleGen2},{s.ReloadUs:F1},{s.Bytes},{s.Gen0},{s.Gen2}"
+                        $"{source},{mode},{i},{s.Cycle.Us:F1},{s.Cycle.Gen0},{s.Cycle.Gen2},{s.Reload.ToCsv()},{s.Construction.ToCsv()},{s.FirstLoad.ToCsv()}"
                     )
                 );
             }
