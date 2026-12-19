@@ -1,0 +1,430 @@
+"""Finite Prolog programs with independent answer models. Keep v1 IDs tied to the same program and oracle across replays."""
+
+import re
+from dataclasses import dataclass
+from itertools import product
+
+MAX_SEED = 2**32 - 1
+MAX_COUNT = 32
+FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control")
+CASE = re.compile(r"property#(" + "|".join(FAMILIES) + r")_v1_(0|[1-9][0-9]{0,9})")
+
+
+def valid(case):
+    match = CASE.fullmatch(case)
+    return match is not None and int(match[2]) <= MAX_SEED
+
+
+def identity(case):
+    match = CASE.fullmatch(case)
+    if not match or int(match[2]) > MAX_SEED:
+        raise ValueError(f"Unknown property case {case!r}")
+    return match[1], int(match[2])
+
+
+def selection(seed, count, family="walk"):
+    if count is None:
+        count = 16 if seed is None else 1
+    if seed is None:
+        seed = 0
+    if not 1 <= count <= MAX_COUNT or not 0 <= seed <= MAX_SEED - count + 1:
+        raise ValueError(f"Select 1–{MAX_COUNT} consecutive seeds within 0–{MAX_SEED}")
+    families = FAMILIES if family == "all" else (family,)
+    return [f"property#{kind}_v1_{n}" for kind in families for n in range(seed, seed + count)]
+
+
+@dataclass(frozen=True)
+class Walk:
+    start: str
+    steps: int
+    facts: tuple[tuple[str, str, int], ...]
+    rule: str
+
+    @property
+    def edges(self):
+        return self.facts
+
+    def source(self, name):
+        edge = "edge_" + name
+        lines = [":- dynamic(journal/1)."]
+        lines.extend(f"{edge}({a}, {b}, {w})." for a, b, w in self.edges)
+        nodes = [self.start] + [f"N{i}" for i in range(1, self.steps + 1)]
+        weights = [f"W{i}" for i in range(1, self.steps + 1)]
+        goals = [f"{edge}({nodes[i]}, {nodes[i+1]}, {w})" for i, w in enumerate(weights)]
+        if self.rule == "first":
+            goals.insert(1, "!")
+        elif self.rule == "cycle":
+            goals.append(f"{nodes[-1]} = {self.start}")
+        elif self.rule == "no_return":
+            goals.append(f"\\+ {edge}({nodes[-1]}, {self.start}, _)")
+        goals.extend([f"X = path({', '.join(nodes)})", "Y is " + " + ".join(weights)])
+        lines.append(f"{name}(X, Y) :-\n    " + ",\n    ".join(goals) + ".")
+        return "\n".join(lines) + "\n"
+
+    def events(self):
+        # A Cartesian product of ordered edge occurrences preserves parallel and duplicate facts.
+        starts = [edge for edge in self.edges if edge[0] == self.start]
+        if self.rule == "first":
+            starts = starts[:1]
+        for walk in product(starts, *[self.edges] * (self.steps - 1)):
+            if any(left[1] != right[0] for left, right in zip(walk, walk[1:])):
+                continue
+            last = walk[-1][1]
+            if self.rule == "cycle" and last != self.start:
+                continue
+            if self.rule == "no_return" and any(a == last and b == self.start for a, b, _ in self.edges):
+                continue
+            path = ",".join([self.start, *(b for _, b, _ in walk)])
+            yield f"X=path({path}) Y={sum(w for _, _, w in walk)}"
+        yield "end"
+
+
+class FactProgram:
+    """Each fact supplies one possible input to the generated predicate."""
+
+    def source(self, name):
+        predicate = "sample_" + name
+        lines = [":- dynamic(journal/1)."]
+        lines.extend(f"{predicate}({self.arguments(fact)})." for fact in self.facts)
+        lines.append(f"{name}(X, Y) :-\n    " + self.body(predicate) + ".")
+        return "\n".join(lines) + "\n"
+
+
+@dataclass(frozen=True)
+class Unification(FactProgram):
+    facts: tuple[tuple[str, str, str, str], ...]
+    single: int
+    rule = "unification"
+
+    def arguments(self, fact):
+        tag, a, b, c = fact
+        return f"node({a}, {tag}({b}, {c}))"
+
+    def body(self, predicate):
+        pattern = ["X", "X", "X"]
+        pattern[self.single] = "Y"
+        return f"{predicate}(Term),\n    Term = {self.arguments(('pair', *pattern))}"
+
+    def events(self):
+        # A repeated variable imposes equality at two positions, even across a nested functor.
+        for tag, *values in self.facts:
+            other = values.pop(self.single)
+            if tag == "pair" and values[0] == values[1]:
+                yield f"X={values[0]} Y={other}"
+        yield "end"
+
+
+@dataclass(frozen=True)
+class Sharing(FactProgram):
+    facts: tuple[tuple[str, str], ...]
+    rule = "sharing"
+
+    def arguments(self, fact):
+        operation, pattern = fact
+        variables = [v if pattern.count(v) > 1 else "_" for v in pattern]
+        return f"{operation}, triple({', '.join(variables)})"
+
+    def body(self, predicate):
+        return (f"{predicate}(Op, triple(A, B, C)),\n"
+                "    X = node(A, pair(B, C)),\n"
+                "    (Op == copy -> copy_term(view(C, A, B), Y) ; Op == keep, Y = view(C, A, B))")
+
+    def events(self):
+        for operation, pattern in self.facts:
+            if operation == "skip":
+                continue
+            # Number equivalence classes in traversal order. Copies keep internal aliases
+            # but have a disjoint variable namespace, even if X and Y have the same shape.
+            labels = {}
+
+            def label(scope, var):
+                return "$" + str(labels.setdefault((scope, var), len(labels)))
+
+            a, b, c = [label("keep", v) for v in pattern]
+            view = ",".join(label(operation, v) for v in (pattern[2], pattern[0], pattern[1]))
+            yield f"X=node({a},pair({b},{c})) Y=view({view})"
+        yield "end"
+
+
+@dataclass(frozen=True)
+class Backtracking(FactProgram):
+    facts: tuple[int, ...]
+    rule = "backtracking"
+
+    def arguments(self, fact):
+        return str(fact)
+
+    def body(self, predicate):
+        return (f"{predicate}(A), A =\\= 0,\n"
+                "    ( X = stale, Y = leaked, fail\n"
+                f"    ; {predicate}(B), A * B < 0, X = pair(A, B), (Y = left ; Y = right)\n"
+                "    ; var(X), var(Y), X = done, Y = A )")
+
+    def events(self):
+        for a in self.facts:
+            if not a:
+                continue
+            for b in self.facts:
+                if a < 0 < b or b < 0 < a:
+                    yield f"X=pair({a},{b}) Y=left"
+                    yield f"X=pair({a},{b}) Y=right"
+            yield f"X=done Y={a}"
+        yield "end"
+
+
+@dataclass(frozen=True)
+class Arithmetic(FactProgram):
+    facts: tuple[tuple[int, int], ...]
+    rule = "arithmetic"
+
+    def arguments(self, fact):
+        return f"{fact[0]}, {fact[1]}"
+
+    def body(self, predicate):
+        return (f"{predicate}(A, B), X = input(A, B),\n"
+                "    Q is A // B, R is A rem B, M is A mod B, Y = result(Q, R, M)")
+
+    def events(self):
+        for a, b in self.facts:
+            if not b:
+                yield "throw error(evaluation_error(zero_divisor),$0)"
+                break
+            # // truncates towards zero. Python % follows the divisor, as does Prolog mod.
+            magnitude = abs(a) // abs(b)
+            quotient = -magnitude if (a < 0) != (b < 0) else magnitude
+            yield f"X=input({a},{b}) Y=result({quotient},{a - b * quotient},{a % b})"
+        yield "end"
+
+
+@dataclass(frozen=True)
+class Database(FactProgram):
+    facts: tuple[tuple[str, str], ...]
+    drain: bool
+    rule = "database"
+
+    def arguments(self, fact):
+        return ", ".join(fact)
+
+    def body(self, predicate):
+        # Backtrack through the input facts once, then resume a journal call across an edit.
+        final = ("retract(journal(Y)), X = removed, assertz(journal(redo(Y)))" if self.drain
+                 else "assertz(journal(raised)), throw(stop)")
+        return f"""assertz(journal(anchor)), assertz(journal(old)),
+    ( {predicate}(Op, V),
+      ( Op == front -> asserta(journal(V))
+      ; Op == back -> assertz(journal(V))
+      ; retract(journal(V)) -> true
+      ; fail ),
+      X = step(Op, V), journal(Y)
+    ; journal(Y),
+      (Y == anchor -> retract(journal(old)), assertz(journal(new)) ; true),
+      X = active
+    ; X = fresh, journal(Y)
+    ; X = discarded, asserta(journal(failed)), fail
+    ; catch((X = discarded, assertz(journal(saved)), throw(ball)), ball,
+            (var(X), X = caught, journal(Y)))
+    ; {final} )"""
+
+    def events(self):
+        journal = ["anchor", "old"]
+        for op, value in self.facts:
+            if op == "front":
+                journal.insert(0, value)
+            elif op == "back":
+                journal.append(value)
+            elif value in journal:
+                journal.remove(value)  # Only the first matching occurrence is committed.
+            else:
+                continue
+            for entry in journal:
+                yield f"X=step({op},{value}) Y={entry}"
+
+        # The active call retains its entry view even after removing a future answer.
+        for entry in journal.copy():
+            if entry == "anchor":
+                journal.remove("old")
+                journal.append("new")
+            yield f"X=active Y={entry}"
+        for entry in journal:
+            yield f"X=fresh Y={entry}"
+        journal.insert(0, "failed")
+        journal.append("saved")
+        for entry in journal:
+            yield f"X=caught Y={entry}"
+        if self.drain:
+            # A single retract/1 call visits only its original clauses on redo.
+            for entry in journal.copy():
+                journal.pop(0)
+                journal.append(f"redo({entry})")
+                yield f"X=removed Y={entry}"
+        else:
+            journal.append("raised")
+            yield "throw stop"
+        yield "end"
+        for entry in journal:
+            yield f"db {entry}"
+
+
+@dataclass(frozen=True)
+class Control:
+    facts: tuple[tuple[str, str], ...]
+    variable_goal: bool
+    relay: bool
+    escape: bool
+    rule = "control"
+
+    def source(self, name):
+        pick = "sample_" + name
+        scope = "scope_" + name
+        lines = [":- dynamic(journal/1)."]
+        lines.extend(f"{pick}({kind}, {value})." for kind, value in self.facts)
+        goal = "((B = kept ; B = lost), !, (Y = left ; Y = right))"
+        invoke = f"Goal = {goal}, call(Goal)" if self.variable_goal else f"call({goal})"
+        inner = "packet(T), throw(relay(T))" if self.relay else "other, X = wrong"
+        outer = "relay(R)" if self.relay else "packet(R)"
+        tail = "\n    ; \\+ throw(escaped(token))\n    ; X = unreachable, Y = wrong" if self.escape else ""
+        lines.append(f"""{scope}(A, B) :-
+    ( {pick}(pick, A), !, (B = left ; (B = right ; B = left))
+    ; A = leaked, B = branch ).
+{scope}(leaked, clause).
+{name}(X, Y) :-
+    ( {scope}(A, Y), X = direct(A)
+    ; {pick}(pick, C), {invoke}, X = meta(C, B)
+    ; {pick}(pick, D), once(({pick}(pick, E), E \\== D)),
+      X = first(D), (Y = E ; Y = again)
+    ; {pick}(pick, F), \\+ ({pick}(deny, F) ; (X = discarded, fail)),
+      var(X), X = allowed, Y = F
+    ; catch(catch(( X = before, Y = ok
+                  ; X = discarded, Y = bound, throw(packet(token))
+                  ; X = unreachable, Y = wrong ),
+                  {inner}),
+            {outer}, (var(X), var(Y), X = recovered(R), (Y = left ; Y = right)))
+    ; X = outside, Y = ok{tail} ).""")
+        return "\n".join(lines) + "\n"
+
+    def events(self):
+        picks = [value for kind, value in self.facts if kind == "pick"]
+        denied = {value for kind, value in self.facts if kind == "deny"}
+        # A direct cut commits to the first pick, leaving all choices to its right.
+        if picks:
+            for side in ("left", "right", "left"):
+                yield f"X=direct({picks[0]}) Y={side}"
+        else:
+            yield "X=direct(leaked) Y=branch"
+            yield "X=direct(leaked) Y=clause"
+        for value in picks:
+            for side in ("left", "right"):
+                yield f"X=meta({value},kept) Y={side}"
+        for value in picks:
+            first = next((other for other in picks if other != value), None)
+            if first is not None:
+                yield f"X=first({value}) Y={first}"
+                yield f"X=first({value}) Y=again"
+        for value in picks:
+            if value not in denied:
+                yield f"X=allowed Y={value}"
+        # Both routes deliver the token to the outer handler after one ordinary answer.
+        yield "X=before Y=ok"
+        yield "X=recovered(token) Y=left"
+        yield "X=recovered(token) Y=right"
+        yield "X=outside Y=ok"
+        if self.escape:
+            yield "throw escaped(token)"
+        yield "end"
+
+
+def generate(seed, family="walk"):
+    # Same fixed 32-bit recurrence as the indexing fixtures. No global or runtime RNG state.
+    state = seed
+
+    def next_int(limit):
+        nonlocal state
+        state = (state * 1664525 + 1013904223) & MAX_SEED
+        return (state >> 8) % limit
+
+    if family == "unification":
+        single = seed % 3
+        terms = ("a", "b", "0", "-1", "box(a)", "box(b)", "pair(0,a)")
+        i = next_int(len(terms))
+        a, b = terms[i], terms[(i + 1 + next_int(len(terms) - 1)) % len(terms)]
+
+        def match(x, y):
+            values = [x, x]
+            values.insert(single, y)
+            return ("pair", *values)
+
+        return Unification((("pair", a, "other", b), match(a, b), ("wrong", a, a, a),
+                            match(b, a), match(a, b), match(b, b), match(f"box({a})", str(next_int(101) - 50))), single)
+
+    if family == "sharing":
+        shapes = ["AAA", "AAB", "ABA", "ABB", "ABC"]
+        for i in range(len(shapes) - 1, 0, -1):
+            j = next_int(i + 1)
+            shapes[i], shapes[j] = shapes[j], shapes[i]
+        facts = [("copy" if (seed + i) % 2 else "keep", shape) for i, shape in enumerate(shapes)]
+        facts.insert(2, ("skip", "ABA"))
+        return Sharing(tuple(facts))
+
+    if family == "backtracking":
+        a, b = 1 + next_int(9), -1 - next_int(9)
+        return Backtracking((a, 0, b, next_int(19) - 9, (a, b)[seed % 2]))
+
+    if family == "arithmetic":
+        b = 2 + next_int(12)
+        a = (1 + next_int(1000)) * b + 1 + next_int(b - 1)
+        large = (1 << (54 + next_int(28))) + a
+        last = (a, 0) if seed % 2 == 0 else (0, -b)
+        return Arithmetic(((a, b), (-a, b), (a, -b), (-a, -b), (large, -b), last, (b, b)))
+
+    if family == "database":
+        def side():
+            return ("front", "back")[next_int(2)]
+
+        a, b, c = (f"v{3 * next_int(17) + i}" for i in range(3))
+        end = side()
+        # Separate duplicate values so removing the wrong occurrence is observable.
+        edits = [(side(), a), (end, b), (end, a), ("take", a), (side(), c)]
+        if seed % 4 >= 2:
+            edits.append(("take", (b, c)[next_int(2)]))
+        edits.insert(next_int(len(edits) + 1), ("take", "absent"))
+        return Database(tuple(edits), drain=bool(seed % 2))
+
+    if family == "control":
+        values = [f"v{3 * next_int(17) + i}" for i in range(3)]
+        denied = values[next_int(3)]
+        values.insert(next_int(4), values[next_int(3)])
+        facts = [("pick", value) for value in values]
+        # Repeated denials have the same truth value under negation and can be reduced.
+        for _ in range(2):
+            facts.insert(next_int(len(facts) + 1), ("deny", denied))
+        return Control(tuple(facts), variable_goal=bool(seed & 1), relay=bool(seed & 2), escape=bool(seed & 4))
+
+    if family != "walk":
+        raise ValueError(f"Unknown property family {family!r}")
+
+    def node():
+        return "abcd"[next_int(4)]
+
+    start = node()
+    steps = 2 + next_int(2)
+    edges = [(node(), node(), next_int(11) - 5) for _ in range(4 + next_int(3))]
+    # Some starts have no continuation. Others deliberately include a loop and repeated facts.
+    if seed % 5:
+        edges[0] = (start, start, edges[0][2])
+    edges.append(edges[next_int(len(edges))])
+    return Walk(start, steps, tuple(edges), ("all", "cycle", "first", "no_return")[seed % 4])
+
+
+def from_case(case):
+    family, seed = identity(case)
+    return generate(seed, family)
+
+
+def fixtures(rows):
+    cases = dict.fromkeys(case for case, _, _ in rows if case.startswith("property#"))
+    if len({identity(case)[1] for case in cases}) > MAX_COUNT:
+        raise ValueError("Invalid property selection")
+    for case in cases:
+        name = case.split("#")[1]
+        program = from_case(case)
+        yield case, name, program.source(name), list(program.events())

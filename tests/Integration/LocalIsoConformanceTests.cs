@@ -91,7 +91,7 @@ public sealed partial class LocalIsoConformanceTests
         id.Split('#')[0] switch
         {
             "reader" => ["source", "stream"],
-            "differential" => includeMatrix ? ["vm-il", "matrix"] : ["vm-il"],
+            "differential" or "property" => includeMatrix ? ["vm-il", "matrix"] : ["vm-il"],
             _ => ["vm", "il"],
         };
 

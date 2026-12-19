@@ -282,12 +282,14 @@ Replay sets that flag directly so no other test goal needs to run.
 
 ### Compare bytecode with direct IL
 
-Run `just iso-diff` for 26 programs in both language modes. Each comparison
+Run `just iso-diff` for all fixed comparisons in both language modes. Each comparison
 loads the same source into two fresh engines. The runner checks the entry
 point of the selected predicate before calling it, then compares the two
-event sequences with each other and with the expected events in
-`tests/conformance/differential.tsv`. This catches a wrong result even
-when the backends agree.
+event sequences with each other and with the expected events. The 26
+handwritten examples use `tests/conformance/differential.tsv`. Each
+[promoted regression](#promote-a-reduced-property) includes its expected
+events in the Prolog file. This catches a wrong result even when the
+backends agree.
 
 ```sh
 just iso-diff --case throw_late --mode Modern
@@ -322,8 +324,9 @@ do not increase the mapped ISO requirement counts.
 
 Run `just iso-matrix` on a machine with the .NET 10 SDK and the platform's
 NativeAOT compiler and linker prerequisites. Previewing a selection with
-`--list` only requires Python. The full run compares 26 cases in StrictIso
-and Modern, giving 52 test results across 208 executions.
+`--list` only requires Python. With the first promoted regression the full
+run compares 27 cases in StrictIso and Modern, giving 54 test results
+across 216 executions. Each additional regression adds two comparisons.
 
 ```sh
 just iso-matrix
@@ -347,6 +350,194 @@ complete report.
 The matrix requires explicit selection. Ordinary test runs, `just iso-diff`
 and `just iso-group --suite all` keep their existing plans and baselines.
 
+### Generate property tests
+
+Run `just iso-properties --family all` for seven families of generated
+Prolog programs. With the default 16 seeds, this runs 112 programs in
+StrictIso and Modern for 224 comparisons. The default `matrix` route
+uses all four execution paths and requires NativeAOT build tools. Use
+`--route vm-il` for a faster comparison on bytecode and direct IL.
+
+The independent Python models in `tests/conformance/iso_properties.py`
+predict every answer in order, including duplicates, any exception,
+exhaustion (`end`) and the surviving database facts (`db` events).
+Neither generation nor replay requires SWI-Prolog.
+
+| Family | What must hold |
+|---|---|
+| `walk` | Two- and three-edge walks follow fact order and sum the edge weights. The query may require a cycle, commit to the first edge or exclude a direct return. |
+| `unification` | A nested term matches only with the right functor and equal values in the repeated variable's positions. A failed match must leave the following alternatives available. |
+| `sharing` | Variable identity is preserved across nested bindings. A `copy_term/2` result has fresh variables and preserves aliases inside the copy. |
+| `backtracking` | An initial failed branch restores both bindings. Each pair of opposite signs produces left and right answers, followed by a final branch for each nonzero outer choice. |
+| `arithmetic` | Integer division truncates toward zero. `rem` follows the dividend and `mod` follows the divisor. Large integers retain exact precision. On even seeds, a zero divisor throws on redo and prevents later answers. |
+| `database` | Each successful edit exposes the ordered facts, including duplicates. Active calls retain their original view. Database edits survive backtracking and exceptions. |
+| `control` | Cuts prune only the choices in their scope. Negation restores bindings, `once/1` commits to one success, and exceptions transfer control to the matching handler. |
+
+For example, the sharing model labels variables by first occurrence.
+When two bindings refer to the same variable they both show `$0`.
+Copying a term can instead yield `X=node($0,pair($0,$1)) Y=view($2,$3,$3)`.
+For arithmetic, dividing −7 by 3 gives the quotient −2, remainder −1
+and modulo 2. Checking all three numbers distinguishes the two rounding rules.
+
+The database model starts with `anchor` and `old` in a fresh `journal/1`.
+Generated commands prepend or append a fact, remove the first matching
+occurrence or attempt to remove an absent value. Each successful command
+enumerates the journal. A failed removal produces no answers and leaves
+the next command's input unchanged.
+
+When an active call reaches `anchor`, the program removes `old` and appends
+`new`. The active call still returns `old`. The next call sees `new`.
+The program then writes `failed` before failure and `saved` before a
+caught exception. The handler checks that the variable binding was undone
+and reads both writes. The last phase depends on the seed.
+
+- Even seeds append `raised` and throw `stop`. The final `db raised` after
+  `end` proves that the write survived the exception.
+- Odd seeds backtrack through one `retract/1` call. Each removal appends
+  `redo(Value)`. These new facts must survive in the original removal
+  order and must never become answers of that same call.
+
+The control family uses four ordered choices, including a duplicate,
+and two facts denying the same value. A direct cut keeps only the first
+choice and discards the fallback branch and clause. The nested disjunction
+after the cut still produces `left`, `right`, `left`. A cut inside
+`call/1` leaves all four caller choices available. For each of them,
+`once/1` selects the first different value and a later disjunction
+can still produce a second answer. Negation filters the denied value
+and checks that a failed alternative leaves no binding behind.
+
+Seeds 0–7 cover all combinations of three variations.
+
+- The argument of `call/1` is either a compound goal or a variable bound to it.
+- After one answer, a throw on redo either bypasses a nonmatching inner
+  handler or reaches the outer handler through a rethrow. The outer
+  handler checks that both bindings were undone and returns two answers.
+- After the caller resumes, the query either ends normally or throws
+  `escaped(token)` through negation. In the latter case, the final
+  alternative must never run.
+
+```sh
+just iso-properties --family all --list
+just iso-properties --family unification --seed 6 --mode Modern
+just iso-properties --family sharing --seed 0 --route vm-il
+just iso-properties --family backtracking --seed 100 --count 32
+just iso-properties --family arithmetic --seed 0 --mode StrictIso
+just iso-properties --family database --seed 0 --count 2 --route vm-il
+just iso-properties --family control --seed 0 --count 8 --route vm-il
+just iso-case 'property#sharing_v1_0'
+just iso-failed --list
+```
+
+Omit `--family` for the original `walk` selection. The default seeds
+are 0 through 15. With an explicit `--seed`, the default count is one.
+Select 1 to 32 consecutive unsigned 32-bit seeds per family. With
+`--family all`, each family uses the same range. A case ID already
+specifies the family, generator version and seed, so use it on its own
+with optional mode and route filters. For example, `property#walk_v1_6`
+must produce four identical answers of `X=path(d,d,d,d) Y=3` followed
+by `end`. Removing its cut allows more answers and changes event five.
+
+Keep the generated `.pl` and `.events` files with the replay report.
+History checks both files against the versioned generator and the
+expected trace against the model before accepting a result. Retries
+regenerate only the failing families, seeds, modes and routes. Use a new version
+for changes that would alter an existing seed's fixture or expectations.
+
+This suite runs separately from the seven fixed suites. It accepts
+family, seed or case selection, mode and route filters. It leaves the
+`--suite all` plan and mapped ISO coverage counts unchanged.
+
+### Shrink a failing property
+
+After a completed property run reports a mismatch, the runner tries to
+reduce the **first failed property in plan order**. It first repeats
+the original family, seed, mode and route in isolation. If the failure repeats,
+it tries up to four smaller programs. A matrix attempt builds both the
+managed and native executables. The original run keeps its failure exit
+code, report and retry selection.
+
+The reducer deletes input facts while preserving their order, including
+duplicate occurrences. It keeps at least one fact and leaves the query,
+remaining values and rule unchanged. It considers the fewest facts
+first, discards candidates that change the Python model's answers, and
+requires every backend's complete recorded trace to match the original.
+A different failure at the same event cannot qualify. Build failures,
+skipped tests and incomplete evidence stop the search.
+
+Each search writes a new `shrink-*` directory inside the original
+`run-*` directory. To select a different failure or increase the limit,
+pass the original directory to `just iso-shrink`. To test a saved
+example against the current build, pass the **reduction directory** to
+`just iso-repro`. Substitute the paths printed by the runner below.
+
+```sh
+just iso-shrink "$run" --family sharing --seed 6 --mode Modern --route matrix --limit 12
+just iso-repro "$reduction"
+```
+
+The limit counts smaller programs only. A limit of 126 covers all
+nonempty proper subsets of seven facts. The reducer skips identical
+programs. Read `reduction.json` for the one-based fact positions and
+the outcome of each attempt.
+
+| Status | Meaning |
+|---|---|
+| `minimal` | The saved program uses the fewest input facts that reproduce the exact traces under these rules. |
+| `irreducible` | No smaller eligible program reproduced the failure. |
+| `not-reproduced` | The isolated original passed or produced a different trace. |
+| `limit-reached` | The search stopped before testing all eligible candidates. |
+
+For a minimal example, keep the generated `.pl`, `.events`, `plan.tsv`,
+`xunit.xml` and `traces.tsv` together. The replay command checks the
+saved example against the seed, regenerates it and runs in a temporary
+directory. It returns 0 if the example passes, 2 if the same failure
+recurs, 1 for a different mismatch and 3 if the evidence or test run
+cannot be verified. Neither reduction nor replay adds a baseline. Use `just iso-failed` to retry the original cases.
+
+### Promote a reduced property
+
+Use `just iso-promote` with a completed `shrink-*` directory. It verifies
+the recorded search, source, model answers, xUnit failure and event
+table, then runs the reduced case again on its original route. It saves
+the regression if the same failure recurs or the example now passes
+after a fix. A different failure or incomplete evidence blocks promotion.
+
+```sh
+just iso-promote "$reduction"
+just iso-diff --case walk_v1_6
+just iso-matrix --case walk_v1_6 --mode Modern
+```
+
+To save the first confirmed minimal example automatically during a
+property run or a manual reduction, add `--promote`.
+
+```sh
+just iso-properties --family all --seed 100 --count 16 --promote
+just iso-shrink "$run" --seed 6 --mode Modern --promote
+```
+
+Ordinary test runs leave the fixture directory untouched. A failing
+property still fails when promotion succeeds. Review the new file under
+`tests/conformance/iso-regressions/` and include it with the fix. Each
+family, version and seed combination has one file. Repeated promotion preserves the first
+recorded mode and route. A different program or set of expected answers
+for that seed produces a conflict and leaves the existing file intact.
+
+The file contains the reduced Prolog source and the Python model's
+ordered events, including exhaustion. Database regressions preserve
+the final ordered `db` events after `end`. The original property ID,
+mode and route record where the mismatch occurred. The fixed case has
+a separate ID such as `differential#walk_v1_6`. The two IDs retain
+separate baselines. Both modes run on the VM and direct IL by default.
+The existing matrix job also checks generated C# and NativeAOT.
+No build artifacts, seed generator or SWI-Prolog installation are
+required to replay the saved case.
+
+The first fixture, `walk_v1_6.pl`, came from a deliberate missing-cut
+test. It checks that a cut commits to the first edge while both later
+edge calls retain their alternatives. Two identical facts produce four
+identical answers. An extra answer on redo fails at event five.
+
 ### Replay a group of cases
 
 Use `just iso-group` from the repository root with Python 3.10+ and the
@@ -356,8 +547,10 @@ the same isolated runner as `just iso-case`.
 
 Use `--suite all` for the seven replayable suites. The 604 core, 125 review,
 30 boundary, 12 host and 11 profile cases contribute 3,128 executions.
-The 582 reader cases add 2,328 executions. The 26 differential cases add
-52 paired comparisons for a total of 1,390 cases and 5,508 test results.
+The 582 reader cases add 2,328 executions. The 26 handwritten differential
+cases and the first promoted regression add 54 paired comparisons for
+a total of 1,391 cases and 5,510 test results. Use `--list` for the
+current plan as more regressions are added.
 External corpus checks use separate runners.
 Repeat `--suite` to combine suites. A qualified `--case` selects its own
 suite by default. With one named suite, you can omit the prefix.
@@ -391,14 +584,15 @@ selected route. Unknown names and empty intersections fail before the build.
   includes `8.14.2.5`, while `7.8.1` excludes `7.8.10`. Secondary tracker
   references do not change a core case's ID. For named suites, the runner
   uses numeric references in `tests/conformance/evidence.tsv` or, for
-  paired comparisons, `tests/conformance/differential.tsv`, expanding
-  ranges such as `9.4.1.4–9.4.4.4`.
+  paired comparisons, `tests/conformance/differential.tsv` and promoted
+  fixtures' `% group` headers, expanding ranges such as `9.4.1.4–9.4.4.4`.
 - **Predicate** uses the bare name across arities. Groups come from the named
   control, predicate and arithmetic requirements in Part 1 clauses 7–9 of
   `tests/conformance/evidence.tsv`. A shared requirement gives each listed
   operator the same cases. A goal can also support several requirements.
   For example, `--predicate sin` selects `8.6.1/sin` through its arithmetic
-  mapping. Differential cases use the predicate column of their own manifest.
+  mapping. Differential cases use the predicate column of their own manifest
+  or the predicate in the saved `% group` header.
   Quote shell operators, as in `--predicate '=..'`.
 
 The command passes the execution plan to xUnit, reports each result and returns
@@ -462,8 +656,8 @@ runs. A retry never supplies full-suite coverage evidence.
 
 Keep all three files together when moving a run. For differential comparisons,
 keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
-filtered core group and all six named suites, including both differential
-routes, under `iso-replays-linux-x64`.
+filtered core group, all six named suites, both differential routes
+and all seven property families under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.

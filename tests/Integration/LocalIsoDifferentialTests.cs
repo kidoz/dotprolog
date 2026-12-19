@@ -24,10 +24,81 @@ public sealed partial class LocalIsoConformanceTests
         return cases;
     }
 
+    private static bool IsPropertyName(string name) =>
+        name.Split("_v1_", StringSplitOptions.None)
+            is ["walk" or "unification" or "sharing" or "backtracking" or "arithmetic" or "database" or "control", var digits]
+        && uint.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var seed)
+        && digits == seed.ToString(CultureInfo.InvariantCulture);
+
+    private static bool IsRegression(string id) =>
+        id.StartsWith("differential#", StringComparison.Ordinal) && IsPropertyName(PredicateName(id));
+
+    private static string RegressionDirectory => Path.Combine(RepositoryLayout.Root, "tests", "conformance", "iso-regressions");
+
+    private static IEnumerable<string> RegressionIds()
+    {
+        if (!Directory.Exists(RegressionDirectory))
+            yield break;
+        foreach (var path in Directory.EnumerateFiles(RegressionDirectory, "*.pl").Order(StringComparer.Ordinal))
+        {
+            var id = "differential#" + Path.GetFileNameWithoutExtension(path);
+            Assert.True(IsRegression(id), $"Invalid regression ID {id}.");
+            yield return id;
+        }
+    }
+
+    private static bool SeparateFixture(string id) => id.StartsWith("property#", StringComparison.Ordinal) || IsRegression(id);
+
+    private static string PredicateName(string id) => id[(id.IndexOf('#', StringComparison.Ordinal) + 1)..];
+
+    private static (string Source, Dictionary<string, string[]> Cases) DifferentialFixture(string id)
+    {
+        if (!SeparateFixture(id))
+            return (Read("differential.pl"), DifferentialCases());
+
+        var name = PredicateName(id);
+        if (!IsPropertyName(name))
+            throw new InvalidDataException($"Invalid property case {id}.");
+        if (IsRegression(id))
+        {
+            // Frozen answers and source travel together. No generator or replay directory is required.
+            var fixture = File.ReadAllText(Path.Combine(RegressionDirectory, name + ".pl"));
+            using var reader = new StringReader(fixture);
+            Assert.StartsWith($"% property#{name} ", reader.ReadLine(), StringComparison.Ordinal);
+            Assert.StartsWith("% group ", reader.ReadLine(), StringComparison.Ordinal);
+            List<string> expected = [];
+            while (reader.ReadLine() is { } line && line.StartsWith("% expect ", StringComparison.Ordinal))
+                expected.Add(line["% expect ".Length..]);
+            Assert.Single(expected, item => item == "end");
+            var end = expected.IndexOf("end");
+            Assert.DoesNotContain(expected.Take(end), item => item.StartsWith("db ", StringComparison.Ordinal));
+            if (name.StartsWith("database_v1_", StringComparison.Ordinal))
+            {
+                Assert.True(end + 1 < expected.Count);
+                foreach (var item in expected.Skip(end + 1))
+                {
+                    Assert.StartsWith("db ", item, StringComparison.Ordinal);
+                    Assert.False(string.IsNullOrWhiteSpace(item[3..]));
+                }
+            }
+            else
+                Assert.Equal("end", expected[^1]);
+            return (fixture, new(StringComparer.Ordinal) { [id] = [.. expected] });
+        }
+        var plan =
+            Environment.GetEnvironmentVariable("DOTPROLOG_ISO_GROUP")
+            ?? throw new InvalidDataException("A generated property needs a replay plan.");
+        var directory = Path.GetDirectoryName(Path.GetFullPath(plan))!;
+        var source = File.ReadAllText(Path.Combine(directory, name + ".pl"));
+        var events = File.ReadAllLines(Path.Combine(directory, name + ".events"));
+        Assert.Single(events, item => item == "end");
+        return (source, new(StringComparer.Ordinal) { [id] = events });
+    }
+
     public static TheoryData<string, PrologLanguageMode, string> DifferentialReplayCases()
     {
         TheoryData<string, PrologLanguageMode, string> rows = [];
-        foreach (var (id, mode, route) in ReplayRows(DifferentialCases().Keys))
+        foreach (var (id, mode, route) in ReplayRows(DifferentialCases().Keys.Concat(RegressionIds())))
             if (route is "vm-il" or "matrix")
                 rows.Add(
                     new TheoryDataRow<string, PrologLanguageMode, string>(id, mode, route) { Label = $"{id} {mode} {route}" }
@@ -40,9 +111,9 @@ public sealed partial class LocalIsoConformanceTests
     public async Task ReplayDifferentialCase(string id, PrologLanguageMode mode, string route)
     {
         ArgumentNullException.ThrowIfNull(id);
-        var expected = DifferentialCases()[id];
-        var source = Read("differential.pl");
-        var predicate = id["differential#".Length..];
+        var (source, cases) = DifferentialFixture(id);
+        var expected = cases[id];
+        var predicate = PredicateName(id);
         var vm = Observe(mode, predicate, source, false, expected.Length);
         var il = Observe(mode, predicate, source, true, expected.Length);
         var traces = new Dictionary<string, string[]>(StringComparer.Ordinal) { ["vm"] = vm, ["il"] = il };
@@ -169,20 +240,20 @@ public sealed partial class LocalIsoConformanceTests
 
     private static async Task<Dictionary<(string Host, PrologLanguageMode Mode, string Id), string[]>> BuildGeneratedAsync()
     {
-        var cases = DifferentialCases();
         var selected = ReplayRows([]).Where(row => row.Route == "matrix").ToArray();
         Assert.NotEmpty(selected);
-        var source = Read("differential.pl");
         var classes = new StringBuilder();
         var calls = new StringBuilder();
-        foreach (var group in selected.GroupBy(row => row.Mode))
+        // Handwritten cases share one program. Each generated or promoted case retains its own predicates.
+        foreach (var group in selected.GroupBy(row => (row.Mode, Fixture: SeparateFixture(row.Id) ? row.Id : "differential")))
         {
-            var name = $"Fixture{group.Key}";
+            var (source, cases) = DifferentialFixture(group.Key.Fixture);
+            var name = $"Fixture{group.Key.Mode}_{PredicateName(group.Key.Fixture)}";
             var generated = CompiledProgramEmitter.Generate(
                 [("differential.pl", source)],
                 name,
                 [],
-                group.Key,
+                group.Key.Mode,
                 out var diagnostics
             );
             Assert.Empty(diagnostics);
@@ -191,10 +262,10 @@ public sealed partial class LocalIsoConformanceTests
             foreach (var (id, _, _) in group)
             {
                 var limit = cases[id].Length;
-                var predicate = SyntaxFacts.Literal(id["differential#".Length..]);
+                var predicate = SyntaxFacts.Literal(PredicateName(id));
                 calls.AppendLine(
                     CultureInfo.InvariantCulture,
-                    $"DifferentialRunner.RunGenerated(PrologLanguageMode.{group.Key}, {predicate}, {limit}, {name}.Install);"
+                    $"DifferentialRunner.RunGenerated(PrologLanguageMode.{group.Key.Mode}, {predicate}, {limit}, {name}.Install);"
                 );
             }
         }
@@ -240,15 +311,15 @@ public sealed partial class LocalIsoConformanceTests
         Dictionary<(string Host, PrologLanguageMode Mode, string Id), string[]> results
     )
     {
-        var pending = selected.ToDictionary(row => (row.Mode.ToString(), row.Id), row => row.Mode);
+        var pending = selected.ToDictionary(row => (row.Mode.ToString(), PredicateName(row.Id)));
         foreach (var line in log.ReplaceLineEndings("\n").Split('\n'))
         {
             if (!line.StartsWith("matrix\t", StringComparison.Ordinal))
                 continue;
             var parts = line.Split('\t');
-            if (parts.Length < 5 || parts[1] != host || !pending.Remove((parts[2], "differential#" + parts[3]), out var mode))
+            if (parts.Length < 5 || parts[1] != host || !pending.Remove((parts[2], parts[3]), out var row))
                 throw new InvalidDataException($"Unexpected or duplicate {host} trace: {line}");
-            results.Add((host, mode, "differential#" + parts[3]), parts[4..]);
+            results.Add((host, row.Mode, row.Id), parts[4..]);
         }
         if (pending.Count != 0)
             throw new InvalidDataException($"Missing {host} trace for {pending.Keys.First()}.");

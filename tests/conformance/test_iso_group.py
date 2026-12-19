@@ -36,11 +36,13 @@ class GroupTests(unittest.TestCase):
     def test_all_preserves_core_and_runs_each_named_route_once(self):
         plan = self.preview("--suite", "all", "--suite", "review", "--list")
         self.assertEqual(plan[:2416], self.preview("--list"))
-        self.assertEqual(len(plan), 5508)
+        regressions = list((iso_group.HERE / "iso-regressions").glob("*.pl"))
+        self.assertIn("walk_v1_6.pl", [p.name for p in regressions])
+        self.assertEqual(len(plan), 5508 + len(regressions) * 2)
         self.assertEqual(len(set(map(tuple, plan))), len(plan))
         suites = Counter(case.split("#")[0] for case, _, _ in plan[2416:])
         self.assertEqual(suites, {"review": 125*4, "boundary": 30*4, "host": 12*4, "profile": 11*4,
-                                  "reader": 582*4, "differential": 26*2})
+                                  "reader": 582*4, "differential": (26 + len(regressions))*2})
         self.assertIn(["profile#goal_directive", "StrictIso", "il"], plan)
         self.assertEqual(plan[:3128], self.preview("--suite", "all", "--engine", "vm", "--engine", "il", "--list"))
         self.assertEqual(plan[3128:5456], self.preview("--suite", "reader", "--list"))

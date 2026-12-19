@@ -295,6 +295,7 @@ jobs:
           python3 tests/conformance/iso_group.py --suite review --suite boundary --suite host --suite profile --suite reader
           python3 tests/conformance/iso_group.py --suite differential
           python3 tests/conformance/iso_group.py --suite differential --route matrix
+          python3 tests/conformance/iso_group.py --suite property --family all
 
       - name: Preserve ISO replay history
         if: "!cancelled() && matrix.os == 'ubuntu-latest'"

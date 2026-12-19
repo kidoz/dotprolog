@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from itertools import zip_longest
 from pathlib import Path
 
+import iso_properties
+
 ROOT = Path(__file__).resolve().parents[2] / "artifacts" / "iso-replays"
 REPLAY = "Integration.Tests.LocalIsoConformanceTests.ReplayCoreCase"
 READER_REPLAY = "Integration.Tests.LocalIsoConformanceTests.ReplayReaderCase"
@@ -26,7 +28,7 @@ READER_CASE = re.compile(r"[a-z][a-z0-9-]*\.(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})*")
 
 
 def routes(case):
-    if case.startswith("differential#"):
+    if case.startswith(("differential#", "property#")):
         return COMPARISONS
     return READER_ROUTES if case.startswith("reader#") else ENGINES
 
@@ -34,6 +36,8 @@ def routes(case):
 def valid_id(case):
     suite, separator, name = case.partition("#")
     if separator:
+        if suite == "property":
+            return iso_properties.valid(case)
         if suite == "reader":
             return READER_CASE.fullmatch(name) is not None
         return suite in SUITES[1:] and NAMED_CASE.fullmatch(name) is not None
@@ -45,6 +49,9 @@ def start(rows):
     prefix = datetime.now(timezone.utc).strftime("run-%Y%m%dT%H%M%S.%fZ-")
     directory = Path(tempfile.mkdtemp(prefix=prefix, dir=ROOT))
     (directory / "plan.tsv").write_text("".join("\t".join(row) + "\n" for row in rows), encoding="utf-8")
+    for _, name, source, events in iso_properties.fixtures(rows):
+        (directory / f"{name}.pl").write_text(source, encoding="utf-8")
+        (directory / f"{name}.events").write_text("\n".join(events) + "\n", encoding="utf-8")
     print(f"Replay directory {directory}", flush=True)
     return directory
 
@@ -66,11 +73,11 @@ def test_name(case, mode, route):
     return f'{REPLAY}(id: "{case}", mode: {mode}, directIl: {route == "il"})'
 
 
-def paired_events(test, key, result):
+def paired_events(test, key, result, oracle=None):
     lines = (test.findtext("output") or "").splitlines()
     # A matrix build failure must not mark every selected case as a regression.
     # Preserve the older two-backend format for historical failed replays.
-    if not lines and result == "Fail" and key[2] == "vm-il":
+    if oracle is None and not lines and result == "Fail" and key[2] == "vm-il":
         return []
     traces = {"expected": [], "vm": [], "il": []}
     if key[2] == "matrix":
@@ -81,6 +88,8 @@ def paired_events(test, key, result):
             raise ValueError(f"Missing or invalid differential traces for {key}")
         traces[label].append(value)
     expected = traces["expected"]
+    if oracle is not None and expected != oracle:
+        raise ValueError(f"Incorrect property oracle for {key}")
     if (expected.count("end") != 1 or not all(traces.values())
             or (result == "Pass" and any(trace != expected for trace in traces.values()))):
         raise ValueError(f"Differential traces disagree with the reported result for {key}")
@@ -89,6 +98,16 @@ def paired_events(test, key, result):
 
 
 def observed(directory, rows, events=None):
+    oracles = {}
+    for case, name, source, answers in iso_properties.fixtures(rows):
+        if ((directory / f"{name}.pl").read_text(encoding="utf-8") != source
+                or (directory / f"{name}.events").read_text(encoding="utf-8").splitlines() != answers):
+            raise ValueError(f"Saved property fixture differs from {case}")
+        oracles[case] = answers
+    return read_results(directory, rows, oracles, events)
+
+
+def read_results(directory, rows, oracles, events=None):
     # Match the entire emitted test name. An adapter or parameter change must
     # fail visibly instead of assigning an outcome to the wrong execution.
     expected = {test_name(*row): row for row in rows}
@@ -109,7 +128,7 @@ def observed(directory, rows, events=None):
         if result not in ("Pass", "Fail") or (test.findtext("failure/message") or "").startswith("FAIL_SKIP"):
             raise ValueError(f"Skipped or invalid replay result for {name}")
         if key[2] in COMPARISONS:
-            trace = paired_events(test, key, result)
+            trace = paired_events(test, key, result, oracles.get(key[0]))
             if events is not None:
                 events.extend(trace)
         results[key] = "passed" if result == "Pass" else "failed"
@@ -122,12 +141,12 @@ def runs():
     return sorted(ROOT.glob("run-*/"), reverse=True)
 
 
-def load(directory):
+def load(directory, events=None):
     # A partial run has no published report. Recheck the raw evidence before
     # using a saved run to narrow another test invocation.
     try:
         report = json.loads((directory / "report.json").read_text(encoding="utf-8"))
-        results = observed(directory, plan(directory))
+        results = observed(directory, plan(directory), events)
     except (OSError, ValueError) as error:
         raise ValueError(f"Cannot use replay {directory}: {error}") from error
     if not isinstance(report, dict) or report.get("version") != 1 or report.get("results") != records(results):
@@ -170,13 +189,7 @@ def compare(prior, results):
     return changes
 
 
-def finish(directory, rows, baseline, prior, exit_code):
-    events = []
-    results = observed(directory, rows, events)
-    # Microsoft.Testing.Platform reports test failures with exit code 2.
-    if exit_code != (2 if "failed" in results.values() else 0):
-        raise ValueError(f"Test process exit {exit_code} disagrees with xUnit results")
-    changes = compare(prior, results)
+def write_traces(directory, events):
     if events:
         with (directory / "traces.tsv").open("w", encoding="utf-8", newline="") as stream:
             writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
@@ -187,6 +200,16 @@ def finish(directory, rows, baseline, prior, exit_code):
             else:
                 writer.writerow(("case", "mode", "event", "expected", "vm", "il"))
                 writer.writerows((case, mode, *values) for case, mode, _, *values in sorted(events))
+
+
+def finish(directory, rows, baseline, prior, exit_code):
+    events = []
+    results = observed(directory, rows, events)
+    # Microsoft.Testing.Platform reports test failures with exit code 2.
+    if exit_code != (2 if "failed" in results.values() else 0):
+        raise ValueError(f"Test process exit {exit_code} disagrees with xUnit results")
+    changes = compare(prior, results)
+    write_traces(directory, events)
     summary = dict(version=1, baseline=str(baseline) if baseline else None, results=records(results), changes=changes)
     pending = directory / "report.tmp"
     pending.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

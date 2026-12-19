@@ -10,6 +10,9 @@ from collections import defaultdict
 from pathlib import Path
 
 import iso_history as history
+import iso_properties
+import iso_regressions
+import iso_shrink
 from iso_history import COMPARISONS, DIFFERENTIAL_REPLAY, ENGINES, MODES, READER_REPLAY, READER_ROUTES, REPLAY, SUITES
 
 HERE = Path(__file__).resolve().parent
@@ -89,6 +92,13 @@ def inventory(directory=HERE, suites=("core",)):
                 link(row[1], [key])
                 predicates[row[2]].add(key)
 
+        for key, clause, predicate in iso_regressions.inventory(directory):
+            if key in mapped["differential"]:
+                raise ValueError(f"Duplicate differential case: {key}")
+            mapped["differential"].add(key)
+            link(clause, [key])
+            predicates[predicate].add(key)
+
     ids = []
     for suite in SUITES:
         if suite not in suites:
@@ -130,14 +140,7 @@ def select(ids, clauses, predicates, clause_filters, predicate_filters):
     return [case for case in ids if case in selected]
 
 
-def run(rows, baseline=None):
-    if baseline is None:
-        baseline = history.previous(rows)
-    prior = history.load(baseline) if baseline else {}
-    if baseline and set(rows) - prior.keys():
-        raise ValueError(f"Baseline {baseline} does not cover every requested execution")
-    print(f"Baseline {baseline}" if baseline else "No previous complete run for this selection.")
-    directory = history.start(rows)
+def execute(directory, rows, log=None):
     env = dict(os.environ, DOTPROLOG_ISO_GROUP=str(directory / "plan.tsv"))
     env.pop("DOTPROLOG_ISO_CASE_ID", None)
     env.pop("DOTPROLOG_EVIDENCE_DIRECTORY", None)
@@ -154,12 +157,29 @@ def run(rows, baseline=None):
         "--", "--filter-method", *methods, "--fail-skips", "on",
         "--report-xunit-xml", "--report-xunit-xml-filename", "xunit.xml",
     ]
-    code = subprocess.run(command, cwd=HERE.parents[1], env=env).returncode
+    output = {} if log is None else {"stdout": log, "stderr": subprocess.STDOUT}
+    return subprocess.run(command, cwd=HERE.parents[1], env=env, **output).returncode
+
+
+def run(rows, baseline=None, *, promote=False):
+    if baseline is None:
+        baseline = history.previous(rows)
+    prior = history.load(baseline) if baseline else {}
+    if baseline and set(rows) - prior.keys():
+        raise ValueError(f"Baseline {baseline} does not cover every requested execution")
+    print(f"Baseline {baseline}" if baseline else "No previous complete run for this selection.")
+    directory = history.start(rows)
+    code = execute(directory, rows)
     try:
         history.finish(directory, rows, baseline, prior, code)
     except (OSError, ValueError) as error:
         print(f"Incomplete replay, no report published. {error}", file=sys.stderr)
         return code or 1
+    if code == 2 and any(iso_properties.valid(case) for case, _, _ in rows):
+        try:
+            iso_shrink.reduce_failure(directory, execute, promote=promote)
+        except (OSError, ValueError) as error:
+            print(f"Could not shrink property failure. {error}", file=sys.stderr)
     return code
 
 
@@ -175,9 +195,9 @@ def retry(source, preview):
         directory = Path(source)
     prior = history.load(directory)
     rows = [row for row, status in prior.items() if status == "failed"]
-    suites = {case.partition("#")[0] if "#" in case else "core" for case, _, _ in rows}
-    ids = inventory(suites=suites)[0] if rows else []
-    stale = {row[0] for row in rows} - set(ids)
+    fixed = {case for case, _, _ in rows if not iso_properties.valid(case)}
+    suites = {case.partition("#")[0] if "#" in case else "core" for case in fixed}
+    stale = fixed - set(inventory(suites=suites)[0]) if fixed else set()
     if stale:
         raise ValueError(f"Failed cases missing from the current fixture: {sorted(stale)}")
     if preview:
@@ -193,30 +213,66 @@ def retry(source, preview):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--suite", action="append", choices=(*SUITES, "all"), help="suite to replay (repeatable, default: core)")
+    parser.add_argument("--suite", action="append", choices=(*SUITES, "property", "all"),
+                        help="suite to replay (default: core, all selects fixed suites, property runs separately)")
+    parser.add_argument("--family", choices=(*iso_properties.FAMILIES, "all"),
+                        help="generated property family (default: walk, all selects every family)")
+    parser.add_argument("--seed", type=int, help="first 32-bit property seed (default: 0)")
+    parser.add_argument("--count", type=int, help="number of property seeds (1–32, default: 16 or 1 with --seed)")
     parser.add_argument("--case", help="stable core ID or suite#name, e.g. review#xor_value")
     parser.add_argument("--baseline", type=Path, help="compare with a complete replay directory")
+    parser.add_argument("--shrink", type=Path, metavar="DIR", help="reduce a failed generated property in a saved replay")
+    parser.add_argument("--repro", type=Path, metavar="DIR", help="run a saved reduction without changing replay history")
+    parser.add_argument("--promote", action="store_true", help="save a confirmed minimal property as a fixed regression")
+    parser.add_argument("--limit", type=int, help="maximum smaller programs to try with --shrink")
     parser.add_argument("--failed", nargs="?", const="latest", metavar="DIR", help="retry failed routes from DIR or the latest run")
     parser.add_argument("--clause", action="append", help="ISO clause and its descendants, e.g. 8.14 (repeatable)")
     parser.add_argument("--predicate", action="append", help="mapped name across arities, e.g. open (repeatable)")
     parser.add_argument("--route", "--engine", action="append", choices=(*ENGINES, *READER_ROUTES, *COMPARISONS),
-                        help="execution route (repeatable, matrix requires explicit selection and NativeAOT tools)")
+                        help="execution route (matrix needs NativeAOT tools and is the default for property only)")
     parser.add_argument("--mode", action="append", choices=MODES, help="language mode (default: both)")
     preview = parser.add_mutually_exclusive_group()
     preview.add_argument("--groups", action="store_true", help="show group names and case counts without running")
     preview.add_argument("--list", action="store_true", help="show the execution plan without running")
     args = parser.parse_args(argv)
     try:
+        if args.shrink or args.repro:
+            if (args.failed is not None or args.suite or args.case is not None or args.groups or args.list
+                    or args.baseline or args.clause or args.predicate or args.count is not None):
+                parser.error("Reduction requires a saved directory without suite or group filters")
+            if args.repro:
+                if args.shrink or args.family or args.seed is not None or args.mode or args.route or args.limit is not None:
+                    parser.error("--repro accepts only a reduction directory")
+                return iso_shrink.reproduce(args.repro, execute, promote=args.promote)
+            return iso_shrink.reduce_failure(args.shrink, execute, args.seed, args.mode, args.route, args.limit,
+                                             family=args.family, promote=args.promote)
+        if args.promote and (args.failed is not None or args.list):
+            parser.error("--promote needs a property execution, reduction or reproduction")
+        if args.limit is not None:
+            parser.error("--limit requires --shrink")
         if args.failed is not None:
-            if args.groups or args.baseline or args.case is not None or args.suite or args.clause or args.predicate or args.mode or args.route:
+            if (args.groups or args.baseline or args.case is not None or args.suite or args.clause
+                    or args.predicate or args.mode or args.route or args.family or args.seed is not None or args.count is not None):
                 parser.error("--failed can only be combined with --list")
             return retry(args.failed, args.list)
         suites = list(dict.fromkeys(args.suite or ["core"]))
         if args.case and "#" in args.case and not args.suite:
             suites = [args.case.partition("#")[0]]
-        if args.case and "#" not in args.case and len(suites) == 1 and suites[0] in SUITES[1:]:
+        generated = "property" in suites
+        if args.case and "#" not in args.case and len(suites) == 1 and suites[0] in (*SUITES[1:], "property"):
             args.case = f"{suites[0]}#{args.case}"
-        ids, clauses, predicates = inventory(suites=SUITES if "all" in suites else suites)
+        seeded = args.family is not None or args.seed is not None or args.count is not None
+        if generated:
+            if len(suites) != 1 or args.groups or args.clause or args.predicate:
+                parser.error("Select the property suite alone by seed or case")
+            if args.case is not None and (seeded or not iso_properties.valid(args.case)):
+                parser.error("Select a single property case or a seed range")
+            ids = [args.case] if args.case else iso_properties.selection(args.seed, args.count, args.family or "walk")
+            clauses, predicates = {}, {}
+        else:
+            if seeded or args.promote:
+                parser.error("--family, --seed, --count and --promote require --suite property")
+            ids, clauses, predicates = inventory(suites=SUITES if "all" in suites else suites)
         if args.baseline and (args.list or args.groups):
             parser.error("--baseline requires an execution")
         if args.case is not None:
@@ -229,6 +285,9 @@ def main(argv=None):
             if not cases:
                 parser.error("No cases match the selected routes.")
     except (ValueError, OSError) as error:
+        if args.repro:
+            print(f"Cannot verify reduction. {error}", file=sys.stderr)
+            return 3
         parser.error(str(error))
 
     if args.groups:
@@ -241,7 +300,7 @@ def main(argv=None):
         return 0
 
     modes = [mode for mode in MODES if not args.mode or mode in args.mode]
-    requested = args.route or (*ENGINES, *READER_ROUTES, "vm-il")
+    requested = args.route or (("matrix",) if generated else (*ENGINES, *READER_ROUTES, "vm-il"))
     rows = [(case, mode, route) for case in cases for mode in modes for route in history.routes(case)
             if route in requested]
     if args.list:
@@ -252,7 +311,7 @@ def main(argv=None):
     print(f"Selected {len(cases)} case{'s' if len(cases) != 1 else ''} on {', '.join(routes)} "
           f"in {', '.join(modes)} ({len(rows)} execution{'s' if len(rows) != 1 else ''}).", flush=True)
     try:
-        return run(rows, args.baseline)
+        return run(rows, args.baseline, promote=args.promote)
     except (ValueError, OSError) as error:
         parser.error(str(error))
 

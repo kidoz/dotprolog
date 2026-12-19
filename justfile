@@ -119,6 +119,24 @@ iso-diff *filters:
 iso-matrix *filters:
     @python3 tests/conformance/iso_group.py --suite differential --route matrix "$@"
 
+# Check generated Prolog programs against independent models. Use --family all for every family.
+[positional-arguments]
+iso-properties *filters:
+    @python3 tests/conformance/iso_group.py --suite property "$@"
+
+# Minimize a failed generated property from a saved replay, optionally filtering by seed, mode or route.
+[positional-arguments]
+iso-shrink directory *filters:
+    @python3 tests/conformance/iso_group.py --shrink "$@"
+
+# Recheck a saved reduction on the original backends without publishing a replay.
+iso-repro directory:
+    @python3 tests/conformance/iso_group.py --repro {{quote(directory)}}
+
+# Recheck a minimal reduction and save its source and model answers as a permanent regression.
+iso-promote directory:
+    @python3 tests/conformance/iso_group.py --repro {{quote(directory)}} --promote
+
 # Run the mapped ISO suites with fresh evidence, then report any gaps.
 iso-coverage:
     #!/usr/bin/env bash
