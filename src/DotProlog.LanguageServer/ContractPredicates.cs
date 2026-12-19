@@ -10,7 +10,7 @@ internal sealed class ContractPredicates
     // Foreign predicates have project scope. Their identity also includes the physical declaration.
     internal const string ForeignModule = "\0clr";
 
-    internal sealed record Parameter(string Label, string ClrType);
+    internal sealed record Parameter(string Label, string ClrType, ImportType Type);
 
     internal sealed record Binding(
         PrologDefinitionSite Site,
@@ -31,6 +31,8 @@ internal sealed class ContractPredicates
     internal IReadOnlyDictionary<PredicateIndicator, PrologSourceSymbol?> Imports => _imports;
 
     internal IReadOnlyDictionary<PredicateIndicator, ContractImport?> Methods => _methods;
+
+    internal IEnumerable<(string Source, ContractExport Method)> Exports => _exports.Select(item => (item.Source, item.Export));
 
     internal void Add(string path, string source, ParseResult parsed, ModuleContract contract, CancellationToken token)
     {

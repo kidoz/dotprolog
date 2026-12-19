@@ -74,11 +74,21 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
 
     private ContractIndex? Contracts => project is null ? null : _analyses.GetValueOrDefault(project.ProjectPath)?.Contracts;
 
-    internal JsonArray Completion(string uri, int line, int character, bool snippets = false)
+    internal JsonArray Completion(string uri, int line, int character, bool snippets = false, bool argumentTrigger = false)
     {
         var key = DocumentSnapshot.Key(uri);
+        if (Contracts?.Contains(key) == true && argumentTrigger)
+            return [];
         return Contracts?.Completion(key, line, character)
-            ?? DocumentCompletion.Convert(_outlines.GetValueOrDefault(key), key, line, character, Contracts, snippets);
+            ?? DocumentCompletion.Convert(
+                _outlines.GetValueOrDefault(key),
+                key,
+                line,
+                character,
+                Contracts,
+                snippets,
+                argumentTrigger
+            );
     }
 
     internal JsonArray Definition(string uri, int line, int character, bool links)
@@ -473,6 +483,21 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         List<PrologCallSite> unresolvedCalls = [];
         var definitions = PrologSourceDefinitions.Analyze(model, _analysisCancellation, predicates?.Imports, unresolvedCalls);
         var rename = PrologRenameAnalysis.Create(units, hasAnalysisGaps, _analysisCancellation);
+        // Only offer double-quoted string literals when every reading of the file permits them.
+        HashSet<string> stringFiles = new(DocumentSnapshot.KeyComparer);
+        HashSet<string> otherFiles = new(DocumentSnapshot.KeyComparer);
+        if (contracts is not null && project?.Flags.DoubleQuotes == DoubleQuotesMode.String)
+            foreach (var unit in units)
+            {
+                var files = unit.Clauses.Any(clause =>
+                    DoubleQuotesLinter.TryDoubleQuotesDirective(clause, out var mode) && mode != DoubleQuotesMode.String
+                )
+                    ? otherFiles
+                    : stringFiles;
+                files.Add(unit.FileName);
+                if (unit.ClauseFileNames is { } includes)
+                    files.UnionWith(includes);
+            }
         var outlines = sources.ToDictionary(
             item => item.Key,
             item => new SourceOutline(
@@ -483,11 +508,15 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
                 [completions],
                 NavigationSites.PhysicalContexts(item.Key, definitions, rename),
                 [rename]
-            ),
+            )
+            {
+                StringLiterals = stringFiles.Contains(item.Key) && !otherFiles.Contains(item.Key),
+            },
             DocumentSnapshot.KeyComparer
         );
         if (contracts is not null && predicates is not null)
         {
+            contracts.AddExports(predicates.Exports);
             if (findings is not null && unresolvedCalls.Count > 0)
                 PrologContractLinter.AddCallDiagnostics(
                     model,

@@ -17,6 +17,7 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Go to Definition and Find All References across Prolog clauses and CLR contracts.
 - Hover on an imported or exported predicate to see its CLR signature and argument mappings.
 - Complete imported CLR predicates with type information and editable argument placeholders.
+- Get argument suggestions for CLR calls, including matching variables, mapped records and literals.
 - See expected signatures when a CLR call has too few or too many arguments.
 - See input type warnings on CLR calls, including nested record fields and list elements.
 - Signature help highlights the current input or return value while you type a CLR call.
@@ -32,6 +33,13 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 Prolog diagnostics update as you type, including changes in unsaved included files.
 With a project selected, renaming a shared record in an unsaved mapping also updates the
 Problems panel for every contract that uses it.
+
+With a project selected, type `(`, `,` or `[` in a CLR call or press **Ctrl+Space**.
+For example, the first argument of `available_units(` in the MultilingualShop sample
+accepts `Item` or the `product/4` constructor. Select the constructor and press **Tab**
+to move through `Sku`, `OnHand`, `Reserved` and `UnitCents`. The final argument offers
+variables and `_` to discard the result. Variables whose types are unknown remain
+available. Selecting a suggestion does not execute the method.
 
 For example, if `units/2` declares `[in(atom), out(integer)]`, the editor underlines
 `42` in `units(42, N)` with warning `DPL3056`. Use an atom such as `units(book, N)`.

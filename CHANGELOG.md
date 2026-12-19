@@ -27,6 +27,8 @@ The format follows
 - Both CLI lint profiles and SDK façade generation now report `DPL3056` at
   incompatible inputs to imported CLR methods, including calls in other files
   and nested fields in shared records.
+- VS Code suggests matching variables, record constructors and literals for
+  imported CLR arguments, including nested fields and collection elements.
 - The editor, CLI lint and SDK builds suggest visible CLR signatures with
   `DPL3057` when a call has too few or too many arguments. Each signature
   includes the final argument for the method result. When only that argument

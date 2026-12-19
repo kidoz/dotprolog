@@ -767,6 +767,44 @@ suite("DotProlog in VS Code", () => {
             await vscode.commands.executeCommand(
                 "jumpToNextSnippetPlaceholder",
             );
+            // The mapping key is product, but its Prolog functor is item.
+            const savedApi = stock.getText();
+            await replace(
+                stock,
+                savedApi +
+                    ":- clr_import('Shop.Stock', 'Read', read_item/2, [in(record(product)), out(integer)]).\n",
+            );
+            const call = original + "probe(Units) :- read_item(";
+            await replace(source, call);
+            const typed =
+                await vscode.commands.executeCommand<vscode.CompletionList>(
+                    "vscode.executeCompletionItemProvider",
+                    source.uri,
+                    source.positionAt(call.length),
+                    "(",
+                );
+            const constructor = typed.items.find(
+                (item) =>
+                    (typeof item.label === "string"
+                        ? item.label
+                        : item.label.label) === "item/1",
+            );
+            assert.ok(constructor?.insertText instanceof vscode.SnippetString);
+            assert.ok(constructor.detail?.includes("in(record(product))"));
+            assert.ok(constructor.range);
+            const insertion =
+                constructor.range instanceof vscode.Range
+                    ? constructor.range
+                    : constructor.range.replacing;
+            assert.ok(
+                await editor.insertSnippet(constructor.insertText, insertion),
+            );
+            await eventually(selected, (value) => value === "Units2");
+            assert.equal(source.getText(), call + "item(Units2)");
+            await vscode.commands.executeCommand(
+                "jumpToNextSnippetPlaceholder",
+            );
+            await replace(stock, savedApi);
             await replace(source, original);
             await vscode.window.showTextDocument(stock, { preview: false });
             const checkMappingOutline = async (name: string) => {

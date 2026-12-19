@@ -213,7 +213,9 @@ internal sealed class LanguageServer(
                                             ["completionProvider"] = new JsonObject
                                             {
                                                 ["resolveProvider"] = false,
-                                                ["triggerCharacters"] = new JsonArray(":"),
+                                                ["triggerCharacters"] = project is null
+                                                    ? new JsonArray(":")
+                                                    : new JsonArray(":", "(", ",", "["),
                                             },
                                             ["signatureHelpProvider"] = new JsonObject
                                             {
@@ -306,6 +308,11 @@ internal sealed class LanguageServer(
                         var positionUri = RequireString(RequireObject(positionParameters["textDocument"])["uri"]);
                         DocumentSnapshot.Key(positionUri);
                         var (line, character) = RequirePosition(positionParameters["position"]);
+                        var argumentTrigger =
+                            method == "textDocument/completion"
+                            && positionParameters["context"] is JsonObject completionContext
+                            && TryString(completionContext["triggerCharacter"], out var trigger)
+                            && trigger is "(" or "," or "[";
                         var newName = method == "textDocument/rename" ? RequireString(positionParameters["newName"]) : null;
                         if (method is "textDocument/rename" or "textDocument/prepareRename" && !_versionedEdits)
                         {
@@ -351,7 +358,8 @@ internal sealed class LanguageServer(
                                                 positionUri,
                                                 line,
                                                 character,
-                                                _completionSnippets
+                                                _completionSnippets,
+                                                argumentTrigger
                                             ),
                                             _ => workspace.Hover(positionUri, line, character, _markdownHover),
                                         },

@@ -68,7 +68,7 @@ internal sealed partial class ContractHover
         {
             var mode = i == types.Length - 1 ? "out" : "in";
             var label = $"{mode}({types[i].Term})";
-            parameters[i] = new(label, types[i].Clr);
+            parameters[i] = new(label, types[i].Clr, method.Signature[i]);
             if (text.Length <= MaxCharacters)
                 text.Append($"\n  {label} → {types[i].Clr}");
         }

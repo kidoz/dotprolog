@@ -11,9 +11,10 @@ spec.loader.exec_module(smoke)
 URI = "untitled:completion"
 
 
-def completion(session, identifier, character, line=0, uri=URI):
+def completion(session, identifier, character, line=0, uri=URI, trigger=None):
+    context = {"triggerKind": 2, "triggerCharacter": trigger} if trigger else {"triggerKind": 1}
     session.send({"id": identifier, "method": "textDocument/completion", "params": {
-        "textDocument": {"uri": uri}, "position": {"line": line, "character": character}}})
+        "textDocument": {"uri": uri}, "position": {"line": line, "character": character}, "context": context}})
     return session.reply(identifier)["result"]
 
 
@@ -28,7 +29,8 @@ def check_shop(command, snippets):
     try:
         capabilities = {"textDocument": {"completion": {"completionItem": {"snippetSupport": True}}}} if snippets else {}
         session.send({"id": 1, "method": "initialize", "params": {"capabilities": capabilities}})
-        assert session.reply(1)["result"]["capabilities"]["completionProvider"]
+        provider = session.reply(1)["result"]["capabilities"]["completionProvider"]
+        assert provider["triggerCharacters"] == [":", "(", ",", "["], provider
         session.send({"method": "initialized", "params": {}})
         for file, name, arity, signature, snippet in [
             ("inventory", "available_units", 2, "static long Shop.Inventory.Stock.AvailableUnits(Shop.Models.Product)",
@@ -60,6 +62,32 @@ def check_shop(command, snippets):
             assert choices() == []
             session.close_document(contract.as_uri())
             assert choices() == [item]
+            head = "available(Item, Units)" if arity == 2 else "quote(Item, Quantity, Quote)"
+            clause = head + " :- " + name + "("
+
+            def arguments(version, suffix, trigger):
+                text = clause + suffix
+                session.send({"method": "textDocument/didChange", "params": {"textDocument": {
+                    "uri": uri, "version": version}, "contentChanges": [{"text": source + "\n" + text}]}})
+                return {entry["label"]: entry for entry in completion(session, "args", len(text), row, uri, trigger)}
+
+            items = arguments(2, "", "(")
+            assert set(items) == {"Item", "product/4"}, items
+            assert items["Item"]["sortText"] < items["product/4"]["sortText"]
+            product = items["product/4"]
+            assert product["textEdit"]["newText"] == (
+                "product(${1:Sku}, ${2:OnHand}, ${3:Reserved}, ${4:UnitCents})$0" if snippets
+                else "product(Sku, OnHand, Reserved, UnitCents)"), product
+            assert product["insertTextFormat"] == (2 if snippets else 1)
+            assert "Shop.Models.Product" in product["detail"] and "OnHand · int32" in product["documentation"]
+            fields = arguments(3, "product(book,", ",")
+            assert "in(int32)" in fields["0"]["detail"], fields
+            if arity == 4:
+                qty = arguments(4, "Item,", ",")
+                assert "Quantity" in qty and "Item" not in qty and "Quote" not in qty, qty
+            output = arguments(5, "Item," if arity == 2 else "Item,Quantity,Percent,", ",")
+            assert ("Units" if arity == 2 else "Quote") in output and "_" in output and "Result" in output, output
+            assert "product/4" not in output and "0" not in output, output
             session.close_document(uri)
         session.finish()
     finally:
@@ -115,7 +143,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: completion capabilities, CLR import snippets and types, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
+    print("PASS: completion capabilities, CLR import snippets and types, typed arguments, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
 
 
 if __name__ == "__main__":

@@ -85,6 +85,13 @@ The sample passes. To see the check, temporarily replace `Percent` in the
 `calculate_price/4` call with `2147483648`. Lint reports `DPL3056` at that number
 because it exceeds the range of VB `Integer`. Restore `Percent` before continuing.
 
+In VS Code, select `Shop.Rules.dplproj` and try **Ctrl+Space** after
+`calculate_price(` in `checkout.pl`. The first input accepts `Item` or the
+`product/4` constructor. Accepting the constructor gives you four editable
+fields in the order declared in `models.dplmap`. Undo the edit and try the
+second argument to see `Quantity`. The final argument offers `Quote` to
+receive the VB.NET method's return value.
+
 To check an F# call, temporarily change `available_units(Item, Units)` in
 `inventory.pl` to `available_units(Item)`. The F# function takes one parameter,
 but the Prolog call needs two arguments. Warning `DPL3057` suggests

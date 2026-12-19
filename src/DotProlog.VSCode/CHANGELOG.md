@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Complete CLR call arguments with matching clause variables, record constructors
+  and literals. Suggestions follow nested record fields and collection elements.
+  Result positions offer a fresh variable or `_` alongside existing variables.
+
 - Choose **Capture CLR result in Result** on `DPL3057` to bind a missing return
   value. The action shows the first available name in the clause, starting with
   `Result`, `Result2`, and `Result3`.

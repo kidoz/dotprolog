@@ -12,6 +12,26 @@ internal sealed class ContractIndex(string projectDirectory)
 {
     internal ContractHover Hovers { get; } = new(projectDirectory);
     private readonly Dictionary<PredicateIndicator, ContractPredicates.Binding> _imports = [];
+    private readonly Dictionary<string, Dictionary<PredicateIndicator, ContractExport?>> _exports = new(
+        DocumentSnapshot.KeyComparer
+    );
+    internal bool HasImports => _imports.Count > 0;
+
+    internal ContractExport? Export(string file, string name, int arity) =>
+        _exports.GetValueOrDefault(file)?.GetValueOrDefault(new PredicateIndicator(name, arity));
+
+    internal void AddExports(IEnumerable<(string Source, ContractExport Method)> exports)
+    {
+        // A clause being typed may have no parsed head yet. Only use its own paired contract.
+        foreach (var (source, method) in exports)
+        {
+            if (!_exports.TryGetValue(source, out var methods))
+                _exports[source] = methods = [];
+            var key = new PredicateIndicator(method.PredicateName, method.Arity);
+            if (!methods.TryAdd(key, method))
+                methods[key] = null;
+        }
+    }
 
     internal ContractPredicates.Binding? Import(string name, int arity) =>
         _imports.GetValueOrDefault(new PredicateIndicator(name, arity));

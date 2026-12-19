@@ -15,4 +15,5 @@ internal sealed record SourceOutline(
 {
     // Merging independently analyzed roots deliberately drops edits with uncertain ownership.
     internal List<ResultArgumentFix> ResultFixes { get; } = [];
+    internal bool StringLiterals { get; init; }
 }

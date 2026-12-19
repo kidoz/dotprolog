@@ -263,8 +263,8 @@ execution semantics, build targets or package distribution.
 - Complete unquoted identifier prefixes, including the unfinished final clause,
   and replace the full identifier containing the cursor. Offer named variables only from the
   current lexical clause, excluding the anonymous variable. Suppress comments, quoted literals,
-  numbers and symbolic-name completion. Word suggestions are lexical, including term arguments;
-  this increment does not infer whether an argument expects a goal or data.
+  numbers and symbolic-name completion. Ordinary word suggestions are lexical.
+  Recognized CLR argument positions use the contract rules below.
 - Use current unsaved analysis snapshots, project sources and include contexts.
   Shared include contexts expose only candidates agreed by every context. Pending completion
   requests support RequestCancelled and return ContentModified when superseded by an edit.
@@ -299,6 +299,25 @@ predicate name. An existing argument list or arity suffix also selects plain ins
 `verify-language-server-completion.py` checks both client capabilities with the F# and
 VB.NET providers in MultilingualShop. The VS Code tests insert a snippet and move the
 selection through its placeholders.
+
+### CLR argument completion
+
+Project mode adds `(`, `,` and `[` as completion triggers. A punctuation trigger
+outside a recognized argument returns an empty list. Manual completion remains
+available. Signature help and completion share the same call lookup, including
+visibility checks and the active argument in unfinished clauses. A typed suggestion
+requires one applicable import. Nested record fields and list or array elements
+follow the declared mapping.
+
+The server ranks matching variables using direct positions in a paired export
+head, earlier imported goals in a simple conjunction and earlier arguments of
+the current call. It keeps variables without clear evidence and omits known
+incompatible shapes. These hints do not prove that a variable is bound or that an
+integer fits a particular width. Record snippets use the mapped functor and fresh
+field placeholders. Clients without snippet support receive plain compound terms.
+Literal suggestions include booleans, numeric zero, the empty atom and empty list.
+The empty string requires a consistent string reading across the source units.
+The result slot offers variables and `_`. No provider code runs during completion.
 
 ### Signature help for imported predicates
 

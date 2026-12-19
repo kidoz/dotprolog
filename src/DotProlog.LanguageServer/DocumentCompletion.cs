@@ -14,7 +14,8 @@ internal static class DocumentCompletion
         int line,
         int character,
         ContractIndex? contracts,
-        bool snippets
+        bool snippets,
+        bool argumentTrigger = false
     )
     {
         JsonArray items = [];
@@ -22,6 +23,16 @@ internal static class DocumentCompletion
             return items;
         var positions = new SourcePositions(outline.Text);
         if (positions.Offset(line, character) is not { } offset || outline.CompletionText.At(offset) is not { } prefix)
+            return items;
+        if (
+            contracts is { HasImports: true }
+            && prefix.Module is null
+            && ImportCall.Find(outline, file, offset) is { } call
+            && ImportArgumentCompletion.Convert(outline, file, contracts, call, prefix, positions, snippets) is { } arguments
+        )
+            return arguments;
+        // A comma outside a mapped call should not open a list of every predicate.
+        if (argumentTrigger)
             return items;
         if (prefix.IsVariable || prefix.Text.Length == 0 && prefix.Module is null)
             foreach (var variable in prefix.Variables.Where(name => name.StartsWith(prefix.Text, StringComparison.Ordinal)))
@@ -81,7 +92,7 @@ internal static class DocumentCompletion
         return candidates;
     }
 
-    private static bool CanInsertArguments(PrologCompletionText text, SourceSpan word)
+    internal static bool CanInsertArguments(PrologCompletionText text, SourceSpan word)
     {
         // Look past the whole replacement word and any intervening comments or layout.
         var next = text.Tokens.FirstOrDefault(token => token.Span.Start >= word.Start + word.Length);
