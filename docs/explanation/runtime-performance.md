@@ -2715,6 +2715,65 @@ bytecode time changed by less than 1% in both comparisons.
 | Same process, 240 paired batches | 24.19 → 24.21 | 24.51 → 24.02 |
 | Separate processes, 16 pairs of 11 batches | 24.04 → 24.22 | 24.11 → 24.07 |
 
+### Preparing bundled clauses without building the outer rule
+
+The standard library contains 689 clauses defining 300 predicates.
+For the 508 top-level infix rules, the reader now hands the loader
+the head and body directly. This avoids creating a `:-/2` node and
+a pair of arguments only to split them apart. The reader also
+reports which clauses contain double-quoted text so the loader
+can skip the normalization walk for the others. The loader reserves
+space for 700 clauses and 300 predicates at startup. Both collections
+grow when needed.
+
+A local Release probe on macOS Arm64 with .NET 10.0.16 compared the
+change with `1423eb5`. It measured the bundled loader's constructor
+separately from loading its result into a program. Each process
+performed five warmups and 32 measured constructions per mode with
+tiered compilation disabled. Eight process pairs alternated build
+order. Median managed bytes per construction were identical across
+the two language modes.
+
+| Stage | Before | After | Saved |
+| --- | ---: | ---: | ---: |
+| Bootstrap preparation | 16,552 | 15,888 | 664 |
+| Standard library preparation | 825,968 | 724,736 | 101,232 |
+| Standard library compilation | 84,960 | 84,960 | 0 |
+
+The public `TermReader.ReadProgram` still builds full syntax trees.
+A warm read of the same standard library source allocated 785,360
+bytes on both builds. All 48 cases of `--measure-reader-chains`
+also matched for first-read and warm allocations.
+
+For the whole engine, eight alternating pairs of
+`--measure-startup Engine 1 32 128` runs measured eight first
+constructions and 1,024 warm constructions per build. The table
+gives medians. Warm allocation was unchanged.
+
+| Configuration | First bytes before → after | Warm bytes on both | First ms before → after | Warm µs before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Tiered compilation | 1,533,560 → 1,422,280 | 351,432 | 50.85 → 48.14 | 251 → 249 |
+| Tiering off | 1,478,088 → 1,366,824 | 290,600 | 106.09 → 104.29 | 53.8 → 54.3 |
+
+A separate probe constructed six engines per process, alternating
+modes in both orders. With tiering off, the first engine saved
+111,264 bytes and the first engine in the other mode saved 101,896
+bytes. First-engine elapsed time varied by mode order and system
+load. The repeatable improvement was in allocations.
+
+Six pairs of `--measure-consult` runs and a repeat of twelve pairs
+gave the same median allocations for all five workloads on initial
+text and file loads and on reload. Median ISO file load time rose
+from 2.22 to 2.45 ms in the first comparison and from 4.50 to
+4.87 ms in the repeat. A same-process check alternated both builds
+across 192 paired batches of three fresh engine constructions and ISO
+file loads. Median elapsed time per construction and load went from
+5.51 to 5.55 ms and CPU time from 4.64 to 4.66 ms. CPU time rose in
+three of eight processes. In 96 paired batches with source text,
+median CPU time including construction rose from 3.85 to 4.03 ms.
+Reading the ISO source alone took 1.48 to 1.44 ms of CPU time.
+These runs leave the effect on ordinary consultation speed uncertain.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,
