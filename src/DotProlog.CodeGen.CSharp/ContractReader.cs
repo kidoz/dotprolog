@@ -26,12 +26,61 @@ public static class ContractReader
         Read(text, defaultNamespace, fileName, PrologLanguageMode.Modern);
 
     /// <summary>Reads a contract and checks whether its declarations are available in the target language mode.</summary>
-    public static ContractReadResult Read(string text, string defaultNamespace, string? fileName, PrologLanguageMode languageMode)
+    public static ContractReadResult Read(
+        string text,
+        string defaultNamespace,
+        string? fileName,
+        PrologLanguageMode languageMode
+    ) => Read(text, defaultNamespace, fileName, languageMode, null);
+
+    /// <summary>Reads a contract with the shared record mappings from the current project.</summary>
+    public static ContractReadResult Read(
+        string text,
+        string defaultNamespace,
+        string? fileName,
+        PrologLanguageMode languageMode,
+        SharedRecordMappings? sharedMappings
+    )
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(defaultNamespace);
 
-        var parsed = TermReader.ReadProgram(text, fileName);
+        if (sharedMappings is { Success: false })
+            return new ContractReadResult(null, sharedMappings.Diagnostics);
+        if (languageMode == PrologLanguageMode.StrictIso && sharedMappings is { Count: > 0 })
+            return new ContractReadResult(
+                null,
+                [
+                    new Diagnostic(
+                        CodeGenDiagnosticIds.InvalidMappingFile,
+                        DiagnosticSeverity.Error,
+                        "Shared record mappings require Modern mode.",
+                        SourceSpan.None,
+                        fileName
+                    ),
+                ]
+            );
+
+        return ReadParsed(
+            TermReader.ReadProgram(text, fileName),
+            defaultNamespace,
+            fileName,
+            languageMode,
+            sharedMappings,
+            out _
+        );
+    }
+
+    internal static ContractReadResult ReadParsed(
+        ParseResult parsed,
+        string defaultNamespace,
+        string? fileName,
+        PrologLanguageMode languageMode,
+        SharedRecordMappings? sharedMappings,
+        out IReadOnlyDictionary<string, ImportType>? localRecords
+    )
+    {
+        localRecords = null;
         List<Diagnostic> diagnostics = [.. parsed.Diagnostics];
 
         if (!parsed.Success)
@@ -43,7 +92,14 @@ public static class ContractReader
         string? declaredNamespace = null;
         List<ContractExport> exports = [];
         List<ContractImport> imports = [];
+        var mappings = new ContractMappingReader(diagnostics, fileName, sharedMappings);
+        if (
+            languageMode == PrologLanguageMode.Modern
+            && (!mappings.Collect(parsed.Clauses, fileName, sharedFile: false) || !mappings.ResolveDeclarations())
+        )
+            return new ContractReadResult(null, diagnostics);
 
+        localRecords = mappings.Resolved;
         foreach (var clause in parsed.Clauses)
         {
             if (clause is not CompoundTerm { Name: ":-", Arity: 1 } directive)
@@ -90,6 +146,17 @@ public static class ContractReader
                     declaredNamespace = name.Name;
                     break;
 
+                case CompoundTerm { Name: "clr_record" } declaration:
+                    if (languageMode == PrologLanguageMode.StrictIso)
+                        Report(
+                            diagnostics,
+                            CodeGenDiagnosticIds.InvalidRecordDeclaration,
+                            "Named record mappings require Modern mode.",
+                            declaration.Span,
+                            fileName
+                        );
+                    break;
+
                 case CompoundTerm { Name: "clr_import" } import:
                     if (languageMode == PrologLanguageMode.StrictIso)
                     {
@@ -101,7 +168,7 @@ public static class ContractReader
                             fileName
                         );
                     }
-                    else if (ReadImport(import, diagnostics, fileName) is { } binding)
+                    else if (ReadImport(import, diagnostics, fileName, mappings) is { } binding)
                     {
                         imports.Add(binding);
                     }
@@ -109,7 +176,7 @@ public static class ContractReader
 
                 case CompoundTerm { Name: "clr_export", Arity: 3 or 4 } export:
                 {
-                    var read = ReadExport(export, diagnostics, fileName, languageMode);
+                    var read = ReadExport(export, diagnostics, fileName, languageMode, mappings);
                     if (read is not null)
                     {
                         exports.Add(read);
@@ -122,7 +189,7 @@ public static class ContractReader
                     Report(
                         diagnostics,
                         CodeGenDiagnosticIds.UnknownDirective,
-                        "Expected clr_module/1, clr_namespace/1, clr_export/3-4, or clr_import/4.",
+                        "Expected clr_module/1, clr_namespace/1, clr_record/4, clr_export/3-4, or clr_import/4.",
                         directive.Span,
                         fileName
                     );
@@ -325,7 +392,12 @@ public static class ContractReader
         );
     }
 
-    private static ContractImport? ReadImport(CompoundTerm import, List<Diagnostic> diagnostics, string? fileName)
+    private static ContractImport? ReadImport(
+        CompoundTerm import,
+        List<Diagnostic> diagnostics,
+        string? fileName,
+        ContractMappingReader mappings
+    )
     {
         ContractImport? Invalid(string message, SyntaxTerm term)
         {
@@ -367,12 +439,9 @@ public static class ContractReader
                 return Invalid("Use zero or more in(Type) arguments and one final out(Type) matching the predicate arity.", head);
             }
 
-            var kind = ReadImportType(typeTerm, 0);
+            var kind = mappings.Read(typeTerm, 0, CodeGenDiagnosticIds.InvalidImport);
             if (kind is null)
-                return Invalid(
-                    "Expected int32, integer, float, boolean, atom, string, list(T), array(T) or record(Type, Functor, Fields). Use 1 to 255 distinct field(Property, T) entries and at most eight nesting layers.",
-                    typeTerm
-                );
+                return null;
             signature.Add(kind);
             modes = tail;
         }
@@ -385,56 +454,12 @@ public static class ContractReader
         return new ContractImport(type.Name, method.Name, name.Name, signature, import.Span);
     }
 
-    private static ImportType? ReadImportType(SyntaxTerm term, int depth) =>
-        term switch
-        {
-            AtomTerm { Name: "int32" } => ImportType.Int32,
-            AtomTerm { Name: "integer" } => ImportType.Int64,
-            AtomTerm { Name: "float" } => ImportType.Double,
-            AtomTerm { Name: "boolean" } => ImportType.Boolean,
-            AtomTerm { Name: "atom" } => ImportType.Atom,
-            AtomTerm { Name: "string" } => ImportType.String,
-            CompoundTerm { Name: "record", Arguments: [AtomTerm type, AtomTerm functor, var fields] } when depth < 8 =>
-                ReadRecordType(type.Name, functor.Name, fields, depth + 1),
-            CompoundTerm { Name: "list" or "array", Arguments: [var item] } collection
-                when depth < 8 && ReadImportType(item, depth + 1) is { } element => collection.Name == "list"
-                ? ImportType.List(element)
-                : ImportType.Array(element),
-            _ => null,
-        };
-
-    private static ImportType? ReadRecordType(string type, string functor, SyntaxTerm fields, int depth)
-    {
-        if (!type.Contains('.') || !SyntaxFacts.IsDottedIdentifierSequence(type) || !IsName(functor))
-            return null;
-
-        HashSet<string> properties = new(StringComparer.Ordinal);
-        List<(string, ImportType)> mapping = [];
-        while (fields is CompoundTerm { Name: ".", Arguments: [var head, var tail] })
-        {
-            if (
-                mapping.Count >= 255
-                || head is not CompoundTerm { Name: "field", Arguments: [AtomTerm property, var fieldType] }
-                || !IsName(property.Name)
-                || !properties.Add(property.Name)
-                || ReadImportType(fieldType, depth) is not { } field
-            )
-                return null;
-            mapping.Add((property.Name, field));
-            fields = tail;
-        }
-        return fields is AtomTerm { Name: "[]" } && mapping.Count != 0
-            ? ImportType.Record(type, functor, mapping.AsReadOnly())
-            : null;
-
-        static bool IsName(string name) => SyntaxFacts.IsIdentifier(name) || SyntaxFacts.IsKeyword(name);
-    }
-
     private static ContractExport? ReadExport(
         CompoundTerm export,
         List<Diagnostic> diagnostics,
         string? fileName,
-        PrologLanguageMode languageMode
+        PrologLanguageMode languageMode,
+        ContractMappingReader mappings
     )
     {
         if (
@@ -478,7 +503,7 @@ public static class ContractReader
 
         while (list is CompoundTerm { Name: ".", Arity: 2 } pair)
         {
-            var argument = ReadArgument(pair.Arguments[0], diagnostics, fileName, languageMode);
+            var argument = ReadArgument(pair.Arguments[0], diagnostics, fileName, languageMode, mappings);
             if (argument is null)
             {
                 return null;
@@ -580,7 +605,8 @@ public static class ContractReader
         SyntaxTerm term,
         List<Diagnostic> diagnostics,
         string? fileName,
-        PrologLanguageMode languageMode
+        PrologLanguageMode languageMode,
+        ContractMappingReader mappings
     )
     {
         if (
@@ -612,7 +638,7 @@ public static class ContractReader
             return null;
         }
 
-        var type = ReadType(specification.Arguments[1], diagnostics, fileName, languageMode);
+        var type = ReadType(specification.Arguments[1], diagnostics, fileName, languageMode, mappings);
         if (type is null)
         {
             return null;
@@ -625,11 +651,17 @@ public static class ContractReader
         SyntaxTerm term,
         List<Diagnostic> diagnostics,
         string? fileName,
-        PrologLanguageMode languageMode
+        PrologLanguageMode languageMode,
+        ContractMappingReader mappings,
+        int depth = 0
     )
     {
         switch (term)
         {
+            case CompoundTerm { Name: "record" } when languageMode == PrologLanguageMode.Modern:
+                var mapping = mappings.Read(term, depth, CodeGenDiagnosticIds.UnknownType);
+                return mapping is null ? null : ContractType.FromMapping(mapping, term.Span);
+
             case AtomTerm { Name: "string" } when languageMode == PrologLanguageMode.Modern:
                 return new ContractType(ContractTypeKind.String);
 
@@ -647,7 +679,7 @@ public static class ContractReader
 
             case CompoundTerm { Name: "list", Arity: 1 } list:
             {
-                var element = ReadType(list.Arguments[0], diagnostics, fileName, languageMode);
+                var element = ReadType(list.Arguments[0], diagnostics, fileName, languageMode, mappings, depth + 1);
                 return element is null ? null : new ContractType(ContractTypeKind.List, element);
             }
 
@@ -656,7 +688,7 @@ public static class ContractReader
                     diagnostics,
                     CodeGenDiagnosticIds.UnknownType,
                     languageMode == PrologLanguageMode.Modern
-                        ? "Expected atom, string, integer, float, term, or list(Type)."
+                        ? "Expected atom, string, integer, float, term, list(Type), record(Name), or record(Type, Functor, Fields)."
                         : "Expected atom, integer, float, term, or list(Type).",
                     term.Span,
                     fileName

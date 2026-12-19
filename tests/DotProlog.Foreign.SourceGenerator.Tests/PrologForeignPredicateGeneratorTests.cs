@@ -185,6 +185,39 @@ public sealed class PrologForeignPredicateGeneratorTests
         Assert.DoesNotContain("RegisterImports", Assert.Single(result.GeneratedTrees).ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, "Units", false)]
+    [InlineData(true, "Units", true)]
+    [InlineData(false, "Missing", true)]
+    public void FacadeRecordsRequireConstructionOnlyForOutputs(bool construct, string property, bool invalid)
+    {
+        var source = $$"""
+            [assembly: DotProlog.Generated.ClrExportRecordAttribute("sample/1", {{(
+                construct ? "true" : "false"
+            )}}, "Record:Business.Item:item:1:{{property}}:Int32", "sample.dpli", 40, 4, 9)]
+            namespace DotProlog.Generated
+            {
+                internal sealed class ClrExportRecordAttribute : System.Attribute
+                {
+                    public ClrExportRecordAttribute(string indicator, bool construct, string mapping, string path, int offset, int line, int column) { }
+                }
+            }
+            """;
+        var provider = Compilation("namespace Business; public class Item { private Item(int units) {} public int Units => 1; }");
+        var compilation = Compilation(source).AddReferences(provider.ToMetadataReference());
+        var result = Driver().RunGenerators(compilation, TestContext.Current.CancellationToken).GetRunResult();
+        Assert.DoesNotContain("RegisterImports", Assert.Single(result.GeneratedTrees).ToString(), StringComparison.Ordinal);
+        if (!invalid)
+        {
+            Assert.Empty(result.Diagnostics);
+            return;
+        }
+        var error = Assert.Single(result.Diagnostics);
+        Assert.Equal("DPL4008", error.Id);
+        Assert.Equal("sample.dpli", error.Location.GetLineSpan().Path);
+        Assert.Equal(new LinePosition(3, 8), error.Location.GetLineSpan().StartLinePosition);
+    }
+
     [Fact]
     public void OutputOnlyRecordUsesEscapedPropertiesWithoutRequiringAPublicConstructor()
     {

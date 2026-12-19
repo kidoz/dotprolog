@@ -180,6 +180,12 @@ public sealed class ForeignPredicateTests
                     echo_cart(cart([product(Name, In)]), cart([Item])),
                     restock(Item, Updated),
                     reserve(Updated, product(Name, Out)).
+                replenish(Item, Updated) :- restock(Item, Updated).
+                available(product(Name, N), product(Name, N)) :- N > 0.
+                choices(product(apple, 4)).
+                choices(product(pear, 2)).
+                copy_cart(Cart, Cart).
+                copy_products(Items, Items).
                 decorate(Label, Items, Result) :- prefix_labels(Label, Items, Text), reverse_labels(Text, Result).
                 final_price(P, N, X) :- discount(P, N, X).
                 double(X, Y) :- foreign_double(X, Y).
@@ -200,26 +206,42 @@ public sealed class ForeignPredicateTests
                 :- clr_import('Business.Pricing', 'Kind', list_kind/2, [in(list(atom)), out(atom)]).
                 :- clr_import('Business.Pricing', 'Rows', rows/2, [in(list(array(int32))), out(list(array(int32)))]).
                 :- clr_import('Business.Pricing', 'Missing', missing_text/1, [out(array(string))]).
-                :- clr_import('Business.Pricing', 'Echo', echo_cart/2,
-                    [in(record('Business.Cart', cart, [field('Items', array(record('Business.Product', product,
-                        [field('Name', atom), field('Units', int32)])))])),
-                     out(record('Business.Cart', cart, [field('Items', array(record('Business.Product', product,
-                        [field('Name', atom), field('Units', int32)])))]))]).
-                :- clr_import('Shop.FSharp.Stock', 'Restock', restock/2,
-                    [in(record('Shop.FSharp.Product', product, [field('Name', atom), field('Units', int32)])),
-                     out(record('Shop.FSharp.Product', product, [field('Name', atom), field('Units', int32)]))]).
-                :- clr_import('Shop.VisualBasic.Stock', 'Reserve', reserve/2,
-                    [in(record('Shop.VisualBasic.Product', product, [field('Name', atom), field('Units', int32)])),
-                     out(record('Shop.VisualBasic.Product', product, [field('Name', atom), field('Units', int32)]))]).
-                :- clr_import('Business.Pricing', 'Check', guarded/2,
-                    [in(record('Business.Guarded', units, [field('Units', int32)])),
-                     out(record('Business.Guarded', units, [field('Units', int32)]))]).
-                :- clr_import('Business.Pricing', 'Broken', broken_getter/1,
-                    [out(record('Business.Guarded', units, [field('Units', int32)]))]).
+                :- clr_import('Business.Pricing', 'Echo', echo_cart/2, [in(record(cart)), out(record(cart))]).
+                :- clr_import('Shop.FSharp.Stock', 'Restock', restock/2, [in(record(fs_product)), out(record(fs_product))]).
+                :- clr_import('Shop.VisualBasic.Stock', 'Reserve', reserve/2, [in(record(vb_product)), out(record(vb_product))]).
+                :- clr_import('Business.Pricing', 'Check', guarded/2, [in(record(guarded)), out(record(guarded))]).
+                :- clr_import('Business.Pricing', 'Broken', broken_getter/1, [out(record(guarded))]).
+                :- clr_record(fs_product, 'Shop.FSharp.Product', product, [field('Name', atom), field('Units', int32)]).
+                :- clr_record(vb_product, 'Shop.VisualBasic.Product', product, [field('Name', atom), field('Units', int32)]).
+                :- clr_record(guarded, 'Business.Guarded', units, [field('Units', int32)]).
+                :- clr_export(replenish/2, det, [in(item, record(product)), out(updated, record(product))]).
+                :- clr_export(replenish/2, det, [in(item, record(fs_product)), out(updated, record(fs_product))]).
+                :- clr_export(replenish/2, det, [in(item, record(vb_product)), out(updated, record(vb_product))]).
+                :- clr_export(available/2, semidet, [in(item, record(product)), out(updated, record(product))]).
+                :- clr_export(choices/1, nondet, [out(item, record(product))]).
+                :- clr_export(copy_cart/2, det, [in(source, record(cart)), out(result, record(cart))]).
+                :- clr_export(copy_products/2, det, [in(source, list(record(product))), out(result, list(record(product)))]).
                 :- clr_export(stock/3, det, [in(name, atom), in(initial, integer), out(result, integer)]).
                 :- clr_export(decorate/3, det, [in(label, string), in(items, list(atom)), out(result, list(string))]).
                 :- clr_export(final_price/3, det, [in(price, float), in(percent, integer), out(result, float)]).
                 :- clr_export(double/2, det, [in(value, integer), out(result, integer)]).
+                """
+            );
+            var models = Directory.CreateDirectory(Path.Combine(rules, "shared models")).FullName;
+            var productPath = Path.Combine(models, "product.dplmap");
+            const string productMapping =
+                ":- clr_record(product, 'Business.Product', product, [field('Name', atom), field('Units', int32)]).";
+            await Write(productPath, productMapping);
+            await Write(
+                Path.Combine(models, "cart.dplmap"),
+                ":- clr_record(cart, 'Business.Cart', cart, [field('Items', array(record(product)))])."
+            );
+            await Write(Path.Combine(rules, "inventory.pl"), "stock_item(product(pear, 5)).\n");
+            await Write(
+                Path.Combine(rules, "inventory.dpli"),
+                """
+                :- clr_module('Inventory').
+                :- clr_export(stock_item/1, det, [out(item, record(product))]).
                 """
             );
             await Write(Path.Combine(rules, "Foreign.cs"), ForeignSource);
@@ -253,8 +275,10 @@ public sealed class ForeignPredicateTests
                 "-p:DotPrologLanguageMode=strict-iso"
             );
             Assert.NotEqual(0, strict.ExitCode);
-            Assert.Contains("rules.dpli(2,4): error DPL2018", strict.Log, StringComparison.Ordinal);
+            // Shared declarations are validated before the per-module contracts.
+            Assert.Contains("cart.dplmap(1,1): error DPL2022", strict.Log, StringComparison.Ordinal);
 
+            await WriteLanguageClients(work);
             var consumer = Directory.CreateDirectory(Path.Combine(work, "Consumer")).FullName;
             await Write(
                 Path.Combine(consumer, "Consumer.csproj"),
@@ -266,6 +290,8 @@ public sealed class ForeignPredicateTests
                     </PropertyGroup>
                     <ItemGroup>
                         <ProjectReference Include="../ForeignRules/ForeignRules.dplproj" />
+                        <ProjectReference Include="../FsClient/FsClient.fsproj" />
+                        <ProjectReference Include="../VbClient/VbClient.vbproj" />
                         <PackageReference Include="DotProlog.Compiler" Version="{version}" />
                     </ItemGroup>
                 </Project>
@@ -277,11 +303,29 @@ public sealed class ForeignPredicateTests
                 using DotProlog.Compiler;
                 using DotProlog.Runtime;
                 using ForeignRules;
+                using Business;
+                using System.Linq;
 
                 using var engine = new PrologEngine();
                 using var rules = RulesModule.Create(engine);
+                using var inventory = InventoryModule.Create();
+                if (inventory.StockItem() != new Product("pear", 5))
+                    throw new System.InvalidOperationException("The second module returned the wrong product");
                 System.Console.WriteLine(rules.Double(21));
                 System.Console.WriteLine(rules.FinalPrice(100.0, 15));
+                var item = new Product("apple", 4);
+                if (rules.Replenish(item) != new Product("apple", 7)
+                    || !rules.TryAvailable(item, out var found) || found != item
+                    || rules.TryAvailable(new Product("apple", 0), out var absent) || absent != null
+                    || !rules.Choices().SequenceEqual(new[] { item, new Product("pear", 2) }))
+                    throw new System.InvalidOperationException("Unexpected record result");
+                var items = new[] { item, new Product("梨", 2) };
+                var cart = rules.CopyCart(new Cart(items));
+                if (!cart.Items.SequenceEqual(items) || ReferenceEquals(cart.Items, items)
+                    || !rules.CopyProducts(items).SequenceEqual(items))
+                    throw new System.InvalidOperationException("Unexpected nested record result");
+                FsClient.Check(rules);
+                Client.VbClient.Check(rules);
                 var labels = rules.Decorate("★", new[] { "apple", "梨" });
                 if (labels.Count != 2 || labels[0] != "★梨" || labels[1] != "★apple")
                     throw new System.InvalidOperationException("Unexpected labels");
@@ -321,7 +365,91 @@ public sealed class ForeignPredicateTests
             Assert.True(nativeRun.ExitCode == 0, $"Running the native foreign predicates failed:\n{nativeRun.Log}");
             Assert.Equal(["startup", "42"], OutputLines(nativeRun.Log));
 
-            // Removing the final import must also retire the generated assembly attributes.
+            var nativeClient = Path.Combine(root, "native-client");
+            var publishedClient = await Run(
+                work,
+                environment,
+                "publish",
+                Path.Combine(consumer, "Consumer.csproj"),
+                "-c",
+                "Release",
+                "-r",
+                RuntimeInformation.RuntimeIdentifier,
+                "-p:PublishAot=true",
+                "-p:RestoreAdditionalProjectSources=https://api.nuget.org/v3/index.json",
+                "-o",
+                nativeClient
+            );
+            Assert.True(publishedClient.ExitCode == 0, publishedClient.Log);
+            Assert.DoesNotContain("warning IL", publishedClient.Log, StringComparison.Ordinal);
+            Assert.Empty(Directory.GetFiles(nativeClient, "*.dll"));
+            var nativeConsumer = Path.Combine(nativeClient, OperatingSystem.IsWindows() ? "Consumer.exe" : "Consumer");
+            var nativeFacade = await ChildProcess.RunAsync(nativeConsumer, [], work, environment);
+            Assert.True(nativeFacade.ExitCode == 0, nativeFacade.Log);
+            Assert.Equal(["startup", "42", "42", "85", "84"], OutputLines(nativeFacade.Log));
+
+            // Record exports require binding even after the last import has gone.
+            await Write(Path.Combine(rules, "rules.pl"), "sample(product(apple, 2)).\n");
+            const string sampleContract = """
+                :- clr_module('Rules').
+                :- clr_export(sample/1, det, [out(item, record(product))]).
+                :- clr_export(sample/1, det, [out(item, record(product))], 'AnotherSample').
+                """;
+            await Write(Path.Combine(rules, "rules.dpli"), sampleContract);
+            var exportOnly = await Run(work, environment, "build", Path.Combine(rules, "ForeignRules.dplproj"));
+            Assert.True(exportOnly.ExitCode == 0, exportOnly.Log);
+            // An unchanged build skips generation. Editing just the map must rebind both modules.
+            var stamp = Path.Combine(rules, "obj", "prolog", ".generated");
+            var generatedAt = File.GetLastWriteTimeUtc(stamp);
+            var unchanged = await Run(work, environment, "build", Path.Combine(rules, "ForeignRules.dplproj"), "--no-restore");
+            Assert.True(unchanged.ExitCode == 0, unchanged.Log);
+            Assert.Equal(generatedAt, File.GetLastWriteTimeUtc(stamp));
+            await Write(productPath, productMapping.Replace("int32", "integer", StringComparison.Ordinal));
+            var changedMapping = await Run(
+                work,
+                environment,
+                "build",
+                Path.Combine(rules, "ForeignRules.dplproj"),
+                "--no-restore"
+            );
+            Assert.NotEqual(0, changedMapping.ExitCode);
+            Assert.Contains("rules.dpli(2,", changedMapping.Log, StringComparison.Ordinal);
+            Assert.Contains("rules.dpli(3,", changedMapping.Log, StringComparison.Ordinal);
+            Assert.Contains("inventory.dpli(2,", changedMapping.Log, StringComparison.Ordinal);
+            Assert.Contains("error DPL4008", changedMapping.Log, StringComparison.Ordinal);
+            await Write(productPath, productMapping);
+            var fixedMapping = await Run(work, environment, "build", Path.Combine(rules, "ForeignRules.dplproj"), "--no-restore");
+            Assert.True(fixedMapping.ExitCode == 0, fixedMapping.Log);
+            await Write(
+                pricing,
+                pricingSource.Replace("string Name, int Units", "string Name, long Units", StringComparison.Ordinal)
+            );
+            var changedExport = await Run(
+                work,
+                environment,
+                "build",
+                Path.Combine(rules, "ForeignRules.dplproj"),
+                "--no-restore"
+            );
+            Assert.NotEqual(0, changedExport.ExitCode);
+            Assert.Contains("rules.dpli(2,", changedExport.Log, StringComparison.Ordinal);
+            Assert.Contains("error DPL4008", changedExport.Log, StringComparison.Ordinal);
+            Assert.Contains("Business.Product.Units", changedExport.Log, StringComparison.Ordinal);
+            await Write(pricing, pricingSource);
+
+            // A missing glob entry must invalidate the build even if no remaining file was touched.
+            File.Delete(productPath);
+            var missingMap = await Run(work, environment, "build", Path.Combine(rules, "ForeignRules.dplproj"), "--no-restore");
+            Assert.NotEqual(0, missingMap.ExitCode);
+            Assert.Contains("cart.dplmap(1,", missingMap.Log, StringComparison.Ordinal);
+            Assert.Contains("error DPL2021", missingMap.Log, StringComparison.Ordinal);
+            await Write(Path.Combine(models, "renamed.dplmap"), productMapping);
+            var renamedMap = await Run(work, environment, "build", Path.Combine(rules, "ForeignRules.dplproj"), "--no-restore");
+            Assert.True(renamedMap.ExitCode == 0, renamedMap.Log);
+
+            // Removing the last use must retire generated attributes even when the shared set remains.
+            File.Delete(Path.Combine(rules, "inventory.pl"));
+            File.Delete(Path.Combine(rules, "inventory.dpli"));
             await Write(Path.Combine(rules, "rules.dpli"), ":- clr_module('Rules').\n");
             await Write(Path.Combine(rules, "rules.pl"), ":- initialization(foreign_startup).\n");
             var removed = await Run(work, environment, "build", Path.Combine(rules, "ForeignRules.dplproj"));
@@ -332,6 +460,61 @@ public sealed class ForeignPredicateTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static async Task WriteLanguageClients(string work)
+    {
+        var fs = Directory.CreateDirectory(Path.Combine(work, "FsClient")).FullName;
+        await Write(
+            Path.Combine(fs, "FsClient.fsproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+                <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                <ItemGroup>
+                    <Compile Include="Client.fs" />
+                    <ProjectReference Include="../ForeignRules/ForeignRules.dplproj" />
+                </ItemGroup>
+            </Project>
+            """
+        );
+        await Write(
+            Path.Combine(fs, "Client.fs"),
+            """
+            module FsClient
+
+            let Check (rules: ForeignRules.IRulesModule) =
+                let item: Shop.FSharp.Product = { Name = "pear"; Units = 5 }
+                let result: Shop.FSharp.Product = rules.Replenish(item)
+                if result.Name <> "pear" || result.Units <> 8 then failwith "F# record mismatch"
+            """
+        );
+
+        var vb = Directory.CreateDirectory(Path.Combine(work, "VbClient")).FullName;
+        await Write(
+            Path.Combine(vb, "VbClient.vbproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+                <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <OptionStrict>On</OptionStrict>
+                    <RootNamespace>Client</RootNamespace>
+                </PropertyGroup>
+                <ItemGroup><ProjectReference Include="../ForeignRules/ForeignRules.dplproj" /></ItemGroup>
+            </Project>
+            """
+        );
+        await Write(
+            Path.Combine(vb, "Client.vb"),
+            """
+            Public Module VbClient
+                Public Sub Check(rules As ForeignRules.IRulesModule)
+                    Dim item As New Shop.VisualBasic.Product("plum", 6)
+                    Dim result As Shop.VisualBasic.Product = rules.Replenish(item)
+                    If result.Name <> "plum" OrElse result.Units <> 9 Then Throw New System.Exception("VB record mismatch")
+                End Sub
+            End Module
+            """
+        );
     }
 
     private static async Task WriteLanguageProviders(string work)

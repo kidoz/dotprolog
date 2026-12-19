@@ -221,7 +221,7 @@ public sealed class ContractOutputLintCorpusTests
                 continue;
             }
 
-            var contract = ContractReader.Read(File.ReadAllText(contractPath), "Corpus", contractPath);
+            var contract = RepositoryContract.Read(contractPath);
             Assert.True(contract.Success, string.Join("; ", contract.Diagnostics));
             var loaded = PrologLintSourceLoader.Load(sourcePath, File.ReadAllText(sourcePath), new BytecodeProgram());
             var diagnostics = PrologContractLinter.Analyze([loaded.Source], contract.Contract!, contractPath, Enabled);

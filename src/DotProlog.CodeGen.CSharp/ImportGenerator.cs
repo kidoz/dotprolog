@@ -11,12 +11,29 @@ internal sealed class ImportGenerator
 {
     private readonly List<(ContractImport Import, string Path)> _imports = [];
 
+    private readonly List<(string Indicator, bool Construct, ContractType Type, string Path)> _exports = [];
+
     internal bool HasImports => _imports.Count != 0;
+    internal bool HasDescriptors => HasImports || _exports.Count != 0;
 
     internal void Add(ModuleContract contract, string path)
     {
         foreach (var import in contract.Imports)
             _imports.Add((import, path));
+
+        foreach (var export in contract.Exports)
+        {
+            foreach (var argument in export.Arguments)
+            {
+                var type = argument.Type;
+                while (type.Kind == ContractTypeKind.List)
+                    type = type.Element!;
+                if (type.RecordMapping is null)
+                    continue;
+                var indicator = FormattableString.Invariant($"{export.PredicateName}/{export.Arity} ({argument.Name})");
+                _exports.Add((indicator, argument.Mode == ArgumentMode.Out, type, path));
+            }
+        }
     }
 
     internal IReadOnlyList<string> InspectSources(
@@ -78,9 +95,26 @@ internal sealed class ImportGenerator
             );
         }
 
+        foreach (var (indicator, construct, type, path) in _exports)
+        {
+            var span = type.RecordSpan;
+            var mapping = SyntaxFacts.Literal(type.RecordMapping!.ToString());
+            text.AppendLine(
+                CultureInfo.InvariantCulture,
+                $"[assembly: global::DotProlog.Generated.ClrExportRecordAttribute({SyntaxFacts.Literal(indicator)}, {(construct ? "true" : "false")}, {mapping}, {SyntaxFacts.Literal(path)}, {span.Start}, {span.Line}, {span.Column})]"
+            );
+        }
+
         text.AppendLine(
             """
             namespace DotProlog.Generated;
+
+            [global::System.Diagnostics.Conditional("DOTPROLOG_PRESERVE_IMPORT_METADATA")]
+            [global::System.AttributeUsage(global::System.AttributeTargets.Assembly, AllowMultiple = true)]
+            internal sealed class ClrExportRecordAttribute : global::System.Attribute
+            {
+                public ClrExportRecordAttribute(string indicator, bool construct, string mapping, string path, int offset, int line, int column) { }
+            }
 
             [global::System.Diagnostics.Conditional("DOTPROLOG_PRESERVE_IMPORT_METADATA")]
             [global::System.AttributeUsage(global::System.AttributeTargets.Assembly, AllowMultiple = true)]

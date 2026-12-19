@@ -22,6 +22,33 @@ public static class PrologMarshal
             _ => throw Mismatch(value, "integer"),
         };
 
+    /// <summary>Reads a signed 32-bit record field without narrowing a larger integer.</summary>
+    public static int ToInt32(PrologValue value) =>
+        value switch
+        {
+            PrologInteger { Value: >= int.MinValue and <= int.MaxValue } integer => (int)integer.Value,
+            PrologBigInteger big when big.Value >= int.MinValue && big.Value <= int.MaxValue => (int)big.Value,
+            _ => throw Mismatch(value, "int32"),
+        };
+
+    /// <summary>Reads a boolean field represented by the atom true or false.</summary>
+    public static bool ToBoolean(PrologValue value) =>
+        value switch
+        {
+            PrologAtom { Name: "true" } => true,
+            PrologAtom { Name: "false" } => false,
+            _ => throw Mismatch(value, "boolean"),
+        };
+
+    /// <summary>Validates a compound term before constructing the declared record.</summary>
+    public static T ToRecord<T>(PrologValue value, string functor, int arity, Func<IReadOnlyList<PrologValue>, T> construct)
+    {
+        ArgumentNullException.ThrowIfNull(construct);
+        return value is PrologCompound compound && compound.Name == functor && compound.Arguments.Count == arity
+            ? construct(compound.Arguments)
+            : throw Mismatch(value, FormattableString.Invariant($"{functor}/{arity}"));
+    }
+
     /// <summary>Reads an integer of any magnitude, accepting both integer representations.</summary>
     public static System.Numerics.BigInteger ToBigInteger(PrologValue value) =>
         value switch
@@ -43,7 +70,10 @@ public static class PrologMarshal
         };
 
     /// <summary>Reads a proper list, converting each element with <paramref name="element"/>.</summary>
-    public static IReadOnlyList<T> ToList<T>(PrologValue value, Func<PrologValue, T> element)
+    public static IReadOnlyList<T> ToList<T>(PrologValue value, Func<PrologValue, T> element) => ToArray(value, element);
+
+    /// <summary>Reads a proper list as an array for a positional constructor.</summary>
+    public static T[] ToArray<T>(PrologValue value, Func<PrologValue, T> element)
     {
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(element);

@@ -59,4 +59,13 @@ public static class CodeGenDiagnosticIds
 
     /// <summary>An imported indicator is already defined by the program or processor.</summary>
     public const string ImportConflict = "DPL2019";
+
+    /// <summary>A named record declaration is malformed, duplicated or unavailable in this mode.</summary>
+    public const string InvalidRecordDeclaration = "DPL2020";
+
+    /// <summary>A named record reference cannot be resolved within the contract.</summary>
+    public const string InvalidRecordReference = "DPL2021";
+
+    /// <summary>A shared mapping file contains an unsupported declaration or requires Modern mode.</summary>
+    public const string InvalidMappingFile = "DPL2022";
 }

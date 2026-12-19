@@ -40,6 +40,7 @@
     <ItemGroup Condition="'$(EnableDefaultPrologItems)' == 'true'">
         <PrologCompile Include="**\*.pl" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
         <PrologContract Include="**\*.dpli" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
+        <PrologMapping Include="**\*.dplmap" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder)" />
     </ItemGroup>
 
     <PropertyGroup>
@@ -130,7 +131,7 @@
         </ItemGroup>
         <WriteLinesToFile
             File="$(DotPrologGeneratedPath).inputs"
-            Lines="package-directory=$(DotPrologPackageDirectory);language-mode=$(DotPrologLanguageMode);flags=$(DotPrologFlags);root-namespace=$(RootNamespace);output-type=$(OutputType);test-project=$(DotPrologTestProject);@(PrologCompile->'%(FullPath)');@(PrologContract->'%(FullPath)')"
+            Lines="package-directory=$(DotPrologPackageDirectory);language-mode=$(DotPrologLanguageMode);flags=$(DotPrologFlags);root-namespace=$(RootNamespace);output-type=$(OutputType);test-project=$(DotPrologTestProject);@(PrologCompile->'%(FullPath)');@(PrologContract->'%(FullPath)');@(PrologMapping->'%(FullPath)')"
             Overwrite="true"
             WriteOnlyWhenDifferent="true"
         />
@@ -164,7 +165,7 @@
     <Target
         Name="GeneratePrologFacade"
         BeforeTargets="BeforeCompile;CoreCompile"
-        Inputs="@(_DotPrologPackageInput);@(PrologCompile);@(PrologContract);$(DotPrologTasksAssembly);$(MSBuildProjectFullPath);$(DotPrologGeneratedPath).inputs;$(DotPrologGeneratedPath).reads;@(_DotPrologReadInput)"
+        Inputs="@(_DotPrologPackageInput);@(PrologCompile);@(PrologContract);@(PrologMapping);$(DotPrologTasksAssembly);$(MSBuildProjectFullPath);$(DotPrologGeneratedPath).inputs;$(DotPrologGeneratedPath).reads;@(_DotPrologReadInput)"
         Outputs="$(DotPrologGeneratedPath).generated"
         Condition="'$(DesignTimeBuild)' != 'true'"
     >
@@ -182,6 +183,7 @@
         <GeneratePrologFacade
             Sources="@(PrologCompile)"
             Contracts="@(PrologContract)"
+            Mappings="@(PrologMapping)"
             ProjectDirectory="$(MSBuildProjectDirectory)"
             OutputPath="$(DotPrologGeneratedPath)"
             RootNamespace="$(RootNamespace)"

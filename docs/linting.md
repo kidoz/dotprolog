@@ -8,6 +8,7 @@ For a procedure, see [lint source locally and in CI](how-to/lint-source.md).
 
 ```text
 dotnet prolog lint [options] <file.pl> [more.pl ...]
+dotnet prolog lint --mapping FILE [--mapping FILE ...]
 ```
 
 | Option | Contract |
@@ -32,6 +33,7 @@ dotnet prolog lint [options] <file.pl> [more.pl ...]
 | `--enable-rule DPL3054` | Accepted for compatibility; reachable ground-guarded rule contract output checking already runs by default |
 | `--enable-rule DPL3055` | Warn about numeric goals and numeric closures in explicit calls |
 | `--contract FILE` | Pair a `.dpli` contract with exactly one named `.pl` base name; repeatable |
+| `--mapping FILE` | Supply a shared `.dplmap` file to all named contracts. Repeat this option for multiple files. |
 | `--mode modern` or `--mode strict-iso` | Seed the reader's language mode; default `modern` |
 | `--flag name=value` | Override a curated initial flag; repeatable |
 | `--indent-size N` | Positive indentation unit; Covington default `4` |
@@ -404,6 +406,20 @@ Output compatibility follows the runtime marshaller. The `atom` type accepts onl
 term, and `list(T)` requires a proper list with recursively compatible elements. Input compatibility
 follows façade construction instead, so input `float` requires a float and does not inherit the output
 numeric coercions. Source integers are classified after fixnum widening.
+
+The contract reader resolves `record(Name)` from local `clr_record/4` declarations
+and [shared mapping files](dotnet-integration.md#share-record-mappings-across-modules)
+supplied with `--mapping`. It checks declarations even when unused. Lint reads only
+the mapping files supplied on the command line. Supply them alone to check the shared
+set, or together with `--contract` and the matching sources to check all uses.
+Duplicate or malformed declarations produce `DPL2020`. Unknown names, cycles and
+expansion limit errors produce `DPL2021`. A shared file containing other directives
+or facts, or a shared file used in StrictIso, produces `DPL2022`.
+
+For Modern record exports, the linter checks the compound name, arity and every field.
+An `int32` field must fit its signed range, a `boolean` field requires `true` or `false`,
+and both arrays and read-only lists require proper lists. The SDK build checks the
+referenced CLR class, properties and constructor.
 
 Later facts, leading rules, variable or partially ground inputs and outputs, open lists,
 reader-dependent quoted text, incompatible inputs, mixed predicate/nonterminal definitions,

@@ -34,6 +34,69 @@ public sealed class GeneratedFacadeTests
     }
 
     [Fact]
+    public void ExportedRecordsValidateFieldsAndReleaseTheEngineAfterBadStreamResults()
+    {
+        const string shape =
+            "record('Generated.Items.Item', item, [field('Name', string), field('Active', boolean), field('Count', int32)])";
+        var contract = ContractReader.Read(
+            $$"""
+            :- clr_module('Items').
+            :- clr_export(copy/3, det, [in(source, {{shape}}), out(result, {{shape}}), out(label, string)]).
+            :- clr_export(items/1, multi, [out(item, {{shape}})]).
+            :- clr_export(bad/2, det, [in(reason, atom), out(item, {{shape}})]).
+            """,
+            "Generated.Items"
+        );
+        Assert.True(contract.Success, string.Join("; ", contract.Diagnostics));
+        var source = FacadeGenerator.Generate(
+            contract.Contract!,
+            """
+            copy(item(S, A, N), item(S, A, N), S) :- string(S).
+            items(item(S, true, 1)) :- atom_string(first, S).
+            items(other).
+            bad(name, other(a, true, 1)).
+            bad(arity, item(a)).
+            bad(text, item(a, true, 1)).
+            bad(flag, item(S, unknown, 1)) :- atom_string(a, S).
+            bad(range, item(S, false, 2147483648)) :- atom_string(a, S).
+            """,
+            "items.pl"
+        );
+        var assembly = CompileGenerated(
+            source
+                + """
+
+                public sealed record Item(string Name, bool Active, int Count);
+                public static class Client
+                {
+                    public static bool Run()
+                    {
+                        using var rules = ItemsModule.Create();
+                        var item = new Item("梨", false, int.MinValue);
+                        try { rules.Copy(null!); return false; }
+                        catch (System.ArgumentNullException e) when (e.ParamName == "source") {}
+                        try { rules.Copy(new Item(null!, true, 1)); return false; }
+                        catch (System.ArgumentNullException) {}
+                        foreach (var reason in new[] { "name", "arity", "text", "flag", "range" })
+                        {
+                            try { rules.Bad(reason); return false; }
+                            catch (global::DotProlog.Runtime.PrologException) {}
+                        }
+                        using var stream = rules.Items().GetEnumerator();
+                        if (!stream.MoveNext() || stream.Current != new Item("first", true, 1)) return false;
+                        try { stream.MoveNext(); return false; }
+                        catch (global::DotProlog.Runtime.PrologException) {}
+                        var pair = rules.Copy(item);
+                        return pair.Result == item && pair.Label == item.Name;
+                    }
+                }
+                """
+        );
+        var run = assembly.GetType("Generated.Items.Client")!.GetMethod("Run")!.CreateDelegate<Func<bool>>();
+        Assert.True(run());
+    }
+
+    [Fact]
     public void GeneratedEnumerationRejectsNestedCallsAndPreservesRemainingAnswers()
     {
         var contract = ContractReader.Read(

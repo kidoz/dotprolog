@@ -20,4 +20,16 @@ public enum ContractTypeKind
 
     /// <summary>A Modern string term, mapped to <see cref="string"/>.</summary>
     String,
+
+    /// <summary>A mapped compound term in a Modern export.</summary>
+    Record,
+
+    /// <summary>A signed 32-bit record field.</summary>
+    Int32,
+
+    /// <summary>A boolean record field.</summary>
+    Boolean,
+
+    /// <summary>An array record field.</summary>
+    Array,
 }

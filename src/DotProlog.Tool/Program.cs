@@ -240,6 +240,7 @@ internal static class Program
         List<string> flagEntries = [];
         List<string> enabledRules = [];
         List<string> contractPaths = [];
+        List<string> mappingPaths = [];
         List<string> paths = [];
 
         for (var index = 0; index < args.Length; index++)
@@ -248,6 +249,17 @@ internal static class Program
             if (argument == "--warnings-as-errors")
             {
                 warningsAsErrors = true;
+                continue;
+            }
+
+            if (argument == "--mapping")
+            {
+                if (index + 1 >= args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    error.WriteLine("error: missing mapping file after --mapping");
+                    return ExitUsage;
+                }
+                mappingPaths.Add(args[++index]);
                 continue;
             }
 
@@ -446,7 +458,7 @@ internal static class Program
             paths.Add(argument);
         }
 
-        if (paths.Count == 0)
+        if (paths.Count == 0 && (mappingPaths.Count == 0 || contractPaths.Count != 0))
         {
             WriteLintUsage(error);
             return ExitUsage;
@@ -469,6 +481,24 @@ internal static class Program
 
         var foundErrors = false;
         var foundWarnings = false;
+        List<(string Name, string Text)> mappingFiles = [];
+        foreach (var path in mappingPaths)
+        {
+            if (!TryReadContractFile(path, error, out var file))
+                return ExitCompileError;
+            mappingFiles.Add(file);
+        }
+        var sharedMappings = SharedRecordMappings.Read(mappingFiles, languageMode);
+        foreach (var diagnostic in sharedMappings.Diagnostics)
+        {
+            error.WriteLine(diagnostic.ToString());
+            foundWarnings |= diagnostic.Severity == DiagnosticSeverity.Warning;
+        }
+        if (!sharedMappings.Success)
+            return ExitCompileError;
+        if (paths.Count == 0)
+            return warningsAsErrors && foundWarnings ? ExitLintWarnings : ExitSuccess;
+
         List<(ModuleContract Contract, string FileName)> contracts = [];
         foreach (var path in contractPaths)
         {
@@ -479,27 +509,12 @@ internal static class Program
                 return ExitUsage;
             }
 
-            if (!File.Exists(path))
+            if (!TryReadContractFile(path, error, out var file))
             {
-                error.WriteLine($"error: file not found: {path}");
                 foundErrors = true;
                 continue;
             }
-
-            var absolute = Path.GetFullPath(path);
-            string text;
-            try
-            {
-                text = File.ReadAllText(absolute);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                error.WriteLine($"error: cannot read {path}: {exception.Message}");
-                foundErrors = true;
-                continue;
-            }
-
-            var result = ContractReader.Read(text, "DotProlog", absolute, languageMode);
+            var result = ContractReader.Read(file.Text, "DotProlog", file.Name, languageMode, sharedMappings);
             foreach (var diagnostic in result.Diagnostics)
             {
                 error.WriteLine(diagnostic.ToString());
@@ -509,7 +524,7 @@ internal static class Program
 
             if (result.Success)
             {
-                contracts.Add((result.Contract!, absolute));
+                contracts.Add((result.Contract!, file.Name));
             }
         }
 
@@ -591,6 +606,27 @@ internal static class Program
         }
 
         return warningsAsErrors && foundWarnings ? ExitLintWarnings : ExitSuccess;
+    }
+
+    private static bool TryReadContractFile(string path, TextWriter error, out (string Name, string Text) file)
+    {
+        file = default;
+        if (!File.Exists(path))
+        {
+            error.WriteLine($"error: file not found: {path}");
+            return false;
+        }
+        try
+        {
+            var absolute = Path.GetFullPath(path);
+            file = (absolute, File.ReadAllText(absolute));
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            error.WriteLine($"error: cannot read {path}: {exception.Message}");
+            return false;
+        }
     }
 
     /// <summary>
@@ -728,9 +764,11 @@ internal static class Program
         output.WriteLine("  dotnet prolog package <command> (init, add, remove, restore, update, check, tree, run)");
         output.WriteLine($"  dotnet prolog lint [--mode {LanguageModeNames}] [--flag name=value] [--profile {LintProfileNames}]");
         output.WriteLine(
-            $"      [--enable-rule {LintOptInRuleNames}] [--contract FILE] [--include-root DIR] [--warnings-as-errors] <file.pl>..."
+            $"      [--enable-rule {LintOptInRuleNames}] [--contract FILE] [--mapping FILE] [--include-root DIR] [--warnings-as-errors] <file.pl>..."
         );
         output.WriteLine("      analyze source without consulting it or executing directives");
+        output.WriteLine("  dotnet prolog lint --mapping FILE [--mapping FILE ...]");
+        output.WriteLine("      validate shared record mappings without a contract or source file");
         output.WriteLine();
         output.WriteLine("Language modes:");
         output.WriteLine("  modern       ISO core with DotProlog extensions (default)");
@@ -755,9 +793,10 @@ internal static class Program
         output.WriteLine("       [--indent-size N] [--max-line-length N] [--max-clause-lines N]");
         output.WriteLine("       [--max-predicate-arity N] [--max-clause-subgoals N]");
         output.WriteLine(
-            $"       [--enable-rule {LintOptInRuleNames}] [--contract FILE] [--include-root DIR] [--warnings-as-errors]"
+            $"       [--enable-rule {LintOptInRuleNames}] [--contract FILE] [--mapping FILE] [--include-root DIR] [--warnings-as-errors]"
         );
         output.WriteLine("       <file.pl>...");
+        output.WriteLine("       dotnet prolog lint --mapping FILE [--mapping FILE ...]");
         output.WriteLine();
         output.WriteLine("An include is followed only inside the directory that holds every named source;");
         output.WriteLine("--include-root DIR widens that to DIR.");

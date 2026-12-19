@@ -85,6 +85,46 @@ public sealed class GeneratePrologFacadeTests
     }
 
     [Fact]
+    public void OneSharedFileSuppliesBothFacadesWithoutASeparateSourceOrModule()
+    {
+        using var project = new Project();
+        project.Add("model.dplmap", ":- clr_record(item, 'Shop.Item', item, [field('Title', atom)]).");
+        project.Add("a.pl", "first(item(apple)).");
+        project.Add("a.dpli", ":- clr_module('First'). :- clr_export(first/1, det, [out(result, record(item))]).");
+        project.Add("b.pl", "second(item(pear)).");
+        project.Add("b.dpli", ":- clr_module('Second'). :- clr_export(second/1, det, [out(result, record(item))]).");
+        var engine = new RecordingBuildEngine();
+        var task = project.Task(engine, "Shop", application: false);
+        Assert.True(task.Execute(), string.Join("\n", engine.Errors.Select(e => e.Message)));
+        Assert.Equal(3, task.GeneratedFiles.Length);
+        foreach (var name in new[] { "FirstModule.g.cs", "SecondModule.g.cs" })
+            Assert.Contains(
+                "new global::Shop.Item(",
+                File.ReadAllText(Path.Combine(project.Output, name)),
+                StringComparison.Ordinal
+            );
+    }
+
+    [Fact]
+    public void InvalidSharedMappingsAreReportedOnceBeforeGeneratingAnyFacade()
+    {
+        using var project = new Project();
+        project.Add("bad.dplmap", "% header\n:- clr_record(item, 'Shop.Item', item, [field('Next', record(missing))]).");
+        project.Add("a.pl", "a.");
+        project.Add("b.pl", "b.");
+        project.Add("a.dpli", ":- clr_module('First').");
+        project.Add("b.dpli", ":- clr_module('Second').");
+        var engine = new RecordingBuildEngine();
+        var task = project.Task(engine, "Shop", application: false);
+        Assert.False(task.Execute());
+        Assert.Empty(task.GeneratedFiles);
+        var error = Assert.Single(engine.Errors);
+        Assert.Equal(project.FilePath("bad.dplmap"), error.File);
+        Assert.Equal(2, error.LineNumber);
+        Assert.Equal("DPL2021", error.Code);
+    }
+
+    [Fact]
     public void AContractDiagnosticCannotForgeAnotherBuildLine()
     {
         // The predicate name is a quoted atom written with the \n escape, so the atom itself holds
@@ -130,6 +170,7 @@ public sealed class GeneratePrologFacadeTests
                 BuildEngine = engine,
                 Sources = Items("*.pl"),
                 Contracts = Items("*.dpli"),
+                Mappings = Items("*.dplmap"),
                 ProjectDirectory = root,
                 OutputPath = Output,
                 RootNamespace = rootNamespace,

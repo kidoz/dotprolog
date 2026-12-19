@@ -60,6 +60,7 @@ public sealed class PrologForeignPredicateGenerator : IIncrementalGenerator
         );
 
         // A provider-only edit changes the compilation even when the contract syntax is unchanged.
+        context.RegisterSourceOutput(context.CompilationProvider, ImportBinding.CheckExports);
         var imports = context.CompilationProvider.Select(static (compilation, token) => ImportBinding.Read(compilation, token));
         context.RegisterSourceOutput(
             candidates.Collect().Combine(imports),

@@ -9,11 +9,41 @@ namespace DotProlog.CodeGen.CSharp;
 /// <param name="Element">The element shape, for <see cref="ContractTypeKind.List"/>.</param>
 public sealed record ContractType(ContractTypeKind Kind, ContractType? Element = null)
 {
+    /// <summary>The shared record declaration for a mapped compound term.</summary>
+    public ImportType? RecordMapping { get; private init; }
+
+    internal Syntax.SourceSpan RecordSpan { get; private init; }
+    internal IReadOnlyList<ContractType> FieldTypes { get; private init; } = [];
+
+    internal static ContractType FromMapping(ImportType mapping, Syntax.SourceSpan span) =>
+        mapping.Name switch
+        {
+            nameof(ImportType.Record) => new(ContractTypeKind.Record)
+            {
+                RecordMapping = mapping,
+                RecordSpan = span,
+                FieldTypes = mapping.Fields.Select(f => FromMapping(f.Type, span)).ToArray(),
+            },
+            nameof(ImportType.List) => new(ContractTypeKind.List, FromMapping(mapping.Element!, span)),
+            nameof(ImportType.Array) => new(ContractTypeKind.Array, FromMapping(mapping.Element!, span)),
+            nameof(ImportType.String) => new(ContractTypeKind.String),
+            nameof(ImportType.Atom) => new(ContractTypeKind.Atom),
+            nameof(ImportType.Int32) => new(ContractTypeKind.Int32),
+            nameof(ImportType.Int64) => new(ContractTypeKind.Integer),
+            nameof(ImportType.Double) => new(ContractTypeKind.Float),
+            nameof(ImportType.Boolean) => new(ContractTypeKind.Boolean),
+            _ => throw new ArgumentOutOfRangeException(nameof(mapping)),
+        };
+
     /// <summary>The C# type this maps to.</summary>
     public string ClrTypeName =>
         Kind switch
         {
             ContractTypeKind.Atom or ContractTypeKind.String => "string",
+            ContractTypeKind.Record => "global::" + SyntaxFacts.NamespaceDeclaration(RecordMapping!.TypeName!),
+            ContractTypeKind.Array => Element!.ClrTypeName + "[]",
+            ContractTypeKind.Int32 => "int",
+            ContractTypeKind.Boolean => "bool",
             ContractTypeKind.Integer => "long",
             ContractTypeKind.Float => "double",
             ContractTypeKind.Term => "global::DotProlog.Runtime.PrologValue",
@@ -29,7 +59,9 @@ public sealed record ContractType(ContractTypeKind Kind, ContractType? Element =
         {
             ContractTypeKind.String => $"global::DotProlog.Runtime.PrologInput.String({value})",
             ContractTypeKind.Atom => $"global::DotProlog.Runtime.PrologInput.Atom({value})",
-            ContractTypeKind.Integer => $"global::DotProlog.Runtime.PrologInput.Integer({value})",
+            ContractTypeKind.Record => RecordInput(value),
+            ContractTypeKind.Boolean => $"global::DotProlog.Runtime.PrologInput.Atom({value} ? \"true\" : \"false\")",
+            ContractTypeKind.Int32 or ContractTypeKind.Integer => $"global::DotProlog.Runtime.PrologInput.Integer({value})",
             ContractTypeKind.Float => $"global::DotProlog.Runtime.PrologInput.Float({value})",
             ContractTypeKind.Term => $"global::DotProlog.Runtime.PrologInput.FromValue({value})",
             _ => $"global::DotProlog.Runtime.PrologInput.List(global::System.Linq.Enumerable.ToArray("
@@ -42,11 +74,33 @@ public sealed record ContractType(ContractTypeKind Kind, ContractType? Element =
         {
             ContractTypeKind.String => $"global::DotProlog.Runtime.PrologMarshal.ToStringValue({value})",
             ContractTypeKind.Atom => $"global::DotProlog.Runtime.PrologMarshal.ToAtom({value})",
+            ContractTypeKind.Record => RecordOutput(value),
+            ContractTypeKind.Int32 => $"global::DotProlog.Runtime.PrologMarshal.ToInt32({value})",
+            ContractTypeKind.Boolean => $"global::DotProlog.Runtime.PrologMarshal.ToBoolean({value})",
+            ContractTypeKind.Array =>
+                $"global::DotProlog.Runtime.PrologMarshal.ToArray({value}, __item => {Element!.ToOutputExpression("__item")})",
             ContractTypeKind.Integer => $"global::DotProlog.Runtime.PrologMarshal.ToInteger({value})",
             ContractTypeKind.Float => $"global::DotProlog.Runtime.PrologMarshal.ToFloat({value})",
             ContractTypeKind.Term => value,
             _ => $"global::DotProlog.Runtime.PrologMarshal.ToList({value}, __item => {Element!.ToOutputExpression("__item")})",
         };
+
+    private string RecordInput(string value)
+    {
+        var mapping = RecordMapping!;
+        var fields = mapping.Fields.Select((field, i) => FieldTypes[i].ToInputExpression($"__record.@{field.Property}!"));
+        return $"global::DotProlog.Runtime.PrologInput.Record({value}, static __record => "
+            + $"global::DotProlog.Runtime.PrologInput.Compound({SyntaxFacts.Literal(mapping.Functor!)}, {string.Join(", ", fields)}))";
+    }
+
+    private string RecordOutput(string value)
+    {
+        var fields = FieldTypes.Select((field, i) => field.ToOutputExpression(FormattableString.Invariant($"__fields[{i}]")));
+        var name = SyntaxFacts.Literal(RecordMapping!.Functor!);
+        var arity = FieldTypes.Count.ToString(CultureInfo.InvariantCulture);
+        return $"global::DotProlog.Runtime.PrologMarshal.ToRecord({value}, {name}, {arity}, static __fields => "
+            + $"new {ClrTypeName}({string.Join(", ", fields)}))";
+    }
 
     internal bool CanMarshalOutput(global::DotProlog.Runtime.PrologValue value)
     {
@@ -55,6 +109,13 @@ public sealed record ContractType(ContractTypeKind Kind, ContractType? Element =
         {
             ContractTypeKind.String => value is global::DotProlog.Runtime.PrologString,
             ContractTypeKind.Atom => value is global::DotProlog.Runtime.PrologAtom,
+            ContractTypeKind.Record => value is Runtime.PrologCompound compound
+                && compound.Name == RecordMapping!.Functor
+                && compound.Arguments.Count == FieldTypes.Count
+                && FieldTypes.Select((field, i) => field.CanMarshalOutput(compound.Arguments[i])).All(valid => valid),
+            ContractTypeKind.Boolean => value is Runtime.PrologAtom { Name: "true" or "false" },
+            ContractTypeKind.Int32 => value is Runtime.PrologInteger { Value: >= int.MinValue and <= int.MaxValue }
+                || value is Runtime.PrologBigInteger big && big.Value >= int.MinValue && big.Value <= int.MaxValue,
             ContractTypeKind.Integer => CanMarshalInteger(value),
             ContractTypeKind.Float => value
                 is global::DotProlog.Runtime.PrologFloat
@@ -77,5 +138,12 @@ public sealed record ContractType(ContractTypeKind Kind, ContractType? Element =
     private bool CanMarshalOutputElement(global::DotProlog.Runtime.PrologValue value) => Element!.CanMarshalOutput(value);
 
     /// <inheritdoc />
-    public override string ToString() => Kind == ContractTypeKind.List ? $"list({Element})" : Kind.ToString().ToLowerInvariant();
+    public override string ToString() =>
+        Kind switch
+        {
+            ContractTypeKind.Record => $"record({RecordMapping!.TypeName}, {RecordMapping.Functor}/{FieldTypes.Count})",
+            ContractTypeKind.List => $"list({Element})",
+            ContractTypeKind.Array => $"array({Element})",
+            _ => Kind.ToString().ToLowerInvariant(),
+        };
 }

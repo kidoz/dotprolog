@@ -47,6 +47,52 @@ internal sealed class ImportBinding(string name, string target, ImportShape[] si
         true
     );
 
+    // Exports already have a generated facade. Validate the referenced types without
+    // registering any predicates or assuming the project also declares imports.
+    internal static void CheckExports(SourceProductionContext context, Compilation compilation)
+    {
+        var marker = compilation.Assembly.GetTypeByMetadataName("DotProlog.Generated.ClrExportRecordAttribute");
+        if (marker is null)
+            return;
+
+        foreach (var attribute in compilation.Assembly.GetAttributes())
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+            if (!SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, marker))
+                continue;
+            var args = attribute.ConstructorArguments;
+            if (
+                args.Length != 7
+                || args[0].Value is not string indicator
+                || args[1].Value is not bool construct
+                || args[2].Value is not string descriptor
+                || args[3].Value is not string path
+                || args[4].Value is not int offset
+                || offset < 0
+                || args[5].Value is not int line
+                || line < 1
+                || args[6].Value is not int column
+                || column < 1
+                || attribute.ApplicationSyntaxReference is not { } source
+                || ImportShape.Parse(descriptor) is not { } shape
+            )
+                continue;
+
+            var model = compilation.GetSemanticModel(source.SyntaxTree);
+            foreach (var record in shape.Records())
+            {
+                // A facade constructs output records and reads input properties.
+                var error = record.Bind(model, source.Span.Start, 0, input: construct);
+                if (error is null)
+                    continue;
+                var start = new LinePosition(line - 1, column - 1);
+                var location = Location.Create(path, new TextSpan(offset, 0), new LinePositionSpan(start, start));
+                context.ReportDiagnostic(Diagnostic.Create(InvalidRecord, location, indicator, error));
+                break;
+            }
+        }
+    }
+
     internal static Candidate[] Read(Compilation compilation, CancellationToken token)
     {
         var marker = compilation.Assembly.GetTypeByMetadataName(Marker);

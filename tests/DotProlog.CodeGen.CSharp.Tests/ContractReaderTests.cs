@@ -104,6 +104,314 @@ public sealed class ContractReaderTests
         );
     }
 
+    private const string SharedItem = ":- clr_record(item, 'Shop.Item', item, [field('Name', atom)]).";
+    private const string SharedCart = ":- clr_record(cart, 'Shop.Cart', cart, [field('Items', array(record(item)))]).";
+
+    [Fact]
+    public void SharedMappingsResolveAcrossFilesAndCanBeReusedWithoutLeakingPrivateLayouts()
+    {
+        var mappings = SharedRecordMappings.Read([("items.dplmap", SharedItem), ("cart.dplmap", SharedCart)]);
+        Assert.True(mappings.Success);
+        Assert.Equal(2, mappings.Count);
+
+        var first = ReadWithMappings(
+            """
+            :- clr_module('Orders').
+            :- clr_record(order, 'Shop.Order', order, [field('Cart', record(cart))]).
+            :- clr_export(load/1, det, [out(order, record(order))]).
+            """
+        );
+        var second = ReadWithMappings(
+            """
+            :- clr_module('Stock').
+            :- clr_import('Shop.Stock', 'Items', items/1, [out(list(record(item)))]).
+            """
+        );
+        Assert.True(first.Success && second.Success);
+        var order = Assert.Single(Assert.Single(first.Contract!.Exports).Outputs).Type.RecordMapping!;
+        var cart = Assert.Single(order.Fields).Type;
+        var item = Assert.Single(Assert.Single(second.Contract!.Imports).Signature).Element!;
+        Assert.Same(item, Assert.Single(cart.Fields).Type.Element);
+        var unknown = ReadWithMappings(":- clr_module('M'). :- clr_export(get/1, det, [out(order, record(order))]).");
+        Assert.Equal("DPL2021", Assert.Single(unknown.Diagnostics).Id);
+        Assert.Equal(2, mappings.Count);
+
+        ContractReadResult ReadWithMappings(string text) =>
+            ContractReader.Read(text, "Shop", "rules.dpli", Runtime.PrologLanguageMode.Modern, mappings);
+    }
+
+    [Fact]
+    public void CrossFileMappingErrorsPointToTheActualReferenceAndNeverPublishPartialResults()
+    {
+        var mappings = SharedRecordMappings.Read([
+            ("a.dplmap", SharedCart),
+            ("b.dplmap", "\n\n:- clr_record(item, 'Shop.Item', item, [field('Parent', record(cart))])."),
+        ]);
+        Assert.False(mappings.Success);
+        Assert.Equal(0, mappings.Count);
+        var error = Assert.Single(mappings.Diagnostics);
+        Assert.Equal("DPL2021", error.Id);
+        Assert.Equal("b.dplmap", error.FileName);
+        Assert.Equal(3, error.Span.Line);
+        Assert.Contains("Cyclic", error.Message, StringComparison.Ordinal);
+
+        var missing = SharedRecordMappings.Read([("cart.dplmap", SharedCart), ("z.dplmap", "% empty")]);
+        var unresolved = Assert.Single(missing.Diagnostics);
+        Assert.Equal("cart.dplmap", unresolved.FileName);
+        Assert.Equal(SharedCart.IndexOf("item)", StringComparison.Ordinal), unresolved.Span.Start);
+    }
+
+    [Fact]
+    public void SharedAndLocalNameCollisionsAreErrorsInEitherInputOrder()
+    {
+        var duplicate = SharedRecordMappings.Read([("b.dplmap", SharedItem), ("a.dplmap", SharedItem)]);
+        var error = Assert.Single(duplicate.Diagnostics);
+        Assert.Equal("DPL2020", error.Id);
+        Assert.Equal("b.dplmap", error.FileName);
+        Assert.Contains("a.dplmap", error.Message, StringComparison.Ordinal);
+
+        var shared = SharedRecordMappings.Read([("model.dplmap", SharedItem)]);
+        var local = ContractReader.Read(
+            ":- clr_module('M').\n" + SharedItem,
+            "Shop",
+            "shop.dpli",
+            Runtime.PrologLanguageMode.Modern,
+            shared
+        );
+        error = Assert.Single(local.Diagnostics);
+        Assert.Equal("DPL2020", error.Id);
+        Assert.Equal("shop.dpli", error.FileName);
+        Assert.Equal(2, error.Span.Line);
+        Assert.Contains("model.dplmap", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(":- clr_module('Shop').")]
+    [InlineData(":- clr_export(p/1, det, [out(x, atom)]).")]
+    [InlineData(":- clr_import('A.B', 'F', f/1, [out(atom)]).")]
+    [InlineData(":- include('elsewhere.dplmap').")]
+    [InlineData(":- initialization(halt(1)).")]
+    [InlineData("item(apple).")]
+    public void SharedFilesOnlyAcceptRecordDeclarations(string clause)
+    {
+        var mappings = SharedRecordMappings.Read([("model.dplmap", SharedItem + "\n" + clause)]);
+        var error = Assert.Single(mappings.Diagnostics);
+        Assert.Equal("DPL2022", error.Id);
+        Assert.Equal("model.dplmap", error.FileName);
+        Assert.Equal(2, error.Span.Line);
+    }
+
+    [Fact]
+    public void SharedMappingsRespectModeAndOuterNestingLimits()
+    {
+        var strict = SharedRecordMappings.Read([("model.dplmap", SharedItem)], Runtime.PrologLanguageMode.StrictIso);
+        Assert.Equal("DPL2022", Assert.Single(strict.Diagnostics).Id);
+        var mappings = SharedRecordMappings.Read([("model.dplmap", SharedItem + "\n" + SharedCart)]);
+        var strictUse = ContractReader.Read(
+            ":- clr_module('M').",
+            "Shop",
+            "shop.dpli",
+            Runtime.PrologLanguageMode.StrictIso,
+            mappings
+        );
+        Assert.Equal("DPL2022", Assert.Single(strictUse.Diagnostics).Id);
+        var deep = ContractReader.Read(
+            ":- clr_module('M'). :- clr_export(p/1, det, [out(x,list(list(list(list(list(list(record(cart))))))))]).",
+            "Shop",
+            "shop.dpli",
+            Runtime.PrologLanguageMode.Modern,
+            mappings
+        );
+        Assert.Equal("DPL2021", Assert.Single(deep.Diagnostics).Id);
+    }
+
+    [Fact]
+    public void NamedMappingsAreSharedByForwardReferencesImportsAndExports()
+    {
+        var contract = ReadValid(
+            """
+            :- clr_module('Rules').
+            :- clr_import('Shop.Store', 'Copy', copy/2, [in(record(cart)), out(record(cart))]).
+            :- clr_export(round_trip/2, det, [in(item, record(cart)), out(items, list(record(product)))]).
+            :- clr_record(cart, 'Shop.Cart', cart, [field('Items', array(record(product)))]).
+            :- clr_record(product, 'Shop.Product', product, [field('Name', atom), field('Units', int32)]).
+            """
+        );
+        var import = Assert.Single(contract.Imports);
+        var export = Assert.Single(contract.Exports);
+        var cart = import.Signature[0];
+        Assert.Same(cart, import.Signature[1]);
+        Assert.Same(cart, Assert.Single(export.Inputs).Type.RecordMapping);
+        Assert.Same(cart.Fields[0].Type.Element, Assert.Single(export.Outputs).Type.Element!.RecordMapping);
+        Assert.Equal("Record:Shop.Cart:cart:1:Items:Array:Record:Shop.Product:product:2:Name:Atom:Units:Int32", cart.ToString());
+        Assert.Equal(cart.ToString().Length, cart.DescriptorLength);
+        Assert.Equal(3, cart.Depth);
+    }
+
+    [Fact]
+    public void NamedAndInlineRecordsGenerateIdenticalFacadeCode()
+    {
+        const string layout = "'Shop.Item', item, [field('Name', string), field('Units', int32)]";
+        const string contract = """
+            :- clr_module('Rules').
+            :- clr_export(copy/2, det, [in(item, record(product)), out(other, record(product))]).
+            """;
+        var named = ReadValid(contract + $"\n:- clr_record(product, {layout}).");
+        var inline = ReadValid(contract.Replace("record(product)", $"record({layout})", StringComparison.Ordinal));
+        Assert.Equal(
+            FacadeGenerator.Generate(inline, "copy(X, X).", "rules.pl"),
+            FacadeGenerator.Generate(named, "copy(X, X).", "rules.pl")
+        );
+    }
+
+    [Fact]
+    public void RecordNamesAreCaseSensitiveLocalAndSeparateFromTheFunctor()
+    {
+        const string declarations = """
+            :- clr_module('Rules').
+            :- clr_record(item, 'One.Product', product, [field('Name', atom)]).
+            :- clr_record('Item', 'Two.Product', product, [field('Name', atom)]).
+            """;
+        const string use = ":- clr_import('Store.Shop', 'Copy', copy/2, [in(record(item)), out(record('Item'))]).";
+        var binding = Assert.Single(ReadValid(declarations + "\n" + use).Imports);
+        Assert.Equal("One.Product", binding.Signature[0].TypeName);
+        Assert.Equal("Two.Product", binding.Signature[1].TypeName);
+        Assert.Equal("DPL2021", ErrorId(":- clr_module('Other').\n" + use));
+    }
+
+    [Theory]
+    [InlineData(":- clr_record(item, 'Shop.Item', item).")]
+    [InlineData(":- clr_record(Name, 'Shop.Item', item, [field('Name', atom)]).")]
+    [InlineData(":- clr_record('a:b', 'Shop.Item', item, [field('Name', atom)]).")]
+    [InlineData(":- clr_record(item, 'Shop.Item', item, []).")]
+    [InlineData(":- clr_record(item, 'Shop.Item', item, [field('Name', atom), field('Name', atom)]).")]
+    [InlineData(":- clr_record(item, 'Item', item, [field('Name', atom)]).")]
+    public void InvalidRecordDeclarationsFailEvenWhenUnused(string declaration)
+    {
+        var result = Read(":- clr_module('Rules').\n" + declaration);
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal("DPL2020", diagnostic.Id);
+        Assert.Equal((2, 4), (diagnostic.Span.Line, diagnostic.Span.Column));
+    }
+
+    [Fact]
+    public void DuplicateAndStrictDeclarationsAreRejectedAtTheDeclaration()
+    {
+        const string declaration = ":- clr_record(item, 'Shop.Item', item, [field('Name', atom)]).";
+        const string contract = ":- clr_module('Rules').\n" + declaration;
+        var duplicate = Assert.Single(Read(contract + "\n" + declaration).Diagnostics);
+        Assert.Equal("DPL2020", duplicate.Id);
+        Assert.Equal((3, 15), (duplicate.Span.Line, duplicate.Span.Column));
+        var strict = ContractReader.Read(contract, "Fallback", "test.dpli", Runtime.PrologLanguageMode.StrictIso);
+        Assert.Equal("DPL2020", Assert.Single(strict.Diagnostics).Id);
+    }
+
+    [Theory]
+    [InlineData(":- clr_import('A.B', 'F', f/1, [out(array(record(missing)))]).")]
+    [InlineData(":- clr_export(f/1, det, [out(v, list(record(missing)))]).")]
+    [InlineData(":- clr_record(a, 'A.B', a, [field('X', record(missing))]).")]
+    [InlineData(":- clr_import('A.B', 'F', f/1, [out(record('A.B', a, [field('X', record(missing))]))]).")]
+    public void UnknownReferenceIsReportedOnceAtItsName(string directive)
+    {
+        var text = ":- clr_module('M').\n" + directive;
+        var error = Assert.Single(Read(text).Diagnostics);
+        Assert.Equal("DPL2021", error.Id);
+        Assert.Equal(text.IndexOf("missing", StringComparison.Ordinal), error.Span.Start);
+        Assert.Equal("test.dpli", error.FileName);
+    }
+
+    [Theory]
+    [InlineData(":- clr_record(a, 'A.B', a, [field('Self', record(a))]).")]
+    [InlineData(
+        ":- clr_record(a, 'A.B', a, [field('X', list(record(b)))]).\n:- clr_record(b, 'A.C', b, [field('Y', array(record(a)))])."
+    )]
+    public void CyclicMappingsReportTheClosingReference(string declarations)
+    {
+        var text = ":- clr_module('Rules').\n" + declarations;
+        var error = Assert.Single(Read(text).Diagnostics);
+        Assert.Equal("DPL2021", error.Id);
+        Assert.Contains("Cyclic", error.Message, StringComparison.Ordinal);
+        Assert.Equal(text.LastIndexOf("record(a)", StringComparison.Ordinal) + "record(".Length, error.Span.Start);
+    }
+
+    [Fact]
+    public void CachedMappingsRespectTheCombinedNestingLimit()
+    {
+        const string prefix = ":- clr_module('M').\n:- clr_record(item, 'Shop.Item', item, [field('Names', list(atom))]).\n";
+        var shape = "record(item)";
+        for (var i = 0; i < 6; i++)
+            shape = $"list({shape})";
+        ReadValid(prefix + $":- clr_export(p/1, det, [out(v, {shape})]).");
+        Assert.Equal("DPL2021", ErrorId(prefix + $":- clr_export(p/1, det, [out(v, list({shape}))])."));
+        Assert.Equal("DPL2021", ErrorId(prefix + $":- clr_import('A.B', 'F', f/1, [out(array({shape}))])."));
+    }
+
+    [Fact]
+    public void ExpansionBudgetAppliesAcrossUsesAndResetsBetweenContracts()
+    {
+        const string prefix = ":- clr_module('M').\n";
+        var fields = string.Join(",", Enumerable.Range(1, 200).Select(i => $"field(p{i}, atom)"));
+        var rows = string.Join(",", Enumerable.Range(1, 200).Select(i => $"field(p{i}, record(row))"));
+        var declarations =
+            prefix + $":- clr_record(row, 'A.Row', row, [{fields}]).\n" + $":- clr_record(table, 'A.Table', table, [{rows}]).\n";
+        const string first = ":- clr_import('A.B', 'F', f/2, [in(record(table)), out(record(table))]).\n";
+        const string second = ":- clr_import('A.B', 'G', g/1, [out(record(table))]).\n";
+        ReadValid(declarations + first);
+        Assert.Equal("DPL2021", ErrorId(declarations + first + second));
+        ReadValid(declarations + second);
+    }
+
+    [Fact]
+    public void RepeatedReferencesCannotExpandIntoAnUnboundedDescriptor()
+    {
+        var text = ":- clr_module('M').\n:- clr_record(r0, 'Shop.Leaf', leaf, [field('Name', atom)]).\n";
+        for (var level = 1; level <= 5; level++)
+        {
+            var fields = string.Join(",", Enumerable.Range(1, 10).Select(i => $"field(p{i}, record(r{level - 1}))"));
+            text += $":- clr_record(r{level}, 'Shop.Node', node, [{fields}]).\n";
+        }
+        var error = Assert.Single(Read(text).Diagnostics);
+        Assert.Equal("DPL2021", error.Id);
+        Assert.Contains("expand", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RecordExportsUseReferencedTypesAndKeepDescriptorLocationsWithoutImports()
+    {
+        const string text = """
+            :- clr_module('Rules').
+            :- clr_export(round_trip/2, det,
+                [in(item, record('Shop.class', item, [field('event', atom)])),
+                 out(items, list(record('Shop.class', item, [field('event', atom)])))]).
+            """;
+        var contract = ReadValid(text);
+        var export = Assert.Single(contract.Exports);
+        Assert.Equal("global::Shop.@class", Assert.Single(export.Inputs).Type.ClrTypeName);
+        Assert.Equal(
+            "global::System.Collections.Generic.IReadOnlyList<global::Shop.@class>",
+            Assert.Single(export.Outputs).Type.ClrTypeName
+        );
+        var generator = new ImportGenerator();
+        generator.Add(contract, "rules.dpli");
+        Assert.False(generator.HasImports);
+        Assert.True(generator.HasDescriptors);
+        var descriptors = generator.Generate();
+        Assert.Contains("Record:Shop.class:item:1:event:Atom", descriptors, StringComparison.Ordinal);
+        Assert.Contains(", 3, 15)]", descriptors, StringComparison.Ordinal);
+        var strict = ContractReader.Read(text, "Fallback", "rules.dpli", Runtime.PrologLanguageMode.StrictIso);
+        Assert.Equal("DPL2006", Assert.Single(strict.Diagnostics).Id);
+    }
+
+    [Theory]
+    [InlineData("record('Shop.Item', item, [])")]
+    [InlineData("record('Shop.Item', item, [field('Name', atom),field('Name', atom)])")]
+    [InlineData("record('Shop.Item', item, [field('Name', term)])")]
+    [InlineData("list(list(list(list(list(list(list(list(record('Shop.Item', item, [field('Name', atom)])))))))))")]
+    public void InvalidExportRecordShapesAreRejected(string shape)
+    {
+        Assert.Equal("DPL2006", ErrorId($":- clr_module('Rules'). :- clr_export(p/1, det, [out(item, {shape})])."));
+    }
+
     [Fact]
     public void RecordPropertiesKeepTheirDeclaredOrderAndNestedTypes()
     {

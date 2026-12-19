@@ -98,6 +98,15 @@ public readonly record struct PrologInput
         return new PrologInput(PrologInputKind.List, null, 0, 0, items);
     }
 
+    /// <summary>Checks an input record for null before reading any of its properties.</summary>
+    public static PrologInput Record<T>(T? value, Func<T, PrologInput> convert)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(convert);
+        return convert(value);
+    }
+
     /// <summary>Passes a compound term.</summary>
     public static PrologInput Compound(string name, params PrologInput[] arguments)
     {

@@ -28,6 +28,9 @@ public sealed class GeneratePrologFacade : Task
     [Required]
     public ITaskItem[] Contracts { get; set; } = [];
 
+    /// <summary>Shared record declarations available to every contract in this project.</summary>
+    public ITaskItem[] Mappings { get; set; } = [];
+
     /// <summary>The project directory used to pair sources and contracts by relative path.</summary>
     [Required]
     public string ProjectDirectory { get; set; } = string.Empty;
@@ -158,10 +161,15 @@ public sealed class GeneratePrologFacade : Task
         List<ITaskItem> generated = [];
         List<PrologLintSource>? analysisSources = null;
 
-        if (!ReadSources(out var sources))
+        if (!ReadFiles(Sources, "Prolog source", out var sources) || !ReadFiles(Mappings, "mapping file", out var mappingFiles))
         {
             return false;
         }
+
+        var sharedMappings = SharedRecordMappings.Read(mappingFiles, languageMode);
+        ReportDiagnostics(sharedMappings.Diagnostics, string.Empty);
+        if (!sharedMappings.Success)
+            return false;
 
         if (GenerateEntryPoint)
         {
@@ -203,7 +211,13 @@ public sealed class GeneratePrologFacade : Task
                 continue;
             }
 
-            var result = ContractReader.Read(File.ReadAllText(contractPath), RootNamespace, contractPath, languageMode);
+            var result = ContractReader.Read(
+                File.ReadAllText(contractPath),
+                RootNamespace,
+                contractPath,
+                languageMode,
+                sharedMappings
+            );
             ReportDiagnostics(result.Diagnostics, contractPath);
 
             if (!result.Success)
@@ -254,7 +268,7 @@ public sealed class GeneratePrologFacade : Task
         if (!Log.HasLoggedErrors)
         {
             RecordAdditionalInputs(sources, languageMode, flagOverrides, libraryFiles, imports);
-            if (imports.HasImports && !Log.HasLoggedErrors)
+            if (imports.HasDescriptors && !Log.HasLoggedErrors)
             {
                 var descriptors = Path.Combine(OutputPath, "DotPrologImports.g.cs");
                 WriteIfChanged(descriptors, imports.Generate());
@@ -268,10 +282,10 @@ public sealed class GeneratePrologFacade : Task
         return !Log.HasLoggedErrors;
     }
 
-    private bool ReadSources(out List<(string Name, string Text)> sources)
+    private bool ReadFiles(ITaskItem[] items, string kind, out List<(string Name, string Text)> sources)
     {
         sources = [];
-        foreach (var source in Sources)
+        foreach (var source in items)
         {
             var path = source.GetMetadata("FullPath");
             try
@@ -280,7 +294,7 @@ public sealed class GeneratePrologFacade : Task
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                Log.LogError(BuildLogText.SingleLine($"Could not read Prolog source '{path}': {exception.Message}"));
+                Error($"Could not read {kind} '{path}': {exception.Message}", file: path);
                 return false;
             }
         }

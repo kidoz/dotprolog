@@ -15,13 +15,19 @@ internal static class ContractTermCompatibility
             return TryGroundValue(term, out _);
         }
 
-        if (type.Kind == ContractTypeKind.List)
+        if (type.Kind is ContractTypeKind.List or ContractTypeKind.Array)
         {
             return MatchesListInput(type.Element!, term);
         }
 
         return type.Kind switch
         {
+            ContractTypeKind.Record => term is CompoundTerm compound
+                && compound.Name == type.RecordMapping!.Functor
+                && compound.Arity == type.FieldTypes.Count
+                && type.FieldTypes.Select((field, i) => MatchesGroundInput(field, compound.Arguments[i])).All(valid => valid),
+            ContractTypeKind.Int32 => term is IntegerTerm { Value: >= int.MinValue and <= int.MaxValue },
+            ContractTypeKind.Boolean => term is AtomTerm { Name: "true" or "false" },
             ContractTypeKind.Atom => term is AtomTerm,
             ContractTypeKind.String => term is StringValueTerm,
             ContractTypeKind.Integer => term is IntegerTerm

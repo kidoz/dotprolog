@@ -30,6 +30,24 @@ public sealed class PrologContractLinterTests : IDisposable
         Assert.Single(Lint(source, contract), Id(LintDiagnosticIds.ContractOutputTypeMismatch));
     }
 
+    [Theory]
+    [InlineData("item(true, [1])", "item(false, [2])", false)]
+    [InlineData("item(true, [1])", "other(false, [2])", true)]
+    [InlineData("item(true, [1])", "item(false)", true)]
+    [InlineData("item(true, [1])", "item(false, [2147483648])", true)]
+    [InlineData("item(true, [1])", "item(unknown, [])", true)]
+    [InlineData("item(wrong, [1])", "other(a)", false)]
+    [InlineData("item(true, [2147483648])", "other(a)", false)]
+    public void RecordShapeAndFieldTypesControlOutputFindings(string input, string output, bool warn)
+    {
+        const string shape = "record('Shop.Item', item, [field('Active', boolean), field('Units', array(int32))])";
+        var diagnostics = Lint(
+            $":- module(m, [p/2]). p({input}, {output}).",
+            $":- clr_module('M'). :- clr_export(p/2, det, [in(source, {shape}), out(result, {shape})])."
+        );
+        Assert.Equal(warn, diagnostics.Any(d => d.Id == LintDiagnosticIds.ContractOutputTypeMismatch));
+    }
+
     [Fact]
     public void ReportsExactOutputSpanAndMessage()
     {

@@ -17,7 +17,12 @@ The format follows
   libraries through `clr_import/4` in a `.dpli` contract. The SDK checks
   scalar, text, array, read-only list and record signatures at build time and
   generates direct calls. Compound terms can map to C# records, F# records and
-  VB.NET classes. Modern typed exports also support string terms alongside atoms.
+  VB.NET classes. Modern typed exports accept and return these classes, including
+  nested records and lists, and support string terms alongside atoms.
+  Declare a mapping once with `clr_record/4` and reuse it as `record(Name)`
+  in imports, exports and nested fields. A `.dplmap` file shares declarations
+  across modules in one project. Use `dotnet prolog lint --mapping FILE` to
+  check shared declarations alone or with contracts.
 
 ### Changed
 

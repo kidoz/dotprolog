@@ -7,7 +7,13 @@ public sealed record ImportType
     {
         Name = name;
         Element = element;
+        Depth = element is null ? 0 : element.Depth + 1;
+        DescriptorLength = element is null ? name.Length : (long)name.Length + 1 + element.DescriptorLength;
     }
+
+    // Cache these on each shape so checking a graph of shared records never expands it.
+    internal int Depth { get; private init; }
+    internal long DescriptorLength { get; private init; }
 
     /// <summary>The scalar or collection constructor name used by the SDK.</summary>
     public string Name { get; }
@@ -50,13 +56,21 @@ public sealed record ImportType
     /// <summary>Mapped properties in term and constructor order.</summary>
     public IReadOnlyList<(string Property, ImportType Type)> Fields { get; private init; } = [];
 
-    internal static ImportType Record(string type, string functor, IReadOnlyList<(string Property, ImportType Type)> fields) =>
-        new(nameof(Record))
+    internal static ImportType Record(string type, string functor, IReadOnlyList<(string Property, ImportType Type)> fields)
+    {
+        var prefix = RecordPrefix(type, functor, fields.Count);
+        return new(nameof(Record))
         {
             TypeName = type,
             Functor = functor,
             Fields = fields,
+            Depth = 1 + fields.Max(f => f.Type.Depth),
+            DescriptorLength = prefix.Length + fields.Sum(f => 2L + f.Property.Length + f.Type.DescriptorLength),
         };
+    }
+
+    private static string RecordPrefix(string type, string functor, int count) =>
+        FormattableString.Invariant($"Record:{type}:{functor}:{count}");
 
     /// <inheritdoc />
     public override string ToString()
@@ -65,7 +79,8 @@ public sealed record ImportType
             return Element is null ? Name : $"{Name}:{Element}";
 
         // Identifiers cannot contain the descriptor separators. Field counts delimit nested records.
-        var count = Fields.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return $"Record:{TypeName}:{Functor}:{count}:" + string.Join(':', Fields.Select(f => $"{f.Property}:{f.Type}"));
+        return RecordPrefix(TypeName, Functor!, Fields.Count)
+            + ":"
+            + string.Join(':', Fields.Select(f => $"{f.Property}:{f.Type}"));
     }
 }

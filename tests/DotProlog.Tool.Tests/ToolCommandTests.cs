@@ -438,6 +438,76 @@ public sealed class ToolCommandTests : IDisposable
     }
 
     [Fact]
+    public void LintAcceptsExplicitProjectMappingsAndDoesNotDiscoverSiblings()
+    {
+        var item = Source("item.dplmap", ":- clr_record(item, 'Shop.Item', item, [field('Name', atom)]).");
+        var cart = Source("cart.dplmap", ":- clr_record(cart, 'Shop.Cart', cart, [field('Items', array(record(item)))]).");
+        var a = Source("a.pl", "load(cart([item(apple)])).\n");
+        var b = Source("b.pl", "find(item(pear)).\n");
+        var first = Source("a.dpli", ":- clr_module('A'). :- clr_export(load/1, det, [out(value, record(cart))]).");
+        var second = Source("b.dpli", ":- clr_module('B'). :- clr_export(find/1, det, [out(value, record(item))]).");
+        (var exit, _, var error) = Execute(
+            "lint",
+            "--mapping",
+            cart,
+            "--mapping",
+            item,
+            "--contract",
+            first,
+            "--contract",
+            second,
+            a,
+            b
+        );
+        Assert.True(exit == 0, error);
+        (exit, _, error) = Execute("lint", "--contract", second, b);
+        Assert.Equal(65, exit);
+        Assert.Contains("DPL2021", error, StringComparison.Ordinal);
+        (exit, _, error) = Execute("lint", "--mapping", item, "--mapping", cart);
+        Assert.True(exit == 0, error);
+        (exit, _, error) = Execute("lint", "--mapping", cart);
+        Assert.Equal(65, exit);
+        Assert.Contains("cart.dplmap", error, StringComparison.Ordinal);
+        Assert.Contains("DPL2021", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MappingOptionDiagnosesMissingFilesAndUnsupportedMode()
+    {
+        var mapping = Source("models.dplmap", ":- clr_record(item, 'Shop.Item', item, [field('Name', atom)]).");
+        (var exit, _, var error) = Execute("lint", "--mapping");
+        Assert.Equal(64, exit);
+        Assert.Contains("missing mapping file", error, StringComparison.Ordinal);
+        (exit, _, error) = Execute("lint", "--mapping", mapping + ".missing");
+        Assert.Equal(65, exit);
+        Assert.Contains("file not found", error, StringComparison.Ordinal);
+        (exit, _, error) = Execute("lint", "--mode", "strict-iso", "--mapping", mapping);
+        Assert.Equal(65, exit);
+        Assert.Contains("DPL2022", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LintResolvesSharedRecordMappingsAndReportsUnknownNames()
+    {
+        var source = Source("named.pl", "rule(X, Y) :- provider(X, Y).\n");
+        const string text = """
+            :- clr_module('M').
+            :- clr_import('Absent.Library', 'F', provider/2, [in(record(item)), out(record(item))]).
+            :- clr_export(rule/2, det, [in(x, record(item)), out(y, record(item))]).
+            :- clr_record(item, 'Absent.Item', item, [field('Name', atom)]).
+            """;
+        var contract = Source("named.dpli", text);
+        (var exit, _, var error) = Execute("lint", "--contract", contract, source);
+        Assert.Equal(0, exit);
+        Assert.DoesNotContain("DPL3029", error, StringComparison.Ordinal);
+        File.WriteAllText(contract, text.Replace("out(y, record(item))", "out(y, record(other))", StringComparison.Ordinal));
+        (exit, _, error) = Execute("lint", "--contract", contract, source);
+        Assert.Equal(65, exit);
+        Assert.Contains("DPL2021", error, StringComparison.Ordinal);
+        Assert.Contains("other", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void LintRecognizesDeclaredImportsWithoutLoadingTheProvider()
     {
         var source = Source("imports.pl", "rule(X) :- provider(X).\n");
