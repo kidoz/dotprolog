@@ -341,19 +341,27 @@ argument. A variable or open tail could still acquire a compatible value. The fi
 argument unifies with the provider result. The check skips these unknowns, implicit
 arguments and ambiguous bindings. It never loads provider assemblies or runs goals.
 
-### Quick Fix for a missing CLR result
+### Quick Fixes for a missing CLR result
 
 The server advertises `textDocument/codeAction` for clients supporting literal
 `quickfix` actions and versioned `documentChanges`. On an open project source,
 a cursor or selection overlapping a `DPL3057` name can request **Add missing CLR
 result argument (_)**. The edit inserts `, _` before the parsed closing parenthesis
 or appends `(_)` to a bare call of a method with no inputs. The anonymous variable
-discards the return value. Use a named variable instead if the rule needs that value.
+discards the return value.
+
+**Capture CLR result in Result** inserts a fresh variable at the same position.
+The title previews the first available name from `Result`, `Result2`, `Result3`
+and so on. The server walks the parsed clause, including the head and later goals,
+and caches the choice during analysis. Comments, quoted atoms and neighboring
+clauses do not reserve names. Capture requires every expansion of a shared include
+to agree on the name. The server withholds capture if the source declares a character
+conversion that could rewrite the name or its numeric suffix.
 
 The linter identifies candidates during analysis. A single import must accept all
 supplied inputs in every source context, with only the result position missing.
 Known input mismatches, overloads, operator notation, incomplete project analysis
-and failed reevaluation suppress the action. The server uses the current snapshot
+and failed reevaluation suppress both actions. The server uses the current snapshot
 and ignores stale client diagnostics. Each action edits one call in one version of
 the open buffer. It does not participate in Fix All.
 

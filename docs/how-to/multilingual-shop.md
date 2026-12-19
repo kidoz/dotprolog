@@ -89,10 +89,13 @@ To check an F# call, temporarily change `available_units(Item, Units)` in
 `inventory.pl` to `available_units(Item)`. The F# function takes one parameter,
 but the Prolog call needs two arguments. Warning `DPL3057` suggests
 `available_units(in(record(product)), out(integer))`. In VS Code, open **Quick Fix**
-on `available_units` and choose **Add missing CLR result argument (_)**. The
-warning clears when the call becomes `available_units(Item, _)`. The anonymous
-variable discards the stock count. Replace `_` with `Units` before running the
-sample so the checkout rule can compare the requested quantity with available stock.
+on `available_units` and choose **Capture CLR result in Result**. The call becomes
+`available_units(Item, Result)`. The fix preserves the existing `Units` in the
+head. To return the count, change the head to `available(Item, Result)` too.
+Both singleton warnings clear. Restore `Units` in both places to match the sample.
+
+The other action, **Add missing CLR result argument (_)**, discards the result.
+The checkout rule needs the stock count, so keep a named variable here.
 
 ## Change the policy
 

@@ -653,6 +653,46 @@ suite("DotProlog in VS Code", () => {
                 () => vscode.languages.getDiagnostics(source.uri),
                 (items) => !items.some((item) => item.code === "DPL3057"),
             );
+            const collision = original
+                .replace("item(N)", "item(Result)")
+                .replace("units(book, N)", "units(book)");
+            await replace(source, collision);
+            const next = (await check(source.uri, "DPL3057")).find(
+                (item) => item.code === "DPL3057",
+            )!;
+            const choicesForResult = await vscode.commands.executeCommand<
+                vscode.CodeAction[]
+            >(
+                "vscode.executeCodeActionProvider",
+                source.uri,
+                next.range,
+                vscode.CodeActionKind.QuickFix.value,
+            );
+            const capture = choicesForResult.find(
+                (action) => action.title === "Capture CLR result in Result2",
+            );
+            assert.ok(capture?.edit);
+            assert.ok(await vscode.workspace.applyEdit(capture.edit));
+            const captured = collision.replace(
+                "units(book)",
+                "units(book, Result2)",
+            );
+            assert.equal(source.getText(), captured);
+            await eventually(
+                () => vscode.languages.getDiagnostics(source.uri),
+                (items) =>
+                    !items.some((item) => item.code === "DPL3057") &&
+                    items.some(
+                        (item) =>
+                            item.code === "DPL3001" &&
+                            item.message.includes("Result2"),
+                    ),
+            );
+            await replace(
+                source,
+                captured.replace("item(Result)", "item(Result2)"),
+            );
+            await check(source.uri);
             await replace(source, original.replace("units(book", "units(42"));
             const warning = (await check(source.uri, "DPL3056")).find(
                 (item) => item.code === "DPL3056",

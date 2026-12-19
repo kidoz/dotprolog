@@ -14,5 +14,8 @@ internal sealed record PrologCallSite(
     int Context,
     bool IsUndefined,
     CompoundTerm? Goal,
-    DoubleQuotesMode DoubleQuotes
-);
+    PrologLintProgramModel.ClauseContext EnclosingClause
+)
+{
+    internal DoubleQuotesMode DoubleQuotes => EnclosingClause.DoubleQuotes;
+}

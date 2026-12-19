@@ -114,6 +114,9 @@ def check_shop(command, repository):
              "calculate_price(in(record(product)), in(integer), in(int32), out(record(quote)))"),
         ]:
             text = path.read_text(encoding="utf-8").replace(before, after)
+            if path == client:
+                # The VB.NET result must not unify with an existing head variable.
+                text = text.replace("quote(Item, Quantity, Quote)", "quote(Item, Quantity, Result)")
             session.open(path.as_uri(), text, 2)
             diagnostics = session.diagnostic(path.as_uri(), 2)["diagnostics"]
             warning, = [d for d in diagnostics if d["code"] in ("DPL3057", "DPL3029")]
@@ -126,21 +129,34 @@ def check_shop(command, repository):
             if after.endswith("extra)"):
                 assert actions(path, warning) == []
             else:
-                action, = actions(path, warning)
-                assert action["kind"] == "quickfix" and action["diagnostics"] == [warning], action
-                change, = action["edit"]["documentChanges"]
-                assert change["textDocument"] == {"uri": path.as_uri(), "version": 2}, change
-                edit, = change["edits"]
+                discard, capture = actions(path, warning)
+                variable = "Result" if path == provider else "Result2"
+                assert capture["title"] == "Capture CLR result in " + variable, capture
                 position = dict(start, character=start["character"] + len(after) - 1)
-                assert edit == {"newText": ", _", "range": {"start": position, "end": position}}, edit
+                for action, argument in [(discard, "_"), (capture, variable)]:
+                    assert action["kind"] == "quickfix" and action["diagnostics"] == [warning], action
+                    change, = action["edit"]["documentChanges"]
+                    assert change["textDocument"] == {"uri": path.as_uri(), "version": 2}, change
+                    edit, = change["edits"]
+                    assert edit == {"newText": ", " + argument, "range": {"start": position, "end": position}}, edit
+                insertion = capture["edit"]["documentChanges"][0]["edits"][0]["newText"]
                 offset = text.index(after) + len(after) - 1
-                corrected = text[:offset] + edit["newText"] + text[offset:]
+                corrected = text[:offset] + insertion + text[offset:]
                 session.send({"method": "textDocument/didChange", "params": {
                     "textDocument": {"uri": path.as_uri(), "version": 3},
                     "contentChanges": [{"text": corrected}]}})
-                assert not any(d["code"] == "DPL3057" for d in session.diagnostic(path.as_uri(), 3)["diagnostics"])
+                updated = session.diagnostic(path.as_uri(), 3)["diagnostics"]
+                assert not any(d["code"] == "DPL3057" for d in updated)
+                assert any(d["code"] == "DPL3001" and f"'{variable}'" in d["message"] for d in updated), updated
                 assert actions(path, warning) == []  # stale client diagnostic
                 assert len(request("definition", path, start)) == 1
+                # Use the captured result in the head and verify that the rule is clean.
+                old_head = "available(Item, Units)" if path == provider else "quote(Item, Quantity, Result)"
+                new_head = old_head[:old_head.rindex(" ") + 1] + variable + ")"
+                session.send({"method": "textDocument/didChange", "params": {
+                    "textDocument": {"uri": path.as_uri(), "version": 4},
+                    "contentChanges": [{"text": corrected.replace(old_head, new_head)}]}})
+                assert session.diagnostic(path.as_uri(), 4)["diagnostics"] == []
             session.close_document(path.as_uri())
             assert session.diagnostic(path.as_uri(), None)["diagnostics"] == []
 
@@ -255,7 +271,7 @@ def main(command):
         assert failed.returncode == 65, failed.stderr.decode()
         assert failed.stdout == b""
         assert b"overridable flag" in failed.stderr
-    print("PASS: MSBuild evaluation, configurations, flags, source removal, shop contracts, CLR input warnings, CLR arity warnings, result Quick Fix, mapping overlays and glob reload")
+    print("PASS: MSBuild evaluation, configurations, flags, source removal, shop contracts, CLR input warnings, CLR arity warnings, result Quick Fix, named capture, mapping overlays and glob reload")
 
 
 if __name__ == "__main__":

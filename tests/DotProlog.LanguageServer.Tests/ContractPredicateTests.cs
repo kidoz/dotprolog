@@ -579,7 +579,9 @@ public sealed class ContractPredicateTests : IDisposable
         var start = text.IndexOf("'units'", StringComparison.Ordinal);
         Assert.Empty(_workspace.CodeActions(_client, 0, 0, 0, start));
         Assert.Empty(_workspace.CodeActions(_client, 0, start + 7, 0, start + 7));
-        var fix = Assert.Single(_workspace.CodeActions(_client, 0, start, 0, start))!;
+        var actions = _workspace.CodeActions(_client, 0, start, 0, start);
+        Assert.Equal(2, actions.Count);
+        var fix = actions[0]!;
         Assert.Equal("quickfix", fix["kind"]!.GetValue<string>());
         Assert.True(JsonNode.DeepEquals(warnings[0], Assert.Single(fix["diagnostics"]!.AsArray())));
         var change = Assert.Single(fix["edit"]!["documentChanges"]!.AsArray())!;
@@ -591,7 +593,13 @@ public sealed class ContractPredicateTests : IDisposable
         Assert.True(JsonNode.DeepEquals(range["start"], range["end"]));
         Assert.Equal(1, range["start"]!["line"]!.GetValue<int>());
         Assert.Equal("  'a)b' /* ) */".Length, range["start"]!["character"]!.GetValue<int>());
-        Assert.Equal(2, _workspace.CodeActions(_client, 0, 0, 1, 100).Count);
+        var capture = actions[1]!;
+        Assert.Equal("Capture CLR result in Result", capture["title"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(fix["diagnostics"], capture["diagnostics"]));
+        var named = capture["edit"]!["documentChanges"]![0]!["edits"]![0]!;
+        Assert.True(JsonNode.DeepEquals(range, named["range"]));
+        Assert.Equal(", Result", named["newText"]!.GetValue<string>());
+        Assert.Equal(4, _workspace.CodeActions(_client, 0, 0, 1, 100).Count);
         _workspace.EditConfigurationCurrent = false;
         Assert.Empty(_workspace.CodeActions(_client, 0, 0, 1, 100));
         _workspace.EditConfigurationCurrent = true;
@@ -608,17 +616,95 @@ public sealed class ContractPredicateTests : IDisposable
         JsonArray Actions() => _workspace.CodeActions(_client, 0, 9, 0, 14);
         Assert.Empty(Actions());
         _workspace.Update(new DocumentSnapshot(_api, api, 1));
-        var edit = Assert.Single(Actions())!["edit"]!["documentChanges"]![0]!["edits"]![0]!;
+        var actions = Actions();
+        Assert.Equal(2, actions.Count);
+        var edit = actions[0]!["edit"]!["documentChanges"]![0]!["edits"]![0]!;
         Assert.Equal("(_)", edit["newText"]!.GetValue<string>());
         Assert.Equal(text.Length - 1, edit["range"]!["start"]!["character"]!.GetValue<int>());
+        Assert.Equal("(Result)", actions[1]!["edit"]!["documentChanges"]![0]!["edits"]![0]!["newText"]!.GetValue<string>());
         var overload = api + "\n:- clr_import('Shop.Stock', 'More', count/2, [in(atom), out(int32)]).";
         _workspace.Update(new DocumentSnapshot(_api, overload, 2));
         Assert.Empty(Actions());
         _workspace.Update(new DocumentSnapshot(_api, api, 3));
-        Assert.Single(Actions());
+        Assert.Equal(2, Actions().Count);
         _workspace.Update(new DocumentSnapshot(_client, "probe :- count(_).", 2));
         Assert.Empty(Actions());
         Assert.Single(_workspace.Definition(_client, 0, 9, false));
+    }
+
+    [Theory]
+    [InlineData("probe(Result) :- units(book), write([Result2, Result3]).", "Result4")]
+    [InlineData("probe :- units(Result), write(pair(Result3, _Result2)).", "Result2")]
+    [InlineData("other(Result). probe :- units(book), write('Result'). % Result", "Result")]
+    [InlineData("probe :- /* Result */ units(book), write(\"Result\").", "Result")]
+    [InlineData(":- initialization((units(book), write(Result))).", "Result2")]
+    public void CaptureUsesOnlyVariablesInTheEntireEnclosingClause(string source, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _workspace.Update(new DocumentSnapshot(_client, source, 8));
+        var start = source.IndexOf("units(", StringComparison.Ordinal);
+        var actions = _workspace.CodeActions(_client, 0, start, 0, start);
+        Assert.Equal(2, actions.Count);
+        var action = actions[1]!;
+        Assert.Equal($"Capture CLR result in {expected}", action["title"]!.GetValue<string>());
+        var change = Assert.Single(action["edit"]!["documentChanges"]!.AsArray())!;
+        Assert.Equal(8, change["textDocument"]!["version"]!.GetValue<int>());
+        var edit = Assert.Single(change["edits"]!.AsArray())!;
+        Assert.Equal($", {expected}", edit["newText"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void CaptureRechecksTheClauseAfterEachUnsavedEdit()
+    {
+        const string text = "probe :- units(book), units(tea).";
+        _workspace.Update(new DocumentSnapshot(_client, text, 1));
+        var actions = _workspace.CodeActions(_client, 0, 9, 0, 9);
+        Assert.Equal("Capture CLR result in Result", actions[1]!["title"]!.GetValue<string>());
+        const string updated = "probe :- units(book, Result), units(tea).";
+        _workspace.Update(new DocumentSnapshot(_client, updated, 2));
+        Assert.Empty(_workspace.CodeActions(_client, 0, 9, 0, 9));
+        var next = _workspace.CodeActions(_client, 0, 0, 0, updated.Length);
+        Assert.Equal("Capture CLR result in Result2", next[1]!["title"]!.GetValue<string>());
+        var change = next[1]!["edit"]!["documentChanges"]![0]!;
+        Assert.Equal(2, change["textDocument"]!["version"]!.GetValue<int>());
+        Assert.Equal(", Result2", change["edits"]![0]!["newText"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void CaptureRequiresAgreementAcrossExpansionsOfAnOpenInclude()
+    {
+        var path = Path.Combine(_folder.FullName, "probe.pl");
+        const string text = "probe :- units(book), write(Aesult).";
+        File.WriteAllText(path, text);
+        var uri = new Uri(path).AbsoluteUri;
+        const string include = "\n:- include('probe.pl').";
+        _workspace.Update(new DocumentSnapshot(_source, Source + include, 1));
+        _workspace.Update(new DocumentSnapshot(_client, Client + include, 1));
+        _workspace.Update(new DocumentSnapshot(uri, text, 7));
+        JsonArray Actions() => _workspace.CodeActions(uri, 0, 9, 0, 9);
+        var original = Actions();
+        Assert.Equal(2, original.Count);
+        Assert.Equal("Capture CLR result in Result", original[1]!["title"]!.GetValue<string>());
+        var document = original[1]!["edit"]!["documentChanges"]![0]!["textDocument"]!;
+        Assert.Equal(uri, document["uri"]!.GetValue<string>());
+        Assert.Equal(7, document["version"]!.GetValue<int>());
+
+        // Only the second reader sees Aesult as Result.
+        const string conversion = "\n:- char_conversion('A', 'R').\n:- set_prolog_flag(char_conversion, on).";
+        _workspace.Update(new DocumentSnapshot(_client, Client + conversion + include, 2));
+        Assert.True(JsonNode.DeepEquals(original[0], Assert.Single(Actions())));
+        _workspace.Update(new DocumentSnapshot(_client, Client + include, 3));
+        Assert.True(JsonNode.DeepEquals(original, Actions()));
+    }
+
+    [Fact]
+    public void ConversionOfTheInsertedVariableSuppressesOnlyCapture()
+    {
+        const string text =
+            ":- char_conversion('R', 'X').\n:- set_prolog_flag(char_conversion, on).\nprobe(Xesult) :- units(book).";
+        _workspace.Update(new DocumentSnapshot(_client, text, 1));
+        var action = Assert.Single(_workspace.CodeActions(_client, 2, 0, 2, 30))!;
+        Assert.Equal("Add missing CLR result argument (_)", action["title"]!.GetValue<string>());
     }
 
     [Theory]
@@ -652,7 +738,7 @@ public sealed class ContractPredicateTests : IDisposable
         Assert.Equal(start, warning["range"]!["start"]!["character"]!.GetValue<int>());
         Assert.Equal(start + 5, warning["range"]!["end"]!["character"]!.GetValue<int>());
         Assert.Empty(_workspace.Definition(_client, 0, start, false));
-        Assert.Single(_workspace.CodeActions(_client, 0, start, 0, start + 5));
+        Assert.Equal(2, _workspace.CodeActions(_client, 0, start, 0, start + 5).Count);
 
         var api = Api + "\n:- clr_import('Shop.Stock', 'Count', units/1, [out(int32)]).";
         changes = _workspace.Update(new DocumentSnapshot(_api, api, 1));

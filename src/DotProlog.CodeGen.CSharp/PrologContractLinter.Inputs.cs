@@ -59,7 +59,7 @@ public static partial class PrologContractLinter
         Func<string, int> contextCount,
         List<Diagnostic> findings,
         CancellationToken token,
-        Action<Diagnostic, PrologCallSite>? missingResult = null
+        Action<Diagnostic, IEnumerable<PrologCallSite>>? missingResult = null
     )
     {
         var byName = methods.Keys.OrderBy(key => key.Arity).ToLookup(key => key.Name, StringComparer.Ordinal);
@@ -98,7 +98,7 @@ public static partial class PrologContractLinter
                             && target.Signature.Count == first.Predicate.Arity + 1
                             && group.All(call => call.Goal?.Span == first.Goal?.Span && AcceptsInputs(call, target, token))
                         )
-                            missingResult(warning, first);
+                            missingResult(warning, group);
                         if (!replaced.TryGetValue(file.Key, out var spans))
                             replaced.Add(file.Key, spans = []);
                         spans.Add(first.Goal?.Span ?? first.Range);

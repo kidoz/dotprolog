@@ -29,9 +29,9 @@ The format follows
   and nested fields in shared records.
 - The editor, CLI lint and SDK builds suggest visible CLR signatures with
   `DPL3057` when a call has too few or too many arguments. Each signature
-  includes the final argument for the method result. In VS Code, a Quick Fix
-  inserts `_` to discard that result when only the final argument is missing
-  and the import is unambiguous.
+  includes the final argument for the method result. When only that argument
+  is missing and the import is unambiguous, VS Code Quick Fixes can discard
+  the value with `_` or capture it in a fresh variable such as `Result`.
 
 - The `MultilingualShop` sample uses Prolog to check stock through F# and price
   orders through VB.NET. A C# console calls both rules using shared C# records.

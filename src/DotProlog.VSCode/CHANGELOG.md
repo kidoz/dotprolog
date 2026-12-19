@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Choose **Capture CLR result in Result** on `DPL3057` to bind a missing return
+  value. The action shows the first available name in the clause, starting with
+  `Result`, `Result2`, and `Result3`.
+
 - Use **Add missing CLR result argument (_)** on `DPL3057` to discard the return
   value when the call already supplies all inputs to a unique CLR import.
 

@@ -499,7 +499,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
                     contracts.DeclarationsComplete
                     && !hasAnalysisGaps
                     && !findings.Any(d => d.Severity == DiagnosticSeverity.Error)
-                        ? (warning, call) => ResultArgumentFix.Collect(outlines[call.FileName], warning, call)
+                        ? new ResultArgumentFix.Collector(outlines, _analysisCancellation).Collect
                         : null
                 );
             contracts.AddPredicateOutlines(

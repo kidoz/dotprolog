@@ -188,7 +188,7 @@ internal static class PrologCallSites
                         model.ContextOf(clause.Clause),
                         undefined,
                         term as CompoundTerm,
-                        clause.DoubleQuotes
+                        clause
                     )
                 );
                 return help;

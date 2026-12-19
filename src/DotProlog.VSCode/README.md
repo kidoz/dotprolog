@@ -39,11 +39,15 @@ Variables may be bound by earlier goals, so the editor leaves them unchecked. Th
 final argument receives the method result through unification.
 
 If you write `units(book)`, warning `DPL3057` highlights `units` and suggests
-`units(in(atom), out(integer))`. Write `units(book, N)` to use the result. To
-discard it, place the cursor on `units`, open **Quick Fix** (`Ctrl+.` or `Cmd+.`),
-and choose **Add missing CLR result argument (\_)**. The call becomes
-`units(book, _)`. This action requires one unambiguous import and all its inputs.
-For a method with no inputs, the same action changes `count` to `count(_)`.
+`units(in(atom), out(integer))`. With one unambiguous import and all its inputs
+present, place the cursor on `units` and open **Quick Fix** (`Ctrl+.` or `Cmd+.`).
+
+- **Capture CLR result in Result** inserts `units(book, Result)`. If the clause
+  already uses `Result`, the action offers `Result2`, then `Result3`, and so on.
+  Use the new variable in the head or another goal to clear the singleton warning.
+- **Add missing CLR result argument (\_)** inserts `units(book, _)` to discard the value.
+
+For a method with no inputs, the actions change `count` to `count(Result)` or `count(_)`.
 
 ![Parser diagnostics in the editor and Problems panel](images/diagnostics.jpg)
 
