@@ -45,7 +45,13 @@ The standalone `propack` tool restores pure Prolog packages for SWI-Prolog and D
 with explicit dependency resolution, a shared lockfile, local/Git/ZIP sources, and module
 conflict checks. DotProlog's CLI and SDK consume the same restored graph. See the
 [package guide](docs/how-to/manage-packages.md) and `samples/PortablePackages` for a runnable
-transitive dependency example. Stable propack 0.17.2 provides a .NET tool package and native binaries for Linux, Windows, and macOS. Install with `dotnet tool install --global DotProlog.Packages.Cli --version 0.17.2`.
+transitive dependency example.
+
+The published standalone tool is 0.17.2. Install it with
+`dotnet tool install --global DotProlog.Packages.Cli --version 0.17.2`.
+That version ignores `propack.policy.json`. This checkout builds the
+[0.18.0 candidate](CHANGELOG.md#propack-0180--unreleased) with policy checks, offline restore
+and shared dependency fixes. Propack releases are independent of DotProlog releases.
 
 ## Hello, world
 

@@ -2,12 +2,13 @@
 
 The `propack` tool restores pure Prolog source packages independently of a Prolog
 engine. The same manifest and lock work with SWI-Prolog, `dotnet prolog`, and DotProlog SDK projects.
-The stable release is version 0.17.2. It has dedicated native binaries and a .NET tool package.
-The [schema 1 format reference](../reference/propack-format.md) defines the manifest, lock, and optional
-`propack.policy.json` contract. The [policy guide](check-package-policy.md) covers `propack.policy.json`: known-bad package versions
-or tree hashes, and an optional `UPSTREAM.json` license allow list. `propack check` runs those
-filters against the existing lock. Restore, update, and compilation run them whenever the policy
-file is present.
+
+**Choose the standalone tool version before relying on policy checks.** Published propack
+0.17.2 ignores `propack.policy.json` and has no `check` or `restore --offline` command.
+This guide describes the [0.18.0 candidate](https://github.com/kidoz/dotprolog/blob/main/CHANGELOG.md#propack-0180--unreleased) built from this checkout.
+Both use [schema 1](../reference/propack-format.md). The [policy guide](check-package-policy.md)
+explains advisory and license checks. DotProlog tools and the SDK ship their own copies of
+the package library. Installing propack does not upgrade those tools.
 
 ## Install propack 0.17.2
 
@@ -19,13 +20,13 @@ propack --help
 Native binaries and checksums are available from the
 [propack 0.17.2 release](https://github.com/kidoz/dotprolog/releases/tag/propack-v0.17.2).
 
-## Build and verify release artifacts
+## Build and verify the 0.18.0 candidate
 
 Requires Python 3, .NET 10, and the host platform's NativeAOT prerequisites:
 
 ```sh
-python tests/Integration/prepare-propack-release.py --rid osx-arm64 --version 0.17.2 --output artifacts/propack-release
-dotnet tool install --tool-path ./artifacts/propack-tools --add-source ./artifacts/propack-release --version 0.17.2 DotProlog.Packages.Cli
+python tests/Integration/prepare-propack-release.py --rid osx-arm64 --version 0.18.0 --output artifacts/propack-release
+dotnet tool install --tool-path ./artifacts/propack-tools --add-source ./artifacts/propack-release --version 0.18.0 DotProlog.Packages.Cli
 ./artifacts/propack-tools/propack --version
 ```
 
@@ -40,11 +41,13 @@ propack tool; explicit packing uses `-p:PropackRelease=true`.
 The `Propack release` CI workflow builds these artifacts on Windows, Linux and macOS, installs the
 actual tool package from an isolated feed, and runs an unchanged, pinned SWI-Prolog `heaps` library
 under both engines from clean temporary projects. It also extracts and tests the native ZIP, checks
-its version and hashes, and verifies locked-restore failure followed by explicit update. The fixture's
+its version and hashes, exercises offline restore and policy rejection, and verifies that a local
+edit requires explicit update. The fixture's
 upstream commit, file digest and BSD license are retained in `tests/fixtures/packages/swi-heaps`.
 The probe checks that SWI loaded the restored source, rather than its bundled `heaps` library.
 The workflow uploads verified artifacts on main. A `propack-v<version>` tag creates a stable GitHub
-release after all three platform checks pass, then dispatches `release.yml` with `product=propack`.
+release using the matching `[Propack <version>]` section of the root `CHANGELOG.md` after all
+three platform checks pass, then dispatches `release.yml` with `product=propack`.
 NuGet publication uses the existing `release` environment and trusted-publishing policy; it pushes
 only the propack tool and verifies installation from NuGet.org. `src/DotProlog.Packages.Cli/Version.props`
 is the propack version source. The full-product `v*` tags use their existing release path.
@@ -127,7 +130,7 @@ A dependency specifies exactly one source, or omits the source to use a catalog:
 |---|---|---|
 | Local directory | `path` | Relative to the declaring manifest; snapshot and verify its contents |
 | Git | `git`, `revision` | Local repository, HTTPS or SSH URL; explicit revision locked to its commit |
-| ZIP archive | `archive`, optional `sha256` | Local file or HTTPS URL; manifest must be at the archive root. An HTTPS URL may redirect, but only to another HTTPS URL |
+| ZIP archive | `archive`, `sha256` required for HTTPS | Local file or HTTPS URL with the manifest at the archive root. Version 0.18.0 allows up to five HTTPS redirects. Version 0.17.2 rejects redirects. |
 | Catalog | `version` only | Candidates come from the root project's `catalog` file |
 
 Git revisions can name a tag, commit or branch. For example, `--rev topic/next` selects
@@ -252,7 +255,13 @@ build. Design-time builds do not restore packages.
 Embedding hosts can supply `PrologEngine.LibraryFiles`. Generated C# and direct-IL emitter APIs
 also accept a library map. `library(Name)` resolves only explicit aliases, with no ambient fallback
 or downloads. Missing aliases produce DPL1009; malformed specifications produce DPL1008.
-Existing filename imports are unchanged. The `plc` CLI does not yet expose a package option.
+Existing filename imports are unchanged. The standalone compiler also accepts `--packages DIR`.
+After restoring the example, compile it from the repository root with the following command.
+Choose a new output directory.
+
+```sh
+plc samples/PortablePackages/app/main.pl --packages samples/PortablePackages/app --output artifacts/portable-compiled
+```
 
 Compiled applications contain imported predicates and do not need the source cache to run.
 This does not embed a package resolver or source map for later runtime imports into a published

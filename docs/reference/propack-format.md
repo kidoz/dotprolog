@@ -1,5 +1,9 @@
 # Portable package format, schema 1
 
+This reference describes the [propack 0.18.0 candidate](https://github.com/kidoz/dotprolog/blob/main/CHANGELOG.md#propack-0180--unreleased).
+Standalone 0.17.2 reads schema 1 but ignores policy files, rejects HTTPS redirects and lacks
+offline restore.
+
 This is the schema 1 contract for `propack.json`, a root catalog, and `propack.lock.json`.
 Schema 1's fields and version rules are fixed for the stable release. Incompatible format
 changes require a new schema number; additions to these strict objects are incompatible with older

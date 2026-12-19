@@ -1,6 +1,8 @@
 # Changelog
 
-All notable changes to DotProlog are recorded here. The format follows
+DotProlog and the standalone Propack tool have independent release schedules.
+Headings with a version number alone refer to DotProlog. Propack headings include the tool name.
+The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
@@ -42,6 +44,44 @@ All notable changes to DotProlog are recorded here. The format follows
 - Bundled packages can declare their own modules. Git dependencies can
   select non-default branches by short name. Restore rejects a root
   manifest that excludes its default engine.
+
+## [Propack 0.18.0] — Unreleased
+
+Propack keeps schema 1 and its independent version number. Existing valid locks can be
+verified with `propack restore --locked`. If two parents selected different sources for the
+same dependency, choose one source in both manifests and run `propack update`.
+
+The reader accepts project-relative local paths and the parent-relative paths written by
+DotProlog 0.18.0 and 0.19.0. Those older consumers can reject newly written transitive paths
+when the directories differ. Use a matching DotProlog toolchain for these graphs.
+
+### Added
+
+- `propack check` verifies the lock and applies local advisories and license rules from
+  `propack.policy.json`. Advisories can match versions, ranges and tree hashes. Restore,
+  update, tree and run apply the same rules. The standalone 0.17.2 tool ignored this file.
+- `propack restore --offline` verifies a lock against the existing cache, local sources and
+  policy without fetching packages, reading the catalog or writing a lock.
+
+### Fixed
+
+- Shared dependencies resolve to one source across all declaring directories. Different
+  relative paths to the same source now work. Different sources with the same relative
+  spelling produce a conflict, including during locked restore.
+- A bundled child can export its own modules. Its source files remain covered by the
+  parent snapshot and are checked against the child's manifest.
+- Git dependencies can select non-default branches by short name. The lock pins the
+  resolved commit until an explicit update.
+- Restore rejects a root application that excludes its own default engine.
+
+### Changed
+
+- Git and ZIP packages can use relative path dependencies inside their verified snapshot.
+  Imported dependencies cannot select arbitrary local sources.
+- Pinned HTTPS archives can follow up to five HTTPS redirects. ZIP extraction limits actual
+  extracted bytes and compression ratios. New caches on Linux and macOS are private to the owner.
+- Tool lookup uses absolute PATH entries. Programs launched with `propack run` inherit
+  the console streams.
 
 ## [0.19.0] — 2026-12-18
 
@@ -829,6 +869,65 @@ All notable changes to DotProlog are recorded here. The format follows
 - Package restoration rejects a cache directory equal to or inside the project, including
   normalized paths and case variants on Windows and macOS. This prevents package snapshots
   from becoming inputs when the project is consumed as a local package.
+
+## [Propack 0.17.2] — 2026-10-31
+
+### Fixed
+
+- HTTPS package archives require an explicit SHA-256 digest and reject redirects, including
+  same-host redirects. The two-minute download timeout covers the response body as well as the
+  response headers. Checksums for local ZIP archives remain optional.
+- Package input reads reject FIFOs, devices and symbolic-link replacements before reading from the
+  opened handle, and the 128 MiB limit counts bytes actually read during hashing and copying.
+- Dependency resolution tries older catalog candidates after a transport failure and reports the
+  unavailable candidates when no solution remains. Explicit source failures and integrity failures
+  still stop the solve immediately and preserve the existing lock.
+- Package module headers are validated by a linear scan of the first 64 KiB, bounding the work
+  required by large comment-only inputs.
+- Every package transport publishes only the files covered by the tree hash into the cache. Cache
+  validation rejects excluded paths and unexpected empty directories, module declarations cannot
+  point into excluded paths, and ZIP and Git snapshots can no longer retain unhashed executable
+  sources.
+- Git package acquisition ignores system, global and inherited Git configuration and checkout
+  filters, disables local-clone optimization, recursive submodules and symbolic-link checkout, and
+  uses an empty hooks directory on every platform. Resolved revisions must be hexadecimal commit
+  IDs, and source locations and revisions cannot contain control characters.
+
+## [Propack 0.17.1] — 2026-10-31
+
+### Fixed
+
+- Package restoration rejects cache directories equal to or inside the project after path
+  normalization, including case variants on Windows and macOS. Previously, an equal cache path
+  or a case variant could place package snapshots inside the source tree, making those snapshots
+  inputs when the project was consumed as a local package.
+- The cache check handles trailing directory separators and filesystem roots while allowing
+  caches in parent directories, sibling directories, and other filesystem roots.
+- Regression tests cover equality, descendants, normalized paths, platform case rules, valid
+  siblings, and CLI rejection before any cache or lock files are created.
+
+## [Propack 0.17.0] — 2026-10-31
+
+### Added
+
+- The standalone `propack` tool restores pure Prolog source packages from local directories,
+  Git revisions, and ZIP archives, with dependency resolution through stable version requirements
+  and local catalogs.
+- Lockfiles pin package versions, Git commits, and content hashes. Locked restore verifies the
+  existing dependency graph; changed manifests and local packages require an explicit update.
+  Conflicting dependencies, duplicate module names, and changed cached content produce errors.
+- SWI-Prolog and DotProlog adapters execute the same restored package graph. DotProlog SDK projects
+  consume the lock without downloading during compilation. DotProlog execution requires a
+  source-built engine with package support; the published `DotProlog.Tool` 0.16.1 predates it.
+- `DotProlog.Packages.Cli` installs as a .NET 10 tool. Native ZIPs for Linux x64, Windows x64, and
+  macOS ARM64 restore packages without a .NET installation. Release assets include SHA-256
+  checksums and a software bill of materials.
+- The schema 1 manifest and lock contract, with editor schemas, defines the package format.
+  The [package guide](https://github.com/kidoz/dotprolog/blob/main/docs/how-to/manage-packages.md)
+  documents installation, supported sources, and engine compatibility limits.
+- Release validation installs the tool package and extracted native executable on all three
+  platforms, exercises locked restore and update, and runs all twelve exported operations of
+  the unchanged, pinned SWI-Prolog `heaps` library under both engines.
 
 ## [0.16.1] — 2026-10-31
 
@@ -1681,6 +1780,10 @@ binary: a published executable can consult a `.pl` file it has never seen and ru
 **Full Changelog**: https://github.com/kidoz/dotprolog/commits/v0.1.0
 
 [Unreleased]: https://github.com/kidoz/dotprolog/compare/v0.19.0...HEAD
+[Propack 0.18.0]: https://github.com/kidoz/dotprolog/compare/propack-v0.17.2...HEAD
+[Propack 0.17.2]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.17.2
+[Propack 0.17.1]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.17.1
+[Propack 0.17.0]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.17.0
 [0.19.0]: https://github.com/kidoz/dotprolog/releases/tag/v0.19.0
 [0.18.0]: https://github.com/kidoz/dotprolog/releases/tag/v0.18.0
 [0.16.1]: https://github.com/kidoz/dotprolog/releases/tag/v0.16.1

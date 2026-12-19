@@ -9,6 +9,7 @@ on:
       - 'samples/**'
       - 'tests/Integration/**'
       - 'tests/fixtures/packages/**'
+      - 'CHANGELOG.md'
       - 'Directory.Build.props'
       - 'global.json'
       - '.github/workflows/propack.yml'
@@ -19,6 +20,7 @@ on:
       - 'samples/**'
       - 'tests/Integration/**'
       - 'tests/fixtures/packages/**'
+      - 'CHANGELOG.md'
       - 'Directory.Build.props'
       - 'global.json'
       - '.github/workflows/propack.yml'
@@ -85,7 +87,7 @@ jobs:
           if os.environ['RELEASE_TAG'].startswith('propack-v'):
               assert os.environ['RELEASE_TAG'] == 'propack-v' + version
           PYVERSION
-      - name: Test release asset collection
+      - name: Test release notes and asset collection
         run: python tests/Integration/test_propack_release.py
       - name: Build release artifacts
         run: >-
@@ -149,5 +151,6 @@ jobs:
           set -euo pipefail
           version="${RELEASE_TAG#propack-v}"
           python tests/Integration/collect-propack-release.py --version "$version" --output release-artifacts --verify
-          gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --notes-file "docs/releases/propack-$version.md" release-artifacts/*
+          python tests/Integration/extract-release-notes.py "$RELEASE_TAG" > notes.md
+          gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --notes-file notes.md release-artifacts/*
           gh workflow run release.yml --ref main -f product=propack -f version="$version"

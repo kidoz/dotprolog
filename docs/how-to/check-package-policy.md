@@ -1,5 +1,9 @@
 # Check package vulnerabilities and licenses
 
+Use the [standalone 0.18.0 candidate](manage-packages.md#build-and-verify-the-0180-candidate)
+for these commands. Standalone 0.17.2 ignores the policy file. For compilation and
+`dotnet prolog package check`, use a DotProlog toolchain with policy support, such as 0.19.0.
+
 `propack.policy.json` is the base for both checks. It sits beside the lock, and schema 1 manifests
 stay unchanged. The lock still proves the bytes. The policy decides which of those bytes are
 acceptable.
