@@ -45,7 +45,7 @@ jobs:
         run: uv run --locked --only-group docs mkdocs build --strict
 
       - name: Validate conformance mapping and report checks
-        run: uv run --locked --only-group docs python -m unittest discover -s tests/conformance -p test_coverage_report.py
+        run: uv run --locked --only-group docs python -m unittest discover -s tests/conformance -p 'test_*.py'
 
       - name: Validate mutation targets and result classification
         run: uv run --locked --only-group docs python -m unittest discover -s tests/Integration -p test_conformance_mutations.py
@@ -287,6 +287,10 @@ jobs:
                   if actual != expected:
                       raise SystemExit(f'{section} answers differ or are incomplete in {mode}')
           PY
+
+      - name: Replay a filtered core group
+        if: matrix.os == 'ubuntu-latest'
+        run: python3 tests/conformance/iso_group.py --clause 8.14 --predicate char_conversion --engine il --mode Modern
 
       # Preserve the missing case and route list even when the test step failed.
       # The report also runs the existing Logtalk matrix validation on complete inputs.

@@ -48,7 +48,8 @@ Their counts always include every planned path. The **Review** menu isolates
 required rows with just one planned check, one named case or one execution
 path. For example, a single case on eight paths counts as eight checks.
 These filters identify candidates for additional testing without changing
-the pass criteria.
+the pass criteria. For the `core` suite, [replay one scenario](#replay-a-core-case)
+or [select a group](#replay-a-group-of-core-cases).
 
 The inventory covers all three parts and the corrigenda. Every required executable
 row has at least one test link in its mode, covering 464 rows in StrictIso and
@@ -86,12 +87,12 @@ from `tests/conformance/evidence.tsv` and `coverage_report.py` before reading an
 
 | Evidence | Profile | Planned executions |
 |---|---|---:|
-| 174 named scenarios from the 604 local cases | Both modes on bytecode and direct IL with `double_quotes=codes` | 696 |
+| 604 named core scenarios | Both modes on bytecode and direct IL with `double_quotes=codes` | 2,416 |
 | 125 named review cases | Both modes on bytecode and direct IL | 500 |
 | 30 built-in and arithmetic checks | Both modes on bytecode and direct IL | 120 |
-| 12 host checks | Both modes on bytecode | 24 |
+| 12 host checks | Both modes on bytecode and direct IL | 48 |
 | 582 [reader inputs](iso-conformance-tracker.md#reader-corpus) | Both modes as source and through `read_term/3` | 2,328 |
-| 11 language profile checks | Both modes on bytecode | 22 |
+| 11 language profile checks | Both modes on bytecode and the IL compiler, including one StrictIso rejection | 44 |
 | Nine [language mode programs](#language-mode-boundaries) | Both modes on four paths | 72 |
 | Nine [Modern extensions](#language-mode-boundaries) | Three StrictIso rejection paths and four Modern execution paths | 63 |
 | 112 [ordered queries](#shared-behavior-fixtures) and one malformed file | Both modes on 13 query routes and four rejection paths | 2,920 |
@@ -109,11 +110,12 @@ from `tests/conformance/evidence.tsv` and `coverage_report.py` before reading an
 | 59 independent grammar rules | StrictIso and two Modern rechecks on three preparation paths | 183 |
 | 43 independent grammar queries | 200 single-backend and 516 mixed executions | 716 |
 | Six [generated programs](#generated-indexing-checks) | Both modes, two variable spellings and eight execution paths | 192 |
-| Total | One platform | 16,011 |
+| Total | One platform | 17,777 |
 
 The inventory tests require at least two distinct named cases and at least
 two distinct execution routes for each executable requirement in each
 applicable mode. Each suite and case pair counts once across routes.
+Every individually planned case must also have at least two routes in its mode.
 Routes can also distinguish input paths such as source and stream reading.
 The two-route rule alone does not guarantee two compiler backends.
 
@@ -129,13 +131,22 @@ The profile cases in `ProfileConformanceTests` and `NativePredicateShadowingTest
 check operator declarations, directives, flags, reserved names, extension
 predicates and their effects. Clause 5.1 e applies only to StrictIso.
 
+The IL profile tests use the same 41 user-defined replacements as the VM
+tests. They compile direct and meta-call sites before the unit that defines
+the replacements. Each call must throw the exception specific to its target.
+For `goal_directive`, Modern must write `loaded` exactly once. StrictIso must
+report a language violation and emit zero bytes. Its compiler route is
+`reject-il`. The `reserved_name` case also checks a dynamically constructed
+call from a compiled clause after checking the rejected definition.
+
 `LocalIsoConformanceTests` emits the core, review and boundary fixtures as
 direct IL. Before running each fixture, it checks that the case predicate and
 runner dispatch to compiled targets. The fixtures still use `call/1` for their
 goals, so these checks exercise compiled callers and runtime meta-calls.
-All 604 core cases must pass on each route. Only the 174 unique scenario IDs
-contribute to the report. Review and boundary cases must each yield one
-answer followed by exhaustion. Three negative controls check a wrong expected
+The runners record all 604 core IDs after the entire fixture passes. An
+expected failure or Prolog error counts as a pass only when the observed
+outcome matches. Review and boundary cases must each yield one answer
+followed by exhaustion. Three negative controls check a wrong expected
 outcome, a missing answer and a duplicate answer.
 
 `BuiltinBoundaryTests` runs each named goal in `iso_builtin_boundaries.pl` and
@@ -145,6 +156,14 @@ checks use separate engines to observe exit status, stream contents, injected
 I/O errors, memory limits and initialization order. The engines start with
 `double_quotes=chars`. One fixture switches to `codes` in an included file and
 checks that the new setting applies to the next clause.
+
+`LocalIsoHostProfileTests.cs` adds these checks to `LocalIsoConformanceTests`.
+The Prolog fixtures in `tests/conformance/host/` run in fresh engines with
+compiled entry points. The host checks both output and exit status on halt,
+compares binary file contents, counts flushes and injects a failing writer.
+After a heap limit exception, the same engine must still accept a small goal.
+Two negative controls change a halt status and remove a disjunction alternative
+from the user-defined soft cut.
 
 Some checks pin DotProlog choices, including how it combines source files
 (7.4.1) and rounds halfway values when converting integers to floats. Other
@@ -166,7 +185,8 @@ do not contribute to these totals.
 To rebuild the report from an existing run, use `just iso-report path/to/run`
 with the directory containing `evidence/` and the JSON reports. Do not mix
 results from different runs. The following commands show how to collect the
-evidence manually. Leave `DOTPROLOG_LOGTALK_CASE_ID` and `DOTPROLOG_PROGRAM_SEED` unset.
+evidence manually. Leave `DOTPROLOG_ISO_CASE_ID`, `DOTPROLOG_ISO_GROUP`,
+`DOTPROLOG_LOGTALK_CASE_ID` and `DOTPROLOG_PROGRAM_SEED` unset.
 
 ```sh
 reports=$(mktemp -d)
@@ -197,9 +217,79 @@ requirement, then add the suite and space-separated case IDs. Reader IDs use
 `Uri.EscapeDataString` so spaces and punctuation stay inside one ID. For example,
 `bad-term.f (a)` becomes `bad-term.f%20%28a%29`. Logtalk suite names
 include the upstream fixture directory. Select cases by their assertions. A shared
-clause number or topic alone can refer to several different predicates. Give legacy
-`iso_case/3` labels a unique `/scenario` suffix before mapping them. Update the inventory
-test and table when the planned counts change.
+clause number or topic alone can refer to several different predicates.
+
+Give each `iso_case/3` a stable `clause/scenario` ID such as
+`8.14.2/numbervars_27`. Describe the behavior in the suffix using lowercase
+letters, digits and underscores. Keep the ID when moving a case. The inventory
+test checks all declarations against the mapping, including declarations
+that put the ID on a separate line. Update the inventory test and table when
+the planned counts change.
+
+### Replay a core case
+
+In the offline report, expand a requirement and choose **Copy command** under
+a `core` case. If the browser blocks clipboard access, the command appears
+inline. You can also use the exact ID from a failure or the `case` column of
+`executions.csv`. Omit the surrounding Prolog quotes and any `core#` prefix.
+
+```sh
+just iso-case 8.14.2/numbervars_27
+```
+
+Expect four results, one per combination of StrictIso or Modern and bytecode
+(`directIl: False`) or direct IL (`directIl: True`). Each uses a fresh engine,
+private capture files and `double_quotes=codes`. The runner loads the fixture,
+selects exactly one declaration and checks its goal with the same outcome
+comparison as the full run. A malformed, unknown or duplicate ID fails the
+command. A mismatch shows the goal, expected outcome and observed outcome.
+
+The recipe sets `DOTPROLOG_ISO_CASE_ID` for the `ReplayCoreCase` test only.
+Without a case or group selection the test exercises `8.14.5/enable_disable`. Replay never
+writes coverage evidence. Use `just iso-coverage` for a complete report.
+
+Keep new goals self-contained. If a case needs state left by an earlier goal,
+recreate it in `prepare_replay/1` in `tests/conformance/iso_conformance.pl`.
+For example, the conversion toggle starts with character conversion off.
+Replay sets that flag directly so no other test goal needs to run.
+
+### Replay a group of core cases
+
+Use `just iso-group` from the repository root with Python 3.10+ and the
+.NET 10 SDK. Without filters it replays all 604 core cases individually
+in both modes on both engines, for 2,416 executions. Each execution uses
+the same isolated runner as `just iso-case`.
+
+| Command | Selection |
+|---|---|
+| `just iso-group --groups` | Browse clause and predicate names with case counts, without running tests |
+| `just iso-group --clause 8.10` | All 24 core cases for `findall`, `bagof` and `setof`, for 96 executions |
+| `just iso-group --predicate call --engine vm` | 12 cases across the `call` family on bytecode in both modes |
+| `just iso-group --engine il --mode Modern` | All 604 core cases on direct IL in Modern |
+| `just iso-group --clause 8.15 --predicate call --engine il --mode StrictIso --list` | Preview six executions without starting .NET |
+
+Add `--list` to preview one tab-separated row per execution with the case ID,
+mode and engine. Remove it to run the selection. Use `--engine vm` or
+`--engine il` and `--mode StrictIso` or `--mode Modern` to narrow the routes.
+Repeat a filter to include either value. Different filters must all match.
+For example, `--predicate atom_chars --predicate atom_codes --engine vm`
+runs both families on bytecode. Overlapping groups run each case once per
+selected route. Unknown names and empty intersections fail before the build.
+
+- **Clause** uses the numeric components of the stable case ID. `8.14.2`
+  includes `8.14.2.5`, while `7.8.1` excludes `7.8.10`. Secondary tracker
+  references do not change a case's ID.
+- **Predicate** uses the bare name across arities. Groups come from the named
+  control, predicate and arithmetic requirements in Part 1 clauses 7–9 of
+  `tests/conformance/evidence.tsv`. A shared requirement gives each listed
+  operator the same cases. A goal can also support several requirements.
+  For example, `--predicate sin` selects `8.6.1/sin` through its arithmetic
+  mapping. Quote shell operators, as in `--predicate '=..'`.
+
+The command passes a temporary list to xUnit, reports each result and returns
+a failing exit status for a mismatch or skipped test. It leaves coverage
+evidence untouched. Use `python3 tests/conformance/iso_group.py` with the same
+options to run without `just`.
 
 ### Mutation checks
 

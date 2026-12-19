@@ -23,7 +23,7 @@ class CoverageTests(unittest.TestCase):
         names = {(suite, case) for suite, case, _, _ in self.plan}
         counts = Counter(suite.partition("/")[0] for suite, _ in names)
         self.assertEqual(counts, {
-            "logtalk": 762, "core": 174, "review": 125, "behavior": 113, "effects": 6, "index": 6,
+            "logtalk": 762, "core": 604, "review": 125, "behavior": 113, "effects": 6, "index": 6,
             "boundary": 30, "host": 12, "reader": 582, "profile": 11,
             "profiles": 9, "extensions": 9,
             "loading": 8, "sourceReject": 13,
@@ -32,7 +32,6 @@ class CoverageTests(unittest.TestCase):
             "mixedSwiModules": 24, "mixedSwiGrammars": 48, "mixedGrammarUpdates": 30,
         })
         for suite, filename, pattern in [
-            ("core", "iso_conformance.pl", r"^iso_case\('([^']+/[^']+)'"),
             ("review", "strict_iso_review.pl", r"^iso_review_case\((\w+),"),
             ("boundary", "iso_builtin_boundaries.pl", r"^boundary_case\((\w+),"),
             ("host", "../DotProlog.Compiler.Tests/BuiltinBoundaryTests.cs", r'^\s*Check\("(\w+)",'),
@@ -49,7 +48,36 @@ class CoverageTests(unittest.TestCase):
             text = (coverage.HERE / filename).read_text(encoding="utf-8")
             self.assertCountEqual(re.findall(pattern, text, re.M), [case for s, case in names if suite == s])
         self.assertEqual(len(self.rows), 2 * 511)
-        self.assertEqual(len(self.plan), 16011)
+        self.assertEqual(len(self.plan), 17777)
+
+    def test_core_ids_are_unique_and_mapped_including_multiline_cases(self):
+        source = (coverage.HERE / "iso_conformance.pl").read_text(encoding="utf-8")
+        # A declaration can put the first argument on the next line.
+        ids = re.findall(r"^iso_case\(\s*'([^']+)'\s*,", source, re.M)
+        self.assertEqual(len(ids), len(re.findall(r"^iso_case\(", source, re.M)))
+        self.assertEqual(len(ids), len(set(ids)))
+        for case in ids:
+            self.assertRegex(case, r"^\d+(?:\.\d+)+/[a-z][a-z0-9_]*$")
+        self.assertCountEqual(ids, {case for suite, case, _, _ in self.plan if suite == "core"})
+
+    def test_core_cases_map_to_the_predicate_exercised(self):
+        # Some historical group labels covered other predicates or reversed a pair.
+        examples = {
+            "8.9.1/prepend_fact": "asserta/1",
+            "8.9.2/append_fact": "assertz/1",
+            "8.11.1/current_stream": "current_input/1",
+            "8.11.2/current_stream": "current_output/1",
+            "8.11.8/input_mode": "stream_property/2",
+            "8.11.9/not_repositionable": "set_stream_position/2",
+            "8.12.2/peek_code_eof": "peek_code/1,2",
+            "8.14.2/numbervars_27": "write_term/2,3",
+            "8.17.1/unbound_value": "set_prolog_flag/2",
+            "8.17.4/noninteger_status": "halt/1",
+        }
+        for case, predicate in examples.items():
+            modes = {r[0] for r in self.rows if r[1].startswith("Part 1 clause 8:") and r[3] == f"`{predicate}`"
+                     and f"core#{case}" in r[6].split()}
+            self.assertEqual(modes, set(coverage.MODES), case)
 
     def test_every_required_row_has_two_distinct_named_cases_per_mode(self):
         results = coverage.requirement_results(self.rows, coverage.reconcile(self.plan, []))
@@ -63,12 +91,20 @@ class CoverageTests(unittest.TestCase):
                 if r["kind"] == "executable" and r["routes"] < 2]
         self.assertEqual(thin, [])
 
+    def test_every_planned_case_has_multiple_routes_in_its_mode(self):
+        counts = Counter((suite, case, mode) for suite, case, mode, _ in set(self.plan))
+        self.assertEqual([key for key, count in counts.items() if count < 2], [])
+
     def test_local_fixtures_pair_the_same_cases_on_bytecode_and_direct_il(self):
-        for suite, count, suffix in [("core", 174, "-codes"), ("review", 125, ""), ("boundary", 30, "")]:
+        for suite, count, suffix in [("core", 604, "-codes"), ("review", 125, ""), ("boundary", 30, ""),
+                                     ("host", 12, ""), ("profile", 11, "")]:
             cases = {case for s, case, _, _ in self.plan if s == suite}
             self.assertEqual(len(cases), count)
             expected = {(suite, case, mode, backend + suffix) for case in cases
                         for mode in coverage.MODES for backend in ("managed-vm", "managed-il")}
+            if suite == "profile":
+                expected.remove(("profile", "goal_directive", "StrictIso", "managed-il"))
+                expected.add(("profile", "goal_directive", "StrictIso", "reject-il"))
             self.assertEqual({key for key in self.plan if key[0] == suite}, expected)
 
     def test_proper_sublists_and_corrigenda_keep_their_specific_controls_in_each_mode(self):

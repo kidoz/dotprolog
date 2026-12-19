@@ -46,6 +46,9 @@ article{padding:12px 20px 20px;background:#fafbfd}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:7px;border-bottom:1px solid #d5deea;vertical-align:top}
 code{font:13px ui-monospace,monospace}
+.replay{display:block;color:#245b96;margin-top:3px}
+button.replay{font-size:12px;padding:3px 7px;min-height:26px}
+code.replay{user-select:all}
 summary>*,td,code,#problem{overflow-wrap:anywhere;min-width:0}
 article div{max-height:370px;overflow:auto}
 th{position:sticky;top:0;background:#eaf1fa}
@@ -129,6 +132,25 @@ for(const key of ["mode","area"])
 for(const [key,label] of Object.entries(names)) byId("result").add(new Option(label,key));
 const paths = new Set(items.flatMap(r=>r.checks.map(check=>check[2])));
 for(const path of [...paths].sort()) byId("route").add(new Option(path,path));
+function replayButton(cell, id){
+    // Only offer shell commands for literal core IDs, even in a damaged report.
+    if (!/^[0-9]+(?:\.[0-9]+)+\/[a-z][a-z0-9_]*$/.test(id)) return;
+    const command = "just iso-case " + id;
+    const button = add(cell,"button","Copy command","replay");
+    button.title = command;
+    button.setAttribute("aria-label","Copy command for " + id);
+    button.onclick = async () => {
+        try {
+            await navigator.clipboard.writeText(command);
+            button.textContent = "Copied";
+            setTimeout(()=>button.textContent="Copy command", 1800);
+        } catch {
+            // Some browsers block clipboard access for local files.
+            button.remove();
+            add(cell,"code",command,"replay");
+        }
+    };
+}
 function expand(detail, row){
     if (!detail.open || detail.childElementCount>1) return;
     const block = add(detail,"article","");
@@ -145,6 +167,7 @@ function expand(detail, row){
     for(const check of checks){
         const tr = body.insertRow();
         for(const value of check) add(tr.insertCell(),"code",value);
+        if(check[0]==="core") replayButton(tr.cells[1],check[1]);
         if(check[3] !== check[4]) tr.className="gap";
     }
 }

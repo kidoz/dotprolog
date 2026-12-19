@@ -4,7 +4,7 @@ using DotProlog.Runtime;
 namespace Integration.Tests;
 
 /// <summary>Execute the repository's Part 1 fixtures from emitted IL in a fresh engine for each mode.</summary>
-public sealed class LocalIsoConformanceTests
+public sealed partial class LocalIsoConformanceTests
 {
     [Theory]
     [InlineData(PrologLanguageMode.StrictIso)]
@@ -66,9 +66,105 @@ public sealed class LocalIsoConformanceTests
     private static string Read(string file) =>
         File.ReadAllText(Path.Combine(RepositoryLayout.Root, "tests", "conformance", file));
 
+    public static TheoryData<string, PrologLanguageMode, bool> CoreReplayCases()
+    {
+        var id = Environment.GetEnvironmentVariable("DOTPROLOG_ISO_CASE_ID");
+        if (id is null && Environment.GetEnvironmentVariable("DOTPROLOG_ISO_GROUP") is { } path)
+        {
+            TheoryData<string, PrologLanguageMode, bool> rows = [];
+            foreach (var line in File.ReadLines(path))
+            {
+                if (
+                    line.Split('\t') is not [var name, var mode, var engine]
+                    || mode is not ("StrictIso" or "Modern")
+                    || engine is not ("vm" or "il")
+                )
+                    throw new InvalidDataException($"Invalid ISO replay row in {path}.");
+                rows.Add(name, mode == "StrictIso" ? PrologLanguageMode.StrictIso : PrologLanguageMode.Modern, engine == "il");
+            }
+            return rows;
+        }
+
+        // Exercise a state-dependent case when no replay was requested.
+        id ??= "8.14.5/enable_disable";
+        return new()
+        {
+            { id, PrologLanguageMode.StrictIso, false },
+            { id, PrologLanguageMode.StrictIso, true },
+            { id, PrologLanguageMode.Modern, false },
+            { id, PrologLanguageMode.Modern, true },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(CoreReplayCases))]
+    public void ReplayCoreCase(string id, PrologLanguageMode mode, bool directIl)
+    {
+        // A replay never calls Record, even when an evidence directory is configured.
+        CheckReplay(mode, Read("iso_conformance.pl"), id, directIl);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReplayExecutesOnlyTheRequestedGoalAndChecksItsOutcome(bool directIl)
+    {
+        const PrologLanguageMode mode = PrologLanguageMode.StrictIso;
+        var source =
+            Read("iso_conformance.pl")
+            + """
+
+                iso_case('1.1/before', assertz(replay_leak), success).
+                iso_case('1.1/selected', \+ current_predicate(replay_leak/0), success).
+                iso_case('1.1/wrong', fail, success).
+
+                """;
+        CheckReplay(mode, source, "1.1/selected", directIl);
+        var error = Assert.Throws<InvalidOperationException>(() => CheckReplay(mode, source, "1.1/wrong", directIl));
+        Assert.Contains("FAIL '1.1/wrong'", error.Message, StringComparison.Ordinal);
+        Assert.Contains("expected success | got failure", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("8.2.1/unknown", 0)]
+    [InlineData("8.2.1/bind", 2)]
+    public void ReplayRequiresExactlyOneDeclaration(string id, int expected)
+    {
+        var source = Read("iso_conformance.pl") + "\niso_case('8.2.1/bind', true, success).\n";
+        var error = Assert.Throws<InvalidOperationException>(() => CheckReplay(PrologLanguageMode.Modern, source, id, true));
+        Assert.Contains($"Expected one declaration for '{id}', found {expected}", error.Message, StringComparison.Ordinal);
+    }
+
+    private static void CheckReplay(PrologLanguageMode mode, string source, string id, bool directIl)
+    {
+        // Only a literal clause/scenario ID may be interpolated into the Prolog query.
+        Assert.Matches(@"\A[0-9]+(?:\.[0-9]+)+/[a-z][a-z0-9_]*\z", id);
+        var lines = RunCore(mode, source, directIl, id);
+        var line = Assert.Single(lines);
+        if (line != $"PASS '{id}'")
+            throw new InvalidOperationException($"{mode}/{(directIl ? "direct-il" : "vm")}: {line}");
+    }
+
     private static string[] CheckCore(PrologLanguageMode mode, string source)
     {
-        var root = Directory.CreateTempSubdirectory("dotprolog-core-il-");
+        var lines = RunCore(mode, source, directIl: true);
+        Assert.Equal(605, lines.Length);
+        Assert.Equal("cases 604", lines[^1]);
+        List<string> ids = [];
+        foreach (var line in lines.AsSpan(0, 604))
+        {
+            if (!line.StartsWith("PASS ", StringComparison.Ordinal))
+                throw new InvalidOperationException($"{mode}/direct-il: {line}");
+            ids.Add(line["PASS ".Length..].Trim('\''));
+        }
+        Assert.All(ids, id => Assert.Contains("/", id, StringComparison.Ordinal));
+        Assert.Distinct(ids);
+        return [.. ids];
+    }
+
+    private static string[] RunCore(PrologLanguageMode mode, string source, bool directIl, string? id = null)
+    {
+        var root = Directory.CreateTempSubdirectory("dotprolog-core-");
         try
         {
             // Keep the fixture's stream captures private even when the VM suite runs concurrently.
@@ -78,34 +174,34 @@ public sealed class LocalIsoConformanceTests
             source = source.Replace("'iso_conformance_", "'" + prefix, StringComparison.Ordinal);
             var flags = new PrologFlagOverrides { DoubleQuotes = DoubleQuotesMode.Codes };
             using var output = new StringWriter();
-            return RunCompiled(
-                mode,
-                flags,
-                source,
-                engine =>
+            if (directIl)
+                return RunCompiled(mode, flags, source, Execute);
+
+            using var vm = new PrologEngine(mode, flags) { Input = TextReader.Null };
+            vm.Machine.CancellationToken = TestContext.Current.CancellationToken;
+            Assert.Empty(vm.ConsultText(source, "iso_conformance.pl").Diagnostics);
+            Assert.Equal(RunResult.Success, vm.RunPendingGoals());
+            return Execute(vm);
+
+            string[] Execute(PrologEngine engine)
+            {
+                engine.Output = output;
+                if (directIl)
                 {
-                    engine.Output = output;
                     RequireCompiled(engine, "iso_case", 3);
-                    RequireCompiled(engine, "run_conformance", 0);
+                    RequireCompiled(engine, "run_conformance", id is null ? 0 : 1);
+                    RequireCompiled(engine, "run_case", 3);
                     RequireCompiled(engine, "outcome", 2);
-                    Assert.Equal(RunResult.Success, engine.RunGoal("run_conformance", out _));
-                    var lines = output.ToString().ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-                    Assert.Equal(605, lines.Length);
-                    Assert.Equal("cases 604", lines[^1]);
-                    List<string> ids = [];
-                    foreach (var line in lines.AsSpan(0, 604))
-                    {
-                        if (!line.StartsWith("PASS ", StringComparison.Ordinal))
-                            throw new InvalidOperationException($"{mode}/direct-il: {line}");
-                        var id = line["PASS ".Length..].Trim('\'');
-                        if (id.Contains('/'))
-                            ids.Add(id);
-                    }
-                    Assert.Equal(174, ids.Count);
-                    Assert.Distinct(ids);
-                    return [.. ids];
                 }
-            );
+                var goal = id is null ? "run_conformance" : $"run_conformance('{id}')";
+                var result = engine.RunGoal(goal, out var diagnostics);
+                Assert.Empty(diagnostics);
+                if (result != RunResult.Success)
+                    throw new InvalidOperationException(
+                        $"{mode}/{(directIl ? "direct-il" : "vm")}: {goal} returned {result}. {output}"
+                    );
+                return output.ToString().ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            }
         }
         finally
         {
@@ -151,23 +247,24 @@ public sealed class LocalIsoConformanceTests
         PrologFlagOverrides flags,
         string source,
         Func<PrologEngine, string[]> check
+    ) => RunCompiled(mode, flags, [("local_iso.pl", source)], TextWriter.Null, check);
+
+    private static T RunCompiled<T>(
+        PrologLanguageMode mode,
+        PrologFlagOverrides flags,
+        IReadOnlyList<(string Name, string Text)> sources,
+        TextWriter output,
+        Func<PrologEngine, T> check
     )
     {
-        var model = CompiledProgramBuilder.Compile(
-            [("local_iso.pl", source)],
-            [],
-            mode,
-            flags,
-            out var diagnostics,
-            indexFirstArgument: true
-        );
+        var model = CompiledProgramBuilder.Compile(sources, [], mode, flags, out var diagnostics, indexFirstArgument: true);
         Assert.Empty(diagnostics);
         Assert.NotNull(model);
         return LogtalkConformanceTests.WithDirectIl(
             model,
             install =>
             {
-                using var engine = new PrologEngine(mode, flags) { Input = TextReader.Null, Output = TextWriter.Null };
+                using var engine = new PrologEngine(mode, flags) { Input = TextReader.Null, Output = output };
                 engine.Machine.CancellationToken = TestContext.Current.CancellationToken;
                 Assert.Equal(RunResult.Success, engine.RunInitializers(install(engine)));
                 return check(engine);

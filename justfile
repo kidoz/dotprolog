@@ -91,6 +91,15 @@ format: tools
 format-check: tools
     dotnet csharpier check .
 
+# Replay one exact core ID on the VM and direct IL in both modes.
+iso-case id:
+    DOTPROLOG_ISO_CASE_ID={{quote(id)}} dotnet test --project tests/Integration/Integration.Tests.csproj -c Release --no-ansi --output Detailed --minimum-expected-tests 4 -- --filter-method 'Integration.Tests.LocalIsoConformanceTests.ReplayCoreCase' --fail-skips on
+
+# Select core replays by clause, predicate, engine or mode. Use --groups to browse.
+[positional-arguments]
+iso-group *filters:
+    @python3 tests/conformance/iso_group.py "$@"
+
 # Run the mapped ISO suites with fresh evidence, then report any gaps.
 iso-coverage:
     #!/usr/bin/env bash
@@ -98,7 +107,7 @@ iso-coverage:
     mkdir -p artifacts
     reports=$(mktemp -d "$PWD/artifacts/iso-coverage.XXXXXXXX")
     echo "Evidence directory $reports"
-    unset DOTPROLOG_LOGTALK_CASE_ID DOTPROLOG_PROGRAM_SEED
+    unset DOTPROLOG_LOGTALK_CASE_ID DOTPROLOG_PROGRAM_SEED DOTPROLOG_ISO_CASE_ID DOTPROLOG_ISO_GROUP
     failed=0
     export DOTPROLOG_EVIDENCE_DIRECTORY="$reports/evidence"
     export DOTPROLOG_RUN_COMPILED_CONFORMANCE_TESTS=1 DOTPROLOG_RUN_AOT_TESTS=1

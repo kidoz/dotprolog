@@ -75,9 +75,10 @@ def routes(suite, case, mode):
     elif suite == "reader":
         yield "source"
         yield "stream"
-    elif suite in ("host", "profile"):
-        yield "managed-vm"
-    elif suite in ("review", "boundary"):
+    elif suite == "profile" and case == "goal_directive" and mode == "StrictIso":
+        # Both front ends must reject this directive before its output can occur.
+        yield from ("managed-vm", "reject-il")
+    elif suite in ("review", "boundary", "host", "profile"):
         yield from ("managed-vm", "managed-il")
     elif suite == "core":
         yield from ("managed-vm-codes", "managed-il-codes")
