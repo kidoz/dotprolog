@@ -24,7 +24,7 @@ class CoverageTests(unittest.TestCase):
         counts = Counter(suite.partition("/")[0] for suite, _ in names)
         self.assertEqual(counts, {
             "logtalk": 762, "core": 604, "review": 125, "behavior": 113, "effects": 6, "index": 6,
-            "boundary": 30, "host": 12, "reader": 582, "profile": 11,
+            "boundary": 30, "host": 12, "reader": 600, "profile": 11,
             "profiles": 9, "extensions": 9,
             "loading": 8, "sourceReject": 13,
             "modules": 19, "moduleReject": 10, "moduleExamples": 16,
@@ -48,7 +48,7 @@ class CoverageTests(unittest.TestCase):
             text = (coverage.HERE / filename).read_text(encoding="utf-8")
             self.assertCountEqual(re.findall(pattern, text, re.M), [case for s, case in names if suite == s])
         self.assertEqual(len(self.rows), 2 * 511)
-        self.assertEqual(len(self.plan), 17777)
+        self.assertEqual(len(self.plan), 17849)
 
     def test_core_ids_are_unique_and_mapped_including_multiline_cases(self):
         source = (coverage.HERE / "iso_conformance.pl").read_text(encoding="utf-8")

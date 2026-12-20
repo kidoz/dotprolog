@@ -1060,8 +1060,9 @@ qualified controls. Both fixes use the same normalized rule for execution and in
 ### Reader corpus
 
 [`IsoReaderCorpus`](https://github.com/kidoz/dotprolog/blob/main/tests/DotProlog.Compiler.Tests/IsoReaderCorpus.cs)
-contains 582 original input configurations derived from Part 1 clause 6 and the three
-corrigenda. This suite is independent of the historical 365 inputs. Its IDs identify
+contains 600 input configurations derived from Part 1 clause 6 and the three
+corrigenda. The original 365 inputs are unavailable. The new corpus uses the examples
+recorded in the tracker where possible. Its IDs identify
 the family and example, such as `control.escaped-quote.n` or `declared.xfy`. Each
 case fixes the source text, terminator, quote flag and any operator declarations.
 The ordinary tests and [selective replay](iso-part1-conformance.md#replay-a-case-by-id)
@@ -1070,8 +1071,15 @@ to record both input routes for regression comparisons.
 
 | Mode | Expected terms | Syntax errors | Representation errors | Total |
 |---|---:|---:|---:|---:|
-| StrictIso | 404 | 177 | 1 | 582 |
-| Modern | 436 | 145 | 1 | 582 |
+| StrictIso | 420 | 179 | 1 | 600 |
+| Modern | 452 | 147 | 1 | 600 |
+
+For GAP-01, `operand.xor` and `operand.module` check how initial operator declarations
+affect parsing. For GAP-02, `bar.1001`, `bar.1100` and `bar.1105` check the functor
+after an explicit declaration. The prefix examples and `infix.mod` replay GAP-03.
+The `functor` cases for braces and lists check which spaces matter in GAP-04.
+The `postfix.r3` case from [issue 16](https://github.com/kidoz/dotprolog/issues/16)
+checks that declaring `r3` as a postfix operator makes `1r3` read as `r3(1)`.
 
 Run the suite from the repository root with the .NET SDK. The cases require no ISO
 PDFs, network access or external Prolog installation.

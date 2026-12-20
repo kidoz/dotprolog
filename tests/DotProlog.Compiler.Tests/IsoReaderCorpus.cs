@@ -33,9 +33,9 @@ internal static class IsoReaderCorpus
     internal static void CheckInventory()
     {
         Assert.Equal(Corpus.Count, Corpus.Values.Select(c => (c.Text + c.End, c.Quotes, c.Setup)).Distinct().Count());
-        Assert.Equal(582, Corpus.Count);
-        Assert.Equal(178, Corpus.Values.Count(c => c.Strict is null));
-        Assert.Equal(146, Corpus.Values.Count(c => c.Modern is null));
+        Assert.Equal(600, Corpus.Count);
+        Assert.Equal(180, Corpus.Values.Count(c => c.Strict is null));
+        Assert.Equal(148, Corpus.Values.Count(c => c.Modern is null));
     }
 
     internal static void CheckSource(string id, PrologLanguageMode mode)
@@ -377,6 +377,10 @@ internal static class IsoReaderCorpus
         yield return Both("functor.quoted", "'two words'(a,b)", Term("two words", a, b));
         yield return Both("functor.empty-list", "[ ](a)", Term("[]", a));
         yield return Both("functor.empty-braces", "{ }(b)", Term("{}", b));
+        yield return Both("functor.spaced-braces", "{ }(a)", Term("{}", a));
+        yield return Both("functor.adjacent-braces", "{}(a)", Term("{}", a));
+        yield return Both("functor.detached-braces", "{ } (a)", null);
+        yield return Both("functor.detached-list", "[ ] (a)", null);
         yield return Both("functor.comma", "f((a,b),c)", Term("f", Term(",", a, b), Atom("c")));
         yield return Both("functor.operator", "- '->'(a,b)", Term("-", Term("->", a, b)));
         yield return Both("functor.graphic", "++(a,b)", Term("++", a, b));
@@ -466,6 +470,28 @@ internal static class IsoReaderCorpus
         yield return Both("precedence.bracketed-prefix", @"a = (\+ ;(a,b))", Term("=", a, Term(@"\+", Term(";", a, b))));
         yield return new("extension.soft-cut", "a *-> b", null, Term("*->", a, b));
         yield return new("extension.dot", "a.b", null, Term(".", a, b));
+
+        // A declared operator may also be the functor immediately after a prefix.
+        var variable = new PrologVariable("left");
+        yield return Both("prefix.arrow", "X = - '->'(a,b)", Term("=", variable, Term("-", Term("->", a, b))));
+        yield return Both("prefix.semicolon", "f(- ;(a,b))", Term("f", Term("-", Term(";", a, b))));
+        yield return Both("prefix.mod", "- mod(a,b)", Term("-", Term("mod", a, b)));
+        yield return Both("prefix.equal", @"\+ =(a,b)", Term(@"\+", Term("=", a, b)));
+        yield return Both("prefix.comma", "- ','(a,b)", Term("-", Term(",", a, b)));
+        yield return Both("prefix.minus", "- '-'(a)", Term("-", Term("-", a)));
+        yield return Both("prefix.rule", "- :-(a)", Term("-", Term(":-", a)));
+        yield return Both("infix.mod", "a - mod(a,b)", Term("-", a, Term("mod", a, b)));
+
+        // Operator declarations affect token boundaries and the resulting functor.
+        yield return Both("operand.xor", "X = xor", Term("=", variable, Atom("xor")));
+        yield return new("operand.module", "module - 1", Term("-", Atom("module"), Int(1)), Term("module", Int(-1)));
+        var postfix = Term("r3", Int(1));
+        yield return new("postfix.r3", "1r3", postfix, postfix, Setup: ":- op(200,xf,r3).\n");
+        var bar = Term("=", variable, Term("|", a, b));
+        foreach (var priority in new[] { 1001, 1100, 1105 })
+        {
+            yield return new($"bar.{priority}", "X = (a|b)", bar, bar, Setup: $":- op({priority},xfy,'|').\n");
+        }
 
         // An x operand at priority 1 can only be a term of priority 0.
         const string tight = ":- op(1, xfx, joins).\n";

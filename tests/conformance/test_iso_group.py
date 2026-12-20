@@ -38,15 +38,16 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(plan[:2416], self.preview("--list"))
         regressions = list((iso_group.HERE / "iso-regressions").glob("*.pl"))
         self.assertIn("walk_v1_6.pl", [p.name for p in regressions])
-        self.assertEqual(len(plan), 5508 + len(regressions) * 2)
+        reader_end = 3128 + 600 * 4
+        self.assertEqual(len(plan), reader_end + (26 + len(regressions)) * 2)
         self.assertEqual(len(set(map(tuple, plan))), len(plan))
         suites = Counter(case.split("#")[0] for case, _, _ in plan[2416:])
         self.assertEqual(suites, {"review": 125*4, "boundary": 30*4, "host": 12*4, "profile": 11*4,
-                                  "reader": 582*4, "differential": (26 + len(regressions))*2})
+                                  "reader": 600*4, "differential": (26 + len(regressions))*2})
         self.assertIn(["profile#goal_directive", "StrictIso", "il"], plan)
         self.assertEqual(plan[:3128], self.preview("--suite", "all", "--engine", "vm", "--engine", "il", "--list"))
-        self.assertEqual(plan[3128:5456], self.preview("--suite", "reader", "--list"))
-        self.assertEqual(plan[5456:], self.preview("--suite", "differential", "--list"))
+        self.assertEqual(plan[3128:reader_end], self.preview("--suite", "reader", "--list"))
+        self.assertEqual(plan[reader_end:], self.preview("--suite", "differential", "--list"))
 
     def test_comparisons_select_one_pair_per_mode(self):
         self.assertEqual(self.preview("--case", "differential#throw_late", "--list"), [
@@ -83,7 +84,7 @@ class GroupTests(unittest.TestCase):
             self.assertEqual(self.preview("--suite", "reader", "--case", case, "--mode", "Modern",
                                           "--route", "stream", "--route", "stream", "--list"), expected[-1:])
         source = self.preview("--suite", "all", "--route", "source", "--mode", "StrictIso", "--list")
-        self.assertEqual(len(source), 582)
+        self.assertEqual(len(source), 600)
         self.assertTrue(all(key.startswith("reader#") and route == "source" for key, _, route in source))
         groups = self.preview("--suite", "all", "--route", "source", "--groups")
         self.assertEqual(groups, self.preview("--suite", "reader", "--groups"))
@@ -92,7 +93,7 @@ class GroupTests(unittest.TestCase):
     def test_mixed_selection_filters_each_case_by_its_own_routes(self):
         plan = self.preview("--suite", "reader", "--suite", "core", "--route", "stream", "--engine", "il",
                             "--mode", "StrictIso", "--list")
-        self.assertEqual(len(plan), 604 + 582)
+        self.assertEqual(len(plan), 604 + 600)
         for key, mode, route in plan:
             self.assertEqual(mode, "StrictIso")
             self.assertEqual(route, "stream" if key.startswith("reader#") else "il")

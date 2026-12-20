@@ -91,7 +91,7 @@ from `tests/conformance/evidence.tsv` and `coverage_report.py` before reading an
 | 125 named review cases | Both modes on bytecode and direct IL | 500 |
 | 30 built-in and arithmetic checks | Both modes on bytecode and direct IL | 120 |
 | 12 host checks | Both modes on bytecode and direct IL | 48 |
-| 582 [reader inputs](iso-conformance-tracker.md#reader-corpus) | Both modes as source and through `read_term/3` | 2,328 |
+| 600 [reader inputs](iso-conformance-tracker.md#reader-corpus) | Both modes as source and through `read_term/3` | 2,400 |
 | 11 language profile checks | Both modes on bytecode and the IL compiler, including one StrictIso rejection | 44 |
 | Nine [language mode programs](#language-mode-boundaries) | Both modes on four paths | 72 |
 | Nine [Modern extensions](#language-mode-boundaries) | Three StrictIso rejection paths and four Modern execution paths | 63 |
@@ -110,7 +110,7 @@ from `tests/conformance/evidence.tsv` and `coverage_report.py` before reading an
 | 59 independent grammar rules | StrictIso and two Modern rechecks on three preparation paths | 183 |
 | 43 independent grammar queries | 200 single-backend and 516 mixed executions | 716 |
 | Six [generated programs](#generated-indexing-checks) | Both modes, two variable spellings and eight execution paths | 192 |
-| Total | One platform | 17,777 |
+| Total | One platform | 17,849 |
 
 The inventory tests require at least two distinct named cases and at least
 two distinct execution routes for each executable requirement in each
@@ -853,9 +853,9 @@ the same isolated runner as `just iso-case`.
 
 Use `--suite all` for the seven replayable suites. The 604 core, 125 review,
 30 boundary, 12 host and 11 profile cases contribute 3,128 executions.
-The 582 reader cases add 2,328 executions. The 26 handwritten differential
+The 600 reader cases add 2,400 executions. The 26 handwritten differential
 cases and the first promoted regression add 54 paired comparisons for
-a total of 1,391 cases and 5,510 test results. Use `--list` for the
+a total of 1,409 cases and 5,582 test results. Use `--list` for the
 current plan as more regressions are added.
 External corpus checks use separate runners.
 Repeat `--suite` to combine suites. A qualified `--case` selects its own
@@ -864,8 +864,8 @@ suite by default. With one named suite, you can omit the prefix.
 | Command | Selection |
 |---|---|
 | `just iso-group --suite all` | All seven suites on their default routes in both modes |
-| `just iso-group --suite reader` | All 2,328 source and stream executions |
-| `just iso-group --suite reader --mode StrictIso --route stream` | 582 StrictIso checks through `read_term/3` |
+| `just iso-group --suite reader` | All 2,400 source and stream executions |
+| `just iso-group --suite reader --mode StrictIso --route stream` | 600 StrictIso checks through `read_term/3` |
 | `just iso-group --suite reader --case integer.rational --route source --list` | Preview both modes for a dialect-sensitive input |
 | `just iso-group --suite review --case xor_value` | The same four executions as `just iso-case 'review#xor_value'` |
 | `just iso-group --suite core --suite review --predicate xor --list` | Preview 16 executions across two suites |
