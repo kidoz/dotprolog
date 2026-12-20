@@ -5,6 +5,51 @@ namespace DotProlog.Compiler.Tests;
 public sealed class SourceDebuggerTests
 {
     [Fact]
+    public void InspectionPreservesLiveChoicesAndExposesOpenListsAndDatabaseUpdates()
+    {
+        using var engine = new PrologEngine();
+        SourceDebugger? debugger = null;
+        List<string> observed = [];
+        List<string> transfers = [];
+        debugger = new SourceDebugger(
+            engine,
+            (_, _) => { },
+            (point, frame) =>
+            {
+                if (point.Name != "inspect/1" || !point.Entry)
+                    return;
+                var slot = Assert.Single(point.Slots).Value;
+                var cell = debugger!.Slot(frame, slot);
+                var pair = debugger.Children(cell).ToArray();
+                Assert.Equal(2, pair.Length);
+                var list = debugger.Children(pair[0].Value).ToArray();
+                Assert.Equal(["[0]", "[1]", "Tail"], list.Select(item => item.Name));
+                Assert.Equal(pair[1].Value, list[2].Value);
+                if (observed.Count == 0)
+                    Assert.NotEmpty(debugger.Alternatives());
+                observed.Add(debugger.Value(cell));
+                Assert.Contains(debugger.Database(), row => row.Text == "state(ready)");
+            }
+        );
+        debugger.Observe((port, _) => transfers.Add(port), (_, _) => Assert.Fail("Unexpected exception"));
+        engine.ConsultOrThrow(
+            """
+            :- dynamic state/1.
+            :- initialization(main).
+            main :- assertz(state(ready)), pick(X), inspect(pair([a,b|X],X)), X == bar.
+            pick(foo).
+            pick(bar).
+            inspect(_Pair).
+            """,
+            "inspect.pl"
+        );
+        Assert.Equal(RunResult.Success, engine.RunPendingGoals());
+        Assert.Equal(["pair([a,b|foo],foo)", "pair([a,b|bar],bar)"], observed);
+        Assert.Contains("Fail", transfers);
+        Assert.Contains("Redo", transfers);
+    }
+
+    [Fact]
     public void BacktrackingRestoresTheCallerAndBindingsAndSkipsMismatchedHeads()
     {
         using var engine = new PrologEngine();

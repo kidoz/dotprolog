@@ -59,6 +59,15 @@ public sealed class Machine : IDisposable
 
     // Only the source debugger emits fall-through jumps as sequence points.
     // Read environments synchronously while dispatch is suspended on its own thread.
+    internal Action<string, int>? DebugTransfer { get; set; }
+    internal Action<PrologException, int>? DebugException { get; set; }
+
+    internal IEnumerable<(int Alternative, int Continuation)> DebugChoices()
+    {
+        for (var index = _b - 1; index >= 0; index--)
+            yield return (_choicePoints[index].Alternative, _choicePoints[index].Continuation);
+    }
+
     internal Action<int, int>? DebugPoint { get; set; }
 
     internal (int Parent, int ReturnAddress) DebugCaller(int frame) =>
@@ -514,11 +523,20 @@ public sealed class Machine : IDisposable
                 }
             }
         }
-        catch
+        catch (Exception exception)
         {
-            // Balls are detached from the heap. No failed dispatch may retain a resumable
-            // solution, a dynamic generation, or a temporary output scope.
-            ResetState();
+            // Inspect the last live frame before discarding the failed call.
+            try
+            {
+                if (exception is PrologException error)
+                    DebugException?.Invoke(error, _e);
+            }
+            finally
+            {
+                // Balls are detached from the heap. No failed dispatch may retain a resumable
+                // solution, a dynamic generation, or a temporary output scope.
+                ResetState();
+            }
             throw;
         }
         finally
@@ -2932,6 +2950,7 @@ public sealed class Machine : IDisposable
 
     private bool Backtrack()
     {
+        DebugTransfer?.Invoke("Fail", _e);
         if (_b == 0)
         {
             return false;
@@ -2950,6 +2969,7 @@ public sealed class Machine : IDisposable
         _collectDepth = point.CollectDepth;
 
         _pc = point.Alternative;
+        DebugTransfer?.Invoke("Redo", _e);
         return true;
     }
 

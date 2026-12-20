@@ -159,7 +159,7 @@ internal sealed class ClauseCompiler
 
         // GetConstant needs no slots and leaves the continuation intact.
         // Proceed still wakes goals after the entire head has matched.
-        if (compactFacts && body is null && HasOnlyConstantArguments(head))
+        if (_sourceMap?.Debugger is null && compactFacts && body is null && HasOnlyConstantArguments(head))
         {
             var entry = _program.CodeLength;
             CompileHead(head);
@@ -177,6 +177,7 @@ internal sealed class ClauseCompiler
             _debugClause?.Mark(head.Span);
         if (body is null)
         {
+            _debugClause?.Exit();
             _program.Emit(OpCode.Deallocate);
             _program.Emit(OpCode.Proceed);
         }
@@ -185,7 +186,10 @@ internal sealed class ClauseCompiler
             // Keep the caller visible across tail calls only in a source debug session.
             CompileSequence(body, isTail: _debugClause is null);
             if (_debugClause is not null)
+            {
+                _debugClause.Exit();
                 EmitReturnIfLast(true);
+            }
         }
 
         _program.Patch(slotCountOperand, _slotCount);
@@ -326,7 +330,15 @@ internal sealed class ClauseCompiler
     private void CompileGoal(SyntaxTerm goal, bool isLast)
     {
         _sourceMap?.Record(_program.CodeLength, _sourceFileName, goal.Span);
-        _debugClause?.Mark(goal.Span);
+        _debugClause?.Mark(
+            goal.Span,
+            goal switch
+            {
+                AtomTerm atom => atom.Name == "!" ? "!" : $"{ModuleProcedureName.Display(atom.Name)}/0",
+                CompoundTerm call => $"{ModuleProcedureName.Display(call.Name)}/{call.Arity}",
+                _ => "call/1",
+            }
+        );
         if (goal is AtomTerm { Name: "!" })
         {
             // A cut inside the condition of if-then-else is local to that condition; everywhere else
