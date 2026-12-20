@@ -1,20 +1,54 @@
 <img src="assets/dotprolog-logo.png" alt="DotProlog logo" width="720">
 
-DotProlog is a Prolog language implementation for .NET 10, written in C# 14. It is building toward
-the same first-class SDK experience that C# and F# provide: `.dplproj` projects, `dotnet prolog`,
-`dotnet new` templates, ordinary .NET project references, and NativeAOT publishing.
+DotProlog runs Prolog programs on .NET 10 and .NET 11. You can run a source file,
+build a `.dplproj` application or library, or call Prolog from another .NET language.
 
-!!! note "Project status"
+## Create a console project
 
-    DotProlog is early but usable. The SDK, templates, `dotnet prolog`, Prolog tests through
-    `dotnet test`, typed .NET facades, and NativeAOT runtime consultation work in the repository.
-    `.dplproj` predicate bodies compile to generated C# and ordinary CLR IL; runtime-loaded source
-    compiles to internal bytecode. The standalone `plc` command is not implemented yet. The
-    packages are published on NuGet.org from 0.2.0 onwards.
+Install [a supported .NET SDK](getting-started.md#prerequisites). In your projects
+directory, install the templates once. The CLI and the templates are separate packages.
+
+```sh
+dotnet new install DotProlog.Templates
+```
+
+Create and run a project targeting the default framework, .NET 10.
+
+```sh
+dotnet new prolog-console -n HelloProlog
+dotnet run --project HelloProlog
+```
+
+For .NET 11, check that `dotnet --version` reports `11.x` in the build directory.
+Templates 0.20.0 or later accept the following framework option.
+
+```sh
+dotnet new prolog-console -n HelloProlog11 --Framework net11.0
+dotnet run --project HelloProlog11
+```
+
+Both programs print `Hello from Prolog on .NET!`. Edit `main.pl` in the generated directory
+and run the project again. If the template is missing, check `dotnet new list prolog`
+in the same shell.
+
+## Run a single file
+
+Save the [tutorial program](getting-started.md#run-your-own-program) as `greetings.pl`.
+Install the CLI once and run the file from its directory.
+
+```sh
+dotnet tool install --global DotProlog.Tool
+dotnet prolog run greetings.pl
+```
+
+The [standalone compiler](how-to/publish-nativeaot.md#compile-a-standalone-prolog-file)
+ships as `DotProlog.Compiler.Cli`. Its `plc` command emits IL directly. SDK projects
+compile through generated C#. Runtime consultation uses bytecode on both paths,
+including in NativeAOT applications.
 
 ## What you can build
 
-- Run `.pl` files with the repository tool.
+- Run `.pl` files with `dotnet prolog run` or the repository tool.
 - Lint `.pl` files without consulting them or executing directives.
 - Embed a Prolog engine in C#, F#, or Visual Basic and enumerate solutions lazily.
 - Build `.dplproj` applications, libraries, and tests.
@@ -40,6 +74,8 @@ adventure, available in English and [Russian](book/ru/index.md).
 - [Call F# and VB.NET from Prolog in a C# shop](how-to/multilingual-shop.md).
 - [Configure language modes and flags](how-to/configure-language.md).
 - [Lint source locally and in CI](how-to/lint-source.md).
+- [Manage portable packages](how-to/manage-packages.md).
+- [Check package policy](how-to/check-package-policy.md).
 - [Run Prolog tests](how-to/run-tests.md).
 - [Publish with NativeAOT](how-to/publish-nativeaot.md).
 

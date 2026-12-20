@@ -1,43 +1,271 @@
 <img src="docs/assets/dotprolog-logo.png" alt="DotProlog logo" width="720">
 
-A Prolog language implementation for .NET 10 and .NET 11, written in C# 14.
+DotProlog builds and runs Prolog programs on .NET 10 and .NET 11. Write a console application,
+use Prolog rules from C#, F# or Visual Basic, or publish a self-contained native executable.
+The implementation uses C# 14.
 
-[VS Code extension](src/DotProlog.VSCode/README.md): highlighting, diagnostics, completion,
-navigation and predicate rename, packaged for Marketplace and local VSIX installation.
+[Documentation](docs/index.md) · [Beginner book in English and Russian](docs/book/index.md) ·
+[VS Code extension](src/DotProlog.VSCode/README.md) · [Changelog](CHANGELOG.md) ·
+[Compatibility](COMPATIBILITY.md)
 
-The goal is a first-class Prolog experience on the .NET SDK, the way C# and F# have one: `.dplproj` projects, a `plc` compiler, `dotnet prolog`, `dotnet new` templates, and NativeAOT publishing.
+**DotProlog 0.20.0** is available on NuGet.org. ISO conformance is
+[partial](docs/reference/iso-conformance-tracker.md). The default [Modern mode](#language-modes)
+includes extensions.
 
-Read the [DotProlog documentation](docs/index.md) for tutorials, how-to guides, reference,
-and explanations of the design. New to Prolog — or to programming? Start with
-[A Gentle Introduction to Prolog](docs/book/index.md), a free beginner book in English and
-Russian whose examples all run on DotProlog.
+## Starting a project
 
-**Status: early, but usable.** `dotnet new prolog-console` through `dotnet publish -p:PublishAot=true`
-works today, and `dotnet test` discovers Prolog tests under Microsoft.Testing.Platform. `.dplproj`
-predicate bodies compile to generated C# and ordinary CLR IL at build time; source consulted at run
-time compiles to bytecode for an AOT-safe VM. The standalone `plc` compiler emits IL directly and
-can publish a native executable with NativeAOT. It is published as the `DotProlog.Compiler.Cli`
-.NET tool.
-The packages have been on NuGet.org since 0.2.0 and the current release is 0.20.0: see
-[CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
+Use .NET SDK 10.0.404 or later in the 10.0 series, or SDK 11. Install the project
+templates once, even if you already have the `dotnet prolog` tool.
+
+```sh
+dotnet new install DotProlog.Templates
+```
+
+In your projects directory, create and run a console application. The default project
+requires the .NET 10 runtime. If you only have .NET 11, use the
+[.NET 11 commands](#net-versions) instead.
+
+```sh
+dotnet new prolog-console -n HelloProlog
+dotnet run --project HelloProlog
+```
+
+The program prints `Hello from Prolog on .NET!`. Edit `HelloProlog/main.pl` and run the
+last command again. The generated `HelloProlog.dplproj` pins the versions of
+`DotProlog.Sdk` and `DotProlog.Compiler`.
+
+If `dotnet new` cannot find `prolog-console`, run `dotnet new list prolog`
+in the same shell to check which templates are installed.
+
+| Template | Creates |
+|---|---|
+| `prolog-console` | An executable with a Prolog entry point |
+| `prolog-lib` | A [typed library](#prolog-as-a-referenced-project) for .NET callers |
+| `prolog-test` | A [test project](#testing-prolog) for `dotnet test` |
+
+To run a single `.pl` file, see [Hello, world](#hello-world). To add Prolog to an existing
+application, see [Calling Prolog from C#](#calling-prolog-from-c).
 
 ## .NET versions
 
-DotProlog supports .NET 10 and .NET 11 projects. Packages and managed tools retain their
-.NET 10 baseline; keep the .NET 10 runtime installed for `plc`, `propack` and portable tool
-fallbacks. Repository builds accept SDK 10 or 11 and retain C# 14.
+Templates default to `net10.0`. Keep the .NET 10 runtime installed for these applications,
+the managed `plc` and `propack` tools, and the portable fallback for `dotnet prolog`.
 
-Templates default to .NET 10. With SDK 11 installed, select .NET 11 explicitly:
+To target .NET 11, use `DotProlog.Templates` 0.20.0 or later. Check that `dotnet --version`
+reports `11.x` in the directory where you will build. This repository's
+[global.json](global.json) can select SDK 10 even when SDK 11 is installed.
+After [installing the templates](#starting-a-project), choose a project type.
 
-```bash
-dotnet new prolog-console -n HelloProlog --Framework net11.0
+```sh
+dotnet new prolog-console -n HelloProlog11 --Framework net11.0
 dotnet new prolog-lib -n Rules --Framework net11.0
 dotnet new prolog-test -n Tests --Framework net11.0
 ```
 
-Existing `.dplproj` applications can set `<TargetFramework>net11.0</TargetFramework>`.
-The standalone `plc` compiler continues to emit .NET 10 applications.
-These template options are available in release 0.20.0.
+Run the console example with `dotnet run --project HelloProlog11`.
+In an existing `.dplproj`, set `<TargetFramework>net11.0</TargetFramework>`. The standalone
+[`plc` compiler](#standalone-compiler-prolog--il--nativeaot) emits .NET 10 applications.
+
+## Testing Prolog
+
+After [installing the templates](#starting-a-project), create and run a test project.
+
+```sh
+dotnet new prolog-test -n PricingTests
+cd PricingTests
+dotnet test --project PricingTests.dplproj
+cd ..
+```
+
+The template defines two tests in `tests.pl`. Each zero-arity predicate named `test_*`
+passes if it can be proved. Here is one of the generated tests.
+
+```prolog
+test_addition :-
+    2 + 2 =:= 4.
+```
+
+Each test runs in a fresh engine, so one cannot see clauses another asserted.
+
+The .NET SDK selects Microsoft.Testing.Platform through `global.json`. The standalone
+`prolog-test` template includes that setting. A solution containing Prolog tests should keep the
+same `test.runner` setting in its solution-root `global.json`. See the
+[repository configuration](global.json) for an example.
+
+## Publishing a project
+
+Install the [native build tools](docs/how-to/publish-nativeaot.md) for your platform.
+From the directory containing `HelloProlog`, publish the default project.
+This example targets Apple silicon. For x64 Linux or
+Windows, run the command on that OS with `linux-x64` or `win-x64`, respectively.
+
+```sh
+dotnet publish HelloProlog/HelloProlog.dplproj -c Release -r osx-arm64 -p:PublishAot=true
+./HelloProlog/bin/Release/net10.0/osx-arm64/publish/HelloProlog
+```
+
+The executable runs without a separately installed .NET runtime. It can still consult
+Prolog source at run time through the [bytecode VM](#how-it-executes).
+
+## Hello, world
+
+Save this program as `hello.pl`. It matches the [repository sample](samples/HelloProlog/hello.pl).
+
+```prolog
+:- initialization(main).
+
+main :-
+    greeting(Greeting),
+    write(Greeting),
+    nl.
+
+greeting('Hello! World!').
+```
+
+Install the CLI once and run the file. If you already installed the global tool, use
+`dotnet tool update --global DotProlog.Tool` for the first command.
+
+```sh
+dotnet tool install --global DotProlog.Tool
+dotnet prolog run hello.pl
+dotnet prolog lint --warnings-as-errors hello.pl
+```
+
+The program prints `Hello! World!`. The linter succeeds without printing any warnings.
+From the repository root, you can run the same sample directly from source.
+
+```sh
+dotnet run --project src/DotProlog.Tool -- run samples/HelloProlog/hello.pl
+dotnet run --project src/DotProlog.Tool -- lint --warnings-as-errors samples/HelloProlog/hello.pl
+```
+
+The linter checks source without executing directives. It reports singleton variables,
+text representation mismatches and other semantic issues. Use `--profile covington` for
+layout checks or `--contract FILE` and `--mapping FILE` for .NET bindings. By default,
+the common directory of the named sources limits `include/1` resolution. Set
+`--include-root DIR` to change that boundary. See the [linting guide](docs/how-to/lint-source.md)
+and [rules and exit codes](docs/linting.md).
+
+## Calling Prolog from C#
+
+Add the `DotProlog.Compiler` package to a C# console project.
+
+```sh
+dotnet new console -n PrologHostApp
+cd PrologHostApp
+dotnet package add DotProlog.Compiler
+```
+
+Replace `Program.cs` with the following code, then run `dotnet run` from that directory.
+
+```csharp
+using DotProlog.Compiler;
+using DotProlog.Runtime;
+
+using var engine = new PrologEngine();
+var loaded = engine.ConsultText("""
+    colour(red). colour(green). colour(blue).
+    discount(Price, Percent, Result) :- Result is Price - Price * Percent / 100.
+    """);
+if (!loaded.Success)
+{
+    foreach (var diagnostic in loaded.Diagnostics)
+        Console.Error.WriteLine(diagnostic);
+    return;
+}
+
+foreach (PrologSolution solution in engine.Query("colour(C)").Solutions())
+{
+    Console.WriteLine(solution["C"]);  // red, green, blue on separate lines
+}
+
+bool ok = engine.Query("1 < 2").Prove();
+```
+
+`Solutions()` produces answers on demand. Each answer holds detached `PrologValue` objects
+that stay valid after backtracking. Append this line to collect just the first four answers
+from an open-ended range.
+
+```csharp
+var first = engine.Query("between(1, inf, X)").Solutions().Take(4).ToArray();
+```
+
+You can also bind a predicate once and call it with .NET values. Append this code to
+the same program to call the `discount/3` rule loaded above.
+
+```csharp
+var host = new PrologHost(engine.Machine);
+PrologPredicate discount = host.Bind("discount", 3);
+PrologValue[]? result = host.CallOnce(
+    discount, PrologInput.Float(100.0), PrologInput.Integer(10), PrologInput.Output);
+Console.WriteLine(result?[0]);  // 90
+```
+
+One engine runs one goal at a time. Finish or dispose the current enumeration before
+starting another goal. Use separate engines for concurrent callers. See the
+[embedding guide](docs/how-to/embed-engine.md) for lifetimes and cancellation.
+
+## Prolog as a referenced project
+
+[PricingRules](samples/PricingRules) pairs Prolog rules with a `.dpli` contract declaring
+their .NET surface. The [C# application](samples/PricingConsole) includes this reference
+in an `ItemGroup`.
+
+```xml
+<ProjectReference Include="..\PricingRules\PricingRules.dplproj" />
+```
+
+```prolog
+% Excerpt from samples/PricingRules/pricing.dpli
+:- clr_module('Pricing').
+:- clr_namespace('PricingRules').
+:- clr_export(discount/3, det, [in(price, float), in(percent, integer), out(result, float)]).
+:- clr_export(in_catalogue/1, semidet, [in(item, atom)]).
+:- clr_export(bundle/2, nondet, [in(items, list(atom)), out(bundle, list(atom))]).
+```
+
+```csharp
+using PricingRules;
+
+using IPricingModule pricing = PricingModule.Create();
+
+pricing.Discount(100.0, 15);          // 85
+pricing.InCatalogue("widget");        // true
+foreach (var b in pricing.Bundle(["widget", "gadget"])) { /* streamed */ }
+```
+
+The build generates the facade before the C# compiler runs. The same project reference
+works from [F#](samples/PricingFSharp) and [Visual Basic](samples/PricingVisualBasic).
+For the reverse direction, Modern projects can [call static .NET methods from Prolog](docs/dotnet-integration.md#call-a-static-net-method-from-prolog)
+by declaring a `clr_import/4` binding or selecting an overload with `PrologClrImport`.
+The [multilingual shop](docs/how-to/multilingual-shop.md) demonstrates both directions.
+
+The generated facade follows Microsoft's [F# component design
+guidelines](https://learn.microsoft.com/en-us/dotnet/fsharp/style-guide/component-design-guidelines)
+for .NET libraries. A `semidet` predicate with outputs generates a `Try…` method.
+Multiple outputs use a named record. Streaming methods accept a `CancellationToken`.
+A fourth argument to `clr_export` lets you choose the .NET method name.
+
+```prolog
+:- clr_export(nrev/2, det, [in(l, list(atom)), out(r, list(atom))], 'NaiveReverse').
+```
+
+Run the complete sample from the repository root.
+
+```console
+$ dotnet run --project samples/PricingConsole
+100 less 15% = 85
+total 1200 is gold
+total 700 is silver
+total 100 is bronze
+widget in catalogue: True
+anvil in catalogue:  False
+bundles of [widget, gadget]:
+  [widget, gadget]
+  [widget]
+  [gadget]
+  []
+```
 
 ## Portable packages
 
@@ -58,133 +286,10 @@ propack --version
 If you already installed the global tool, use `dotnet tool update` with the same options.
 Version 0.17.2 ignores `propack.policy.json`.
 
-## Hello, world
-
-```prolog
-% samples/HelloProlog/hello.pl
-:- initialization(main).
-
-main :-
-    greeting(Greeting),
-    write(Greeting),
-    nl.
-
-greeting('Hello! World!').
-```
-
-```console
-$ dotnet run --project src/DotProlog.Tool -- run samples/HelloProlog/hello.pl
-Hello! World!
-```
-
-Or, with [just](https://just.systems):
-
-```console
-$ just hello
-```
-
-Analyze source without consulting it or executing directives:
-
-```console
-$ dotnet run --project src/DotProlog.Tool -- lint --warnings-as-errors path/to/program.pl
-```
-
-The stable linter diagnostics cover singleton variables, repeated underscore-prefixed singleton
-markers, and double-quoted text read one way but used another — characters handed to a code
-conversion, or to a grammar that compares character codes. An opt-in `--profile covington` adds
-configurable source-layout checks. `include/1` is followed only inside the directory that holds
-every named source; pass `--include-root DIR` to widen it. See
-[Source linting](docs/linting.md) for rules and exit codes, and
-[Lint source locally](docs/how-to/lint-source.md) for the procedure.
-
-## Calling Prolog from C#
-
-```csharp
-using var engine = new PrologEngine();
-engine.ConsultText("colour(red).  colour(green).  colour(blue).");
-
-foreach (PrologSolution solution in engine.Query("colour(C)").Solutions())
-{
-    Console.WriteLine(solution["C"]);      // red, green, blue
-}
-
-bool ok = engine.Query("1 < 2").Prove();
-```
-
-Answers are produced on demand and marshalled into plain .NET objects as they arrive, so they stay valid after the query has moved on — and an unbounded goal is fine as long as you stop taking:
-
-```csharp
-var first = engine.Query("between(1, 1000000000, X)").Solutions().Take(4);
-```
-
-Predicates can also be called directly with .NET values. This is the surface the generated `.dplproj` facades sit on:
-
-```csharp
-var host = new PrologHost(engine.Machine);
-PrologPredicate discount = host.Bind("discount", 3);
-
-PrologValue[]? result = host.CallOnce(
-    discount, PrologInput.Float(100.0), PrologInput.Integer(10), PrologInput.Output);
-```
-
-This works from F# and VB the same way. One engine runs one goal at a time and is not thread-safe.
-
-## Prolog as a referenced project
-
-`samples/PricingRules` is a `.dplproj` holding ordinary ISO Prolog plus a contract declaring its .NET
-surface. `samples/PricingConsole` is a plain C# app that references it:
-
-```xml
-<ProjectReference Include="..\PricingRules\PricingRules.dplproj" />
-```
-```prolog
-% pricing.dpli — modes and determinism live here, so pricing.pl stays portable
-:- clr_module('Pricing').
-:- clr_export(discount/3, det, [in(price, float), in(percent, integer), out(result, float)]).
-:- clr_export(in_catalogue/1, semidet, [in(item, atom)]).
-:- clr_export(bundle/2, nondet, [in(items, list(atom)), out(bundle, list(atom))]).
-```
-```csharp
-IPricingModule pricing = PricingModule.Create();
-
-pricing.Discount(100.0, 15);          // 85
-pricing.InCatalogue("widget");        // true
-foreach (var b in pricing.Bundle(["widget", "gadget"])) { /* streamed */ }
-```
-
-The facade is generated during the build, before the C# compiler runs. Nothing in the consuming code
-mentions the engine, a goal, or a term — which is why the same reference works from F# and VB with no
-extra work. That is checked rather than assumed: `samples/PricingFSharp` and
-`samples/PricingVisualBasic` consume the same `.dplproj`, and the integration test builds and runs all
-three.
-
-The generated surface follows Microsoft's [F# component design
-guidelines](https://learn.microsoft.com/en-us/dotnet/fsharp/style-guide/component-design-guidelines)
-for "vanilla .NET" libraries: the `TryGetValue` pattern for `semidet` predicates with outputs, a named
-record rather than a tuple for several outputs, collection interfaces rather than concrete types, null
-checks at the boundary, and a `CancellationToken` on anything that streams. A predicate whose name
-reads poorly in C# can be renamed in the contract, the equivalent of F#'s `[<CompiledName>]`:
-
-```prolog
-:- clr_export(nrev/2, det, [in(l, list(atom)), out(r, list(atom))], 'NaiveReverse').
-```
-
-```console
-$ dotnet run --project samples/PricingConsole
-100 less 15% = 85
-total 1200 is gold
-widget in catalogue: True
-bundles of [widget, gadget]:
-  [widget, gadget]
-  [widget]
-  [gadget]
-  []
-```
-
 ## Standalone compiler: Prolog → IL → NativeAOT
 
 The `plc` project emits an executable .NET assembly directly, without generating C# or invoking
-Roslyn. Run it from this checkout with the .NET 10 SDK:
+Roslyn. Run these commands from the repository root with a supported SDK.
 
 ```sh
 # Emit managed IL and an isolated publishing project.
@@ -198,7 +303,7 @@ dotnet run --project src/DotProlog.Compiler.Cli -- \
   samples/HelloProlog/hello.pl --output artifacts/hello-native --aot
 ```
 
-Install `plc` from NuGet.org:
+To use the published compiler instead, run these commands from the repository root.
 
 ```sh
 dotnet tool install DotProlog.Compiler.Cli \
@@ -207,23 +312,22 @@ dotnet tool install DotProlog.Compiler.Cli \
 ./artifacts/compiler-tools/plc samples/HelloProlog/hello.pl --output artifacts/installed-hello --aot
 ```
 
-For a global installation, replace `--tool-path artifacts/compiler-tools` with `--global`; the command
-is then `plc` from any directory on your tool PATH. A project-local installation also works with
-`dotnet new tool-manifest` followed by `dotnet tool install --local` and the same package and version
-arguments. To test an unreleased checkout, pack the project into `artifacts/compiler` and add
-`--add-source artifacts/compiler`. The package includes all four DotProlog libraries needed by emitted
-programs; the installed compiler needs .NET 10, and `--aot` also needs the SDK and native build tools.
+For a global installation, replace `--tool-path artifacts/compiler-tools` with `--global`
+and invoke `plc` from your tool path. For a local installation, create a tool manifest
+with `dotnet new tool-manifest` and use `--local`. The compiler package includes the
+DotProlog libraries needed by emitted programs.
 
-The native executable is `artifacts/hello-native/native/PrologProgram` (`PrologProgram.exe` on
-Windows). Publishing needs the .NET SDK and the platform's NativeAOT prerequisites. Running the
-published executable needs neither an installed .NET runtime nor Prolog. Cross-OS publishing is
-not supported by this command; use a build host for each target OS.
+The installed compiler needs .NET 10. Native publishing also requires the SDK and the
+[platform's native build tools](docs/how-to/publish-nativeaot.md). Build on the target OS.
+The executable is `native/PrologProgram` under the chosen output directory
+(`native/PrologProgram.exe` on Windows). Run it without installing .NET or Prolog.
 
 - Pass source files in load order. Applications start with their `:- initialization(...)` goals.
 - `--mode modern|strict-iso` and `--flag double_quotes=codes|chars|atom|string` select source semantics.
+  The `string` option requires Modern mode.
 - `--packages DIR` resolves Modern `library(Name)` imports from a restored, verified propack workspace
   without fetching during compilation. The emitted application does not need the workspace at run time.
-- `--rid <RID>` chooses the native target with `--aot`; it defaults to the host RID.
+- `--rid <RID>` chooses the native target with `--aot`. The default is the host RID.
 - `--version` prints the compiler package version, including any prerelease suffix.
 - `--output` must name a new directory. Existing outputs are never overwritten.
 - The managed output includes the required DotProlog DLLs, `PrologProgram.pdb`, and
@@ -231,106 +335,62 @@ not supported by this command; use a build host for each target OS.
   The project's overridden `CoreCompile` target supplies the already-emitted IL to the SDK. You can
   publish it later with `dotnet publish artifacts/hello-il/PrologProgram.csproj -c Release -r <RID>`.
 - Compiled predicates are static IL methods sharing the existing machine. Runtime `consult/1`
-  and assertions continue to use its bytecode path. The bundled standard library also retains
-  its existing runtime initialization; this is not a bytecode-free runtime.
+  and assertions continue to use its bytecode path. The standard library initializes at run time.
 - This compiler builds console applications from `.pl` files. `.dplproj`, `.dpli` facades, and
   Prolog test projects continue to use the existing SDK backend.
 
-Compiler exit codes are 64 for usage errors, 65 for source diagnostics, 70 for I/O or host errors,
+Compiler exit codes are 64 for usage errors, 65 for source or package errors, 70 for I/O or host errors,
 and 130 for cancellation or publishing timeout. Native publishing failures propagate `dotnet`'s
 exit code and retain the emitted managed artifacts. Generated applications return 0 on success,
 1 when initialization fails, the requested `halt/1` code, or 70 for an uncaught Prolog exception.
-The native publishing timeout is 15 minutes; Ctrl+C terminates the child process tree.
-
-## Repository layout
-
-| Path | What it is |
-|---|---|
-| `src/DotProlog.Syntax` | Lexer, ISO operator table, operator-precedence reader, diagnostics |
-| `src/DotProlog.Runtime` | Tagged terms, heap, trail, choice points, bytecode VM, builtins |
-| `src/DotProlog.Compiler` | Clause analysis, source linting, bytecode lowering, consult and embedding API |
-| `src/DotProlog.CodeGen.CSharp` | `.dpli` contract reader, facade and entry-point generators, and the Prolog-to-C# predicate emitter |
-| `src/DotProlog.CodeGen.IL` | Direct managed PE/IL emission and static program installation |
-| `src/DotProlog.Compiler.Cli` | Standalone `plc` compiler and NativeAOT publishing driver |
-| `src/DotProlog.Build.Tasks` | MSBuild task that runs the generator |
-| `src/DotProlog.Sdk` | The `DotProlog.Sdk` MSBuild SDK package |
-| `src/DotProlog.Templates` | `dotnet new prolog-console`, `prolog-lib`, and `prolog-test` |
-| `src/DotProlog.Testing` | Microsoft.Testing.Platform host for Prolog tests |
-| `src/DotProlog.Tool` | The `dotnet prolog` command |
-| `tests/` | Unit tests per component, plus end-to-end execution tests |
-| `benchmarks/` | BenchmarkDotNet suite for the reader, compiler, and engine |
-| `docs/` | Diátaxis documentation, built with MkDocs |
-| `samples/HelloProlog` | The Hello World sample |
-| `samples/PricingRules` | A `.dplproj`: Prolog rules plus their `.dpli` contract |
-| `samples/PricingConsole`, `samples/PricingFSharp`, `samples/PricingVisualBasic` | C#, F#, and VB apps referencing it |
-| [`samples/MultilingualShop`](docs/how-to/multilingual-shop.md) | C# requests a quote from Prolog rules that call F# and VB.NET |
-| `samples/GreetingApp` | A Prolog application built from a `.dplproj` |
-| `samples/GreymereAdventure` | A complete fantasy text adventure written in Prolog |
-| `samples/PricingTests` | Prolog tests in a `.dplproj`, run by `DotProlog.Testing` |
-| `samples/TextGrammar` | A `.dplproj` whose DCGs walk double-quoted text as characters |
-| `samples/NaturalLanguage` | Natural-language parsing and question answering over character lists |
-| `samples/AotAcceptance` | The NativeAOT acceptance sample |
-
-## Common tasks
-
-Documentation and Python tool scripts require [uv](https://docs.astral.sh/uv/). The project
-requires Python 3.15 and locks the documentation environment and the Ruff and mypy tooling in
-`uv.lock`; run `uv sync --locked` once to prepare it.
-
-```console
-just build             # build everything
-just test              # run every test project
-just format            # format all C# with CSharpier
-just format-check      # fail if anything is unformatted
-just lint-python       # lint Python tool scripts with Ruff
-just typecheck-python  # type-check Python tool scripts with mypy
-just docs              # build the MkDocs site with strict link validation
-just docs-serve        # preview the documentation with live reload
-just check             # format-check + Python checks + docs + build + test
-just run FILE.pl       # consult and run a Prolog file
-just bench '*'         # run the benchmark suite
-```
-
-See the `justfile` for the underlying `dotnet` and `uv` commands.
+Native publishing times out after 15 minutes. Ctrl+C terminates the child process tree.
 
 ## How it executes
 
-Build-time backends and runtime consultation share one reader, loader, and clause compiler:
+The SDK and `plc` share a reader, loader and clause compiler. They use different
+backends for the compiled predicates.
 
-```text
-SDK build-time Prolog    : reader -> loader -> bytecode -> generated C# -> Roslyn -> IL -> JIT/NativeAOT
-Standalone plc          : reader -> loader -> bytecode -> direct IL emission -> JIT/NativeAOT
-Runtime consult / assert : reader -> loader -> bytecode -> AOT-compatible bytecode VM
+| Path | How predicates execute |
+|---|---|
+| `.dplproj` build | The SDK generates C# blocks. Roslyn compiles them to IL for JIT or NativeAOT. |
+| Standalone `plc` | The compiler emits IL directly for JIT or NativeAOT. |
+| Runtime consultation and assertions | The VM executes internal bytecode, including inside native applications. |
+
+Compiled and consulted predicates can call each other and share the heap, trail and
+choice points. Runtime consultation never generates CLR IL.
+
+The [NativeAOT acceptance test](tests/Integration/NativeAotAcceptanceTests.cs) publishes
+[samples/AotAcceptance](samples/AotAcceptance), checks for trimming and AOT warnings,
+and runs the executable without managed assemblies beside it. The program consults an
+external `.pl` file, enumerates solutions, asserts and retracts clauses, and catches an
+ISO error. To run just this test from the repository root in a POSIX shell, install the
+[native prerequisites](docs/how-to/publish-nativeaot.md) and run the following command.
+
+```sh
+DOTPROLOG_RUN_AOT_TESTS=1 dotnet test --project tests/Integration -- \
+  --filter-method '*PublishedExecutableConsultsAndUpdatesAtRunTime' --fail-skips on
 ```
 
-A `.dplproj` takes the first path: its predicates become direct-threaded C# blocks at build time, so
-generated applications, facades, and test hosts neither embed nor consult their source. `plc` lowers
-the same portable compiler model directly into IL blocks. Runtime consultation never emits CLR IL, so it stays valid inside a NativeAOT process — runtime-loaded predicates
-execute as bytecode and are not turned into new machine code. Both drive the same heap, trail, and
-choice-point state, so compiled and consulted predicates call each other freely.
-
-That is verified, not assumed. `samples/AotAcceptance` publishes to a self-contained native executable with no managed assemblies beside it, then at run time consults a `.pl` file it has never seen, enumerates solutions, asserts and retracts clauses, and catches an ISO error — with zero trimming or AOT warnings in the build. CI runs it on Windows, Linux, and macOS:
-
-```console
-$ DOTPROLOG_RUN_AOT_TESTS=1 dotnet test --project tests/Integration
-```
-
-Dynamic predicates use the logical update view, so a goal sees exactly the clauses that existed when it started:
+Dynamic predicates use the logical update view. Each call sees the clauses present
+when that call started. In this example, a later call to `p/1` can see the new clauses.
 
 ```prolog
-:- dynamic p/1.
+:- dynamic(p/1).
 p(1).
 p(2).
 
-% [1,2] — the asserted clauses are not visible to the goal that asserted them
+% L = [1,2]
 ?- findall(X, (p(X), assertz(p(9))), L).
 ```
 
-The engine owns its control state: heap, trail, environment stack, choice-point stack, and argument registers are plain arrays, and Prolog calls are jumps inside a single dispatch loop. Prolog recursion depth therefore does not consume CLR stack, and failure is a return value rather than an exception. Last-call optimisation makes tail recursion run at constant stack depth.
+The engine manages its own Prolog call stack and choice points. An iterative dispatch
+loop handles ordinary calls, failure and backtracking. Last-call optimisation lets a
+deterministic tail call reuse its caller's frame. Pending alternatives can still retain
+choice points.
 
 ## Language modes
 
-A program runs in one of two modes, fixed when its engine is created:
+The engine selects its language mode at creation.
 
 | Mode | Surface | `"abc"` reads as | A character is |
 |---|---|---|---|
@@ -345,21 +405,24 @@ A program runs in one of two modes, fixed when its engine is created:
 Both modes start with `char_conversion=on`. [ISO conformance is partial](docs/reference/iso-conformance-tracker.md).
 The [Modern mode tracker](docs/reference/modern-mode-tracker.md) records the remaining gaps.
 
-ISO makes the initial `double_quotes` value implementation defined. `chars` is what Scryer, Trealla,
-ichiban, Flowlog, and Trilog use, and it lets a grammar over text look like the text it parses. A
-program written for code lists keeps working with one override: `double_quotes=codes` in the
-`DotPrologFlags` project property, `--flag double_quotes=codes` on the command line, or
-`:- set_prolog_flag(double_quotes, codes).` at the top of a file.
+Both modes default to `double_quotes=chars`. For code lists, set
+`double_quotes=codes` in the `DotPrologFlags` project property or pass the flag on
+the command line. A directive such as `:- set_prolog_flag(double_quotes, codes).`
+affects subsequent text in that source file.
 
-```console
-$ dotnet prolog run --mode strict-iso program.pl
-$ dotnet prolog run --flag double_quotes=codes legacy.pl
+```sh
+dotnet prolog run --mode strict-iso hello.pl
+dotnet prolog run --flag double_quotes=codes hello.pl
 ```
 
 A `.dplproj` selects its mode with `<DotPrologLanguageMode>`. See the
 [language guide](docs/language-guide.md#language-modes) for details.
 
 ## What the language supports today
+
+This overview covers Modern mode. See the [extension list](docs/reference/modern-mode-tracker.md#extension-predicates)
+for predicates unavailable as built-ins in StrictIso. In the examples below, `?-` marks a
+query. Pass the goal to `engine.Query` without the prompt or the final full stop.
 
 | Area | Predicates |
 |---|---|
@@ -393,9 +456,14 @@ A `.dplproj` selects its mode with `<DotPrologLanguageMode>`. See the
 | Streams | `open/3,4` text and binary streams, `close/1,2`, configurable EOF actions, `current_stream/1`, `stream_property/2`, `set_stream_position/2`, current-stream selection, EOF inspection, flushing |
 | Reading | term, character, character-code, and byte input/output; `read_term_from_atom/3`, `term_to_atom/2`, `atom_to_term/3`; `char_conversion/2`, `current_char_conversion/2` |
 | Modules | ISO interfaces and bodies with `module/1`, `body/1`, export/import/re-export, `metapredicate/1`, reflection, and `Module:Goal`; Quintus-style declarations and explicit `use_module(library(Name))` aliases in Modern mode |
-| Directives | `:- Goal`, `:- initialization(Goal)`, SWI's `:- initialization(Goal, When)` in Modern mode, `halt/0`, `halt/1` |
+| Directives | `:- Goal`, `:- initialization(Goal)`, `:- initialization(Goal, When)` in Modern mode |
+| Termination | `halt/0`, `halt/1` |
 
-Control constructs are compiled in place inside a clause body, so cut scopes the way ISO specifies: opaque in the condition of if-then-else, transparent in its branches, clause-scoped elsewhere. A bootstrap library written in Prolog makes the same constructs reachable when a goal is assembled at run time and passed to `call/1`.
+### Control and errors
+
+In an if-then-else, a cut in the condition stays local to the condition. A cut in a
+branch can discard alternatives in the enclosing clause. A goal passed to `call/1`
+has its own cut scope.
 
 ```prolog
 sign(N, S) :- ( N < 0 -> S = negative ; N =:= 0 -> S = zero ; S = positive ).
@@ -410,20 +478,13 @@ item(3).
 squares(L) :- findall(S, (item(N), S is N * N), L).   % L = [1,4,9]
 ```
 
-Every error the engine raises is a catchable `error(Formal, Context)` term, so `existence_error`, `type_error`, `instantiation_error`, and `evaluation_error` can all be handled in Prolog rather than aborting the run.
-`halt/1` validates its status before terminating: variables and non-integers remain catchable input
-errors instead of being converted to exit code zero.
-`compare/3` likewise distinguishes an invalid output type from an atom outside the order domain.
-`arg/3` distinguishes an uninstantiated compound term and a negative index from its ordinary
-zero-or-out-of-range failure cases.
-`=../2` distinguishes partial lists from malformed list terms, requires an atomic one-element
-construction list, and shares the advertised arity-255 limit with `functor/3`.
-`current_op/3` validates bound priority, specifier, and name filters before enumeration.
-Its solutions come from the operator-table snapshot current when the goal starts, even if `op/3`
-changes the live table between solutions.
-`clause/2` retains the Part 1 private-procedure rule for ordinary source, while ISO module bodies
-expose their static and dynamic clauses through the Part 2 calling context. Attempts to retract a
-static procedure raise a catchable modification permission error.
+Use `catch/3` to handle Prolog errors of the form `error(Formal, Context)`. For example,
+`safe_divide/3` handles division by zero and lets other errors propagate.
+See the [language guide](docs/language-guide.md#control-and-errors) for error handling
+and the [Part 1 ledger](docs/reference/iso-part1-conformance.md) for individual predicate
+behaviour and known limits.
+
+### Text and operators
 
 ```prolog
 report(Rows) :-
@@ -434,9 +495,9 @@ total(Rows, Total) :- aggregate_all(sum(Q), member(_-Q, Rows), Total).
 initials(Name, Initial) :- sub_atom(Name, 0, 1, _, Initial).
 ```
 
-Terms are written in operator notation, and what `writeq/1` produces reads back as the same term —
-brackets and spacing are decided by priority and by whether two adjacent tokens would otherwise lex
-as one. `write_canonical/1` and `write_term/2` with `ignore_ops(true)` opt out.
+The writer uses operator priorities and inserts spacing to keep tokens distinct.
+`writeq/1` adds quoting where needed. Use `write_canonical/1` or the `ignore_ops(true)`
+option of `write_term/2` to see the underlying structure.
 
 ```prolog
 :- op(700, xfx, likes).
@@ -448,21 +509,21 @@ fact(alice likes bob).      % read with the operator declared just above
 ```
 
 An `:- op/3` directive takes effect while the file is still being read, so the file that declares an
-operator can use it. The reader and the writer share one table per engine, so nothing leaks between
-two engines in the same process.
+operator can use it. Operator declarations are local to the engine and respect module scope.
 
-Predicates written in Prolog rather than C# live in a standard library that every engine loads at
-construction, which costs about 220 µs. A consulted file that defines one of them replaces it
-outright, so a program is free to write its own `member/2` without inheriting extra solutions.
+### Library predicates and strings
 
-Strings are a distinct term type: `string(S)` is true of one, `atom/1` is false, and the standard
-order places them between numbers and atoms as SWI-Prolog 10 does. A string is interned beside the
-atom text it shares, so unification is integer identity and a string survives every detached copy.
-Double-quoted text reads as a list of characters by default (see [Language modes](#language-modes)),
-and the string library reads such lists as text wherever SWI-Prolog's does, so
-`split_string("a,b", ",", "", Parts)` works on it directly. To read `"..."` as strings, start Modern with
-`--flag double_quotes=string` or set `DotPrologFlags` to `double_quotes=string`. Without that
-explicit opt-in, `set_prolog_flag(double_quotes, string)` raises a domain error in both modes.
+Modern provides a standard library that includes predicates written in Prolog. A
+definition of `member/2` in ordinary user source replaces the library definition.
+
+Strings are distinct from atoms. The standard order places strings between numbers
+and atoms. Text predicates such as `split_string("a,b", ",", "", Parts)` also accept the
+default character lists. To read double-quoted literals as strings, start Modern with
+`--flag double_quotes=string` or set `DotPrologFlags` to `double_quotes=string`.
+Without this initial setting, `set_prolog_flag(double_quotes, string)` raises a domain
+error. StrictIso rejects the string option.
+
+### Collecting solutions
 
 `bagof/3` and `setof/3` group their solutions by whichever of the goal's variables are free —
 those the caller can still see — and offer one group per binding of them. A variable is made
@@ -476,6 +537,8 @@ class(peter, a).  class(ann, b).  class(pat, a).
 ?- bagof(N, class(N, C), L).     % C = a, L = [peter,pat] ;  C = b, L = [ann]
 ?- bagof(N, C^class(N, C), L).   % L = [peter,ann,pat]
 ```
+
+### Definite clause grammars
 
 DotProlog expands grammar rules into ordinary clauses at load time and on assertion.
 Each non-terminal gains two arguments for the input list and its remainder. `{Goal}` escapes to a plain goal, `!` is a cut, `\+` consumes nothing, and a pushback list
@@ -494,35 +557,18 @@ number(N)     --> digits(Ds), { number_chars(N, Ds) }.
 `phrase/2` and `phrase/3` walk the control constructs themselves, so a body assembled at run time
 works as well as one written as a rule. A rule asserted with `assertz/1` is translated too.
 
-Text streams carry terms and characters, while binary streams carry bytes. `read/1` pulls text a
-line at a time until the lexer finds a clause terminator, so a term can be read from a console as
-soon as it is complete rather than after the input ends — a full stop inside `'a. b'`, inside
-`3.14`, or inside `=..` is not one. An incomplete clause at end of input is a catchable
-`syntax_error(unexpected_end_of_file)` rather than a silently truncated term. When the
-`char_conversion` flag is on, mappings installed by `char_conversion/2` are applied to unquoted
-input before tokenization; quoted text, escapes, and primitive character input remain raw. An input
-stream's `eof_action(error|eof_code|reset)` controls reads after its first EOF marker, and
-`close/2` supports forced best-effort cleanup. `open/3,4` rejects bound output arguments and alias
-collisions before it touches the requested source/sink, and rejects non-source/sink terms with
-`domain_error(source_sink, Culprit)`. Host-invalid pathname atoms remain inside that same catchable
-domain boundary. Stream permission errors preserve that alias or handle as the culprit, and
-malformed handles cannot wrap to another live stream. Bound character-input targets are validated
-before any character is consumed. Character, code, and byte predicates apply ISO error priority
-when their stream and value arguments are both invalid. Open, close, stream positioning, and term
-I/O likewise validate option shape, domains, and option semantics before stream lookup in the
-standard order. Host reader and writer failures remain recoverable through `catch/3` as
-`system_error`; closing an already-disposed host stream follows the same policy, with `force(true)`
-remaining best-effort. `write_term/2,3` supports the ISO `quoted`, `ignore_ops`, `numbervars`, and
-`variable_names` options. Boolean options are validated exactly, and `variable_names/1` uses the
-leftmost applicable name without binding its terms. `read_term/2,3` rejects malformed options
-before consuming the next term, and integer literals of any length read to their exact unbounded
-value. It also enforces the advertised `max_arity` of
-255 while reading, raising `representation_error(max_arity)` before constructing a larger compound.
-Runtime term input and numeric conversions raise `representation_error(max_float)` for
-positive float overflow and `representation_error(min_float)` for negative overflow.
-Inputs too small to round to a nonzero float read as `0.0`. See the
-[float input limits](docs/reference/iso-processor-characteristics.md#float-input-limits)
-for the draft rule and the distinction from arithmetic overflow.
+### Streams
+
+Text streams carry terms and characters. Binary streams carry bytes. On a console,
+`read/1` can return as soon as it reads a complete term ending in a full stop. An
+incomplete term at EOF raises `syntax_error(unexpected_end_of_file)`. An input stream's
+`eof_action(error|eof_code|reset)` controls subsequent reads.
+
+`read_term/2,3` validates options before reading. `write_term/2,3` supports `quoted`,
+`ignore_ops`, `numbervars` and `variable_names`. The maximum compound arity is 255.
+See the [processor characteristics](docs/reference/iso-processor-characteristics.md)
+for [float input limits](docs/reference/iso-processor-characteristics.md#float-input-limits),
+character conversion and other implementation details.
 
 ```prolog
 main :-
@@ -531,16 +577,18 @@ main :-
     ; format("got ~q~n", [T]), main ).
 
 ?- with_output_to(atom(A), write(1+2)).      % A = '1+2'
-?- open('data.pl', read, S), read(S, T), close(S).
+?- setup_call_cleanup(open('data.pl', read, S), read(S, T), close(S)).
 ```
 
 `Machine.Output` remains what an embedding host sets, and it is `user_output` specifically — a
 program that redirects itself with `set_output/1` or `with_output_to/2` cannot detach the host from
 the stream it handed in. `halt/0` flushes and closes whatever the program opened.
 
+### Modules and meta-calls
+
 A standard module has an interface followed by zero or more, possibly non-contiguous bodies. The
 interface owns exports, re-exports, metapredicate declarations, and the initial operator,
-character-conversion, and flag state for every body:
+character-conversion, and flag state for every body.
 
 ```prolog
 :- module(shapes).
@@ -573,28 +621,32 @@ A goal that is only known at run time carries its module and is resolved when ca
 closure handed to a metapredicate finds the predicate it meant. `:- metapredicate(run(:))` both
 declares and exports a Part 2 metapredicate. `current_module/1`, `current_predicate/1`, and
 `predicate_property/2` inspect the calling module's visible database. Modern mode
-also retains the compatibility declarations `module/2`, `use_module/1,2`, and `meta_predicate/1`;
+also retains the compatibility declarations `module/2`, `use_module/1,2`, and `meta_predicate/1`.
 StrictIso rejects those spellings in favor of the standard interface/body representation.
 
-Nothing in the engine knows modules exist: resolution is a rewrite performed while loading.
+The loader resolves static calls. At run time, the engine uses module information
+for dynamic calls, predicate lookup and Prolog reflection.
 
 A control term assembled at run time and passed to `call/1` is lowered to VM bytecode through the
 same control-construct compiler used for source clauses. Its cut is transparent within that
 meta-called goal and opaque to the caller, as ISO specifies.
-A non-callable term in a compiled clause body remains a runtime error: it is catchable if execution
-reaches it, while normal control flow can leave it unevaluated.
-`call/2..8` checks the arity of the resulting goal; arity 255 is supported and 256 raises the
+A non-callable term in a compiled clause body remains a catchable runtime error
+if execution reaches it.
+`call/2..8` checks the arity of the resulting goal. Arity 255 is supported and 256 raises the
 catchable `representation_error(max_arity)`.
+
+### ISO conformance
 
 DotProlog aims to conform to ISO/IEC 13211-1:1995 with Technical Corrigenda 1–3,
 ISO/IEC 13211-2:2000 modules, and ISO/IEC TS 13211-3:2025 definite clause grammars. `StrictIso`
-is the opt-in conformance profile; current support remains partial and the goal is not a claim of
-completed conformance.
+is the opt-in conformance profile. Support remains partial.
+
 The pinned independent Logtalk inventory has 762 executable cases and one audit-only declaration.
 Managed bytecode, [direct IL](docs/reference/iso-part1-conformance.md#managed-direct-il),
 generated C#, both generated/consulted call directions, the generated NativeAOT matrix
 and the standalone consulted NativeAOT gate exercise the executable subset.
-The repository's 604-case fixture runs in StrictIso with `double_quotes=codes`. Parts 2 and 3 have focused coverage.
+The repository's 604-case fixture runs in both modes with `double_quotes=codes`.
+Parts 2 and 3 have focused coverage.
 See [COMPATIBILITY.md](COMPATIBILITY.md), the
 [Part 1](docs/reference/iso-part1-conformance.md) and
 [Parts 2 and 3](docs/reference/iso-parts2-3-conformance.md) ledgers, and the
@@ -602,125 +654,131 @@ See [COMPATIBILITY.md](COMPATIBILITY.md), the
 
 ## Diagnostics
 
-Diagnostic identifiers are stable and product-specific: `DPL0xxx` from the reader, `DPL1xxx` from
-the compiler, `DPL2xxx` from `.dpli` contracts and code generation, and `DPL3xxx` from the linter.
+The diagnostic prefix identifies which component reported the issue.
+
+| Prefix | Component |
+|---|---|
+| `DPL0xxx` | Lexer and reader |
+| `DPL1xxx` | Compiler and loader |
+| `DPL2xxx` | Contracts, shared mappings and code generation |
+| `DPL3xxx` | Source linter |
+| `DPL4xxx` | C# source generator for foreign predicates and CLR imports |
+
+For example, the reader reports a missing full stop with a file, line and column.
 
 ```text
 hello.pl(4,12): error DPL0005: Expected '.' to end the clause but found 'b'.
 ```
 
-## Starting a project
-
-```console
-$ dotnet new install DotProlog.Templates
-$ dotnet new prolog-console -n HelloProlog
-$ dotnet run --project HelloProlog
-Hello from Prolog on .NET!
-```
-
-`prolog-console` builds a Prolog program as a .NET application; `prolog-lib` builds a rule set as a
-typed library for C#, F#, and VB; and `prolog-test` creates a Prolog test executable that runs under
-`dotnet test`. A project pins the DotProlog SDK on the element itself:
-
-```xml
-<Project Sdk="Microsoft.NET.Sdk">
-  <Sdk Name="DotProlog.Sdk" Version="0.20.0" />
-```
-
-A `.dplproj` publishes with NativeAOT like any other project:
-
-```console
-$ dotnet publish HelloProlog -c Release -r osx-arm64 -p:PublishAot=true
-```
-
-The packages are published on NuGet.org as `DotProlog.*`, starting at 0.2.0 and currently at 0.20.0.
-The commands above are also verified against a local feed built by `dotnet pack`, so they work
-before a version ships.
-
-## Testing Prolog
-
-Create a test project with `dotnet new prolog-test`. Any zero-arity predicate named `test_*` is a
-test — it passes if it can be proved:
-
-```prolog
-test_tier_boundaries :-
-    tier(1000, gold),
-    tier(999, silver).
-```
-```console
-$ dotnet new prolog-test -n PricingTests
-$ cd PricingTests
-$ dotnet test --project PricingTests.dplproj
-Test run summary: Passed!
-  total: 2
-  failed: 0
-  succeeded: 2
-```
-
-Each test runs in a fresh engine, so one cannot see clauses another asserted.
-
-The .NET 10 SDK selects Microsoft.Testing.Platform through `global.json`. The standalone
-`prolog-test` template includes that setting. A solution containing Prolog tests should keep the
-same `test.runner` setting in its solution-root `global.json`; this repository does so for its mixed
-xUnit and Prolog test suite.
-
 ## Building from source
 
-```console
-$ git clone https://github.com/kidoz/dotprolog.git
-$ cd dotprolog
-$ just check          # format-check, docs, build, and test
+Install Git, [a supported .NET SDK](#starting-a-project) and the .NET 10 runtime.
+Clone the repository, build the solution and run the default .NET tests.
+
+```sh
+git clone https://github.com/kidoz/dotprolog.git
+cd dotprolog
+dotnet build DotProlog.slnx
+dotnet test --solution DotProlog.slnx --no-ansi
 ```
 
-.NET SDK 10.0 or later is all that building and testing need; everything else restores from NuGet.
-The documentation step in `just check` also needs [uv](https://docs.astral.sh/uv/).
+For formatting, Python checks, documentation, build and tests, install
+[just and uv](#common-tasks) and run `just check`. The [NativeAOT integration tests](#how-it-executes)
+are opt-in. See the [contributor guide](docs/contributing.md) for other checks.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `src/DotProlog.Syntax` | Lexer, ISO operator table, operator-precedence reader, diagnostics |
+| `src/DotProlog.Runtime` | Tagged terms, heap, trail, choice points, bytecode VM, builtins |
+| `src/DotProlog.Compiler` | Clause analysis, source linting, bytecode lowering, consult and embedding API |
+| `src/DotProlog.CodeGen.CSharp` | `.dpli` contract reader, facade and entry-point generators, and the Prolog-to-C# predicate emitter |
+| `src/DotProlog.CodeGen.IL` | Direct managed PE/IL emission and static program installation |
+| `src/DotProlog.Compiler.Cli` | Standalone `plc` compiler and NativeAOT publishing driver |
+| `src/DotProlog.Build.Tasks` | MSBuild tasks for code generation and package validation |
+| `src/DotProlog.Foreign.SourceGenerator` | Generates registrations for C# predicates and bindings for CLR imports |
+| `src/DotProlog.Sdk` | The `DotProlog.Sdk` MSBuild SDK package |
+| `src/DotProlog.Templates` | `dotnet new prolog-console`, `prolog-lib`, and `prolog-test` |
+| `src/DotProlog.Testing` | Microsoft.Testing.Platform host for Prolog tests |
+| `src/DotProlog.Tool` | The `dotnet prolog` command |
+| `src/DotProlog.Packages` | Package resolution, lock files, cache and policy checks |
+| `src/DotProlog.Packages.Cli` | The standalone `propack` tool |
+| `src/DotProlog.LanguageServer` | Language server for editor integration |
+| `src/DotProlog.VSCode` | VS Code extension |
+| `tests/` | Unit tests per component, plus end-to-end execution tests |
+| `benchmarks/` | BenchmarkDotNet suite for the reader, compiler, and engine |
+| `docs/` | Diátaxis documentation, built with MkDocs |
+| `samples/HelloProlog` | The Hello World sample |
+| `samples/PricingRules` | A `.dplproj`: Prolog rules plus their `.dpli` contract |
+| `samples/PricingConsole`, `samples/PricingFSharp`, `samples/PricingVisualBasic` | C#, F#, and VB apps referencing it |
+| [`samples/MultilingualShop`](docs/how-to/multilingual-shop.md) | C# requests a quote from Prolog rules that call F# and VB.NET |
+| `samples/GreetingApp` | A Prolog application built from a `.dplproj` |
+| `samples/GreymereAdventure` | A complete fantasy text adventure written in Prolog |
+| `samples/PricingTests` | Prolog tests in a `.dplproj`, run by `DotProlog.Testing` |
+| `samples/TextGrammar` | A `.dplproj` whose DCGs walk double-quoted text as characters |
+| `samples/NaturalLanguage` | Natural-language parsing and question answering over character lists |
+| `samples/PortablePackages` | Transitive dependencies shared across Prolog engines |
+| `samples/AotAcceptance` | The NativeAOT acceptance sample |
+
+## Common tasks
+
+Run these [just](https://just.systems/) recipes from the repository root.
+For documentation and Python checks, install [uv](https://docs.astral.sh/uv/)
+and run `uv sync --locked`. The repository pins Python 3.15 in `.python-version`
+and locks the documentation and development dependencies in `uv.lock`.
+
+```console
+just build             # build DotProlog.slnx
+just test              # run the default .NET solution tests
+just hello             # run samples/HelloProlog/hello.pl
+just format            # format all C# with CSharpier
+just format-check      # fail if anything is unformatted
+just lint-python       # lint Python tool scripts with Ruff
+just typecheck-python  # type-check Python tool scripts with mypy
+just docs              # build the MkDocs site with strict link validation
+just docs-serve        # preview the documentation with live reload
+just check             # format-check + Python checks + docs + build + test
+just run FILE.pl       # consult and run a Prolog file
+just bench '*'         # run the benchmark suite
+```
+
+See the [justfile](justfile) for the underlying `dotnet` and `uv` commands.
 
 ## Releasing
 
-Packages are `DotProlog.*`: `DotProlog.Runtime`, `DotProlog.Syntax`, `DotProlog.Compiler`,
-`DotProlog.Testing`, `DotProlog.Tool`, `DotProlog.Sdk`, and `DotProlog.Templates`. `DotProlog.Tool`
-is a pointer package: the executable ships in the per-RID `DotProlog.Tool.linux-x64`,
-`DotProlog.Tool.osx-arm64`, and `DotProlog.Tool.win-x64` packages, with `DotProlog.Tool.any` as the
-portable fallback, so eleven IDs reach the feed in all. Every assembly-bearing package carries
-Source Link and a symbol package, so a debugger can step from a package into the exact commit it
-was built from.
+The [release inventory](tests/Integration/verify-release-assets.py) checks 12 NuGet packages
+and six symbol packages for each main release.
 
-```bash
-just pack        # every package into ./artifacts, with SHA256SUMS
-```
+| Purpose | Package IDs |
+|---|---|
+| Libraries and tests | `DotProlog.Runtime`, `DotProlog.Syntax`, `DotProlog.Compiler`, `DotProlog.Testing` |
+| Build and templates | `DotProlog.Sdk`, `DotProlog.Templates` |
+| Standalone compiler | `DotProlog.Compiler.Cli` |
+| CLI pointer | `DotProlog.Tool` |
+| Native CLI implementations | `DotProlog.Tool.linux-x64`, `DotProlog.Tool.osx-arm64`, `DotProlog.Tool.win-x64` |
+| Portable CLI fallback | `DotProlog.Tool.any` |
 
-`Prolog.NET`, which this project's brief originally proposed, is taken on NuGet by an unrelated
-WAM-based .NET Prolog. `DotProlog.*` is what shipped instead.
+For local packaging, `just pack` **deletes and recreates `artifacts/`** and writes
+`SHA256SUMS`. The release workflow separately packs the platform-specific tools on
+their target operating systems and the portable fallback. Propack and the VS Code
+extension have independent release schedules.
 
-Releasing is a tag. `.github/workflows/release.yml` runs on `v*`, re-runs the format, build, and
-test gates against the tagged commit on all three platforms, checks the tag agrees with
-`VersionPrefix`, publishes native binaries for Linux, Windows, and macOS, packs with checksums and
-an SBOM, opens a GitHub release whose notes are the changelog section for that version, and only
-then pushes to NuGet — from a separate job in a `release` environment, so a required reviewer can
-stand between the tag and the feed.
+Before tagging, check that [CI](.github/workflows/ci.yml) passed for the intended commit,
+including the independent ISO comparisons on Linux. Match the `v<version>` tag to
+`VersionPrefix` in [Directory.Build.props](Directory.Build.props) and add a dated heading
+and link for that version in the [changelog](CHANGELOG.md).
 
-The pinned independent ISO corpus is a CI-only step, run on one platform per push to `main`. Let CI
-go green on the commit you intend to tag rather than relying on the release run to cover it.
+Pushing the tag starts the [release workflow](.github/workflows/release.yml). It checks
+the build and tests on Linux, Windows and macOS, verifies packaged .NET 10 and .NET 11
+consumers, and attaches the binaries, packages, checksums and software bill of materials
+to a GitHub release. The publication job uses the `release` environment and NuGet trusted
+publishing with `NUGET_USER`. It pushes the CLI pointer last and checks installation from
+NuGet.org.
 
-Two things have to agree before tagging, and the workflow fails rather than guessing if they do
-not: the tag must match `VersionPrefix`, and the changelog must contain a heading for that exact
-version, because the release notes are extracted from it.
-
-```bash
-# 1. Move the version's changelog heading from "unreleased" to today's date, and add its link ref.
-# 2. Set VersionPrefix in Directory.Build.props if the version is changing.
-# 3. Commit and push, wait for CI, then:
-git tag v0.20.0 && git push origin v0.20.0
-```
-
-The publication job authenticates by trusted publishing: it
-exchanges the workflow's OIDC token for a short-lived nuget.org key, so no API key is stored, and
-the `NUGET_USER` secret names the account whose policy authorises the push.
-
-A version whose GitHub release succeeded but whose packages never reached the feed can be finished
-without re-tagging — run the workflow manually and give it the version, and it publishes the
-packages already attached to that release. Re-running the original tag run would not help, because
-a re-run replays the workflow file as it was at the tag.
+If the GitHub release already exists but NuGet publication failed, run the workflow
+manually with product `dotprolog` and the version number without the `v` prefix.
+It verifies and publishes the existing assets.
 
 ## Licence
 
