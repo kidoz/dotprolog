@@ -34,6 +34,49 @@ Prolog diagnostics update as you type, including changes in unsaved included fil
 With a project selected, renaming a shared record in an unsaved mapping also updates the
 Problems panel for every contract that uses it.
 
+## Run and debug
+
+In a trusted workspace, open a saved `.pl` file with an initialization goal.
+Use **DotProlog: Run File** (the play button) for an interactive terminal.
+**DotProlog: Run Project** runs the selected `.dplproj` through `dotnet run` with
+the configured build configuration. With no selection, it finds projects in the
+workspace and asks you to choose if there are several. This command can restore
+packages and run MSBuild targets.
+
+Press **F5** on the entry file to debug without creating a launch configuration.
+Click the gutter beside a clause head or goal to set a line breakpoint. A head
+breakpoint stops after matching. Breakpoints become verified as their files load.
+Use **Step Into**, **Step Over**, **Step Out**, **Continue** or **Pause**. Pause
+takes effect at the next source point. Select a frame in **Call Stack** to inspect
+initialized clause variables in **Variables**, **Watch** or the Debug Console.
+Enter a variable name while paused. While running, the Debug Console sends each
+submitted line to the program. For `read/1`, include the final period.
+**Run Without Debugging** also uses the Debug Console.
+
+For example, open `samples/GreymereAdventure/greymere_adventure.pl`, set a
+breakpoint on `handle_command(Command) :-` and press **F5**. Enter `talk(reeve).`
+at the prompt. Inspect `Command`, then continue and enter `quit.` to finish.
+
+To keep the same entry file while editing other modules, use a launch configuration.
+
+```json
+{
+    "type": "dotprolog",
+    "request": "launch",
+    "name": "Debug Greymere",
+    "program": "${workspaceFolder}/greymere_adventure.pl",
+    "stopOnEntry": true
+}
+```
+
+File runs and debugging use the bundled bytecode engine with the entry file's
+directory as the working directory. Save imported files first. The default mode
+comes from `dotprolog.mode`. A launch configuration may override `mode` with
+`modern` or `strict-iso`. Use **Run Project** for SDK-generated CLR bindings and
+project settings. Source debugging retains tail callers and can use more memory
+on deep recursion. Each stop shows up to 256 source frames and 256 named
+variables per frame, with term previews limited to 4,096 characters.
+
 ## Import a CLR method
 
 1. Build a Modern `.dplproj` with the provider reference. Select that project

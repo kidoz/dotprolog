@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Run the active Prolog file or an SDK project in a terminal. F5 starts the
+  source debugger with line breakpoints, stepping, call stacks, clause variables
+  and interactive input in the Debug Console.
+
 ## 1.1.0
 
 - **DotProlog: Import CLR Method** finds overloads in a built Modern project

@@ -453,7 +453,7 @@ original alternatives. A new call through the import uses the importing
 module's setting until a definition becomes visible again.
 
 The `debug` flag starts as `off`. Setting it to `on` records the requested state but does not alter
-goal execution; DotProlog currently has no processor debugger. The error context in
+goal execution. The VS Code source debugger is enabled independently at launch. The error context in
 `error(Formal, Context)` is a fresh variable. If multiple error conditions apply, the explicitly
 tested argument and option validation order of the affected predicate determines which error is
 reported.
