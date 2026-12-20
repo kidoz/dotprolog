@@ -91,6 +91,14 @@ format: tools
 format-check: tools
     dotnet csharpier check .
 
+# Lint the Python tool scripts with Ruff.
+lint-python:
+    uv run --locked --only-group dev ruff check tests/Integration tests/conformance
+
+# Type-check the Python tool scripts with mypy.
+typecheck-python:
+    uv run --locked --only-group dev mypy
+
 # Replay a core ID or a qualified name such as 'reader#integer.rational'.
 iso-case id:
     @python3 tests/conformance/iso_group.py --case {{quote(id)}}
@@ -181,8 +189,8 @@ docs:
 docs-serve:
     uv run --locked --only-group docs mkdocs serve
 
-# Build, format-check, documentation, and test — the gate before committing.
-check: format-check docs build test
+# Build, format-check, documentation, Python checks, and test — the gate before committing.
+check: format-check lint-python typecheck-python docs build test
 
 # Run the BenchmarkDotNet suite; pass a filter, e.g. `just bench '*Engine*'`.
 bench filter="*":

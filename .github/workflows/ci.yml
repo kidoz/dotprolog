@@ -32,7 +32,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
         with:
-          version: '0.13.0'
+          version: '0.14.0'
           enable-cache: true
 
       - name: Install Python
@@ -49,6 +49,12 @@ jobs:
 
       - name: Validate mutation targets and result classification
         run: uv run --locked --only-group docs python -m unittest discover -s tests/Integration -p test_conformance_mutations.py
+
+      - name: Lint Python tool scripts
+        run: uv run --locked --only-group dev ruff check tests/Integration tests/conformance
+
+      - name: Type-check Python tool scripts
+        run: uv run --locked --only-group dev mypy
 
   swi:
     name: SWI-Prolog (${{ matrix.swi }})

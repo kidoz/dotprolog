@@ -91,7 +91,7 @@ class ReleaseAssetTests(unittest.TestCase):
 
     def test_rejects_a_wrong_version_inventory(self):
         old = self.assets / f'DotProlog.Tool.{VERSION}.nupkg'
-        old.rename(self.assets / f'DotProlog.Tool.0.0.0.nupkg')
+        old.rename(self.assets / 'DotProlog.Tool.0.0.0.nupkg')
         self.checksum()
         result = self.verify()
         self.assertNotEqual(result.returncode, 0)

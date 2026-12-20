@@ -7,6 +7,7 @@ import tempfile
 
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("smoke", Path(__file__).with_name("verify-language-server.py"))
+assert spec is not None and spec.loader is not None
 smoke = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(smoke)
 URI = "untitled:rename"

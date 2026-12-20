@@ -273,20 +273,22 @@ The native publishing timeout is 15 minutes; Ctrl+C terminates the child process
 
 ## Common tasks
 
-Documentation tasks require [uv](https://docs.astral.sh/uv/). The project pins Python 3.14 and the
-complete documentation environment in `uv.lock`; run `uv sync --locked --only-group docs` once to
-prepare it.
+Documentation and Python tool scripts require [uv](https://docs.astral.sh/uv/). The project
+requires Python 3.15 and locks the documentation environment and the Ruff and mypy tooling in
+`uv.lock`; run `uv sync --locked` once to prepare it.
 
 ```console
-just build          # build everything
-just test           # run every test project
-just format         # format all C# with CSharpier
-just format-check   # fail if anything is unformatted
-just docs           # build the MkDocs site with strict link validation
-just docs-serve     # preview the documentation with live reload
-just check          # format-check + docs + build + test
-just run FILE.pl    # consult and run a Prolog file
-just bench '*'      # run the benchmark suite
+just build             # build everything
+just test              # run every test project
+just format            # format all C# with CSharpier
+just format-check      # fail if anything is unformatted
+just lint-python       # lint Python tool scripts with Ruff
+just typecheck-python  # type-check Python tool scripts with mypy
+just docs              # build the MkDocs site with strict link validation
+just docs-serve        # preview the documentation with live reload
+just check             # format-check + Python checks + docs + build + test
+just run FILE.pl       # consult and run a Prolog file
+just bench '*'         # run the benchmark suite
 ```
 
 See the `justfile` for the underlying `dotnet` and `uv` commands.

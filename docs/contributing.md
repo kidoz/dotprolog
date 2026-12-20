@@ -17,6 +17,8 @@ Its individual commands are:
 
 ```console
 just format-check
+just lint-python
+just typecheck-python
 just docs
 just build
 just test
@@ -27,6 +29,8 @@ Without `just`:
 ```console
 dotnet tool restore
 dotnet csharpier check .
+uv run --locked --only-group dev ruff check tests/Integration tests/conformance
+uv run --locked --only-group dev mypy
 uv run --locked --only-group docs mkdocs build --strict
 dotnet build DotProlog.slnx
 dotnet test --solution DotProlog.slnx --no-ansi
@@ -34,6 +38,11 @@ dotnet test --solution DotProlog.slnx --no-ansi
 
 NativeAOT and external conformance tests are opt-in locally because they take longer. CI exercises
 them on their supported platforms.
+
+Python tool scripts under `tests/Integration` and `tests/conformance` are linted with
+[Ruff](https://docs.astral.sh/ruff/) and type-checked with [mypy](https://mypy.readthedocs.io/).
+Both tools are locked in the `dev` dependency group; synchronize it with
+`uv sync --locked --only-group dev` before running `just lint-python` or `just typecheck-python`.
 
 ## Documentation
 
@@ -45,7 +54,7 @@ group:
 uv sync --locked --only-group docs
 ```
 
-The project requires Python 3.14 in `pyproject.toml` and pins it in `.python-version`; uv downloads
+The project requires Python 3.15 in `pyproject.toml` and pins it in `.python-version`; uv downloads
 that interpreter automatically when needed. Build with strict link and navigation validation:
 
 ```console

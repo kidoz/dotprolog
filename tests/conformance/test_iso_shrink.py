@@ -205,7 +205,8 @@ class ShrinkTests(unittest.TestCase):
     def test_no_promotion_for_different_failure_or_unverified_minimum(self):
         iso_shrink.reduce_failure(self.directory, self.execute)
         reduced, report = self.reduction()
-        different = lambda *a: self.execute(*a, backend="il")
+        def different(*a):
+            return self.execute(*a, backend="il")
         self.assertEqual(iso_shrink.reproduce(reduced, different, promote=True), 1)
         for key, changed in (("status", "limit-reached"), ("route", "vm-il"),
                              ("attempts", report["attempts"][:1]), ("attempts", [])):
