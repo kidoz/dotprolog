@@ -6,7 +6,7 @@ The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.20.0] — 2026-12-20
 
 ### Added
 
@@ -1973,7 +1973,8 @@ binary: a published executable can consult a `.pl` file it has never seen and ru
 
 **Full Changelog**: https://github.com/kidoz/dotprolog/commits/v0.1.0
 
-[Unreleased]: https://github.com/kidoz/dotprolog/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/kidoz/dotprolog/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/kidoz/dotprolog/releases/tag/v0.20.0
 [Propack 0.18.0]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.18.0
 [Propack 0.17.2]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.17.2
 [Propack 0.17.1]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.17.1
