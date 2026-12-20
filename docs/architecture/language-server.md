@@ -9,7 +9,7 @@ editor integration and the post-release work below remains.
 ## Stage 1: protocol and file diagnostics — implemented
 
 - `DotProlog.LanguageServer` produces `dotprolog-lsp`, targeting .NET 10 with AOT analysis enabled.
-  It is non-packable and is not added to release workflows.
+  The VS Code extension bundles the server. It has no separate NuGet package.
 - A bounded reader validates incoming Content-Length framing before retaining a message: headers
   are limited to 8 KiB and bodies to 8 MiB. Malformed, truncated, or oversized frames receive a
   parse-error response and end the session with exit code 1; invalid JSON in a valid frame remains
@@ -117,7 +117,7 @@ Project configuration:
   and successful recovery logs an informational message. A later file notification retries.
 - Reevaluation uses saved project/import files, not unsaved XML buffers. The selected project and
   Debug/Release configuration remain fixed for the process lifetime. Changes outside client watcher
-  coverage require a notification or restart. Project references and package resolution remain planned.
+  coverage require a notification or restart. Build the selected project to refresh the [CLR reference manifest](#clr-discovery-and-implementation-navigation). The server does not restore packages.
 - Project mode requires an installed .NET SDK even with the native server. The selected project
   and imports are trusted build configuration: MSBuild evaluation can run property functions and
   resolve SDKs. No build targets or Prolog goals are executed by this integration.
@@ -953,32 +953,24 @@ cross-platform NativeAOT claim is made from the initial host check.
 
 ## Verification
 
+Run the following checks from the repository root in a POSIX shell. This example
+targets Apple silicon. Adjust the runtime identifier and executable suffix for
+your host. Setting `DOTPROLOG_RUN_LSP_FEATURE_TESTS=1` runs the full set of
+protocol checks for each build, including signature help, inlay hints and CLR navigation.
+
 ```sh
-dotnet test --project tests/DotProlog.LanguageServer.Tests
-python3 tests/Integration/verify-language-server.py dotnet src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll
-dotnet publish src/DotProlog.LanguageServer -c Release -r osx-arm64 -p:PublishAot=true -p:IlcTreatWarningsAsErrors=true -o /tmp/dotprolog-lsp-native
-python3 tests/Integration/verify-language-server.py /tmp/dotprolog-lsp-native/dotprolog-lsp
-python3 tests/Integration/verify-language-server-project.py dotnet src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll
-python3 tests/Integration/verify-language-server-project.py /tmp/dotprolog-lsp-native/dotprolog-lsp
-python3 tests/Integration/verify-language-server-reload.py dotnet src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll
-python3 tests/Integration/verify-language-server-reload.py /tmp/dotprolog-lsp-native/dotprolog-lsp
-python3 tests/Integration/verify-language-server-cancellation.py dotnet src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll
-python3 tests/Integration/verify-language-server-cancellation.py /tmp/dotprolog-lsp-native/dotprolog-lsp
-python3 tests/Integration/verify-language-server-symbols.py dotnet src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll
-python3 tests/Integration/verify-language-server-symbols.py /tmp/dotprolog-lsp-native/dotprolog-lsp
-python3 tests/Integration/verify-language-server-hover.py dotnet src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll
-python3 tests/Integration/verify-language-server-hover.py /tmp/dotprolog-lsp-native/dotprolog-lsp
-python3 tests/Integration/verify-language-server-completion.py dotnet src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll
-python3 tests/Integration/verify-language-server-completion.py /tmp/dotprolog-lsp-native/dotprolog-lsp
-python3 tests/Integration/verify-language-server-definition.py dotnet src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll
-python3 tests/Integration/verify-language-server-definition.py /tmp/dotprolog-lsp-native/dotprolog-lsp
-python3 tests/Integration/verify-language-server-references.py dotnet src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll
-python3 tests/Integration/verify-language-server-references.py /tmp/dotprolog-lsp-native/dotprolog-lsp
-python3 tests/Integration/verify-language-server-rename.py dotnet src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll
-python3 tests/Integration/verify-language-server-rename.py /tmp/dotprolog-lsp-native/dotprolog-lsp
+(
+    set -e
+    dotnet build src/DotProlog.LanguageServer
+    dotnet test --project tests/DotProlog.LanguageServer.Tests
+    dotnet publish src/DotProlog.LanguageServer -c Release -r osx-arm64 -p:PublishAot=true -p:IlcTreatWarningsAsErrors=true -o artifacts/lsp-native
+    export DOTPROLOG_RUN_LSP_FEATURE_TESTS=1
+    python3 tests/Integration/verify-language-server.py dotnet "$PWD/src/DotProlog.LanguageServer/bin/Debug/net10.0/dotprolog-lsp.dll"
+    python3 tests/Integration/verify-language-server.py "$PWD/artifacts/lsp-native/dotprolog-lsp"
+)
 ```
 
-Replace the RID and executable suffix for the host. The smoke test is repeatable and has a
+The smoke test is repeatable and has a
 40-second diagnostic deadline around the 30-second evaluation limit, a 5-second shutdown response
 limit and a 10-second exit limit. Tests wait for specific diagnostic URI/version pairs; request replies
 do not imply analysis completion. The POSIX cancellation fixture uses trusted MSBuild property functions

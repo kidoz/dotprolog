@@ -3,7 +3,11 @@
 ![DotProlog — Prolog on .NET](images/banner.png)
 
 Write Prolog with diagnostics, completion, hover documentation and navigation powered by
-DotProlog's bundled language server. DotProlog is the Prolog implementation for .NET 10.
+DotProlog's bundled language server. DotProlog supports .NET 10 and .NET 11 projects.
+
+The CLR import and navigation examples cover the current source tree. For features
+marked unreleased in the [changelog](https://github.com/kidoz/dotprolog/blob/main/src/DotProlog.VSCode/CHANGELOG.md),
+[build the extension](#build-and-test) and install the local VSIX.
 
 ## Features
 
@@ -130,17 +134,22 @@ queries and CLR method binding are outside the editor's analysis. Build the proj
 
 ## Install and use
 
-Install **DotProlog** from the Marketplace, use **Extensions: Install from VSIX...**, or:
+To install **DotProlog** from the Marketplace, run the following command.
 
 ```sh
 code --install-extension kidoz.dotprolog
+```
+
+For a local build, use **Extensions: Install from VSIX...** or supply the path to the package.
+
+```sh
 code --install-extension /absolute/path/to/dotprolog-1.0.0.vsix
 ```
 
 The universal managed package requires the .NET 10 runtime on the machine holding the workspace.
 Native platform packages include their server and need no separately installed .NET runtime for
 loose files. **Project mode always requires a compatible .NET SDK**, including with native packages:
-use the .NET 10 SDK or later for `net10.0` projects, and the .NET 11 SDK or later for `net11.0`
+use SDK 10.0.404 or later for `net10.0` projects, and the .NET 11 SDK or later for `net11.0`
 projects. The extension does not install SDKs, restore packages or download servers automatically.
 
 Open a `.pl` file. If another extension owns the suffix, select **DotProlog** in the language picker,
@@ -249,7 +258,8 @@ or unrestored project SDK packages explicitly outside the editor.
 
 ## Build and test
 
-Requires Node.js 22 or newer, npm and the repository's .NET 10 SDK or later. From this directory:
+Requires Node.js 22 or newer, npm and the .NET SDK (10.0.404 or later in the 10.0 series, or 11)
+and the .NET 10 runtime. Run these commands from this directory.
 
 ```sh
 npm ci

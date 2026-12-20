@@ -29,11 +29,13 @@ These fields follow Microsoft's [Trusted Publishing instructions](https://code.v
 2. Commit the extension sources, images and workflows to `main`. README image URLs resolve from
    that branch, so the assets must be present there before publication.
 3. Run **VS Code Marketplace release** (`vscode-publish.yml`) with the exact extension version
-   and leave **publish** disabled. Alternatively:
+   and leave **publish** disabled.
 
-   ```sh
-   gh workflow run vscode-publish.yml --ref main -f version=1.0.0 -F publish=false
-   ```
+To start the same validation from the GitHub CLI, substitute the version under review.
+
+```sh
+gh workflow run vscode-publish.yml --ref main -f version=1.0.0 -F publish=false
+```
 
 The workflow calls all 12 managed/native editor checks across Linux x64, Windows x64 and macOS
 arm64, with both VS Code 1.91.0 and current stable. It collects the three native packages plus the
@@ -41,8 +43,9 @@ universal managed fallback, verifies the stable identity, target, absence of pre
 metadata, PNG icon, listing screenshots and server payloads, and writes `SHA256SUMS`.
 
 Download the `dotprolog-marketplace-<version>` artifact and review the four VSIX files. The native
-packages need no .NET runtime for loose files. The managed fallback requires .NET 10; project mode
-always requires the .NET 10 SDK. Other native architectures are not part of this release.
+packages need no .NET runtime for loose files. The managed fallback requires the .NET 10 runtime.
+Project mode requires an SDK that supports the target framework, including SDK 11 for
+`net11.0` projects. Other native architectures are outside this release.
 
 Before publication, complete the release checklist:
 

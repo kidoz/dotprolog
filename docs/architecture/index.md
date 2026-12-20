@@ -19,9 +19,10 @@ DotProlog.Runtime
     cells, heap, trail, choice points, dispatch loop, builtins
 ```
 
-The arrows show the primary reference direction. `DotProlog.Syntax` also references
-`DotProlog.Runtime` for the operator table. That table is shared language state: `op/3` changes it
-at run time and the term writer reads it.
+The arrows show the flow of source through the engine. `DotProlog.Compiler` references
+both `DotProlog.Syntax` and `DotProlog.Runtime`. The syntax project also references
+the runtime for the operator table. The reader and writer use the active table,
+including changes made by `op/3`.
 
 The runtime does not reference the compiler. When a running program needs to compile a term for
 `assertz/1`, `consult/1`, term input, or a meta-call, it uses `IRuntimeCompiler`, an interface
@@ -455,5 +456,5 @@ see during publish.
 
 ## Editor tooling
 
-The [language server plan](language-server.md) describes the standalone stdio prototype, its
-file-local diagnostics, and the remaining workspace and editor integration stages.
+The [language server plan](language-server.md) describes the stdio server, workspace and project
+analysis, navigation, CLR bindings and the VS Code extension.
