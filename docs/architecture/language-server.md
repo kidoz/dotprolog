@@ -924,8 +924,10 @@ configuration, and native executable operation without a separately installed .N
 
 ## Try the current server
 
-Build once, then configure an LSP client to launch the DLL directly. Do not launch `dotnet run`
-from the editor: build output can contaminate the protocol's stdout.
+In VS Code, install the extension as described in [install the language server](../how-to/install-language-server.md);
+it bundles and launches this server automatically. To use another LSP client, build once and then
+configure the client to launch the DLL directly. Do not launch `dotnet run` from the editor: build
+output can contaminate the protocol's stdout.
 
 ```sh
 dotnet build src/DotProlog.LanguageServer

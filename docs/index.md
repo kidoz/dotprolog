@@ -73,6 +73,7 @@ adventure, available in English and [Russian](book/ru/index.md).
 - [Reference Prolog from another .NET language](how-to/reference-project.md).
 - [Call F# and VB.NET from Prolog in a C# shop](how-to/multilingual-shop.md).
 - [Configure language modes and flags](how-to/configure-language.md).
+- [Install the language server](how-to/install-language-server.md) in VS Code or another editor.
 - [Lint source locally and in CI](how-to/lint-source.md).
 - [Manage portable packages](how-to/manage-packages.md).
 - [Check package policy](how-to/check-package-policy.md).

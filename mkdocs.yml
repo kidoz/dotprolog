@@ -60,6 +60,7 @@ nav:
       - Reference a Prolog project: how-to/reference-project.md
       - Run the multilingual shop: how-to/multilingual-shop.md
       - Configure language modes and flags: how-to/configure-language.md
+      - Install the language server: how-to/install-language-server.md
       - Lint source locally and in CI: how-to/lint-source.md
       - Manage portable packages: how-to/manage-packages.md
       - Check package vulnerabilities and licenses: how-to/check-package-policy.md

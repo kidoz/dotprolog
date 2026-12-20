@@ -130,10 +130,19 @@ queries and CLR method binding are outside the editor's analysis. Build the proj
 
 ## Install and use
 
-To install **DotProlog** from the Marketplace, run the following command.
+Install **DotProlog** from the Marketplace. In VS Code, open **Extensions**, search for
+`DotProlog`, and select **Install**. Or run:
 
 ```sh
 code --install-extension kidoz.dotprolog
+```
+
+VS Code 1.91.0 or newer is required. The extension bundles the DotProlog language server and
+starts it automatically for `.pl`, `.dpli` and `.dplmap` files; no separate language server
+installation is needed. To update an existing installation, use the **Extensions** view or run:
+
+```sh
+code --install-extension kidoz.dotprolog --force
 ```
 
 For a local build, use **Extensions: Install from VSIX...** or supply the path to the package.
@@ -147,9 +156,14 @@ Native platform packages include their server and need no separately installed .
 loose files. **Project mode always requires a compatible .NET SDK**, including with native packages:
 use SDK 10.0.404 or later for `net10.0` projects, and the .NET 11 SDK or later for `net11.0`
 projects. The extension does not install SDKs, restore packages or download servers automatically.
+Language services require Workspace Trust; Restricted Mode provides syntax highlighting only.
 
 Open a `.pl` file. If another extension owns the suffix, select **DotProlog** in the language picker,
 or configure `"files.associations": { "*.pl": "dotprolog" }`.
+
+Use **DotProlog: Show Language Server Output** from the Command Palette to check server startup
+and errors, and **DotProlog: Restart Language Server** to restart the bundled server. See
+[install the language server](../../docs/how-to/install-language-server.md) for other LSP clients.
 
 Use **DotProlog: Select Project** to select a workspace project or choose **Loose files**. The
 selected project supplies its mode, flags and file membership. Unrelated Prolog sources use Modern mode.
