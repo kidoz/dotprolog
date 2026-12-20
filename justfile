@@ -137,6 +137,11 @@ iso-properties *filters:
 iso-random *options:
     @python3 tests/conformance/iso_random.py "$@"
 
+# Run the complete local campaign or verify its saved evidence.
+[positional-arguments]
+iso-audit *options:
+    @python3 tests/conformance/iso_audit.py "$@"
+
 # Minimize a failed generated property from a saved replay, optionally filtering by seed, mode or route.
 [positional-arguments]
 iso-shrink directory *filters:
@@ -155,7 +160,7 @@ iso-coverage:
     #!/usr/bin/env bash
     set -eu
     mkdir -p artifacts
-    reports=$(mktemp -d "$PWD/artifacts/iso-coverage.XXXXXXXX")
+    reports=$(mktemp -d "${DOTPROLOG_COVERAGE_ROOT:-$PWD/artifacts}/iso-coverage.XXXXXXXX")
     echo "Evidence directory $reports"
     unset DOTPROLOG_LOGTALK_CASE_ID DOTPROLOG_PROGRAM_SEED DOTPROLOG_ISO_CASE_ID DOTPROLOG_ISO_GROUP
     failed=0

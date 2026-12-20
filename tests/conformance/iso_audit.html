@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DotProlog • Conformance audit</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f7;color:#152f40;font:16px/1.53 system-ui,sans-serif}
+main{width:min(1120px,93%);margin:2rem auto}h1{font-size:clamp(28px,4vw,47px);letter-spacing:-.04em;margin:.2rem 0}
+h2{font-size:21px;margin:.2rem 0}small{font-weight:700;color:#116a63;letter-spacing:.1em}
+section{background:white;border:1px solid #d6dfe7;border-radius:12px;padding:1rem;margin:1rem 0}
+nav{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end}label{max-width:100%;min-width:0;display:grid;font-size:13px;font-weight:600;gap:4px}
+select{max-width:100%;font:inherit;font-size:16px;padding:.55rem;border-radius:6px;border:1px solid #aebfcd;background:white;color:#1b3d60}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#e1faf9;background:#152f45;padding:1rem;border-radius:9px}
+a{color:#095e79;text-underline-offset:3px}aside{font-size:14px;color:#405868}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}.stats div{padding:1rem;background:#e2ebef;border-radius:10px;font-size:14px}.stats b{font-size:25px;display:block;color:#154368}
+summary{cursor:pointer;color:#09645a;font-weight:600;padding:.5rem 0}ul{columns:2;overflow-wrap:anywhere}
+@media(max-width:550px){ul{columns:1}.stats{grid-template-columns:1fr 1fr}.stats div{padding:.75rem}}
+</style>
+<main>
+<small>DOTPROLOG &nbsp; / &nbsp; EXECUTION AND COVERAGE</small>
+<h1>Conformance audit</h1>
+<p>Verified results for StrictIso and Modern. The groups exercise overlapping behavior. Their counts are reported separately.</p>
+<div class="stats" id="stats"></div>
+<section>
+<h2>Requirement coverage</h2>
+<p id="coverage"></p>
+<a id="ledger">Inspect individual requirements and execution paths</a>
+</section>
+<section>
+<h2>Randomized comparisons</h2>
+<p id="sample"></p>
+<nav>
+<label>Execution paths<select id="route"><option value="vm-il">Bytecode and direct IL</option><option value="matrix">All four paths</option></select></label>
+<label>Family<select id="family"></select></label>
+<label>Seed<select id="seed"></select></label>
+<label>Mode<select id="mode"><option>StrictIso</option><option>Modern</option></select></label>
+</nav>
+<pre id="command"></pre>
+<nav><a id="source">Generated Prolog</a><a id="answers">Predicted events</a><a id="traces">Batch traces</a></nav>
+<p id="detail"></p>
+<aside>The four-path run adds generated C# and NativeAOT. Its seeds are also in the two-path run. Open the full evidence folder to follow file links.</aside>
+</section>
+<section>
+<h2>Resource recovery and optimization</h2>
+<p id="execution"></p>
+<p>The resource tests compare 20,000 tail calls with non-tail recursion under a 512-cell stack limit. Heap, trail, choice-point and stack errors must unwind bindings and leave the engine reusable.</p>
+<p>Ordered lookup queries compare indexed and unindexed bytecode with five direct IL configurations, covering fused blocks and variable fallback. Duplicate answers and variable sharing must survive.</p>
+<a href="execution.xml">Execution tests</a>
+</section>
+<section>
+<h2>Mutation effectiveness</h2>
+<p>Each detected fault produced the required failure on affected paths. Unaffected paths, baseline and recovery runs passed. Expand a group to inspect the injected faults.</p>
+<div id="faults"></div>
+</section>
+<section>
+<h2>Independent SWI-Prolog comparison</h2>
+<p id="swi"></p><a href="swi.xml">Cross-engine tests</a>
+</section>
+<aside>These results describe the tested inputs and configurations. They cannot establish complete ISO compliance.</aside>
+</main>
+<script type="application/json" id="payload"><!--DATA--></script>
+<script>
+const el=id=>document.getElementById(id);
+const {result,paths,families,batch}=JSON.parse(el("payload").textContent);
+const {coverage,campaigns,mutations,swi}=result;
+const num=n=>n.toLocaleString("en-US");
+const totals=coverage.executions;
+const count=key=>Object.values(mutations).reduce((n,g)=>n+g[key],0);
+for(const [value,title] of [
+  [num(totals.passed+totals["expected-difference"]),"Mapped executions"],
+  [num(totals.gaps),"Execution gaps"],
+  [num(campaigns["vm-il"].programs),"Random programs"],
+  [count("killed")+" / "+count("planned"),"Mutations detected"]]){
+  const cell=document.createElement("div"),valueLabel=document.createElement("b");
+  valueLabel.textContent=value;cell.append(valueLabel,title);el("stats").append(cell)
+}
+el("ledger").href=paths.coverage;
+el("coverage").textContent=num(totals.passed)+" executions passed and "+num(totals["expected-difference"])+" matched documented differences. "+Object.entries(coverage.required).map(([m,r])=>m+" covered "+num(r.passed+(r["expected-difference"]||0))+" required rows.").join(" ");
+el("execution").textContent=result.execution_tests+" tests passed, including both generated hosts.";
+el("swi").textContent=num(swi.programs)+" programs produced "+num(swi.queries)+" reference queries. All "+num(swi.comparisons)+" comparisons matched across two language modes and two execution paths.";
+const labels={managed:"Managed VM and IL",generated:"Generated C# and NativeAOT",plc:"Standalone compiler"};
+for(const [key,group] of Object.entries(mutations)){
+  const block=document.createElement("details"),title=document.createElement("summary"),items=document.createElement("ul");
+  title.textContent=labels[key]+" · "+group.killed+" of "+group.planned+" detected";
+  for(const name of group.faults){const li=document.createElement("li");li.textContent=name;items.append(li)}
+  block.append(title,items);el("faults").append(block)
+}
+const route=el("route"),seed=el("seed"),family=el("family"),mode=el("mode");
+for(const f of families)family.add(new Option(f,f));
+function show(){
+  const run=campaigns[route.value],name=family.value+"_v1_"+seed.value;
+  const dir=paths[route.value][Math.floor(seed.selectedIndex/batch)];
+  el("command").textContent="just iso-properties --family "+family.value+" --seed "+seed.value+" --mode "+mode.value+" --route "+route.value;
+  el("source").href=dir+"/"+name+".pl";el("answers").href=dir+"/"+name+".events";el("traces").href=dir+"/traces.tsv";
+  el("sample").textContent=num(run.seeds.length)+" seeds per family across "+families.length+" families. All "+num(run.comparisons)+" comparisons passed.";
+  el("detail").textContent="Each execution path matched "+num(run.events_per_backend)+" events across this selection.";
+}
+route.onchange=()=>{
+  const prior=Number(seed.value),values=campaigns[route.value].seeds;
+  seed.replaceChildren(...values.map(n=>new Option(String(n),String(n))));
+  if(values.includes(prior))seed.value=String(prior);show()
+};
+seed.onchange=family.onchange=mode.onchange=show;route.onchange()
+</script>
+</html>

@@ -226,7 +226,58 @@ test checks all declarations against the mapping, including declarations
 that put the ID on a separate line. Update the inventory test and table when
 the planned counts change.
 
-### Random seed selection and replay
+### Run the complete local audit
+
+Run `just iso-audit` from the repository root on Linux or macOS with the
+.NET 10 SDK, NativeAOT build tools, Python 3.10+, SWI-Prolog, Bash, Git
+and network access for the pinned external suites. This is a long-running
+check. It compiles temporary programs, runs the three mutation campaigns
+in disposable copies, and runs `just iso-coverage` with fresh evidence.
+An incomplete stage stops the command and leaves its log for diagnosis.
+
+Open `index.html` in the printed `artifacts/iso-audits/audit-*` directory.
+The dashboard links to the requirement report, generated programs,
+predictions, traces and replay commands. Keep the directory together.
+Use `just iso-audit --verify DIRECTORY` to recheck the evidence with the
+same source revision without running the engines. This rebuilds the
+coverage report and dashboard. It checks the campaign plans, source,
+predictions, xUnit results and traces, SWI comparisons, mutation symptoms
+and mapped executions. A missing run, an unexpected duplicate, a skip or
+a disagreement prevents successful verification.
+
+The following groups are separate from the mapped execution count.
+Several groups exercise the same language behavior. Adding their counts
+together would overstate requirement coverage.
+
+| Check | What the audit verifies |
+|---|---|
+| Resource recovery | Both language modes on bytecode, direct IL, generated C# and NativeAOT |
+| Optimization equivalence | Four generated relations and twelve queries each on two bytecode configurations and five direct IL configurations per mode |
+| Randomized differential tests | 128 seeds per family on bytecode and direct IL, with the first two seeds also checked on generated C# and NativeAOT |
+| Independent comparison | 256 programs with 40 queries each compared with SWI-Prolog on bytecode and direct IL in both modes |
+| Mutation effectiveness | Every planned fault must produce its exact symptom on each affected route, with the baseline, unaffected routes and recovery passing |
+
+#### Resource recovery and optimization equivalence
+
+A tail-recursive accumulator completes 20,000 calls with a 512-cell
+stack limit. A non-tail recursion of depth 600 must exhaust that stack.
+Other probes set the heap limit to 512 cells, the trail limit to 32
+entries or the choice-point limit to 32. Each bounded workload first
+succeeds without the limit. The test then requires a host-visible
+`resource_error(memory)`, catches the same error in Prolog, checks
+binding rollback and runs a small query on the same engine. The original
+workload must succeed again after the limit is removed. These checks
+exercise configured Prolog limits without exhausting the host.
+
+The optimization test runs the [index model](#generated-indexing-checks)
+on seeds 0, 1, 31337 and 4294967295. Both engines run with and without
+first-argument indexing. Direct IL also runs with basic block fusion off
+and on. With indexing and fusion enabled, it tests both implementations
+of the unbound-key fallback. It checks dispatch and block layout before
+comparing the ordered solutions, duplicate answers, variable sharing
+and exhaustion against the model.
+
+#### Random seed selection and replay
 
 ```sh
 just iso-random
@@ -256,7 +307,6 @@ just iso-properties --family dcg --seed 2000332884 --route vm-il
 Use `just iso-group --failed RUN_DIRECTORY` to retry the failures from
 a batch. Only a complete set of successful batches produces a campaign
 summary.
-
 
 ### Replay a case by ID
 
