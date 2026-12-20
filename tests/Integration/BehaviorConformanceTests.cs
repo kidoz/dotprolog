@@ -284,7 +284,12 @@ public sealed class BehaviorConformanceTests : IDisposable
             );
             foreach (var (predicate, _, _, _) in BehaviorRunner.Cases)
             {
-                program.AppendLine($"    (behavior_client:{predicate}(X), writeq(X), nl, fail ; write({predicate}), nl),");
+                // A faulty conditional can redo the successful negated goal. Keep that specific
+                // throw visible as a wrong answer so both standalone traces reach their terminators.
+                var goal = $"behavior_client:{predicate}(X)";
+                if (predicate == "negated_probe")
+                    goal = $"catch({goal}, probe_redo, X = unexpected_redo)";
+                program.AppendLine($"    ({goal}, writeq(X), nl, fail ; write({predicate}), nl),");
             }
             program.AppendLine("    true.");
             var file = Path.Combine(root.FullName, "behavior.pl");

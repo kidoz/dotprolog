@@ -144,6 +144,15 @@ class StandaloneMutationTests(unittest.TestCase):
     def classify(self, name, code=2):
         return mutations.classify(io.BytesIO(ET.tostring(self.report)), code, mutations.PLC, self.faults[name])
 
+    def test_conditional_requires_the_complete_negation_trace_on_both_hosts(self):
+        first = "conditional expected [a,then_again,fallback] got [a,then_again,a,then_again,b,then_again,fallback]"
+        error = first + "; negated_probe expected [short,propagated] got [unexpected_redo]"
+        for index in (0, 1):
+            self.mismatch(index, error, error)
+        self.assertEqual(self.classify("plc-condition"), "killed")
+        self.mismatch(1, error, first)
+        self.assertEqual(self.classify("plc-condition"), "invalid")
+
     def test_ignored_mode_requires_a_matching_modern_control(self):
         self.assertEqual(self.classify("plc-mode", code=0), "survived")
         error = "profile expected [strict_iso] got [modern]"

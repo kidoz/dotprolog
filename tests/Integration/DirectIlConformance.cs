@@ -117,10 +117,15 @@ public sealed partial class LogtalkConformanceTests
         );
     }
 
-    internal static T WithDirectIl<T>(CompiledProgramModel model, Func<Func<PrologEngine, int[]>, T> run)
+    internal static T WithDirectIl<T>(
+        CompiledProgramModel model,
+        Func<Func<PrologEngine, int[]>, T> run,
+        bool fuseBlocks = true,
+        bool linearVariableFallback = true
+    )
     {
         using var image = new MemoryStream();
-        IlAssemblyEmitter.WriteAssembly(model, "IsoFixture", image);
+        IlAssemblyEmitter.WriteAssembly(model, "IsoFixture", image, fuseBlocks, linearVariableFallback);
         image.Position = 0;
         var context = new AssemblyLoadContext(null, isCollectible: true);
         try

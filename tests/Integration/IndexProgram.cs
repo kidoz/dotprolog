@@ -89,7 +89,7 @@ internal sealed class IndexProgram
         }
     }
 
-    private static IEnumerable<string> Queries => Keys.Append("absent").Append("_");
+    internal static IEnumerable<string> Queries => Keys.Append("absent").Append("_");
 
     internal void AppendTrace(StringBuilder driver, StringBuilder expected, bool renamed)
     {

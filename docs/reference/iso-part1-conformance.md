@@ -1117,7 +1117,7 @@ with priority 1050 and specifier `xfy`. Only Modern supplies that operator.
 | Always pass Modern to the IL emitter | Both StrictIso programs report the Modern profile. Both Modern controls pass. |
 | Return zero when the engine halts | Both programs print the expected marker but exit with 0 instead of 37 in both modes. |
 | Emit a jump instead of a cut | Both programs return `[a,a,b,other]` for `direct_cut` and `[a,again,outside]` for `then_cut` in each mode. |
-| Emit a soft cut for a hard conditional | Both programs return `[a,then_again,a,then_again,b,then_again,fallback]` in each mode. |
+| Emit a soft cut for a hard conditional | Both programs return `[a,then_again,a,then_again,b,then_again,fallback]` for `conditional` and `[unexpected_redo]` for `negated_probe` in each mode. |
 | Require dynamic code support for a compiled cut | Only the native programs return extra answers for `direct_cut` and `then_cut`. Both managed IL runs pass. |
 
 #### Interpreting mutation results

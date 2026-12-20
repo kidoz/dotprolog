@@ -69,7 +69,8 @@ PLC_FAULTS = {
         Fault("plc-cut", "CodeGen.IL/IlAssemblyEmitter.cs", "op.ToString(),",
               "op == OpCode.Cut ? nameof(OpCode.Jump) : op.ToString(),", PLC_CUT),
         replace(IL_CONDITION, name="plc-condition",
-                symptom="conditional expected [a,then_again,fallback] got [a,then_again,a,then_again,b,then_again,fallback]"),
+                symptom="conditional expected [a,then_again,fallback] got [a,then_again,a,then_again,b,then_again,fallback]; "
+                        "negated_probe expected [short,propagated] got [unexpected_redo]"),
         replace(NATIVE_CUT, name="plc-native-only-cut", symptom=PLC_CUT),
     ],
 }
