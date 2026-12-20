@@ -89,6 +89,10 @@ The format follows
   retries skip the search for another match after selecting the
   last clause.
 
+- Reloading a Prolog file allocates less memory when checking the
+  replacement against existing predicates and module declarations.
+  Modules create their default reader settings only when needed.
+
 - Loading Prolog source uses one fewer lookahead token per reader and
   skips character conversion when the mapping table is empty.
 

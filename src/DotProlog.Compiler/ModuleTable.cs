@@ -27,7 +27,9 @@ public sealed class ModuleTable
     public const int HeadArgument = -3;
 
     private readonly Dictionary<string, HashSet<PredicateIndicator>> _exports = new(StringComparer.Ordinal);
-    private readonly Dictionary<PredicateIndicator, int[]> _metaArguments = [];
+
+    // The constructor registers 54 predefined metapredicates.
+    private readonly Dictionary<PredicateIndicator, int[]> _metaArguments = new(54);
     private readonly Dictionary<(string Module, PredicateIndicator Predicate), int[]> _moduleMetaArguments = [];
     private readonly Dictionary<string, string> _loaded = new(StringComparer.Ordinal);
 
@@ -113,10 +115,13 @@ public sealed class ModuleTable
         var copy = new ModuleTable(catalog) { UserTextPrepared = UserTextPrepared };
         foreach (var module in Catalog.Definitions)
             module.CopyDeclarationsTo(catalog.Declare(module.Name));
+        copy._moduleMetaArguments.EnsureCapacity(_moduleMetaArguments.Count);
         foreach (var (key, modes) in _moduleMetaArguments)
             copy._moduleMetaArguments.Add(key, modes);
+        copy._loaded.EnsureCapacity(_loaded.Count);
         foreach (var (path, module) in _loaded)
             copy._loaded.Add(path, module);
+        copy._multifile.EnsureCapacity(_multifile.Count);
         foreach (var key in _multifile.Keys)
             copy._multifile.Add(key, null);
         return copy;
@@ -310,18 +315,21 @@ public sealed class ModuleTable
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(arguments);
 
+        _metaArguments[new PredicateIndicator(name, arity)] = ArgumentModes(arity, arguments);
+    }
+
+    private static int[] ArgumentModes(int arity, IReadOnlyList<(int Position, int Extra)> arguments)
+    {
         var positions = new int[arity];
         Array.Fill(positions, OrdinaryArgument);
-
-        foreach ((var position, var extra) in arguments)
+        for (var i = 0; i < arguments.Count; i++)
         {
+            var (position, extra) = arguments[i];
             if (position >= 0 && position < arity)
-            {
                 positions[position] = extra;
-            }
         }
 
-        _metaArguments[new PredicateIndicator(name, arity)] = positions;
+        return positions;
     }
 
     /// <summary>Declares a module-local metapredicate template.</summary>
@@ -339,17 +347,7 @@ public sealed class ModuleTable
         ArgumentNullException.ThrowIfNull(template);
 
         var indicator = new PredicateIndicator(name, arity);
-        var positions = new int[arity];
-        Array.Fill(positions, OrdinaryArgument);
-        foreach ((var position, var extra) in arguments)
-        {
-            if (position >= 0 && position < arity)
-            {
-                positions[position] = extra;
-            }
-        }
-
-        _moduleMetaArguments[(module, indicator)] = positions;
+        _moduleMetaArguments[(module, indicator)] = ArgumentModes(arity, arguments);
         Catalog.Declare(module).Predicate(ToRuntime(indicator)).MetapredicateTemplate = template;
     }
 

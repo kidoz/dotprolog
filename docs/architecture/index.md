@@ -245,6 +245,18 @@ second pass rewrites and emits clauses. Language-level rewrites happen in the lo
 
 The clause compiler and virtual machine receive ordinary resolved clauses after these rewrites.
 
+Before replacing a source file, the validator copies visible predicate
+signatures into private symbol tables. It reserves space based on the
+language mode, so unrelated names interned by the host do not increase
+the reservation. More signatures or new source names grow the tables
+normally. A rejected replacement discards those tables.
+
+A module creates its default operators, character conversions and flags
+on first use. A module seeded from enclosing text can install those
+settings directly. Validation copies any existing reader settings into
+an independent module and leaves untouched defaults unallocated.
+Prepared bodies and retained clauses stay with the live module.
+
 ## Standard library
 
 The standard library is split by what requires direct machine access. Term sorting is native

@@ -1645,8 +1645,10 @@ produce the same capacities the collections previously reached at startup.
 The lists keep their normal doubling sequence as a program adds symbols.
 An earlier trial with 768 slots in the lists moved the growth thresholds
 and cost nearly 1 MB extra at 50,000 added symbols. Standalone symbol
-tables, standalone bytecode programs and replacement validators keep
-their existing initial sizes.
+tables, standalone bytecode programs and replacement validators kept
+their existing initial sizes in this comparison. The later
+[validation measurements](#reserving-symbol-tables-for-replacement-validation)
+cover a separate change to the validator.
 
 On 2026-12-19, a Release probe on macOS Arm64, .NET 10.0.16, compared
 the loader and index changes above with the same build plus the symbol
@@ -2814,6 +2816,88 @@ Eight alternating pairs of `--measure-startup Engine 1 32 128` runs
 per configuration saved another 192 bytes on first construction
 with tiering on or off. Warm allocations stayed at 351,432 and
 290,600 bytes respectively.
+
+### Reserving symbol tables for replacement validation
+
+The validator of a one-fact replacement started with 464 atoms and
+526 functors in Modern and 365 atoms and 405 functors in Strict ISO.
+It now reserves space before interning the visible signatures. Modern
+uses the engine's initial reservation. Strict ISO requests 416 entries
+per dictionary and 512 per list. The tables stay private and grow as
+needed. Expanding a host's vocabulary with unrelated atom names does
+not increase this reservation.
+
+On 2026-12-20, eight alternating pairs of Release `--measure-reload-gc`
+runs compared `bc67c2c` with this change on an Apple M4 Max running
+macOS Arm64 and .NET 10.0.16 with tiered compilation disabled. Each
+build measured 320 fresh-engine reloads and 320 reused-engine reloads
+per workload in Modern. The table shows median managed bytes per
+reload, before → after. Median first-load and construction allocations
+were unchanged.
+
+| Program | Fresh engine | Reused engine |
+| --- | ---: | ---: |
+| Pricing rules | 327,512 → 278,368 | 320,864 → 271,720 |
+| Text grammar | 374,040 → 316,680 | 365,704 → 308,344 |
+| Natural language | 475,760 → 418,400 | 460,848 → 403,488 |
+| Greymere | 1,980,296 → 1,922,936 | 1,921,576 → 1,864,216 |
+| ISO conformance | 1,176,920 → 1,119,560 | 1,123,520 → 1,066,160 |
+
+A separate probe tried rejected and valid replacements with up to
+4,096 additional predicates. Successful reloads saved at least 49,144
+bytes in Modern and 26,600 in Strict ISO. After rejection the live
+symbol counts and code length were unchanged. The managed and NativeAOT
+runs agreed on diagnostics and query results.
+
+Timing varied with host load. For example, the median fresh Greymere
+reload took 6.02 ms before and 6.96 ms after. A second comparison on
+reused engines alternated the builds within each of eight processes
+for 24 paired batches of three reloads per workload. Median CPU time
+per reload varied from 3.0% lower for pricing rules to 2.4% higher
+for natural language. The measurements show a consistent allocation
+saving and no clear change in speed.
+
+### Copying module declarations during reload
+
+A module now creates default reader settings only on first use.
+Seeding the module or copying an existing reader no longer builds
+a default operator table just to replace it. The validator still
+takes private copies of configured operators, conversions and flags.
+The compiler reserves space for the 54 predefined metapredicates and
+sizes its other dictionaries from the declarations being copied.
+
+On 2026-12-20, a Release probe compared the preceding symbol reservation
+with these changes on an Apple M4 Max running macOS Arm64 and .NET 10.0.16.
+Over 32 copies after five warmups, creating a compiler module table
+allocated 6,376 bytes, down from 11,696. Copying a table backed by the
+ISO corpus's runtime catalog fell from 51,976 to 40,296 bytes. Greymere
+fell from 97,472 to 51,376. These figures exclude creating the destination
+catalog, which fell from 11,384 to 536 bytes. Accessing a previously
+unused reader still pays for its default settings.
+
+Eight alternating pairs of `--measure-reload-gc` runs with tiering off
+measured 320 fresh and 320 reused Modern engine reloads per workload per
+build. The table shows median managed bytes per reload, before → after.
+
+| Program | Fresh engine | Reused engine |
+| --- | ---: | ---: |
+| Pricing rules | 278,368 → 238,632 | 271,720 → 231,984 |
+| Text grammar | 316,680 → 294,152 | 308,344 → 285,816 |
+| Natural language | 418,400 → 395,872 | 403,488 → 380,960 |
+| Greymere | 1,922,936 → 1,865,992 | 1,864,216 → 1,807,272 |
+| ISO conformance | 1,119,560 → 1,097,032 | 1,066,160 → 1,043,632 |
+
+First loads saved 10,848 bytes for pricing rules and 21,696 for
+Greymere. The other three were unchanged. In eight alternating pairs
+of `--measure-startup Engine 1 32 128` runs per configuration, median
+warm construction fell from 290,600 to 274,432 bytes with tiering off
+and from 351,432 to 334,848 with tiering on.
+
+Host load was high. Reused-engine median reload times ranged from
+9.3% lower for the ISO corpus to 4.9% higher for text grammar. Across
+fresh Greymere cycles, generation-two collections rose from 40 to 48.
+The allocation savings were consistent across pairs. These runs do
+not establish a speedup or a reduction in collection frequency.
 
 ## Local before/after evidence
 

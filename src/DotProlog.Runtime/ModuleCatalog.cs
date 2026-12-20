@@ -84,6 +84,7 @@ public sealed class ModuleDefinition
     private HashSet<ModulePredicateIndicator>? _isoImports;
     private Dictionary<ModulePredicateIndicator, List<string>>? _additionalSources;
     private readonly Queue<ModuleReaderState> _preparedBodies = [];
+    private ModuleReaderState? _readerState;
 
     internal ModuleDefinition(ModuleCatalog catalog, string name)
     {
@@ -96,7 +97,7 @@ public sealed class ModuleDefinition
     internal void CopyDeclarationsTo(ModuleDefinition target)
     {
         target.InterfacePrepared = InterfacePrepared;
-        target.ReaderState = ReaderState.Copy();
+        target._readerState = _readerState?.Copy();
         target.EnsurePredicateCapacity(_predicates.Count);
         foreach (var (indicator, source) in _predicates)
         {
@@ -123,7 +124,9 @@ public sealed class ModuleDefinition
     /// <summary>Whether an ISO interface for the module has been closed.</summary>
     public bool InterfacePrepared { get; set; }
 
-    internal ModuleReaderState ReaderState { get; private set; } = new(new OperatorTable(), new(), new());
+    // A module may never need its own reader, or may be seeded directly from
+    // the enclosing text. Leave untouched defaults implicit when copying it.
+    internal ModuleReaderState ReaderState => _readerState ??= new(new OperatorTable(), new(), new());
 
     /// <summary>The operator table accumulated by the interface and bodies.</summary>
     public OperatorTable Operators => ReaderState.Operators;
@@ -140,7 +143,7 @@ public sealed class ModuleDefinition
         ArgumentNullException.ThrowIfNull(operators);
         ArgumentNullException.ThrowIfNull(conversions);
         ArgumentNullException.ThrowIfNull(flags);
-        ReaderState = new ModuleReaderState(operators.Copy(), conversions.Copy(), flags.Copy());
+        _readerState = new ModuleReaderState(operators.Copy(), conversions.Copy(), flags.Copy());
     }
 
     /// <summary>Records the reader state in force at the start of a body.</summary>

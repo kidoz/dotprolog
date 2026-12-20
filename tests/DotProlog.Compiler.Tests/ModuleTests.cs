@@ -2994,6 +2994,59 @@ public sealed class ModuleTests : IDisposable
         Assert.True(engine.Query("a:p, b:p, predicate_property(b:p, defined_in(origin))").Prove());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ValidationKeepsModuleReadersIndependent(bool configured)
+    {
+        var modules = new ModuleTable();
+        var live = modules.Catalog.Declare("words");
+        if (configured)
+        {
+            live.Operators.Define(500, OperatorType.Xfx, "joins");
+            live.CharacterConversions.Set('x', 'y');
+            live.Flags.SetDoubleQuotes(DoubleQuotesMode.Atom);
+            live.RecordPreparedBody();
+        }
+
+        var validation = modules.CopyForPreparation(new ModuleCatalog());
+        Assert.True(validation.Catalog.TryGet("words", out var copy));
+        Assert.NotNull(copy);
+        Assert.False(copy.TryTakePreparedBody(out _));
+        Assert.Equal(configured, copy.Operators.IsOperator("joins"));
+        Assert.Equal(configured ? 'y' : 'x', copy.CharacterConversions.Convert('x'));
+        Assert.Equal(configured ? DoubleQuotesMode.Atom : DoubleQuotesMode.Codes, copy.Flags.DoubleQuotes);
+
+        copy.Operators.Define(600, OperatorType.Xfx, "local");
+        copy.CharacterConversions.Set('x', 'z');
+        copy.Flags.SetDoubleQuotes(DoubleQuotesMode.Chars);
+        Assert.False(live.Operators.IsOperator("local"));
+        Assert.Equal(configured ? 'y' : 'x', live.CharacterConversions.Convert('x'));
+        Assert.Equal(configured ? DoubleQuotesMode.Atom : DoubleQuotesMode.Codes, live.Flags.DoubleQuotes);
+        Assert.Equal(configured, live.TryTakePreparedBody(out _));
+    }
+
+    [Fact]
+    public void ValidationResolvesImportedMetaArgumentsWithoutChangingPredefinedModes()
+    {
+        var modules = new ModuleTable();
+        var indicator = new PredicateIndicator("apply", 3);
+        modules.Define("provider", indicator);
+        modules.DeclareMeta("provider", "apply", 3, [(2, 0), (0, 2)], "2?:");
+        Assert.True(modules.TryImport("consumer", indicator, "provider", out _));
+
+        var validation = modules.CopyForPreparation(new ModuleCatalog());
+        Assert.Equal(
+            [2, ModuleTable.OrdinaryArgument, 0],
+            Assert.IsType<int[]>(validation.MetaArgumentsOf("consumer", indicator))
+        );
+        var builtin = new PredicateIndicator("catch", 3);
+        var modes = Assert.IsType<int[]>(validation.MetaArgumentsOf(builtin));
+        Assert.Equal([0, ModuleTable.OrdinaryArgument, 0], modes);
+        modes[0] = 3;
+        Assert.Equal([0, ModuleTable.OrdinaryArgument, 0], Assert.IsType<int[]>(modules.MetaArgumentsOf(builtin)));
+    }
+
     [Fact]
     public void MissingImportsPreserveMetaDefaultsAndObserveLaterImports()
     {

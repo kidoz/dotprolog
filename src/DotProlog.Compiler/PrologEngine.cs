@@ -141,6 +141,15 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         Program.CharacterConversions.ReplaceWith(program.CharacterConversions);
         Program.Flags.ReplaceWith(program.Flags);
         _modules = live._modules.CopyForPreparation(Program.Modules);
+
+        // Validation copies visible signatures only. Even a small program starts with
+        // about 365 atoms and 405 functors in Strict ISO, or 465 and 525 in Modern.
+        // Keep the reservation independent of unrelated symbols interned by the host.
+        if (program.LanguageMode == PrologLanguageMode.StrictIso)
+            Program.Symbols.EnsureAtomAndFunctorCapacity(dictionaryCapacity: 416, listCapacity: 512);
+        else
+            Program.Symbols.EnsureAtomAndFunctorCapacity(dictionaryCapacity: 768, listCapacity: 1024);
+
         Program.Builtins.EnsureCapacity(program.Builtins.DistinctFunctorCount);
         for (var id = 0; id < program.Symbols.FunctorCount; id++)
         {

@@ -539,6 +539,36 @@ public sealed class SourceLoadingTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultCanGrowPrivateSymbolTablesWithoutPublishingRejectedNames(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        engine.ConsultOrThrow("pick(old).\n", "rules.pl");
+
+        // Grow both name and functor tables before the final clause fails.
+        var replacement =
+            string.Concat(Enumerable.Range(1, 1200).Select(i => $"item_{i}(value_{i}).\n"))
+            + "pick(X) :- item_1(X).\npick(X) :- item_1200(X).\n";
+        var args = string.Join(",", Enumerable.Repeat("_", Machine.ArgumentRegisterCount));
+        var symbols = engine.Program.Symbols;
+        var atoms = symbols.AtomCount;
+        var functors = symbols.FunctorCount;
+        var rejected = engine.ConsultText(replacement + $"invalid :- too_many({args}).\n", "rules.pl");
+        Assert.Contains(rejected.Diagnostics, d => d.Id == CompilerDiagnosticIds.ArityTooLarge);
+        Assert.Equal(atoms, symbols.AtomCount);
+        Assert.Equal(functors, symbols.FunctorCount);
+        Assert.True(engine.Query("pick(old)").Prove());
+
+        engine.ConsultOrThrow(replacement, "rules.pl");
+        Assert.True(engine.Query("findall(X, pick(X), [value_1,value_1200])").Prove());
+
+        // The next validator has to copy the expanded set of visible signatures.
+        engine.ConsultOrThrow("pick(new).\n", "rules.pl");
+        Assert.True(engine.Query("findall(X, pick(X), [new])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void ReconsultCanOutgrowTheValidationBufferAndRetryAfterRejection(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);
