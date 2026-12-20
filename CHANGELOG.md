@@ -86,6 +86,9 @@ The format follows
   retries skip the search for another match after selecting the
   last clause.
 
+- Loading Prolog source uses one fewer lookahead token per reader and
+  skips character conversion when the mapping table is empty.
+
 - Preparing the bundled libraries allocates about 100 KiB less on
   macOS Arm64 for the first engine in each language mode. The public
   reader continues to return complete rules with source spans.

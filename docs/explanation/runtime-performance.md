@@ -2774,6 +2774,47 @@ median CPU time including construction rose from 3.85 to 4.03 ms.
 Reading the ISO source alone took 1.48 to 1.44 ms of CPU time.
 These runs leave the effect on ordinary consultation speed uncertain.
 
+### Reading names with one lookahead token
+
+The reader now consumes a name before checking for an argument list.
+Only ambiguous operator operands require lookahead. The lexer checks
+once per token whether any character mappings are active. With none,
+it can scan ASCII name characters directly and reuse source text.
+
+On 2026-12-20, twelve rounds of Release `--measure-consult` compared
+three builds on an Apple M4 Max running macOS Arm64 and .NET 10.0.16
+with tiering off. Each of the six build orders ran twice. The table
+shows medians of process medians in milliseconds for `2312c40` and
+the updated reader. Each cell gives before → after.
+
+| Program | Text | File | Reload |
+| --- | ---: | ---: | ---: |
+| Pricing rules | 0.570 → 0.566 | 0.582 → 0.581 | 0.682 → 0.688 |
+| Text grammar | 0.581 → 0.595 | 0.597 → 0.587 | 0.766 → 0.742 |
+| Natural language | 0.776 → 0.719 | 0.773 → 0.712 | 0.991 → 0.924 |
+| Greymere | 2.820 → 2.495 | 2.815 → 2.528 | 3.646 → 3.502 |
+| ISO conformance | 2.676 → 2.297 | 2.808 → 2.339 | 3.640 → 3.188 |
+
+The third build reversed just the library preparation changes from
+`5b0dbfe` on the same baseline. Its median ISO file load took 2.737 ms.
+The updated reader loaded that file faster in all twelve rounds against
+this build and eleven against `2312c40`. Small samples varied more.
+Pricing file loads improved in six rounds against each comparison build.
+
+A separate probe alternated readers within six processes, each with
+24 paired batches of three reads of the ISO source. Median CPU time per
+`ReadProgram` fell from 1.687 to 1.255 ms with conversion enabled and
+an empty table, and from 3.474 to 3.380 ms with `z` mapped to `y`.
+These measurements cover parsing alone.
+
+All 48 cases of `--measure-reader-chains` allocated 96 fewer bytes
+on the first and subsequent reads. Each consultation saved 96 bytes
+except initial Greymere loads, which saved 192 across two files.
+Eight alternating pairs of `--measure-startup Engine 1 32 128` runs
+per configuration saved another 192 bytes on first construction
+with tiering on or off. Warm allocations stayed at 351,432 and
+290,600 bytes respectively.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

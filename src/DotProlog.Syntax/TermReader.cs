@@ -37,7 +37,6 @@ public sealed class TermReader
     private readonly PrologFlags? _flags;
     private Token _current;
     private Token? _lookahead;
-    private Token? _secondLookahead;
 
     private TermReader(
         string text,
@@ -928,39 +927,44 @@ public sealed class TermReader
     private SyntaxTerm? ParseAtomOrOperator(int maxPriority, out int priority)
     {
         priority = 0;
-        var token = _current;
-        var name = token.Text;
+        // Consume the name first. Only an ambiguous operator operand
+        // needs a look past the next token.
+        var name = _current.Text;
+        var nameSpan = _current.Span;
+        var doubleQuoted = _current.DoubleQuoted;
+        Advance();
 
         // 'foo(' with no intervening layout is a compound term; 'foo (' is not.
-        var next = Peek();
-        if (next.OpensArgumentList)
+        if (_current.OpensArgumentList)
         {
             Advance();
-            Advance();
-            return ParseArguments(name, token.Span);
+            return ParseArguments(name, nameSpan);
         }
 
         if (
             IsoReading
-            && token.DoubleQuoted
+            && doubleQuoted
             && name == "-"
-            && next.Kind is TokenKind.Integer or TokenKind.Float
-            && !next.PrecededByLayout
+            && _current.Kind is TokenKind.Integer or TokenKind.Float
+            && !_current.PrecededByLayout
         )
         {
-            Report(DiagnosticIds.UnexpectedToken, "A numeric literal cannot immediately follow a double-quoted atom.", next.Span);
+            Report(
+                DiagnosticIds.UnexpectedToken,
+                "A numeric literal cannot immediately follow a double-quoted atom.",
+                _current.Span
+            );
             return null;
         }
 
         // A minus name before a numeric literal is part of the literal, not a prefix operator, in
         // both modes: quoted and before layout too. A double-quoted "-" is no name token, and a plus
         // never is (Cor.2): +1 is +(1).
-        if (name == "-" && next.Kind is TokenKind.Integer or TokenKind.Float && !token.DoubleQuoted)
+        if (name == "-" && _current.Kind is TokenKind.Integer or TokenKind.Float && !doubleQuoted)
         {
-            Advance();
             var literal = _current;
             Advance();
-            var span = token.Span.To(literal.Span);
+            var span = nameSpan.To(literal.Span);
             return literal.Kind == TokenKind.Integer
                 ? IntegerLiteral(literal, negate: true, span)
                 : FloatLiteral(literal, negate: true, span);
@@ -968,9 +972,8 @@ public sealed class TermReader
 
         if (_operators.TryGetPrefix(name, out var prefix))
         {
-            if (prefix.Priority <= maxPriority && CanStartTerm(next))
+            if (prefix.Priority <= maxPriority && CanStartTerm())
             {
-                Advance();
                 var operand = ParseTerm(prefix.RightPriority, out var operandPriority);
                 if (operand is null || !FitsOperand(operand, operandPriority, prefix.RightPriority))
                 {
@@ -978,28 +981,26 @@ public sealed class TermReader
                 }
 
                 priority = prefix.Priority;
-                return new CompoundTerm(name, [operand], token.Span.To(operand.Span)) { NameSpan = token.Span };
+                return new CompoundTerm(name, [operand], nameSpan.To(operand.Span)) { NameSpan = nameSpan };
             }
 
             // In X = \+ ;(a,b), the adjacent '(' makes ';' the functor of the operand.
             // Falling back to a bare '\+' would silently turn the term into a disjunction.
             if (
                 prefix.Priority > maxPriority
-                && next.Kind == TokenKind.Atom
-                && _operators.TryGetReadableInfixOrPostfix(next.Text, IsoReading, out _)
-                && PeekAfterNext().OpensArgumentList
+                && _current.Kind == TokenKind.Atom
+                && _operators.TryGetReadableInfixOrPostfix(_current.Text, IsoReading, out _)
+                && NextOpensArgumentList()
             )
             {
                 Report(
                     DiagnosticIds.OperatorPriorityClash,
                     $"The prefix expression starting with '{name}' needs brackets here.",
-                    token.Span
+                    nameSpan
                 );
                 return null;
             }
         }
-
-        Advance();
 
         // ISO gives an atom that is an operator priority 1201, so it stands bare only where a whole
         // term, an argument, or a list element does (6.3.1.3); SWI-Prolog uses its own priority.
@@ -1011,7 +1012,7 @@ public sealed class TermReader
             priority = MaxTermPriority + 1;
         }
 
-        return new AtomTerm(name, token.Span);
+        return new AtomTerm(name, nameSpan);
     }
 
     private bool IsoReading => _flags?.IsoReading ?? false;
@@ -1070,27 +1071,27 @@ public sealed class TermReader
         return new FloatTerm(negate ? -token.Float : token.Float, span);
     }
 
-    private bool CanStartTerm(Token token)
+    private bool CanStartTerm()
     {
-        if (token.Kind is TokenKind.End or TokenKind.Eof)
+        if (_current.Kind is TokenKind.End or TokenKind.Eof)
         {
             return false;
         }
 
-        if (token.Kind == TokenKind.Punctuation)
+        if (_current.Kind == TokenKind.Punctuation)
         {
-            return token.Text is "(" or "[" or "{";
+            return _current.Text is "(" or "[" or "{";
         }
 
         // An infix or postfix name without a prefix definition can start a compound
         // in functional notation, as in - mod(a,b). Layout before '(' rules that out.
         if (
-            token.Kind == TokenKind.Atom
-            && _operators.TryGetReadableInfixOrPostfix(token.Text, IsoReading, out _)
-            && !_operators.TryGetPrefix(token.Text, out _)
+            _current.Kind == TokenKind.Atom
+            && _operators.TryGetReadableInfixOrPostfix(_current.Text, IsoReading, out _)
+            && !_operators.TryGetPrefix(_current.Text, out _)
         )
         {
-            return PeekAfterNext().OpensArgumentList;
+            return NextOpensArgumentList();
         }
 
         return true;
@@ -1163,9 +1164,8 @@ public sealed class TermReader
         if (_current.IsPunctuation("]"))
         {
             var emptySpan = openSpan.To(_current.Span);
-            var next = Peek();
             Advance();
-            if (next.OpensArgumentList)
+            if (_current.OpensArgumentList)
             {
                 Advance();
                 return ParseArguments("[]", emptySpan);
@@ -1250,16 +1250,10 @@ public sealed class TermReader
             _ => $"'{token.Text}'",
         };
 
-    private Token Peek()
+    private bool NextOpensArgumentList()
     {
         _lookahead ??= ReadToken();
-        return _lookahead.Value;
-    }
-
-    private Token PeekAfterNext()
-    {
-        _secondLookahead ??= ReadToken();
-        return _secondLookahead.Value;
+        return _lookahead.Value.OpensArgumentList;
     }
 
     private void Advance()
@@ -1267,8 +1261,7 @@ public sealed class TermReader
         if (_lookahead is { } pending)
         {
             _current = pending;
-            _lookahead = _secondLookahead;
-            _secondLookahead = null;
+            _lookahead = null;
             return;
         }
 

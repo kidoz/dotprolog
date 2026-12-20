@@ -23,6 +23,7 @@ internal sealed class Lexer
     private readonly PrologFlags? _flags;
     private readonly bool _allowEndAtEof;
     private (string? Recent, string? Previous)[]? _spellings;
+    private bool _convertCharacters;
     private int _position;
     private int _line = 1;
     private int _lineStart;
@@ -51,6 +52,8 @@ internal sealed class Lexer
     /// <summary>Reads the next token, or an <see cref="TokenKind.Eof"/> token at end of input.</summary>
     internal Token Next()
     {
+        // Directives can change the table between clauses. Check it once per token.
+        _convertCharacters = _flags?.CharConversion == true && _conversions is { HasMappings: true };
         var layout = false;
         int start;
         char c;
@@ -68,8 +71,9 @@ internal sealed class Lexer
                 return new Token(TokenKind.Eof, string.Empty, SpanFrom(start), layout);
             }
 
-            c = InputAt(_position);
             (code, width) = CharacterAt(_position);
+            // InputAt leaves a surrogate pair's first code unit unchanged.
+            c = width == 2 ? _text[_position] : AsCodeUnit(code);
             if (
                 c is '_' or '\'' or '"' or '`'
                 || IsAtomStart(code)
@@ -124,24 +128,15 @@ internal sealed class Lexer
             return ReadNumber(start, layout);
         }
 
-        if (c == '_' || CharacterClass.IsUpper(code))
+        var variable = c == '_' || CharacterClass.IsUpper(code);
+        if (variable || IsAtomStart(code))
         {
+            Advance(width);
             while (_position < _text.Length && IsAlphanumericAt(_position, out var step))
-            {
                 Advance(step);
-            }
 
-            return new Token(TokenKind.Variable, ConvertedText(start, _position - start), SpanFrom(start), layout);
-        }
-
-        if (IsAtomStart(code))
-        {
-            while (_position < _text.Length && IsAlphanumericAt(_position, out var step))
-            {
-                Advance(step);
-            }
-
-            return new Token(TokenKind.Atom, ConvertedText(start, _position - start), SpanFrom(start), layout);
+            var kind = variable ? TokenKind.Variable : TokenKind.Atom;
+            return new Token(kind, ConvertedText(start, _position - start), SpanFrom(start), layout);
         }
 
         if (IsSolo(code))
@@ -230,6 +225,13 @@ internal sealed class Lexer
 
     private bool IsAlphanumericAt(int position, out int width)
     {
+        var c = _text[position];
+        if (char.IsAscii(c) && !_convertCharacters)
+        {
+            width = 1;
+            return c == '_' || char.IsAsciiLetterOrDigit(c);
+        }
+
         (var code, width) = CharacterAt(position);
         return CharacterClass.IsNameContinue(code, ModernSyntax);
     }
@@ -268,12 +270,12 @@ internal sealed class Lexer
             return input;
         }
 
-        var converted = Convert(input);
-        return converted <= char.MaxValue ? (char)converted : '\uFFFF';
+        return AsCodeUnit(Convert(input));
     }
 
-    private int Convert(int code) =>
-        _flags?.CharConversion == true && _conversions is not null ? _conversions.Convert(code) : code;
+    private static char AsCodeUnit(int converted) => converted <= char.MaxValue ? (char)converted : '\uFFFF';
+
+    private int Convert(int code) => _convertCharacters ? _conversions!.Convert(code) : code;
 
     private static string[] SingleCharacters()
     {
@@ -320,9 +322,9 @@ internal sealed class Lexer
     /// character — per code point in the default mode — and may change the UTF-16 length.
     /// </summary>
     private string ConvertedText(int start, int length) =>
-        _flags?.CharConversion == true && _conversions is not null ? ApplyConversions(start, length) : SourceText(start, length);
+        _convertCharacters ? ApplyConversions(start, length, _conversions!) : SourceText(start, length);
 
-    private string ApplyConversions(int start, int length)
+    private string ApplyConversions(int start, int length, CharacterConversionTable conversions)
     {
         // Most tokens survive conversion unchanged. Copy source runs only
         // when a mapping actually changes a character.
@@ -331,7 +333,7 @@ internal sealed class Lexer
         for (var index = start; index < start + length; )
         {
             var (code, width) = CharacterClass.At(_text, index, CodePoints);
-            var output = code is '\'' or '"' or '`' ? code : Convert(code);
+            var output = code is '\'' or '"' or '`' ? code : conversions.Convert(code);
             if (output != code)
             {
                 converted ??= new StringBuilder(length);

@@ -21,6 +21,8 @@ public sealed class CharacterConversionTable
     /// <summary>The token of the immutable mapping version current when this property is read.</summary>
     internal int Version => _token - 1;
 
+    internal bool HasMappings => _mappings.Count != 0;
+
     /// <summary>Maps the code of one unquoted input character through the current table.</summary>
     public int Convert(int input) => _mappings.TryGetValue(input, out var output) ? output : input;
 

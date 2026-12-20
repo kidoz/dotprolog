@@ -856,6 +856,46 @@ public sealed class TermReaderTests
     }
 
     [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void OperatorLookaheadPreservesNamesAndResumesAtTheNextClause(PrologLanguageMode mode)
+    {
+        const string source = "- mod(a,b). X = \\+ ;(a,b).\n- mod(c,d). [ ](x).\n";
+        var result = TermReader.ReadProgram(source, "operators.pl", flags: new BytecodeProgram(mode).Flags);
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(DiagnosticIds.OperatorPriorityClash, diagnostic.Id);
+        Assert.Equal(new SourceSpan(16, 2, 1, 17), diagnostic.Span);
+        Assert.Equal(["-(mod(a,b))", "-(mod(c,d))", "[](x)"], result.Clauses.Select(Canonical));
+        var prefix = Assert.IsType<CompoundTerm>(result.Clauses[1]);
+        var operand = Assert.IsType<CompoundTerm>(Assert.Single(prefix.Arguments));
+        var start = source.IndexOf("- mod(c", StringComparison.Ordinal);
+        Assert.Equal(new SourceSpan(start, 1, 2, 1), prefix.NameSpan);
+        Assert.Equal(new SourceSpan(start + 2, 3, 2, 3), operand.NameSpan);
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void RemovingTheLastConversionRestoresUnconvertedNamesWithinTheSameRead(PrologLanguageMode mode)
+    {
+        const string source =
+            """
+                zed(z).
+                :- char_conversion(z, x).
+                zed(z).
+                :- char_conversion('z', 'z').
+                zed(z).
+                """ + "\n";
+        var flags = new BytecodeProgram(mode).Flags;
+        flags.SetCharConversion(true);
+        var result = TermReader.ReadProgram(source, characterConversions: new CharacterConversionTable(), flags: flags);
+        Assert.True(result.Success, string.Join("; ", result.Diagnostics));
+        Assert.Equal("zed(z)", Canonical(result.Clauses[0]));
+        Assert.Equal("xed(x)", Canonical(result.Clauses[2]));
+        Assert.Equal("zed(z)", Canonical(result.Clauses[4]));
+    }
+
+    [Theory]
     [InlineData(PrologLanguageMode.Modern, "X = - '.'(a,[])", "=(X,-(.(a,[])))")]
     [InlineData(PrologLanguageMode.StrictIso, "X = - '.'(a,[])", "=(X,-(.(a,[])))")]
     [InlineData(PrologLanguageMode.Modern, "- '->'(a,b)", "-(->(a,b))")]

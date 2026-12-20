@@ -12,10 +12,15 @@ public sealed class LexerTests
     private static List<Token> TokenizeStrict(string text, out List<Diagnostic> diagnostics) =>
         Tokenize(text, new BytecodeProgram(PrologLanguageMode.StrictIso).Flags, out diagnostics);
 
-    private static List<Token> Tokenize(string text, PrologFlags? flags, out List<Diagnostic> diagnostics)
+    private static List<Token> Tokenize(
+        string text,
+        PrologFlags? flags,
+        out List<Diagnostic> diagnostics,
+        CharacterConversionTable? conversions = null
+    )
     {
         diagnostics = [];
-        var lexer = new Lexer(text, null, diagnostics, flags: flags);
+        var lexer = new Lexer(text, null, diagnostics, conversions, flags);
         List<Token> tokens = [];
         while (true)
         {
@@ -115,6 +120,87 @@ public sealed class LexerTests
 
         Assert.False(attached[1].PrecededByLayout);
         Assert.True(detached[1].PrecededByLayout);
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void EmptyConversionTableKeepsTheSameNamesAndSpansAsAnUnusedMapping(PrologLanguageMode mode)
+    {
+        const string source = "alpha_B9é42 X0_yβ a\U00010428z \U00010400A_b9 _1.\nnext.\n";
+        var flags = new BytecodeProgram(mode).Flags;
+        flags.SetCharConversion(true);
+        var conversions = new CharacterConversionTable();
+        var plain = Tokenize(source, flags, out var diagnostics, conversions);
+        Assert.Empty(diagnostics);
+        Assert.Equal(
+            ["alpha_B9é42", "X0_yβ", "a\U00010428z", "\U00010400A_b9", "_1", ".", "next", ".", ""],
+            plain.Select(t => t.Text)
+        );
+        Assert.Equal(TokenKind.Variable, plain[3].Kind);
+        Assert.Equal(new SourceSpan(source.IndexOf("next", StringComparison.Ordinal), 4, 2, 1), plain[6].Span);
+
+        conversions.Set('#', 'x');
+        var mapped = Tokenize(source, flags, out diagnostics, conversions);
+        Assert.Empty(diagnostics);
+        Assert.Equal(plain, mapped);
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
+    public void ConversionFlagAndSourceWidthAreCheckedAtEachTokenStart(PrologLanguageMode mode)
+    {
+        var conversions = new CharacterConversionTable();
+        conversions.Set('q', 0x10400);
+        conversions.Set(0x10400, 'r');
+        var flags = new BytecodeProgram(mode).Flags;
+        List<Diagnostic> diagnostics = [];
+        var lexer = new Lexer("qa qa \U00010400a", null, diagnostics, conversions, flags);
+
+        flags.SetCharConversion(true);
+        var variable = lexer.Next();
+        Assert.Equal(TokenKind.Variable, variable.Kind);
+        Assert.Equal("\U00010400a", variable.Text);
+        Assert.Equal(new SourceSpan(0, 2, 1, 1), variable.Span);
+
+        flags.SetCharConversion(false);
+        var original = lexer.Next();
+        Assert.Equal(TokenKind.Atom, original.Kind);
+        Assert.Equal("qa", original.Text);
+
+        flags.SetCharConversion(true);
+        var atom = lexer.Next();
+        Assert.Equal(TokenKind.Atom, atom.Kind);
+        Assert.Equal("ra", atom.Text);
+        Assert.Equal(new SourceSpan(6, 3, 1, 7), atom.Span);
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public void NameScanningUsesTheCurrentMappingAndSourceLine()
+    {
+        var conversions = new CharacterConversionTable();
+        var flags = new PrologFlags();
+        flags.SetCharConversion(true);
+        List<Diagnostic> diagnostics = [];
+        var lexer = new Lexer("ab cd\nef gh ij ij", null, diagnostics, conversions, flags);
+        Assert.Equal("ab", lexer.Next().Text);
+        conversions.Set('\n', 'x');
+        var joined = lexer.Next();
+        Assert.Equal("cdxef", joined.Text);
+        Assert.Equal(new SourceSpan(3, 5, 1, 4), joined.Span);
+        conversions.Set('\n', '\n');
+        var next = lexer.Next();
+        Assert.Equal("gh", next.Text);
+        Assert.Equal(new SourceSpan(9, 2, 2, 4), next.Span);
+        conversions.Set('i', 'I');
+        Assert.Equal(TokenKind.Variable, lexer.Next().Kind);
+        conversions.Clear();
+        var restored = lexer.Next();
+        Assert.Equal(TokenKind.Atom, restored.Kind);
+        Assert.Equal("ij", restored.Text);
+        Assert.Empty(diagnostics);
     }
 
     [Theory]

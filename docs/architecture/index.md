@@ -227,6 +227,13 @@ versions alive.
 
 ## Loading and rewriting
 
+The reader consumes a name before checking whether an adjacent `(`
+starts its argument list. Only ambiguous operator operands such as
+`- mod(a,b)` need one extra token of lookahead. At each token the
+lexer checks whether character conversion is enabled and the table
+has mappings. An empty table lets it reuse source text directly.
+A `char_conversion/2` directive takes effect before the next clause.
+
 `ProgramLoader` first establishes the unit's module, imports, exports, and defined predicates. A
 second pass rewrites and emits clauses. Language-level rewrites happen in the loader:
 
