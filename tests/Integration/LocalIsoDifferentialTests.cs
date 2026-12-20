@@ -44,7 +44,8 @@ public sealed partial class LocalIsoConformanceTests
                 or "redirection"
                 or "fileterms"
                 or "operators"
-                or "readerflags",
+                or "readerflags"
+                or "atoms",
                 var digits,
             ]
         && uint.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var seed)

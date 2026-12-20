@@ -8,7 +8,7 @@ MAX_SEED = 2**32 - 1
 MAX_COUNT = 32
 FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control", "collection",
             "terms", "roundtrip", "syntax", "exceptions", "streams", "positions", "redirection", "fileterms",
-            "operators", "readerflags")
+            "operators", "readerflags", "atoms")
 CASE = re.compile(r"property#(" + "|".join(FAMILIES) + r")_v1_(0|[1-9][0-9]{0,9})")
 
 
@@ -1123,6 +1123,74 @@ class ReaderFlags(FactProgram):
         yield "end"
 
 
+@dataclass(frozen=True)
+class AtomCase:
+    kind: str
+    codes: tuple[int, ...]
+    needle: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class Atoms(FactProgram):
+    facts: tuple[AtomCase, ...]
+    rule = "atoms"
+
+    def arguments(self, fact):
+        return f"{fact.kind}, {list(fact.codes)}, {list(fact.needle)}"
+
+    def body(self, predicate):
+        return f"""{predicate}(Kind, Codes, Pattern),
+    ( Kind == invalid ->
+        ( catch((atom_codes(_, Codes), Status = accepted),
+                error(representation_error(character_code), _), Status = rejected)
+        -> true ; Status = failed ),
+        ( Status == rejected -> fail ; X = invalid, Y = Status )
+    ; atom_codes(Whole, Codes), atom_codes(Needle, Pattern),
+      ( atom_length(Whole, N), atom_chars(Whole, Chars),
+        findall(Ch, sub_atom(Whole, _, 1, _, Ch), Singles), Chars == Singles,
+        atom_chars(Copy, Chars), Copy == Whole, atom_codes(Copy, Values),
+        X = whole(Kind, N), Y = Values
+      ; atom_concat(Left, Right, Whole),
+        atom_concat(Left, Right, Joined), Joined == Whole,
+        atom_concat(Left, Tail, Whole), Tail == Right,
+        atom_concat(Head, Right, Whole), Head == Left,
+        atom_codes(Left, Prefix), atom_codes(Right, Suffix),
+        X = split(Kind, Prefix), Y = Suffix
+      ; atom_concat(Half, Half, Whole), atom_codes(Half, H),
+        X = half(Kind), Y = H
+      ; sub_atom(Whole, Before, Size, After, Part), atom_codes(Part, Slice),
+        X = slice(Kind, Before, Size, After), Y = Slice
+      ; sub_atom(Whole, Start, Width, Rest, Needle),
+        X = match(Kind), Y = at(Start, Width, Rest)
+      ; sub_atom(Whole, Side, Len, Side, Center), atom_codes(Center, Middle),
+        X = center(Kind, Side, Len), Y = Middle
+      )
+    )"""
+
+    def events(self):
+        # Slice the input's scalar values directly, including both empty endpoints.
+        for fact in self.facts:
+            if fact.kind == "invalid":
+                continue
+            kind, codes, needle = fact.kind, fact.codes, fact.needle
+            n = len(codes)
+            yield f"X=whole({kind},{n}) Y={list_term(codes)}"
+            for cut in range(n + 1):
+                yield f"X=split({kind},{list_term(codes[:cut])}) Y={list_term(codes[cut:])}"
+            if codes[:n // 2] == codes[n // 2:]:
+                yield f"X=half({kind}) Y={list_term(codes[:n // 2])}"
+            for start in range(n + 1):
+                for stop in range(start, n + 1):
+                    yield f"X=slice({kind},{start},{stop - start},{n - stop}) Y={list_term(codes[start:stop])}"
+            width = len(needle)
+            for start in range(n - width + 1):
+                if codes[start:start + width] == needle:
+                    yield f"X=match({kind}) Y=at({start},{width},{n - start - width})"
+            for side in range(n // 2 + 1):
+                yield f"X=center({kind},{side},{n - 2 * side}) Y={list_term(codes[side:n - side])}"
+        yield "end"
+
+
 def generate(seed, family="walk"):
     # Same fixed 32-bit recurrence as the indexing fixtures. No global or runtime RNG state.
     state = seed
@@ -1355,6 +1423,25 @@ def generate(seed, family="walk"):
                                     0x1F300 + next_int(256)))
         facts.insert(next_int(7), ReaderCase("invalid", "none", "j", "a", "f", "", 0, 0))
         return ReaderFlags(tuple(facts))
+
+    if family == "atoms":
+        astral = 0x1F300 + next_int(256)
+        letter = 97 + next_int(26)
+        pair = (astral, letter)
+        bad = (-1, 0xD800, 0xDFFF, 0x110000)[next_int(4)]
+        facts = [
+            AtomCase("empty", ()),
+            AtomCase("overlap", (astral,) * 3, (astral,) * 2),
+            AtomCase("twice", pair * 2, pair),
+            AtomCase("accent", (101, 0x301, astral), (0x301,)),
+            AtomCase("edges", (0, 0xD7FF, 0xE000, 0x10FFFF)),
+            AtomCase("absent", pair, (letter, astral)),
+            AtomCase("invalid", (letter, bad)),
+        ]
+        for i in range(len(facts) - 1, 0, -1):
+            j = next_int(i + 1)
+            facts[i], facts[j] = facts[j], facts[i]
+        return Atoms(tuple(facts))
 
     if family != "walk":
         raise ValueError(f"Unknown property family {family!r}")

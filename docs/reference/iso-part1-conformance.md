@@ -352,9 +352,9 @@ and `just iso-group --suite all` keep their existing plans and baselines.
 
 ### Generate property tests
 
-Run `just iso-properties --family all` for eighteen families of generated
-Prolog programs. With the default 16 seeds, this runs 288 programs in
-StrictIso and Modern for 576 comparisons. The default `matrix` route
+Run `just iso-properties --family all` for nineteen families of generated
+Prolog programs. With the default 16 seeds, this runs 304 programs in
+StrictIso and Modern for 608 comparisons. The default `matrix` route
 uses all four execution paths and requires NativeAOT build tools. Use
 `--route vm-il` for a faster comparison on bytecode and direct IL.
 
@@ -383,6 +383,7 @@ Neither generation nor replay requires SWI-Prolog.
 | `fileterms` | Term I/O preserves Unicode and variable sharing. After a syntax error the reader can read the following term and return to it after EOF. |
 | `operators` | Changing and removing operators affects buffered expressions. An active `current_op/3` enumeration retains its original definitions. |
 | `readerflags` | Runtime flag changes affect buffered input. Character conversion preserves quoted text and character literals. Escape handling follows the language mode. |
+| `atoms` | Atom conversion preserves Unicode scalar values. Splits and substrings retain their order, including empty results and overlapping matches. |
 
 For example, the sharing model labels variables by first occurrence.
 When two bindings refer to the same variable they both show `$0`.
@@ -692,6 +693,23 @@ regressions retain both expectations, even for a single-mode retry.
 | `"\u03BB"` | Syntax error | 955 |
 | `"\U0001FA90"` | Syntax error | 129680 |
 
+The `atoms` family builds atoms from integer lists with `atom_codes/2`.
+It compares `atom_chars/2` with the one-character substrings, rebuilds
+the atom and checks its length and codes. Inputs include a combining
+mark, supplementary characters, NUL, both neighbors of the surrogate
+range and U+10FFFF. A separate input checks that a negative code,
+a surrogate or a code above U+10FFFF raises
+`representation_error(character_code)`.
+
+For each valid atom of length *n*, the model expects *n + 1* splits
+from `atom_concat/3`. Each split must also work in the forward direction
+and with either end bound. `sub_atom/5` enumerates substrings in order
+of increasing start position, then increasing length. For example,
+the pattern `aa` occurs at positions 0 and 1 in `aaa`. An empty pattern
+also matches at the end. Shared arguments test equal halves and
+substrings with equal margins. Each seed produces 111 answers and
+one end marker in each mode.
+
 ```sh
 just iso-properties --family all --list
 just iso-properties --family unification --seed 6 --mode Modern
@@ -711,6 +729,7 @@ just iso-properties --family redirection --seed 0 --count 8 --route vm-il
 just iso-properties --family fileterms --seed 0 --count 8 --route vm-il
 just iso-properties --family operators --seed 0 --count 8 --route vm-il
 just iso-properties --family readerflags --seed 0 --count 8 --route vm-il
+just iso-properties --family atoms --seed 0 --count 8 --route vm-il
 just iso-case 'property#sharing_v1_0'
 just iso-failed --list
 ```
@@ -944,7 +963,7 @@ runs. A retry never supplies full-suite coverage evidence.
 Keep all three files together when moving a run. For differential comparisons,
 keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
 filtered core group, all six named suites, both differential routes
-and all eighteen property families under `iso-replays-linux-x64`.
+and all nineteen property families under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.

@@ -23,6 +23,7 @@ GROUPS = {
     "fileterms": ("8.14.1", "read_term"),
     "operators": ("8.14.3", "op"),
     "readerflags": ("8.17.1", "set_prolog_flag"),
+    "atoms": ("8.16.3", "sub_atom"),
     "all": ("8.6.1", "is"), "cycle": ("8.2.1", "="), "first": ("7.8.4", "!"), "no_return": ("8.15.1", "\\+"),
 }
 
