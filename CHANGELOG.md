@@ -119,7 +119,8 @@ The format follows
   defined predicates to estimate shared names and copy signatures in
   order. It includes builtins registered anywhere in the symbol table.
   The first reload uses less temporary memory when many predicates
-  have isolated IDs.
+  have isolated IDs. As the range list grows, validation keeps earlier
+  entries in place and allocates space only for new ranges.
   Validation reuses matching declaration properties until a predicate
   needs its own mutable metadata.
   Modules create their default reader settings only when needed.

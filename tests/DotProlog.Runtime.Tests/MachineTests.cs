@@ -651,9 +651,52 @@ public sealed class MachineTests
     }
 
     [Theory]
+    [InlineData(0b11111)]
+    [InlineData(0b10101)]
+    [InlineData(0b01010)]
+    [InlineData(0b00000)]
+    public void ValidationSkipsUnusedWordsAtTheEndsOfPooledBlocks(int shortBlocks)
+    {
+        var program = new BytecodeProgram();
+        var expected = new List<(int, int)>();
+
+        // Start directly in the pool. Fill each block exactly or leave one
+        // word free, then start the next block with a two-word run.
+        for (var block = 0; block < 5; block++)
+        {
+            var capacity = 16 << block;
+            var unused = (shortBlocks >> block) & 1;
+            var used = block == 0 ? 0 : 2;
+            for (var i = used; i < capacity - unused; i++)
+                AddRun(1);
+            AddRun(2);
+        }
+
+        using var snapshot = new BytecodeProgram.DefinitionRanges(program, []);
+        Assert.Equal(expected.Count + 5, snapshot.DefinitionCount);
+        Assert.Equal(expected.Count, program.EstimatePredicateNameCount([], snapshot));
+        Assert.Equal(expected, CollectRanges(snapshot));
+
+        void AddRun(int length)
+        {
+            var name = $"p_{expected.Count}";
+            program.Symbols.InternFunctor(name, 0);
+            var first = program.Symbols.InternFunctor(name, 1);
+            program.DefinePredicate(first, BytecodeProgram.TopLevelReturnAddress);
+            if (length == 2)
+                program.DefinePredicate(program.Symbols.InternFunctor(name, 2), BytecodeProgram.TopLevelReturnAddress);
+            expected.Add((first, first + length));
+        }
+    }
+
+    [Theory]
     [InlineData(63)]
     [InlineData(64)]
     [InlineData(65)]
+    [InlineData(72)]
+    [InlineData(73)]
+    [InlineData(80)]
+    [InlineData(81)]
     [InlineData(257)]
     public void ValidationRetainsEveryRangeAcrossBufferGrowth(int count)
     {

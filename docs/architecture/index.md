@@ -260,11 +260,17 @@ definition takes one integer, its functor ID. A longer run takes two,
 the bitwise complement of its first ID and its exclusive end. The
 negative first word distinguishes a run from an isolated ID.
 
-The first 512 bytes stay on the stack, enough for 128 isolated IDs or
-64 longer runs. If a range does not fit, the validator keeps that range
-and all subsequent ranges in a pooled array. Both walks read the stack
-buffer first, then the array. The validator returns the array after
-copying the signatures.
+The validator keeps the first 144 words on the stack, enough for
+144 isolated IDs or 72 longer runs. When a range does not fit, the
+validator rents a block of 16 words and doubles the block size for
+each subsequent rental. It keeps earlier blocks in place.
+
+Only the last block needs an explicit length. Every preceding block
+is full or has one unused word because a two-word run moved to the
+next block. A bit mask marks those short blocks. The validator keeps
+the block references, mask and final length on the stack.
+Both walks read the stack buffer first, then the blocks in order.
+The validator returns all blocks after copying the signatures.
 
 The validator reuses these ranges to estimate shared names when the
 atom reservation exceeds 768 and the replacement text is shorter than

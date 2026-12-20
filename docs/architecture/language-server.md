@@ -674,7 +674,7 @@ portable PDB. The first visible sequence point must identify a local C#, F# or
 VB.NET document under the provider or project directory with a matching SHA-256
 checksum. The client suppresses targets with unsaved edits. Missing or stale
 symbols yield no implementation location. Definition navigation remains available.
-The [CLR protocol test](../../tests/Integration/verify-language-server-clr.py)
+The [CLR protocol test](https://github.com/kidoz/dotprolog/blob/main/tests/Integration/verify-language-server-clr.py)
 exercises all three provider languages, both import previews and stale source.
 
 ### Contract predicate hover

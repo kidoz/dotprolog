@@ -3240,6 +3240,89 @@ fresh engines and 1.2% on reused engines. With 8,192 definitions sharing
 Strict ISO. Repeating that workload alone in six processes gave a 1.7%
 decrease in both modes. These timings do not establish a general speedup.
 
+### Keeping filled blocks during reload validation
+
+Growing the range buffer used to rent a larger array, copy all earlier
+entries and return the smaller array. Validation now keeps filled blocks
+and reads their used portions in order. The stack buffer grew from 128
+to 144 integers, and an inline list holds up to 27 array references and
+their lengths. The first rental holds 16 integers. Each subsequent
+request doubles in size. With 8,192 isolated definitions, validation
+rented nine blocks of 16 through 4,096 words instead of seven arrays
+of 128 through 8,192 words.
+
+On 2026-12-20, Release builds compared this change with `108454b` on
+an Apple M4 Max with macOS Arm64 and .NET 10.0.16, tiering off.
+Five alternating pairs of processes repeated the preceding one-rule
+experiment with eight unused IDs before each extra unary definition.
+The table shows median current-thread bytes allocated during the first
+reload after adding the definitions.
+
+| Mode | Isolated definitions | Before | After | Saved |
+| --- | ---: | ---: | ---: | ---: |
+| Modern | 5,000 | 664,576 | 632,304 | 32,272 |
+| Strict ISO | 5,000 | 655,072 | 622,800 | 32,272 |
+| Modern | 8,192 | 1,086,864 | 1,054,592 | 32,272 |
+| Strict ISO | 8,192 | 1,077,360 | 1,045,088 | 32,272 |
+
+The difference between the first reload and the median of the next
+11 fell from 66,552 to 34,280 bytes in both modes. Warm allocations
+matched the baseline. With 8,192 adjacent definitions, first and
+subsequent reloads allocated the same amount in both builds.
+
+Four alternating pairs of `--measure-reload-gc` runs also showed
+unchanged median allocations across the five standard workloads,
+with 160 fresh and 160 reused engine reloads per workload per build.
+
+A Modern probe isolated sizing and summed the IDs in copy order.
+Five alternating process pairs ran 11 measured batches after three
+warmups. Capacity estimates and ID sums matched. For 8,192 isolated
+definitions, median CPU time fell from 88.7 to 78.3 µs with eight
+unused IDs between definitions and from 116.3 to 108.9 µs with
+one to 16 unused IDs chosen with seed 2171. With adjacent definitions
+the median rose from 16.6 to 18.5 µs.
+
+For complete one-rule reloads, six processes alternated builds for
+16 paired batches of three reloads after four warmups. With eight
+unused IDs between definitions, median CPU time fell 0.2% in Modern
+and rose 0.8% in Strict ISO. A repeat with 40 paired batches after
+six warmups showed decreases of 0.7% and 0.8% respectively. With
+irregular gaps the repeat showed decreases of 1.4% and 0.1%.
+The results varied across processes. The reliable improvement here
+was the reduction in first-reload allocations.
+
+### Reducing stack use during signature copying
+
+The range snapshot previously stored a reference and a length for each
+of 27 possible pooled blocks. Only the last block needs a full length.
+A bit per preceding block records whether it has one unused word. Tests
+cover full blocks, short blocks and both alternating patterns.
+
+On 2026-12-20, Release builds compared this representation with the
+preceding segmented version on top of `108454b` on an Apple M4 Max,
+macOS Arm64 and .NET 10.0.16. Running `--measure-consult` with
+`DOTNET_TieredCompilation=0` and
+`DOTNET_JitDisasm='*CopyValidationSignatures*'` shows the
+optimized method's stack reservation. The fixed frame fell from 608
+to 416 bytes. Both builds also reserved 576 bytes for the initial
+144 words. The total for this method fell from 1,184 to 992 bytes,
+a reduction of 192 bytes (16%). These figures exclude callees and
+depend on the architecture and JIT.
+
+Five alternating pairs repeated the preceding allocation experiment.
+The first reload still allocated 34,280 bytes more than the median
+of the next 11 with 5,000 or 8,192 isolated definitions in both modes.
+With 8,192 adjacent definitions there was no first-use difference.
+Four alternating pairs of `--measure-reload-gc` runs also showed
+unchanged median allocations across all five standard workloads.
+
+Six processes alternated builds for 16 paired batches of three complete
+reloads after four warmups. With 8,192 isolated definitions separated by
+eight unused IDs, median CPU time rose 1.1% in Modern and fell 0.2% in
+Strict ISO. Repeating with 40 paired batches after six warmups gave
+decreases of 0.3% and 0.4% respectively. Timing varied across processes.
+The measured benefit is the smaller stack frame.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

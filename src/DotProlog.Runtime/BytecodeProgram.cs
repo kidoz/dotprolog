@@ -1,5 +1,7 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace DotProlog.Runtime;
@@ -438,11 +440,29 @@ public sealed class BytecodeProgram
     // Compiled targets can be negative, so only the undefined sentinel separates runs.
     internal readonly ref struct DefinitionRanges
     {
-        internal const int StackCapacity = 128;
+        private const int FirstBlockShift = 4;
 
-        private readonly int[]? _rented;
+        // Leave room for the first block on top of the original 128 words.
+        // This keeps the total capacity at 128 plus a power of two.
+        internal const int StackCapacity = 128 + (1 << FirstBlockShift);
+
+        // A run takes at most one word per definition. Blocks of 16 through
+        // 2^30 words cover any int-indexed table, even with one unused word
+        // at the end of each block when a two-word run does not fit.
+        [InlineArray(31 - FirstBlockShift)]
+        private struct Blocks
+        {
+            private int[] _first;
+        }
+
+        private readonly Blocks _blocks;
+        private readonly int _blockCount;
+
+        // Only the last block can have more than one unused word. For earlier
+        // blocks a set bit means a two-word run left the final slot unused.
+        private readonly uint _shortBlocks;
+        private readonly int _lastCount;
         private readonly ReadOnlySpan<int> _prefix;
-        private readonly ReadOnlySpan<int> _overflow;
 
         internal int DefinitionCount { get; }
 
@@ -472,69 +492,73 @@ public sealed class BytecodeProgram
                 var words = size == 1 ? 1 : 2;
                 if (buffer.Length - count < words)
                 {
-                    // Keep the stack prefix in place. Rent only for the suffix.
-                    if (_rented is null)
-                    {
+                    // Keep full blocks in order so growth never copies earlier IDs.
+                    if (_blockCount == 0)
                         _prefix = buffer[..count];
-                        count = 0;
-                        _rented = ArrayPool<int>.Shared.Rent(StackCapacity);
-                    }
-                    else
-                    {
-                        var capacity = MachineLimits.NextCapacity(buffer.Length, count + words, Array.MaxLength);
-                        var larger = ArrayPool<int>.Shared.Rent(capacity);
-                        buffer[..count].CopyTo(larger);
-                        ArrayPool<int>.Shared.Return(_rented);
-                        _rented = larger;
-                    }
-                    buffer = _rented;
+                    else if (count < buffer.Length)
+                        _shortBlocks |= 1u << (_blockCount - 1);
+
+                    var capacity = 1 << (FirstBlockShift + _blockCount);
+                    var block = ArrayPool<int>.Shared.Rent(capacity);
+                    _blocks[_blockCount++] = block;
+                    buffer = block;
+                    count = 0;
                 }
                 buffer[count++] = size == 1 ? start : ~start;
                 if (size > 1)
                     buffer[count++] = end;
                 DefinitionCount += size;
             }
-            if (_rented is null)
+            if (_blockCount == 0)
                 _prefix = buffer[..count];
             else
-                _overflow = buffer[..count];
+                _lastCount = count;
         }
 
-        public Enumerator GetEnumerator() => new(_prefix, _overflow);
+        // The enumerator borrows the inline block list from this snapshot.
+        [UnscopedRef]
+        public Enumerator GetEnumerator() => new(_prefix, _blocks[.._blockCount], _shortBlocks, _lastCount);
 
-        internal ref struct Enumerator(ReadOnlySpan<int> prefix, ReadOnlySpan<int> overflow)
+        internal ref struct Enumerator(ReadOnlySpan<int> prefix, ReadOnlySpan<int[]> blocks, uint shortBlocks, int lastCount)
         {
             private ReadOnlySpan<int> _words = prefix;
-            private ReadOnlySpan<int> _overflow = overflow;
+            private ReadOnlySpan<int[]> _remaining = blocks;
             private int _index;
             public (int Start, int End) Current { get; private set; }
 
             public bool MoveNext()
             {
-                if (_index == _words.Length)
-                {
-                    if (_overflow.IsEmpty)
-                        return false;
-                    _words = _overflow;
-                    _overflow = default;
-                    _index = 0;
-                }
+                if (_index == _words.Length && !NextBlock())
+                    return false;
                 var first = _words[_index++];
                 Current = first < 0 ? (~first, _words[_index++]) : (first, first + 1);
+                return true;
+            }
+
+            private bool NextBlock()
+            {
+                if (_remaining.IsEmpty)
+                    return false;
+                var buffer = _remaining[0];
+                _remaining = _remaining[1..];
+                var count = _remaining.IsEmpty ? lastCount : buffer.Length - (int)(shortBlocks & 1);
+                shortBlocks >>= 1;
+                _words = buffer.AsSpan(0, count);
+                _index = 0;
                 return true;
             }
         }
 
         public void Dispose()
         {
-            if (_rented is not null)
-                ArrayPool<int>.Shared.Return(_rented);
+            for (var i = 0; i < _blockCount; i++)
+                ArrayPool<int>.Shared.Return(_blocks[i]);
         }
     }
 
     // Each slot remembers a block of 32 atom IDs. Eviction can count a name
     // again, but cannot merge names or affect the definition count.
-    internal int EstimatePredicateNameCount(ReadOnlySpan<int> builtins, DefinitionRanges ranges)
+    internal int EstimatePredicateNameCount(ReadOnlySpan<int> builtins, in DefinitionRanges ranges)
     {
         Span<(int Block, uint Bits)> seen = stackalloc (int, uint)[128];
         seen.Clear();
