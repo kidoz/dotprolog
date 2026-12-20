@@ -516,8 +516,9 @@ position property, and reject an explicit `reposition(true)` open option. The pe
 streams and in-memory capture streams are not repositionable.
 
 The default EOF action is `eof_code`. The default stream type is `text`, and the default close
-option is `force(false)`. A text stream reports its original file-system atom as `file_name/1` and
-reports opaque positions only when repositioning is enabled.
+option is `force(false)`. A text file stream reports its original file-system atom as `file_name/1`.
+On a seekable disk file, `stream_property/2` can still report a position with `reposition(false)`.
+Attempting to restore it raises `permission_error(reposition,stream,Stream)`.
 
 ## Modules
 

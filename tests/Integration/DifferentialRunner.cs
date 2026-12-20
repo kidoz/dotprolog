@@ -37,10 +37,15 @@ internal static class DifferentialRunner
             throw new InvalidOperationException($"Unexpected dispatch for {predicate}/2 (compiled={compiled}).");
 
         var syntax = predicate.StartsWith("syntax_v1_", StringComparison.Ordinal);
+        using var file =
+            predicate.StartsWith("streams_v1_", StringComparison.Ordinal)
+            || predicate.StartsWith("positions_v1_", StringComparison.Ordinal)
+                ? new StreamFixture(engine)
+                : null;
         using TextReader input =
             syntax || predicate.StartsWith("roundtrip_v1_", StringComparison.Ordinal)
                 ? new LoopbackReader(output)
-                : new StringReader("f(a).\nb.\n");
+                : new StringReader(file?.Input ?? "f(a).\nb.\n");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         engine.Machine.CancellationToken = deadline.Token;
@@ -51,6 +56,8 @@ internal static class DifferentialRunner
         foreach (var solution in query.Solutions())
         {
             FlushOutput();
+            if (file is not null)
+                events.Add("bytes " + Convert.ToHexString(File.ReadAllBytes(file.Name)));
             var terms = new AnswerTerms();
             events.Add(
                 solution["Kind"] switch
@@ -83,6 +90,27 @@ internal static class DifferentialRunner
                 return;
             events.Add("out " + JsonEncodedText.Encode(buffer.ToString()).ToString());
             buffer.Clear();
+        }
+    }
+
+    // Give each execution its own file. Pass the path as data so replays contain no machine-specific paths.
+    private sealed class StreamFixture(PrologEngine engine) : IDisposable
+    {
+        internal string Name { get; } = Path.GetTempFileName();
+
+        internal string Input =>
+            "[" + string.Join(",", Name.EnumerateRunes().Select(r => r.Value.ToString(CultureInfo.InvariantCulture))) + "].\n";
+
+        public void Dispose()
+        {
+            try
+            {
+                engine.Machine.Streams.CloseAll();
+            }
+            finally
+            {
+                File.Delete(Name);
+            }
         }
     }
 

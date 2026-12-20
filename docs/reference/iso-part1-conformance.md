@@ -352,9 +352,9 @@ and `just iso-group --suite all` keep their existing plans and baselines.
 
 ### Generate property tests
 
-Run `just iso-properties --family all` for twelve families of generated
-Prolog programs. With the default 16 seeds, this runs 192 programs in
-StrictIso and Modern for 384 comparisons. The default `matrix` route
+Run `just iso-properties --family all` for fourteen families of generated
+Prolog programs. With the default 16 seeds, this runs 224 programs in
+StrictIso and Modern for 448 comparisons. The default `matrix` route
 uses all four execution paths and requires NativeAOT build tools. Use
 `--route vm-il` for a faster comparison on bytecode and direct IL.
 
@@ -377,6 +377,8 @@ Neither generation nor replay requires SWI-Prolog.
 | `roundtrip` | Reading, writing and reading again preserve quoted atoms, Unicode code points, operator grouping and variable sharing. Each read allocates fresh variables. |
 | `syntax` | Malformed input produces the expected source diagnostics and catchable stream error. After a terminated bad clause, both readers retain exactly the following valid clause. |
 | `exceptions` | Nested catchers restore the bindings in scope at entry. Thrown terms preserve sharing in a fresh copy. Cuts, failed handlers and rethrows leave exactly the permitted alternatives. |
+| `streams` | Text and binary streams preserve data across peeks, permission errors and EOF. File bytes match the UTF-8 or binary input model. |
+| `positions` | Restoring a saved position overwrites the intended unit, clears lookahead and recovers from EOF on text and binary streams. |
 
 For example, the sharing model labels variables by first occurrence.
 When two bindings refer to the same variable they both show `$0`.
@@ -520,6 +522,60 @@ returns `X=outer(relay,pair($0,$1)) Y=recovered(saved(v749),pair($2,$3),hit)`.
 The original variables stay distinct from the copy. The value `saved(v749)`
 survives even though the variable that held it is unbound after unwinding.
 
+For `streams`, the host gives each execution a temporary file. The generated
+program reads its path as character codes from `user_input`. The path stays
+out of the saved fixture and the trace. Each seed exercises text and binary
+files under all three EOF policies in shuffled order. A seventh input tries
+a closed alias. Only the expected existence error makes that branch fail
+silently and allow the remaining inputs to run.
+
+Each successful answer has a preceding `bytes` event. The host reads the
+closed file as raw bytes and reports them in hexadecimal. The model
+encodes text as UTF-8 without a byte order mark. The text includes a
+supplementary character and a two- or three-byte character. Each binary
+file starts with an invalid UTF-8 lead byte followed by a zero byte.
+Reading it as text must raise `representation_error(character)`. Reopening
+it in binary mode must still return the original bytes.
+
+`X` records the stream type, EOF policy, two peek/read pairs, a third
+read and the EOF observations. `Y` records the wrong-direction and
+wrong-type errors for both streams, including their aliases, and the
+encoding check. The rejected operations must leave the data intact.
+
+Peeking at EOF returns `-1` and leaves the stream at `at`. Consuming that
+marker changes the state to `past`. The next read depends on `eof_action`.
+
+| Policy | Next read | Final state |
+|---|---|---|
+| `error` | Raises `permission_error(input,past_end_of_stream,probe_in)` | `past` |
+| `eof_code` | Returns `-1` again | `past` |
+| `reset` | Reads the character or byte appended after EOF | `at` |
+
+For example, the binary reset case in seed 0 writes `FE 00 1C`. A separate
+writer then appends `9D`. The original reader must return 157 and the
+host must report `bytes FE001C9D`.
+
+The `positions` family uses the same temporary file protocol. Each seed
+tests three positions on both text and binary files. The writer saves its
+position after the first unit, writes two more units, seeks back and
+overwrites the middle one. The replacement occupies the same number of
+bytes. The host checks the entire file, including the untouched suffix.
+For example, the first case in seed 0 writes `00 D0 3E`. Replacing
+`D0` with `FF` must produce `bytes 00FF3E`.
+
+The reader saves opaque positions at the start, after peeking at the
+middle unit, before the last unit, and both at and past EOF. Each case
+selects one of the first three positions and restores it twice. The
+first seek must clear the past-EOF state. The second must discard a
+pending peek at the start. In the example above, both reads must return
+62 even though the pending byte was 0. Restoring either EOF position
+must allow a fresh `-1` read under `eof_action(error)`. The model uses
+Unicode characters and bytes without inspecting the position term.
+
+A seventh input opens an output stream with `reposition(false)`. Only
+`permission_error(reposition,stream,fixed)` makes this branch silent.
+An accepted seek or a failed goal produces an unexpected answer.
+
 ```sh
 just iso-properties --family all --list
 just iso-properties --family unification --seed 6 --mode Modern
@@ -533,6 +589,8 @@ just iso-properties --family terms --seed 0 --count 5 --route vm-il
 just iso-properties --family roundtrip --seed 1 --route vm-il
 just iso-properties --family syntax --seed 0 --count 4 --route vm-il
 just iso-properties --family exceptions --seed 0 --count 8 --route vm-il
+just iso-properties --family streams --seed 0 --count 8 --route vm-il
+just iso-properties --family positions --seed 0 --count 8 --route vm-il
 just iso-case 'property#sharing_v1_0'
 just iso-failed --list
 ```
@@ -766,7 +824,7 @@ runs. A retry never supplies full-suite coverage evidence.
 Keep all three files together when moving a run. For differential comparisons,
 keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
 filtered core group, all six named suites, both differential routes
-and all twelve property families under `iso-replays-linux-x64`.
+and all fourteen property families under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.

@@ -17,6 +17,8 @@ GROUPS = {
     "roundtrip": ("8.14.1", "read_term"),
     "syntax": ("5.1", "read_term"),
     "exceptions": ("7.8.9", "catch"),
+    "streams": ("8.11.5", "open"),
+    "positions": ("8.11.9", "set_stream_position"),
     "all": ("8.6.1", "is"), "cycle": ("8.2.1", "="), "first": ("7.8.4", "!"), "no_return": ("8.15.1", "\\+"),
 }
 

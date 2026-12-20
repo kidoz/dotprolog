@@ -7,7 +7,7 @@ from itertools import product
 MAX_SEED = 2**32 - 1
 MAX_COUNT = 32
 FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control", "collection",
-            "terms", "roundtrip", "syntax", "exceptions")
+            "terms", "roundtrip", "syntax", "exceptions", "streams", "positions")
 CASE = re.compile(r"property#(" + "|".join(FAMILIES) + r")_v1_(0|[1-9][0-9]{0,9})")
 
 
@@ -654,6 +654,147 @@ class Exceptions(FactProgram):
         yield "end"
 
 
+@dataclass(frozen=True)
+class Streams(FactProgram):
+    facts: tuple[tuple[str, str, int, int, int, int], ...]
+    rule = "streams"
+
+    def arguments(self, fact):
+        return ", ".join(map(str, fact))
+
+    def body(self, predicate):
+        return f"""read(user_input, PathCodes), atom_codes(Path, PathCodes),
+    {predicate}(Kind, Action, A, B, C, D),
+    ( Kind == closed ->
+        catch(get_code(probe_in, X), error(existence_error(stream, probe_in), _), fail),
+        Y = leaked
+    ; open(Path, write, W, [type(Kind), alias(probe_out)]),
+      catch(get_code(probe_out, _), error(Direction, _), true),
+      ( Kind == text ->
+          catch(put_byte(probe_out, 7), error(WriteType, _), true),
+          put_code(W, A), char_code(Char, B), put_char(W, Char), put_code(W, C)
+      ; catch(put_code(probe_out, 7), error(WriteType, _), true),
+        put_byte(W, A), put_byte(W, B), put_byte(W, C) ),
+      close(W),
+      ( Kind == binary ->
+          open(Path, read, Bad),
+          catch(get_code(Bad, _), error(Encoding, _), true), close(Bad)
+      ; Encoding = valid ),
+      open(Path, read, R, [type(Kind), eof_action(Action), alias(probe_in)]),
+      catch(put_code(probe_in, 7), error(Output, _), true),
+      ( Kind == text ->
+          catch(get_byte(probe_in, _), error(ReadType, _), true),
+          peek_code(R, P), get_code(R, First), peek_char(R, Q), char_code(Q, Peek),
+          get_char(R, H), char_code(H, Second), get_code(R, Third)
+      ; catch(get_code(probe_in, _), error(ReadType, _), true),
+        peek_byte(R, P), get_byte(R, First), peek_byte(R, Peek),
+        get_byte(R, Second), get_byte(R, Third) ),
+      (Kind == text -> peek_code(R, Marker) ; peek_byte(R, Marker)),
+      stream_property(R, end_of_stream(At)),
+      (Kind == text -> get_code(R, Eof) ; get_byte(R, Eof)),
+      stream_property(R, end_of_stream(Past)),
+      ( Action == reset ->
+          open(Path, append, Extra, [type(Kind)]),
+          (Kind == text -> put_code(Extra, D) ; put_byte(Extra, D)), close(Extra)
+      ; true ),
+      catch((Kind == text -> get_code(probe_in, Again) ; get_byte(probe_in, Again)),
+            error(Reason, _), Again = Reason),
+      stream_property(R, end_of_stream(Last)), close(R),
+      X = io(Kind, Action, values(P, First, Peek, Second, Third), eof(Marker, At, Eof, Past, Again, Last)),
+      Y = checks(Direction, WriteType, Output, ReadType, Encoding) )"""
+
+    def events(self):
+        for kind, action, a, b, c, d in self.facts:
+            if kind == "closed":
+                # The alias has expired. Its existence error is caught and the branch fails.
+                continue
+            values = [a, b, c]
+            if action == "reset":
+                values.append(d)
+                again, last = d, "at"
+            elif action == "error":
+                again, last = "permission_error(input,past_end_of_stream,probe_in)", "past"
+            else:
+                again, last = -1, "past"
+            if kind == "text":
+                data = "".join(map(chr, values)).encode("utf-8")
+                encoding = "valid"
+            else:
+                # The first byte is never a legal UTF-8 lead byte.
+                data = bytes(values)
+                encoding = "representation_error(character)"
+            yield "bytes " + data.hex().upper()
+            yield (f"X=io({kind},{action},values({a},{a},{b},{b},{c}),eof(-1,at,-1,past,{again},{last})) "
+                   f"Y=checks(permission_error(input,stream,probe_out),permission_error(output,{kind}_stream,probe_out),"
+                   f"permission_error(output,stream,probe_in),permission_error(input,{kind}_stream,probe_in),{encoding})")
+        yield "end"
+
+
+@dataclass(frozen=True)
+class Positions(FactProgram):
+    facts: tuple[tuple[str, str, int, int, int, int], ...]
+    rule = "positions"
+
+    def arguments(self, fact):
+        return ", ".join(map(str, fact))
+
+    def body(self, predicate):
+        return f"""read(user_input, PathCodes), atom_codes(Path, PathCodes),
+    {predicate}(Kind, Slot, A, B, C, D),
+    ( Kind == fixed ->
+        open(Path, write, F, [alias(fixed), reposition(false)]),
+        ( stream_property(F, position(Pos)),
+          catch((set_stream_position(fixed, Pos), Status = allowed),
+                error(permission_error(reposition, stream, fixed), _), Status = denied)
+          -> true ; Status = failed ),
+        close(F), Status \\== denied, X = fixed, Y = Status
+    ; open(Path, write, W, [type(Kind), reposition(true)]),
+      (Kind == text -> put_code(W, A) ; put_byte(W, A)),
+      stream_property(W, position(WritePos)),
+      ( Kind == text -> put_code(W, B), put_code(W, C)
+      ; put_byte(W, B), put_byte(W, C) ),
+      set_stream_position(W, WritePos),
+      (Kind == text -> put_code(W, D) ; put_byte(W, D)), close(W),
+      open(Path, read, R, [type(Kind), reposition(true), eof_action(error)]),
+      stream_property(R, position(Start)),
+      (Kind == text -> get_code(R, First) ; get_byte(R, First)),
+      (Kind == text -> peek_code(R, Peek) ; peek_byte(R, Peek)),
+      stream_property(R, position(Middle)),
+      (Kind == text -> get_code(R, Second) ; get_byte(R, Second)),
+      stream_property(R, position(Last)),
+      (Kind == text -> get_code(R, Third) ; get_byte(R, Third)),
+      stream_property(R, position(Finish)),
+      (Kind == text -> get_code(R, Eof) ; get_byte(R, Eof)),
+      stream_property(R, end_of_stream(Past)), stream_property(R, position(Beyond)),
+      (Slot == start -> Saved = Start ; Slot == middle -> Saved = Middle ; Saved = Last),
+      set_stream_position(R, Saved), stream_property(R, end_of_stream(Ready)),
+      (Kind == text -> get_code(R, Once) ; get_byte(R, Once)),
+      set_stream_position(R, Start),
+      (Kind == text -> peek_code(R, Pending) ; peek_byte(R, Pending)),
+      set_stream_position(R, Saved),
+      (Kind == text -> get_code(R, Twice) ; get_byte(R, Twice)),
+      set_stream_position(R, Finish),
+      (Kind == text -> get_code(R, AtEnd) ; get_byte(R, AtEnd)),
+      set_stream_position(R, Beyond),
+      (Kind == text -> get_code(R, Again) ; get_byte(R, Again)), close(R),
+      X = file(Kind, Slot, values(First, Peek, Second, Third)),
+      Y = restored(Once, Pending, Twice, eof(Eof, Past, Ready, AtEnd, Again)) )"""
+
+    def events(self):
+        for kind, slot, a, _, c, d in self.facts:
+            if kind == "fixed":
+                # Only the expected permission error suppresses this answer.
+                continue
+            # The replacement has the same encoded width as the original middle unit.
+            units = (a, d, c)
+            data = "".join(map(chr, units)).encode("utf-8") if kind == "text" else bytes(units)
+            selected = units[("start", "middle", "last").index(slot)]
+            yield "bytes " + data.hex().upper()
+            yield (f"X=file({kind},{slot},values({a},{d},{d},{c})) "
+                   f"Y=restored({selected},{a},{selected},eof(-1,past,not,-1,-1))")
+        yield "end"
+
+
 def generate(seed, family="walk"):
     # Same fixed 32-bit recurrence as the indexing fixtures. No global or runtime RNG state.
     state = seed
@@ -802,6 +943,36 @@ def generate(seed, family="walk"):
         else:
             facts.append(next(fact for fact in facts if fact[0] == "inner"))
         return Exceptions(tuple(facts), cut_goal=bool(seed & 1), cut_handler=bool(seed & 2))
+
+    if family == "streams":
+        facts = []
+        for action in ("error", "eof_code", "reset"):
+            # Exercise both code and character operations on supplementary characters.
+            a, b = 0x1F300 + next_int(256), (0xE9, 0x3BB, 0x6F22, 0x301)[next_int(4)]
+            if next_int(2):
+                a, b = b, a
+            facts.append(("text", action, a, b, 97 + next_int(26), 0x1F600 + next_int(64)))
+            facts.append(("binary", action, 245 + next_int(11), 0, 1 + next_int(244), next_int(256)))
+        for i in range(len(facts) - 1, 0, -1):
+            j = next_int(i + 1)
+            facts[i], facts[j] = facts[j], facts[i]
+        facts.insert(1 + next_int(6), ("closed", "error", 0, 0, 0, 0))
+        return Streams(tuple(facts))
+
+    if family == "positions":
+        facts = []
+        for slot in ("start", "middle", "last"):
+            wide = 0x1F300 + next_int(256)
+            narrow = (0xE9, 0x3BB, 0x6F22, 0x301)[next_int(4)]
+            a, b = (wide, narrow) if next_int(2) else (narrow, wide)
+            facts.append(("text", slot, a, b, 97 + next_int(26), b + 1))
+            a, d = (0, 255) if next_int(2) else (255, 0)
+            facts.append(("binary", slot, a, 128 + next_int(127), 1 + next_int(127), d))
+        for i in range(len(facts) - 1, 0, -1):
+            j = next_int(i + 1)
+            facts[i], facts[j] = facts[j], facts[i]
+        facts.insert(next_int(7), ("fixed", "start", 0, 0, 0, 0))
+        return Positions(tuple(facts))
 
     if family != "walk":
         raise ValueError(f"Unknown property family {family!r}")
