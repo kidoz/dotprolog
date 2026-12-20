@@ -535,6 +535,7 @@ public sealed class MachineTests
             program.Symbols.InternFunctor($"padding{i}", 0);
         var target = program.Symbols.InternFunctor("target", 0);
         var caller = program.Emit(OpCode.Execute, target, 0);
+        Assert.Equal(0, program.CountDefinedPredicates());
         Assert.Equal(RunResult.Failure, machine.Run(caller));
 
         // Compiled targets also have negative addresses. Only the undefined sentinel means missing.
@@ -543,13 +544,16 @@ public sealed class MachineTests
             new CompiledProgram([], [], [], 0)
         );
         program.DefinePredicate(target, compiled);
+        Assert.Equal(1, program.CountDefinedPredicates());
         Assert.Equal(RunResult.Success, machine.Run(caller));
         program.DefinePredicate(target, program.Emit(OpCode.Fail));
         Assert.Equal(RunResult.Failure, machine.Run(caller));
         program.DefinePredicate(target, program.Emit(OpCode.Proceed));
+        Assert.Equal(1, program.CountDefinedPredicates());
         Assert.Equal(RunResult.Success, machine.Run(caller));
 
         program.RemoveStaticDefinition(target);
+        Assert.Equal(0, program.CountDefinedPredicates());
         Assert.Equal(RunResult.Failure, machine.Run(caller));
         Assert.Equal(-1, program.EntryPointOf(-1));
         Assert.Equal(-1, program.EntryPointOf(int.MaxValue));

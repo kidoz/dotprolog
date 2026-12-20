@@ -85,6 +85,7 @@ public sealed class ModuleDefinition
     private Dictionary<ModulePredicateIndicator, List<string>>? _additionalSources;
     private readonly Queue<ModuleReaderState> _preparedBodies = [];
     private ModuleReaderState? _readerState;
+    private bool _hasSharedDeclarations;
 
     internal ModuleDefinition(ModuleCatalog catalog, string name)
     {
@@ -98,17 +99,23 @@ public sealed class ModuleDefinition
     {
         target.InterfacePrepared = InterfacePrepared;
         target._readerState = _readerState?.Copy();
+
+        // A run of ordinary definitions often spans the entire source. Keep a
+        // private copy of its common properties until a caller needs identity.
         target.EnsurePredicateCapacity(_predicates.Count);
+        ModulePredicateDefinition? previous = null;
         foreach (var (indicator, source) in _predicates)
         {
-            var predicate = target.Predicate(indicator);
-            predicate.Exported = source.Exported;
-            predicate.Defined = source.Defined;
-            predicate.LibraryExtension = source.LibraryExtension;
-            predicate.Dynamic = source.Dynamic;
-            predicate.Multifile = source.Multifile;
-            predicate.MetapredicateTemplate = source.MetapredicateTemplate;
+            if (previous is null || !previous.SameDeclaration(source))
+                previous = source.CopyDeclaration(indicator, target.Name);
+            else
+            {
+                previous.IsSharedDeclaration = true;
+                target._hasSharedDeclarations = true;
+            }
+            target._predicates.Add(indicator, previous);
         }
+
         target._imports.EnsureCapacity(_imports.Count);
         foreach (var (indicator, from) in _imports)
             target._imports.Add(indicator, from);
@@ -155,7 +162,34 @@ public sealed class ModuleDefinition
     internal void EnsurePredicateCapacity(int count) => _predicates.EnsureCapacity(count);
 
     /// <summary>Predicates defined or declared by this module.</summary>
-    public IReadOnlyCollection<ModulePredicateDefinition> Predicates => _predicates.Values;
+    public IReadOnlyCollection<ModulePredicateDefinition> Predicates
+    {
+        get
+        {
+            if (_hasSharedDeclarations)
+            {
+                // Keep each run's original object for its own key. Replacing
+                // the other values in place preserves declaration order.
+                foreach (var (indicator, predicate) in _predicates)
+                {
+                    if (indicator == predicate.Indicator)
+                        predicate.IsSharedDeclaration = false;
+                    else
+                        _predicates[indicator] = predicate.CopyDeclaration(indicator, Name);
+                }
+                _hasSharedDeclarations = false;
+            }
+            return _predicates.Values;
+        }
+    }
+
+    // Export checks only need keys, so they can leave declaration copies shared.
+    internal IEnumerable<ModulePredicateIndicator> ExportedIndicators()
+    {
+        foreach (var (indicator, predicate) in _predicates)
+            if (predicate.Exported)
+                yield return indicator;
+    }
 
     /// <summary>The immediate source used for dispatch for each imported predicate.</summary>
     public IReadOnlyDictionary<ModulePredicateIndicator, string> Imports => _imports;
@@ -163,18 +197,37 @@ public sealed class ModuleDefinition
     /// <summary>Returns predicate metadata, creating it when a declaration first names the predicate.</summary>
     public ModulePredicateDefinition Predicate(ModulePredicateIndicator indicator)
     {
-        if (!_predicates.TryGetValue(indicator, out var predicate))
+        if (!TryPredicate(indicator, out var predicate))
         {
             predicate = new ModulePredicateDefinition(indicator, Name);
             _predicates.Add(indicator, predicate);
         }
 
-        return predicate;
+        return predicate!;
     }
 
     /// <summary>Returns predicate metadata when present.</summary>
-    public bool TryPredicate(ModulePredicateIndicator indicator, out ModulePredicateDefinition? predicate) =>
-        _predicates.TryGetValue(indicator, out predicate);
+    public bool TryPredicate(ModulePredicateIndicator indicator, out ModulePredicateDefinition? predicate)
+    {
+        if (!_predicates.TryGetValue(indicator, out predicate))
+            return false;
+        // Never expose shared metadata. Import resolution compares object identity
+        // and callers can change properties on the returned definition.
+        if (predicate.IsSharedDeclaration)
+        {
+            predicate = predicate.CopyDeclaration(indicator, Name);
+            _predicates[indicator] = predicate;
+        }
+        return true;
+    }
+
+    internal void Define(ModulePredicateIndicator indicator)
+    {
+        // Rechecking a file often reaffirms thousands of existing definitions.
+        if (_hasSharedDeclarations && _predicates.TryGetValue(indicator, out var predicate) && predicate.Defined)
+            return;
+        Predicate(indicator).Defined = true;
+    }
 
     internal IEnumerable<string> ImportSources(ModulePredicateIndicator indicator)
     {
@@ -273,6 +326,27 @@ public sealed class ModulePredicateDefinition
         Indicator = indicator;
         DefiningModule = definingModule;
     }
+
+    internal bool IsSharedDeclaration { get; set; }
+
+    internal bool SameDeclaration(ModulePredicateDefinition other) =>
+        Exported == other.Exported
+        && Defined == other.Defined
+        && LibraryExtension == other.LibraryExtension
+        && Dynamic == other.Dynamic
+        && Multifile == other.Multifile
+        && MetapredicateTemplate == other.MetapredicateTemplate;
+
+    internal ModulePredicateDefinition CopyDeclaration(ModulePredicateIndicator indicator, string module) =>
+        new(indicator, module)
+        {
+            Exported = Exported,
+            Defined = Defined,
+            LibraryExtension = LibraryExtension,
+            Dynamic = Dynamic,
+            Multifile = Multifile,
+            MetapredicateTemplate = MetapredicateTemplate,
+        };
 
     /// <summary>The unqualified predicate indicator.</summary>
     public ModulePredicateIndicator Indicator { get; }

@@ -29,7 +29,7 @@ public sealed class SymbolTableTests
         var symbols = new SymbolTable();
         var firstAtom = symbols.AtomCount;
         var firstFunctor = symbols.FunctorCount;
-        symbols.EnsureAtomAndFunctorCapacity(dictionaryCapacity: 24, listCapacity: 32);
+        symbols.EnsureAtomAndFunctorCapacity(atomCapacity: 24, functorCapacity: 48);
 
         for (var i = 0; i < 128; i++)
         {

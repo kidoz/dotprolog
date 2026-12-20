@@ -20,6 +20,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     // Both modes emit about 27,000 library words. Leave room for the first
     // NaturalLanguage reload, including its temporary code (about 32,020 words).
     private const int LibraryCodeCapacity = 32_256;
+    private const int LibrarySymbolCapacity = 768;
     private const int MaxValidationCodeRequest = 32 * 1024;
 
     internal const int MaxSourceChainDepth = 64;
@@ -68,9 +69,8 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     public PrologEngine(PrologLanguageMode languageMode, PrologFlagOverrides? flagOverrides = null)
     {
         Program = new BytecodeProgram(languageMode, flagOverrides, new int[LibraryCodeCapacity]);
-        // Builtins and libraries intern about 625 atoms and 570 functors. Keep
-        // the lists on their normal doubling sequence for larger user programs.
-        Program.Symbols.EnsureAtomAndFunctorCapacity(dictionaryCapacity: 768, listCapacity: 1024);
+        // Builtins and libraries intern about 625 atoms and 570 functors.
+        Program.Symbols.EnsureAtomAndFunctorCapacity(LibrarySymbolCapacity, LibrarySymbolCapacity);
         _modules = new ModuleTable(Program.Modules);
         CoreBuiltins.RegisterAll(Program);
         Machine = new Machine(Program);
@@ -142,15 +142,20 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         Program.Flags.ReplaceWith(program.Flags);
         _modules = live._modules.CopyForPreparation(Program.Modules);
 
-        // Validation copies visible signatures only. Even a small program starts with
-        // about 365 atoms and 405 functors in Strict ISO, or 465 and 525 in Modern.
-        // Keep the reservation independent of unrelated symbols interned by the host.
-        if (program.LanguageMode == PrologLanguageMode.StrictIso)
-            Program.Symbols.EnsureAtomAndFunctorCapacity(dictionaryCapacity: 416, listCapacity: 512);
-        else
-            Program.Symbols.EnsureAtomAndFunctorCapacity(dictionaryCapacity: 768, listCapacity: 1024);
+        // A builtin can also have a definition. Gaps and host-only symbols need
+        // no space here, and several arities can share one name.
+        var builtins = program.Builtins.DistinctFunctorCount;
+        var estimate = (long)builtins + program.CountDefinedPredicates() + Program.Symbols.FunctorCount;
+        var signatures = (int)Math.Min(estimate, program.Symbols.FunctorCount);
 
-        Program.Builtins.EnsureCapacity(program.Builtins.DistinctFunctorCount);
+        // Strict ISO starts with about 405 signatures. Once the first 512 slots
+        // fill up, leave the same room for new names as in Modern.
+        var minimum = program.LanguageMode == PrologLanguageMode.StrictIso && signatures <= 512 ? 416 : LibrarySymbolCapacity;
+        Program.Symbols.EnsureAtomAndFunctorCapacity(
+            Math.Max(minimum, Math.Min(signatures, program.Symbols.AtomCount)),
+            Math.Max(minimum, signatures)
+        );
+        Program.Builtins.EnsureCapacity(builtins);
         for (var id = 0; id < program.Symbols.FunctorCount; id++)
         {
             var builtin = program.Builtins.TryGetId(id, out _);

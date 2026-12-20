@@ -2824,8 +2824,10 @@ The validator of a one-fact replacement started with 464 atoms and
 It now reserves space before interning the visible signatures. Modern
 uses the engine's initial reservation. Strict ISO requests 416 entries
 per dictionary and 512 per list. The tables stay private and grow as
-needed. Expanding a host's vocabulary with unrelated atom names does
-not increase this reservation.
+needed. In this version the reservation was independent of the host's
+vocabulary. The later change described under
+[Sizing validation tables for installed predicates](#sizing-validation-tables-for-installed-predicates)
+adjusts the reservation for larger programs.
 
 On 2026-12-20, eight alternating pairs of Release `--measure-reload-gc`
 runs compared `bc67c2c` with this change on an Apple M4 Max running
@@ -2898,6 +2900,111 @@ Host load was high. Reused-engine median reload times ranged from
 fresh Greymere cycles, generation-two collections rose from 40 to 48.
 The allocation savings were consistent across pairs. These runs do
 not establish a speedup or a reduction in collection frequency.
+
+### Sharing predicate declarations during validation
+
+The validator keeps one private copy of matching properties for
+consecutive predicates in a module. Checking an existing definition
+or listing exported names can use the dictionary keys and shared
+properties directly. Returning mutable predicate metadata requires a
+separate object for each name and arity. The live catalog stays independent.
+
+On 2026-12-20, a Release probe compared `1887c95` with this change on an Apple M4 Max running macOS Arm64 and
+.NET 10.0.16 with tiered compilation disabled. Copying a module table
+with 2,304 predicates fell from 237,912 to 97,880 managed bytes per
+copy over 32 trials after five warmups.
+
+A separate probe loaded two named texts into one engine. The first
+contained a fixed fact and a variable number of distinct unary predicates
+with one fact each. The second contained one fact. Four pairs of processes
+alternated build order. Each measured 12 replacements after four warmups
+for each size and operation. The table shows median managed bytes on the
+calling thread in Modern, before → after.
+
+| Additional predicates | Replace the one-fact text | Replace the larger text |
+| ---: | ---: | ---: |
+| 0 | 178,408 → 166,248 | 178,424 → 166,264 |
+| 256 | 204,800 → 176,256 | 619,360 → 590,816 |
+| 2,048 | 833,320 → 690,088 | 4,202,320 → 4,059,088 |
+| 8,192 | 3,335,968 → 2,799,520 | 14,258,576 → 13,722,128 |
+
+At 8,192 additional predicates, Strict ISO also saved 536,448 bytes
+per replacement. Rejecting a malformed grammar rule in the small text
+saved the same amount in both modes. The probe checked the old answers
+after rejection and the first and last predicates in the larger text.
+
+The savings depend on declaration order and access. In a separate
+8,192-predicate module, alternating the export flag on every predicate
+left copy allocation unchanged. With all flags alike, copying fell from
+834,128 to 309,904 bytes. Immediately requesting all mutable definitions
+brought the total to 834,152 on both builds. Looking up individual
+definitions before enumeration can also allocate separate copies.
+
+Eight alternating pairs of `--measure-reload-gc` runs measured 320
+fresh and 320 reused Modern engine reloads per workload per build.
+Median savings ranged from 11,968 bytes for natural language to 14,160
+for Greymere. Startup allocations were unchanged with tiering on and off.
+
+Timing varied under high host load. In six processes alternating builds
+for 16 paired full replacements of the largest text each, median Modern
+elapsed time rose from 33.24 to 39.94 ms while CPU time fell from 21.64
+to 19.71 ms. Strict ISO elapsed time fell from 41.36 to 35.24 ms.
+These runs leave the effect on speed uncertain.
+
+### Sizing validation tables for installed predicates
+
+Reloading a one-fact file still copies the signatures of the rest of
+the program. With 8,192 extra unary predicates, inserting signatures
+allocated 2.30 MB in Modern and 2.35 MB in Strict ISO after the initial
+reservation. The validator now counts defined entry points and distinct
+builtins before reserving space. It keeps the reverse lookup lists on
+their usual doubling sequence. Strict ISO keeps its smaller minimum until
+the estimate exceeds 512 signatures.
+
+On 2026-12-20, four alternating pairs of Release runs compared this
+change with `1887c95` plus the preceding module metadata changes on an
+Apple M4 Max running macOS Arm64 and .NET 10.0.16 with tiering off.
+Each engine loaded `large.pl` with facts `sample_1(v_1).` through
+`sample_N(v_N).` and `anchor(ok).`, then `tiny.pl` with `pick(ok).`
+The probe replaced each named text using `ConsultText` and checked the
+answers. The table gives median managed bytes per reload, before → after,
+over 12 measurements after four warmups per build and pair.
+
+| Mode | Extra predicates | One fact | Full file |
+| --- | ---: | ---: | ---: |
+| Modern | 256 | 176,296 → 176,296 | 590,848 → 590,848 |
+| Modern | 2,048 | 690,128 → 427,568 | 4,059,120 → 3,724,320 |
+| Modern | 8,192 | 2,799,560 → 1,371,008 | 13,722,160 → 12,882,304 |
+| Strict ISO | 256 | 197,552 → 166,792 | 557,984 → 527,224 |
+| Strict ISO | 2,048 | 711,384 → 418,064 | 4,080,376 → 3,714,816 |
+| Strict ISO | 8,192 | 2,820,816 → 1,361,504 | 13,743,416 → 12,872,800 |
+
+Eight alternating pairs of `--measure-reload-gc` runs showed no change
+in median construction, first load or reload allocations for the five
+standard workloads. Each build measured 320 fresh and 320 reused engine
+reloads per workload.
+
+A separate sweep measured the third reload at 57 sizes from zero to
+16,384 extra predicates in each mode. Of the 228 small and full reloads,
+194 allocated less and 34 were unchanged. In a separate rollback check,
+managed and NativeAOT runs agreed on the diagnostic, symbol counts, code
+length and answers across 60 rejected replacements and retries.
+
+The live atom count limits the estimate when several arities share a
+name. Extra host names can loosen that limit. With 8,192 host-defined
+predicates sharing 512 names, the Modern validator's small reload cost
+659,936 bytes. Interning 65,536 unused functors with distinct names
+raised it to 1,020,352 bytes, still below the previous 1,363,256 bytes.
+With one name per predicate, those unused functors made no difference.
+
+For 8,192 extra predicates, 12 processes each alternated the builds
+for 16 paired reloads after four warmups. Median CPU time for one fact
+fell from 1.35 to 1.20 ms in Modern and from 1.31 to 1.15 ms in Strict
+ISO. Full replacements took more CPU time in the same comparison,
+12.75 to 13.47 ms and 12.85 to 13.06 ms respectively. Five pairs of
+separate processes measuring 40 full reloads each after ten warmups
+gave the opposite result, 14.30 to 13.36 ms and 14.06 to 13.36 ms.
+The effect on full replacement speed remains uncertain.
 
 ## Local before/after evidence
 

@@ -94,6 +94,10 @@ The format follows
 
 - Reloading a Prolog file allocates less memory when checking the
   replacement against existing predicates and module declarations.
+  The validator sizes its private symbol tables from the installed
+  predicates, reducing allocations when a large program reloads a small file.
+  Validation reuses matching declaration properties until a predicate
+  needs its own mutable metadata.
   Modules create their default reader settings only when needed.
 
 - Loading Prolog source uses one fewer lookahead token per reader and

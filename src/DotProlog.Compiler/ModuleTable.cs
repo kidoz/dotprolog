@@ -162,9 +162,8 @@ public sealed class ModuleTable
         HashSet<PredicateIndicator> exports = _exports.TryGetValue(module, out var declared) ? [.. declared] : [];
         if (Catalog.TryGet(module, out var definition))
         {
-            exports.UnionWith(
-                definition!.Predicates.Where(predicate => predicate.Exported).Select(predicate => ToCompiler(predicate.Indicator))
-            );
+            foreach (var indicator in definition!.ExportedIndicators())
+                exports.Add(ToCompiler(indicator));
         }
 
         return exports;
@@ -413,8 +412,7 @@ public sealed class ModuleTable
     private static PredicateIndicator ToCompiler(ModulePredicateIndicator indicator) => new(indicator.Name, indicator.Arity);
 
     /// <summary>Records a procedure defined by a module.</summary>
-    public void Define(string module, PredicateIndicator predicate) =>
-        Catalog.Declare(module).Predicate(ToRuntime(predicate)).Defined = true;
+    public void Define(string module, PredicateIndicator predicate) => Catalog.Declare(module).Define(ToRuntime(predicate));
 
     internal void DefineAll(string module, HashSet<PredicateIndicator> predicates)
     {
@@ -425,7 +423,7 @@ public sealed class ModuleTable
         // A reload can redefine every predicate already in the catalog.
         definition.EnsurePredicateCapacity(predicates.Count);
         foreach (var predicate in predicates)
-            definition.Predicate(ToRuntime(predicate)).Defined = true;
+            definition.Define(ToRuntime(predicate));
     }
 
     /// <summary>Whether a module contains or declares a local procedure.</summary>

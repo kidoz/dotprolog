@@ -434,6 +434,8 @@ public sealed class BytecodeProgram
     /// <summary>Whether <paramref name="functorId"/> has a definition.</summary>
     public bool IsDefined(int functorId) => EntryPointOf(functorId) != Undefined;
 
+    internal int CountDefinedPredicates() => _entryPoints.Length - _entryPoints.AsSpan().Count(Undefined);
+
     /// <summary>Whether <paramref name="functorId"/> names a currently defined user procedure.</summary>
     internal bool IsUserPredicate(int functorId) =>
         functorId >= 0

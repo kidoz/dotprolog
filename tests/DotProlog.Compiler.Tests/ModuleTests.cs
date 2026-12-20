@@ -3027,6 +3027,73 @@ public sealed class ModuleTests : IDisposable
     }
 
     [Fact]
+    public void ValidationKeepsDistinctPredicatesWhenAdjacentDeclarationsMatch()
+    {
+        var modules = new ModuleTable();
+        var live = modules.Catalog.Declare("words");
+        ModulePredicateIndicator[] names = [new("first", 1), new("next", 2), new("last", 1), new("last", 2)];
+        foreach (var name in names)
+        {
+            var predicate = live.Predicate(name);
+            predicate.Exported = true;
+            predicate.Defined = true;
+            predicate.Multifile = true;
+        }
+
+        var validation = modules.CopyForPreparation(new ModuleCatalog());
+        var copy = validation.Catalog.Declare("words");
+        live.Predicate(names[1]).Exported = false;
+        Assert.True(copy.TryPredicate(names[1], out var second));
+        Assert.NotNull(second);
+        Assert.True(second.Exported);
+        Assert.Equal(names[1], second.Indicator);
+        second.Defined = false;
+        copy.Predicate(names[0]).Dynamic = true;
+
+        var all = copy.Predicates.ToArray();
+        Assert.Equal(names, all.Select(predicate => predicate.Indicator));
+        Assert.Same(second, all[1]);
+        Assert.Same(all[0], copy.Predicate(names[0]));
+        Assert.All(all, predicate => Assert.Equal("words", predicate.DefiningModule));
+        Assert.True(all[0].Dynamic);
+        Assert.False(all[1].Dynamic);
+        Assert.False(all[1].Defined);
+        Assert.True(all[2].Defined);
+        all[2].Multifile = false;
+        Assert.True(all[3].Multifile);
+        Assert.True(live.Predicate(names[2]).Multifile);
+        Assert.True(live.Predicate(names[1]).Defined);
+        Assert.False(live.Predicate(names[0]).Dynamic);
+    }
+
+    [Fact]
+    public void ValidationPreservesImportIdentityAndLocalOverrides()
+    {
+        var modules = new ModuleTable();
+        var goal = new PredicateIndicator("goal", 1);
+        var other = new PredicateIndicator("other", 1);
+        modules.Declare("source", [goal, other]);
+        modules.Declare("unrelated", [goal, other]);
+        Assert.True(modules.TryImport("bridge", goal, "source", out _));
+
+        var validation = modules.CopyForPreparation(new ModuleCatalog());
+        Assert.Equal([goal, other], validation.ExportsOf("source"));
+        Assert.True(validation.TryImport("client", goal, "source", out _));
+        Assert.True(validation.TryImport("client", goal, "bridge", out _));
+        Assert.False(validation.TryImport("client", goal, "unrelated", out var conflict));
+        Assert.Equal("source", conflict);
+
+        validation.Define("source", goal);
+        validation.DeclareMeta("source", "goal", 1, [(0, 0)], ":");
+        Assert.True(validation.Defines("source", goal));
+        Assert.False(validation.Defines("source", other));
+        Assert.Equal([0], Assert.IsType<int[]>(validation.MetaArgumentsOf("client", goal)));
+        Assert.Null(validation.MetaArgumentsOf("source", other));
+        Assert.False(modules.Defines("source", goal));
+        Assert.Null(modules.MetaArgumentsOf("source", goal));
+    }
+
+    [Fact]
     public void ValidationResolvesImportedMetaArgumentsWithoutChangingPredefinedModes()
     {
         var modules = new ModuleTable();

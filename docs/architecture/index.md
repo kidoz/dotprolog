@@ -246,10 +246,23 @@ second pass rewrites and emits clauses. Language-level rewrites happen in the lo
 The clause compiler and virtual machine receive ordinary resolved clauses after these rewrites.
 
 Before replacing a source file, the validator copies visible predicate
-signatures into private symbol tables. It reserves space based on the
-language mode, so unrelated names interned by the host do not increase
-the reservation. More signatures or new source names grow the tables
-normally. A rejected replacement discards those tables.
+signatures into private symbol tables. It estimates the space needed
+from distinct builtins and defined entry points. Only the undefined
+sentinel marks a gap, so compiled predicates count too. The estimate
+can count a builtin with a definition twice. The live functor and atom
+counts cap the respective estimates before applying the language mode's
+minimum reservation. This lets several arities share one name without
+reserving space for every symbol the host has interned. Both tables
+can grow as the validator reads the replacement. A rejected replacement
+discards them.
+
+Within one validation module, consecutive predicates with the same
+declaration properties share a private copy of those properties.
+Each predicate keeps its own name and arity as the dictionary key.
+Lookup gives the predicate a separate object before exposing it,
+and enumeration does the same for all remaining entries in declaration
+order. Import resolution can therefore compare predicate identity.
+No validation entry shares mutable metadata with the live module.
 
 A module creates its default operators, character conversions and flags
 on first use. A module seeded from enclosing text can install those

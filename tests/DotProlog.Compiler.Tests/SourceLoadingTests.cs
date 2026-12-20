@@ -569,6 +569,32 @@ public sealed class SourceLoadingTests : IDisposable
     [Theory]
     [InlineData(PrologLanguageMode.Modern)]
     [InlineData(PrologLanguageMode.StrictIso)]
+    public void ReconsultPreservesOverloadedPredicatesAcrossGapsInLiveSymbolIds(PrologLanguageMode mode)
+    {
+        using var engine = new PrologEngine(mode);
+        var symbols = engine.Program.Symbols;
+        engine.ConsultOrThrow("pick(old).\n", "rules.pl");
+        for (var i = 0; i < 4096; i++)
+            symbols.InternFunctor($"unused_{i}", 1);
+
+        var facts = string.Concat(Enumerable.Range(1, 512).Select(i => $"item_{i}(a). item_{i}(a, b).\n"));
+        engine.ConsultOrThrow(facts, "items.pl");
+        var atoms = symbols.AtomCount;
+        var functors = symbols.FunctorCount;
+
+        var rejected = engine.ConsultText("pick(rejected). :- dynamic(item_512/2).\n", "rules.pl");
+        Assert.Equal(CompilerDiagnosticIds.InvalidDynamicDeclaration, Assert.Single(rejected.Diagnostics).Id);
+        Assert.Equal(atoms, symbols.AtomCount);
+        Assert.Equal(functors, symbols.FunctorCount);
+        Assert.True(engine.Query("pick(old), item_512(a, b)").Prove());
+
+        engine.ConsultOrThrow("pick(Y) :- item_512(X), item_512(X, Y).\n", "rules.pl");
+        Assert.True(engine.Query("findall(Y, pick(Y), [b])").Prove());
+    }
+
+    [Theory]
+    [InlineData(PrologLanguageMode.Modern)]
+    [InlineData(PrologLanguageMode.StrictIso)]
     public void ReconsultCanOutgrowTheValidationBufferAndRetryAfterRejection(PrologLanguageMode mode)
     {
         using var engine = new PrologEngine(mode);

@@ -76,12 +76,15 @@ public sealed class SymbolTable
     /// <summary>Number of distinct functors interned so far.</summary>
     public int FunctorCount => _functors.Count;
 
-    internal void EnsureAtomAndFunctorCapacity(int dictionaryCapacity, int listCapacity)
+    internal void EnsureAtomAndFunctorCapacity(int atomCapacity, int functorCapacity)
     {
-        _atomIds.EnsureCapacity(dictionaryCapacity);
-        _atomNames.EnsureCapacity(listCapacity);
-        _functorIds.EnsureCapacity(dictionaryCapacity);
-        _functors.EnsureCapacity(listCapacity);
+        // Keep the reverse lookups on their normal doubling sequence.
+        static int ListCapacity(int count) => (int)Math.Min(BitOperations.RoundUpToPowerOf2((uint)count), (uint)Array.MaxLength);
+
+        _atomIds.EnsureCapacity(atomCapacity);
+        _atomNames.EnsureCapacity(ListCapacity(atomCapacity));
+        _functorIds.EnsureCapacity(functorCapacity);
+        _functors.EnsureCapacity(ListCapacity(functorCapacity));
     }
 
     // Bytecode and index keys contain dense IDs. Recreate them in the original order,
