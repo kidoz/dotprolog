@@ -14,7 +14,14 @@ using DotProlog.Compiler;
 using DotProlog.Runtime;
 
 using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
-engine.ConsultText("colour(red). colour(green). colour(blue).");
+var loaded = engine.ConsultText("colour(red). colour(green). colour(blue).\n");
+
+if (!loaded.Success)
+{
+    foreach (var diagnostic in loaded.Diagnostics)
+        Console.Error.WriteLine(diagnostic);
+    return;
+}
 
 foreach (PrologSolution solution in engine.Query("colour(C)").Solutions())
 {
@@ -23,6 +30,10 @@ foreach (PrologSolution solution in engine.Query("colour(C)").Solutions())
 
 bool trueStatement = engine.Query("1 < 2").Prove();
 ```
+
+Keep the final `\n` in the C# string. In StrictIso, the final clause terminator
+needs [following layout](reference/iso-processor-characteristics.md#text-and-syntax).
+This matters for source strings that lack a file's usual trailing newline.
 
 Each binding is marshalled into a `PrologValue` before the engine backtracks. Saved answers
 remain valid after the query advances or the engine is disposed. Solutions are lazy, so callers
@@ -58,10 +69,18 @@ engine.
 
 ## Bind a predicate
 
-`PrologHost.Bind` resolves a predicate once. The predicate must already be loaded into the
-engine; this example assumes `discount/3` from the library below:
+`PrologHost.Bind` resolves a loaded predicate once. Append this code to the previous
+example. It loads a plain rule in the same StrictIso engine before binding it.
 
 ```csharp
+var rules = engine.ConsultText("discount(P, Rate, R) :- R is P * (100 - Rate) / 100.\n");
+if (!rules.Success)
+{
+    foreach (var diagnostic in rules.Diagnostics)
+        Console.Error.WriteLine(diagnostic);
+    return;
+}
+
 var host = new PrologHost(engine.Machine);
 PrologPredicate discount = host.Bind("discount", 3);
 
@@ -70,6 +89,7 @@ PrologValue[]? result = host.CallOnce(
     PrologInput.Float(100.0),
     PrologInput.Integer(10),
     PrologInput.Output);
+Console.WriteLine(result?[0]);  // 90
 ```
 
 | Method | Result |
@@ -87,7 +107,7 @@ Cancellation cannot interrupt arbitrary blocking foreign code.
 ## Define a `.dplproj` library
 
 A library contains portable Prolog source and a `.dpli` contract that describes its .NET surface.
-The Prolog module contains no CLR-specific declarations:
+This example uses Modern mode for the `module/2` declaration. Save it as `pricing.pl`.
 
 ```prolog
 :- module(pricing, [discount/3, in_catalogue/1]).
@@ -99,10 +119,11 @@ in_catalogue(widget).
 in_catalogue(gadget).
 ```
 
-The contract assigns CLR types, argument modes, and determinism:
+Save the matching contract as `pricing.dpli`. It assigns CLR types, argument modes and determinism.
 
 ```prolog
 :- clr_module('Pricing').
+:- clr_namespace('PricingRules').
 :- clr_export(
     discount/3,
     det,
@@ -114,6 +135,8 @@ The contract assigns CLR types, argument modes, and determinism:
 The SDK generates an interface and implementation during the build:
 
 ```csharp
+using PricingRules;
+
 using IPricingModule pricing = PricingModule.Create();
 
 double result = pricing.Discount(100.0, 15);
@@ -283,7 +306,7 @@ For files outside the project directory, or when `EnableDefaultPrologItems` is
 ```
 
 The SDK tracks additions, edits, renames and deletions as build inputs. Lint
-takes the files explicitly. Repeat `--mapping` for each file.
+takes the files explicitly. [Install the CLI](index.md#run-a-single-file) and repeat `--mapping` for each file.
 
 ```console
 dotnet prolog lint --mapping models/product.dplmap
@@ -339,6 +362,7 @@ final_price(Price, Percent, Amount) :- discount(Price, Percent, Amount).
 
 ### Generate an import from a selected method
 
+This walkthrough uses [the VS Code extension built from source](https://github.com/kidoz/dotprolog/blob/main/src/DotProlog.VSCode/README.md#build-and-test).
 Build the Modern project once, select it in a trusted VS Code workspace and run
 **DotProlog: Import CLR Method** from a Prolog source or its contract.
 Choose **Insert into contract** for an editable `clr_import/4` or **Generate on build**
