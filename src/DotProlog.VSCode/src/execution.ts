@@ -1,6 +1,8 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { registerTerminals } from "./terminals";
+import { registerTests } from "./testing";
 
 export async function bundledServer(context: vscode.ExtensionContext) {
     const native = context.asAbsolutePath(
@@ -18,21 +20,21 @@ export async function bundledServer(context: vscode.ExtensionContext) {
     );
 }
 
-function checkTrust() {
+export function checkTrust() {
     if (!vscode.workspace.isTrusted)
         throw new Error(
             "Trust this workspace before running or debugging Prolog.",
         );
 }
 
-function activeFile() {
+export function activeFile() {
     const doc = vscode.window.activeTextEditor?.document;
     if (doc?.languageId !== "dotprolog" || doc.uri.scheme !== "file")
         throw new Error("Open a saved Prolog source file first.");
     return doc.uri.fsPath;
 }
 
-async function saveSources(file: string) {
+export async function saveSources(file: string) {
     for (const doc of vscode.workspace.textDocuments) {
         if (
             doc.isDirty &&
@@ -47,8 +49,25 @@ async function saveSources(file: string) {
     }
 }
 
-async function projectPath(config: vscode.WorkspaceConfiguration) {
-    const selected = config.get("project", "");
+const settings = () => vscode.workspace.getConfiguration("dotprolog");
+const projects = async () =>
+    (
+        await vscode.workspace.findFiles(
+            "**/*.dplproj",
+            "**/{bin,obj,node_modules,.git}/**",
+        )
+    )
+        .map((uri) => uri.fsPath)
+        .sort();
+
+export async function startupProject(
+    context: vscode.ExtensionContext,
+    source?: string,
+    required = false,
+) {
+    checkTrust();
+    if (source?.toLowerCase().endsWith(".dplproj")) return source;
+    const selected = settings().get("project", "");
     if (selected) {
         if (path.isAbsolute(selected)) return selected;
         const folders = vscode.workspace.workspaceFolders;
@@ -56,21 +75,49 @@ async function projectPath(config: vscode.WorkspaceConfiguration) {
             throw new Error("Select an absolute DotProlog project path.");
         return path.resolve(folders[0].uri.fsPath, selected);
     }
-    const projects = await vscode.workspace.findFiles(
-        "**/*.dplproj",
-        "**/{bin,obj,node_modules,.git}/**",
-    );
-    if (projects.length === 0)
-        throw new Error("Open a folder containing a .dplproj project.");
-    if (projects.length === 1) return projects[0].fsPath;
-    return vscode.window.showQuickPick(projects.map((p) => p.fsPath).sort(), {
-        placeHolder: "Run DotProlog project",
+    const files = await projects();
+    const remembered = context.workspaceState.get<string>("startupProject");
+    if (
+        remembered &&
+        files.includes(remembered) &&
+        (required ||
+            !source ||
+            source.startsWith(path.dirname(remembered) + path.sep))
+    )
+        return remembered;
+    const nearby = source
+        ? files.filter((file) =>
+              source.startsWith(path.dirname(file) + path.sep),
+          )
+        : [];
+    const closest = nearby.sort(
+        (a, b) => path.dirname(b).length - path.dirname(a).length,
+    )[0];
+    if (
+        closest &&
+        nearby.filter((file) => path.dirname(file) === path.dirname(closest))
+            .length === 1
+    )
+        return closest;
+    if (!required && source && !closest) return;
+    const options = nearby.length ? nearby : files;
+    if (options.length === 1) return options[0];
+    if (!options.length) {
+        if (required)
+            throw new Error("Open a folder containing a .dplproj project.");
+        return;
+    }
+    const choice = await vscode.window.showQuickPick(options, {
+        placeHolder: "Select the startup project for this workspace",
     });
+    if (!choice) throw new vscode.CancellationError();
+    await context.workspaceState.update("startupProject", choice);
+    return choice;
 }
 
 // Launch the shipped binary independently of the configurable language server.
 // Native VSIXs can run and debug source files without an installed .NET tool.
-async function host(context: vscode.ExtensionContext) {
+export async function host(context: vscode.ExtensionContext) {
     const file = await bundledServer(context);
     const dotnet =
         vscode.workspace
@@ -84,7 +131,13 @@ async function host(context: vscode.ExtensionContext) {
 async function run(context: vscode.ExtensionContext, project: boolean) {
     checkTrust();
     const config = vscode.workspace.getConfiguration("dotprolog");
-    const file = project ? await projectPath(config) : activeFile();
+    const file = project
+        ? await startupProject(
+              context,
+              vscode.window.activeTextEditor?.document.fileName,
+              true,
+          )
+        : activeFile();
     if (!file) return;
     if (
         !file.toLowerCase().endsWith(project ? ".dplproj" : ".pl") ||
@@ -130,7 +183,53 @@ async function run(context: vscode.ExtensionContext, project: boolean) {
     await vscode.tasks.executeTask(task);
 }
 
+function sdkTask(file: string, action: string) {
+    const config = settings();
+    const configuration = config.get("configuration", "Debug");
+    const args = [action === "rebuild" ? "build" : action, file];
+    if (action !== "restore") args.push("--configuration", configuration);
+    if (action === "rebuild") args.push("--no-incremental");
+    const task = new vscode.Task(
+        { type: "dotprolog", file, action },
+        vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file)) ??
+            vscode.TaskScope.Global,
+        action + " " + path.basename(file),
+        "DotProlog",
+        new vscode.ProcessExecution(
+            config.get("dotnetPath", "dotnet") || "dotnet",
+            args,
+            { cwd: path.dirname(file) },
+        ),
+        "$msCompile",
+    );
+    if (action === "build") task.group = vscode.TaskGroup.Build;
+    return task;
+}
+
+function profile(project: string): vscode.DebugConfiguration {
+    return {
+        type: "dotprolog",
+        request: "launch",
+        name: "DotProlog: " + vscode.workspace.asRelativePath(project),
+        project,
+    };
+}
+
 export function registerExecution(context: vscode.ExtensionContext) {
+    let last: vscode.DebugConfiguration | undefined;
+    const actions = ["build", "rebuild", "clean", "restore"];
+    const start = (config: vscode.DebugConfiguration) => {
+        checkTrust();
+        const file = config.project ?? config.program;
+        return vscode.debug.startDebugging(
+            file
+                ? vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file))
+                : undefined,
+            config,
+        );
+    };
+    registerTerminals(context);
+    registerTests(context);
     context.subscriptions.push(
         vscode.commands.registerCommand("dotprolog.runFile", () =>
             run(context, false),
@@ -138,19 +237,139 @@ export function registerExecution(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand("dotprolog.runProject", () =>
             run(context, true),
         ),
+        vscode.commands.registerCommand("dotprolog.debugFile", () =>
+            start({
+                type: "dotprolog",
+                request: "launch",
+                name: "DotProlog: Current File",
+                program: activeFile(),
+            }),
+        ),
+        vscode.commands.registerCommand(
+            "dotprolog.debugProject",
+            async (uri?: vscode.Uri) => {
+                const project = await startupProject(
+                    context,
+                    uri?.fsPath ??
+                        vscode.window.activeTextEditor?.document.fileName,
+                    true,
+                );
+                if (project) return start(profile(project));
+            },
+        ),
+        vscode.commands.registerCommand("dotprolog.runLast", () => {
+            if (!last) throw new Error("Start a DotProlog session first.");
+            return start({ ...last });
+        }),
+        ...["nextSolution", "nextFailure", "nextRedo", "nextClause"].map(
+            (command) =>
+                vscode.commands.registerCommand(
+                    "dotprolog." + command,
+                    async () => {
+                        const session = vscode.debug.activeDebugSession;
+                        if (session?.type === "dotprolog") {
+                            await session.customRequest(command, {
+                                threadId: 1,
+                            });
+                        }
+                    },
+                ),
+        ),
+        vscode.commands.registerCommand("dotprolog.trace", async () => {
+            const session = vscode.debug.activeDebugSession;
+            if (session?.type !== "dotprolog") return;
+            const predicate = await vscode.window.showInputBox({
+                prompt: "Enter name/arity, leave blank for all predicates or enter off to stop tracing",
+            });
+            if (predicate === undefined) return;
+            await session.customRequest("dotprolog/trace", {
+                enabled: predicate !== "off",
+                predicate:
+                    predicate === "off"
+                        ? undefined
+                        : predicate.trim() || undefined,
+            });
+            if (predicate !== "off")
+                await vscode.commands.executeCommand(
+                    "workbench.debug.action.focusRepl",
+                );
+        }),
+        vscode.tasks.registerTaskProvider("dotprolog", {
+            async provideTasks() {
+                return vscode.workspace.isTrusted
+                    ? (await projects()).flatMap((file) =>
+                          actions.map((action) => sdkTask(file, action)),
+                      )
+                    : [];
+            },
+            resolveTask(task) {
+                checkTrust();
+                const { file, action } = task.definition;
+                if (
+                    typeof file === "string" &&
+                    path.isAbsolute(file) &&
+                    file.endsWith(".dplproj") &&
+                    actions.includes(action)
+                )
+                    return sdkTask(file, action);
+            },
+        }),
+        vscode.debug.registerDebugConfigurationProvider(
+            "dotprolog",
+            {
+                async provideDebugConfigurations(folder) {
+                    if (!vscode.workspace.isTrusted) return [];
+                    return (await projects())
+                        .filter(
+                            (file) =>
+                                !folder ||
+                                vscode.workspace.getWorkspaceFolder(
+                                    vscode.Uri.file(file),
+                                ) === folder,
+                        )
+                        .map(profile);
+                },
+            },
+            vscode.DebugConfigurationProviderTriggerKind.Dynamic,
+        ),
         vscode.debug.registerDebugConfigurationProvider("dotprolog", {
-            resolveDebugConfiguration(_folder, config) {
+            async resolveDebugConfiguration(_folder, config) {
                 checkTrust();
                 if (!config.type) {
                     config.type = "dotprolog";
                     config.request = "launch";
-                    config.name = "DotProlog: Current File";
+                    config.name = "DotProlog";
                 }
-                config.program ??= activeFile();
-                config.mode ??= vscode.workspace
-                    .getConfiguration("dotprolog")
-                    .get("mode", "modern");
-                config.internalConsoleOptions ??= "openOnSessionStart";
+                if (!config.program && !config.project) {
+                    const doc = vscode.window.activeTextEditor?.document;
+                    const project = await startupProject(
+                        context,
+                        doc?.languageId === "dotprolog" ||
+                            doc?.fileName.endsWith(".dplproj")
+                            ? doc.fileName
+                            : undefined,
+                    );
+                    if (project) {
+                        config.project = project;
+                        if (config.name === "DotProlog")
+                            config.name = profile(project).name;
+                    } else config.program = activeFile();
+                }
+                config.configuration ??= settings().get(
+                    "configuration",
+                    "Debug",
+                );
+                config.mode ??= settings().get("mode", "modern");
+                config.console ??= settings().get("console", "auto");
+                if (config.console === "auto")
+                    config.console =
+                        config.project && !config.test
+                            ? "integratedTerminal"
+                            : "internalConsole";
+                config.internalConsoleOptions ??=
+                    config.console === "integratedTerminal"
+                        ? "neverOpen"
+                        : "openOnSessionStart";
                 return config;
             },
             async resolveDebugConfigurationWithSubstitutedVariables(
@@ -158,20 +377,28 @@ export function registerExecution(context: vscode.ExtensionContext) {
                 config,
             ) {
                 checkTrust();
-                if (
-                    typeof config.program !== "string" ||
-                    !config.program.toLowerCase().endsWith(".pl")
-                )
-                    throw new Error("Set program to a .pl entry file.");
-                if (!path.isAbsolute(config.program)) {
-                    if (!folder)
-                        throw new Error("Use an absolute .pl file path.");
-                    config.program = path.resolve(
-                        folder.uri.fsPath,
-                        config.program,
+                for (const key of ["program", "project", "cwd", "stdin"]) {
+                    const value = config[key];
+                    if (value === undefined) continue;
+                    if (
+                        typeof value !== "string" ||
+                        !value ||
+                        (!path.isAbsolute(value) && !folder)
+                    )
+                        throw new Error("Invalid " + key + " path.");
+                    config[key] = path.resolve(
+                        folder?.uri.fsPath ?? ".",
+                        value,
                     );
                 }
-                await saveSources(config.program);
+                if (config.project && !/\.dplproj$/i.test(config.project))
+                    throw new Error("Set project to a .dplproj file.");
+                if (config.program && !/\.pl$/i.test(config.program))
+                    throw new Error("Set program to a .pl entry file.");
+                if (config.project) await saveSources(config.project);
+                if (config.program) await saveSources(config.program);
+                config.cwd ??= path.dirname(config.project ?? config.program);
+                if (!config.test) last = { ...config };
                 return config;
             },
         }),
@@ -183,9 +410,44 @@ export function registerExecution(context: vscode.ExtensionContext) {
                     start.command,
                     [...start.args, "--debug-adapter"],
                     {
-                        cwd: path.dirname(session.configuration.program),
+                        cwd: session.configuration.cwd,
+                        env: {
+                            ...session.configuration.env,
+                            DOTPROLOG_DOTNET_PATH:
+                                settings().get("dotnetPath", "dotnet") ||
+                                "dotnet",
+                        },
                     },
                 );
+            },
+        }),
+        vscode.languages.registerInlineValuesProvider("dotprolog", {
+            provideInlineValues(document, range, ctx) {
+                const values: vscode.InlineValue[] = [];
+                for (
+                    let line = range.start.line;
+                    line <=
+                    Math.min(ctx.stoppedLocation.start.line, range.end.line);
+                    line++
+                ) {
+                    const text = document.lineAt(line).text;
+                    for (const match of text.matchAll(/\b[A-Z_]\w*\b/g)) {
+                        if (match[0] === "_") continue;
+                        values.push(
+                            new vscode.InlineValueVariableLookup(
+                                new vscode.Range(
+                                    line,
+                                    match.index!,
+                                    line,
+                                    match.index! + match[0].length,
+                                ),
+                                match[0],
+                                true,
+                            ),
+                        );
+                    }
+                }
+                return values;
             },
         }),
     );

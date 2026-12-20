@@ -200,6 +200,316 @@ suite("DotProlog in VS Code", () => {
         }
     });
 
+    test("F5 from a helper launches the project and accepts terminal input", async () => {
+        const project = path.join(folder, "launch.dplproj");
+        const entry = path.join(folder, "start.pl");
+        await fs.writeFile(
+            entry,
+            ":- initialization(main).\nmain :- writeln(ready), read(X), echo(X).",
+        );
+        await fs.writeFile(
+            project,
+            '<Project><PropertyGroup><DotPrologLanguageMode>modern</DotPrologLanguageMode></PropertyGroup><ItemGroup><PrologCompile Include="start.pl"/><PrologCompile Include="helper.pl"/></ItemGroup></Project>',
+        );
+        let output = "",
+            exit: number | undefined;
+        const tracker = vscode.debug.registerDebugAdapterTrackerFactory(
+            "dotprolog",
+            {
+                createDebugAdapterTracker() {
+                    return {
+                        onDidSendMessage(message) {
+                            if (message.event === "output")
+                                output += message.body.output;
+                            if (message.event === "exited")
+                                exit = message.body.exitCode;
+                        },
+                    };
+                },
+            },
+        );
+        try {
+            await document("helper.pl", "echo(X) :- writeln(X).");
+            await vscode.commands.executeCommand(
+                "workbench.action.debug.start",
+            );
+            await eventually(
+                () => output,
+                (text) => text.includes("ready"),
+            );
+            const session = vscode.debug.activeDebugSession!;
+            assert.equal(session.configuration.project, project);
+            const terminal = await eventually(
+                () =>
+                    vscode.window.terminals.find(
+                        (t) => t.name === session.name,
+                    ),
+                Boolean,
+            );
+            terminal!.sendText("héllo.");
+            await eventually(
+                () => exit,
+                (value) => value !== undefined,
+            );
+            assert.equal(exit, 0);
+            assert.match(output, /héllo/);
+            await eventually(
+                () => vscode.debug.activeDebugSession,
+                (value) => !value,
+            );
+            const tasks = await vscode.tasks.fetchTasks({ type: "dotprolog" });
+            assert.deepEqual(
+                tasks
+                    .filter((t) => t.definition.file === project)
+                    .map((t) => t.definition.action)
+                    .sort(),
+                ["build", "clean", "rebuild", "restore"],
+            );
+        } finally {
+            tracker.dispose();
+            await fs.unlink(project);
+            if (vscode.debug.activeDebugSession)
+                await vscode.debug.stopDebugging(
+                    vscode.debug.activeDebugSession,
+                );
+        }
+    });
+
+    test("Conditional predicate stops expose choices, list tails, logpoints, retries and uncaught exceptions", async () => {
+        const doc = await document(
+            "ports.pl",
+            [
+                ":- dynamic state/1.",
+                "state(ready).",
+                ":- initialization(main).",
+                "main :- pick(X), report(X, foo([a,b|X], X)), X == 2, throw(oops).",
+                "pick(1).",
+                "pick(2).",
+                "report(N, T) :-",
+                "    nonvar(T),",
+                "    nonvar(N).",
+            ].join("\n"),
+        );
+        const stops: string[] = [];
+        let output = "";
+        const tracker = vscode.debug.registerDebugAdapterTrackerFactory(
+            "dotprolog",
+            {
+                createDebugAdapterTracker() {
+                    return {
+                        onDidSendMessage(message) {
+                            if (message.event === "output")
+                                output += message.body.output;
+                            if (message.event === "stopped")
+                                stops.push(message.body.reason);
+                        },
+                    };
+                },
+            },
+        );
+        const loc = (line: number) =>
+            new vscode.Location(doc.uri, new vscode.Position(line - 1, 0));
+        const points = [
+            new vscode.FunctionBreakpoint("report/2", true, "N == 1"),
+            new vscode.SourceBreakpoint(loc(8), true, "N >= 2", "2"),
+            new vscode.SourceBreakpoint(
+                loc(9),
+                true,
+                undefined,
+                undefined,
+                "N={N}",
+            ),
+        ];
+        vscode.debug.addBreakpoints(points);
+        try {
+            assert.ok(
+                await vscode.debug.startDebugging(
+                    vscode.workspace.workspaceFolders![0],
+                    {
+                        name: "Ports",
+                        type: "dotprolog",
+                        request: "launch",
+                        program: doc.fileName,
+                        breakOnException: true,
+                        traceBacktracking: true,
+                    },
+                ),
+            );
+            await eventually(
+                () => stops.length,
+                (n) => n === 1,
+            );
+            const session = vscode.debug.activeDebugSession!;
+            const step = async (command: string) => {
+                const n = stops.length;
+                await session.customRequest(command, { threadId: 1 });
+                await eventually(
+                    () => stops.length,
+                    (count) => count > n,
+                );
+            };
+            const scopes = async () => {
+                const { stackFrames } = await session.customRequest(
+                    "stackTrace",
+                    { threadId: 1 },
+                );
+                return (
+                    await session.customRequest("scopes", {
+                        frameId: stackFrames[0].id,
+                    })
+                ).scopes;
+            };
+            const vars = async (ref: { variablesReference: number }) =>
+                (
+                    await session.customRequest("variables", {
+                        variablesReference: ref.variablesReference,
+                    })
+                ).variables;
+            const first = await scopes();
+            assert.ok((await vars(first[1])).length);
+            assert.equal((await vars(first[2]))[0].value, "state(ready)");
+            await step("nextSolution");
+            await step("nextRedo");
+            await step("continue");
+            const variables = await vars((await scopes())[0]);
+            const args = await vars(variables[1]);
+            assert.deepEqual(
+                (await vars(args[0])).map((v: { value: string }) => v.value),
+                ["a", "b", "2"],
+            );
+            await step("continue");
+            assert.match(
+                (await session.customRequest("exceptionInfo", { threadId: 1 }))
+                    .description,
+                /oops/,
+            );
+            assert.deepEqual(stops, [
+                "function breakpoint",
+                "step",
+                "step",
+                "breakpoint",
+                "exception",
+            ]);
+            assert.match(output, /N=1[\s\S]*Redo[\s\S]*N=2/);
+            await session.customRequest("continue", { threadId: 1 });
+            await eventually(
+                () => vscode.debug.activeDebugSession,
+                (value) => !value,
+            );
+        } finally {
+            tracker.dispose();
+            vscode.debug.removeBreakpoints(points);
+            if (vscode.debug.activeDebugSession)
+                await vscode.debug.stopDebugging(
+                    vscode.debug.activeDebugSession,
+                );
+        }
+    });
+
+    test("Selected and cursor goals execute in a shared REPL without starting initialization", async () => {
+        const doc = await document(
+            "prompt.pl",
+            [
+                ":- initialization(halt(17)).",
+                ":- dynamic saved/1.",
+                "setup :- assertz(saved(ok)).",
+                "finish :- saved(ok), open('repl.txt', write, S), write(S, ok), close(S).",
+                "example :- fail, finish.",
+            ].join("\n"),
+        );
+        const editor = vscode.window.activeTextEditor!;
+        editor.selection = new vscode.Selection(
+            2,
+            9,
+            2,
+            doc.lineAt(2).text.length,
+        );
+        await vscode.commands.executeCommand("dotprolog.querySelection");
+        const terminal = await eventually(
+            () =>
+                vscode.window.terminals.find(
+                    (t) => t.name === "DotProlog REPL",
+                ),
+            Boolean,
+        );
+        try {
+            editor.selection = new vscode.Selection(4, 19, 4, 19);
+            await vscode.commands.executeCommand("dotprolog.queryLine");
+            await eventually(
+                () =>
+                    fs
+                        .readFile(path.join(folder, "repl.txt"), "utf8")
+                        .catch(() => ""),
+                (text) => text === "ok",
+            );
+        } finally {
+            terminal!.dispose();
+        }
+    });
+
+    test("Test Explorer lenses run, debug and cover zero-arity predicates", async () => {
+        const doc = await document(
+            "checks.pl",
+            "% test_comment.\ntest_yes :- answer(42).\nanswer(42).\ntest_no :- fail.\ntest_arg(_).",
+        );
+        const lenses = await eventually(
+            () =>
+                vscode.commands.executeCommand<vscode.CodeLens[]>(
+                    "vscode.executeCodeLensProvider",
+                    doc.uri,
+                ),
+            (items) =>
+                items?.some((item) => item.command?.title === "Run Test"),
+        );
+        assert.equal(
+            lenses.filter((item) => item.command?.title === "Run Test").length,
+            2,
+        );
+        const codes: number[] = [];
+        let covered = false;
+        const tracker = vscode.debug.registerDebugAdapterTrackerFactory(
+            "dotprolog",
+            {
+                createDebugAdapterTracker() {
+                    return {
+                        onDidSendMessage(message) {
+                            if (message.event === "exited")
+                                codes.push(message.body.exitCode);
+                            if (message.event === "dotprolog/coverage")
+                                covered = message.body.lines.some(
+                                    (item: { line: number; hit: boolean }) =>
+                                        item.line === 3 && item.hit,
+                                );
+                        },
+                    };
+                },
+            },
+        );
+        try {
+            for (const [id, index] of [
+                ["test_yes/0", 0],
+                ["test_no/0", 0],
+                ["test_yes/0", 1],
+                ["test_yes/0", 2],
+            ]) {
+                await vscode.commands.executeCommand(
+                    "dotprolog.runTest",
+                    doc.uri.toString(),
+                    id,
+                    index,
+                );
+                await eventually(
+                    () => vscode.debug.activeDebugSession,
+                    (value) => !value,
+                );
+            }
+            assert.deepEqual(codes, [0, 66, 0, 0]);
+            assert.ok(covered);
+        } finally {
+            tracker.dispose();
+        }
+    });
+
     test("Run File and Run Project create working terminal processes", async () => {
         await document("terminal file.pl", ":- initialization(writeln(ok)).\n");
         const project = path.join(folder, "terminal project.dplproj");

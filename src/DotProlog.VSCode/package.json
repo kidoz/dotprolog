@@ -29,7 +29,10 @@
   "activationEvents": [
     "onLanguage:dotprolog",
     "onLanguage:dotprolog-contract",
-    "onDebugResolve:dotprolog"
+    "onDebugResolve:dotprolog",
+    "onDebugDynamicConfigurations:dotprolog",
+    "onTaskType:dotprolog",
+    "workspaceContains:**/*.dplproj"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -122,6 +125,73 @@
       {
         "command": "dotprolog.selectProject",
         "title": "DotProlog: Select Project"
+      },
+      {
+        "command": "dotprolog.debugFile",
+        "title": "DotProlog: Debug Current File",
+        "enablement": "isWorkspaceTrusted && editorLangId == dotprolog && resourceScheme == file",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "dotprolog.debugProject",
+        "title": "DotProlog: Debug Project",
+        "enablement": "isWorkspaceTrusted",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "dotprolog.runLast",
+        "title": "DotProlog: Run Last Configuration",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "dotprolog.repl",
+        "title": "DotProlog: Open REPL",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "dotprolog.consult",
+        "title": "DotProlog: Consult Current File",
+        "enablement": "isWorkspaceTrusted && editorLangId == dotprolog && resourceScheme == file"
+      },
+      {
+        "command": "dotprolog.querySelection",
+        "title": "DotProlog: Execute Selected Goal",
+        "enablement": "isWorkspaceTrusted && editorLangId == dotprolog && resourceScheme == file && editorHasSelection"
+      },
+      {
+        "command": "dotprolog.queryLine",
+        "title": "DotProlog: Execute Goal Under Cursor",
+        "enablement": "isWorkspaceTrusted && editorLangId == dotprolog && resourceScheme == file"
+      },
+      {
+        "command": "dotprolog.reload",
+        "title": "DotProlog: Reload REPL Sources",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "dotprolog.nextSolution",
+        "title": "DotProlog: Step to Solution",
+        "enablement": "debugType == dotprolog && debugState == stopped"
+      },
+      {
+        "command": "dotprolog.nextFailure",
+        "title": "DotProlog: Step to Failure",
+        "enablement": "debugType == dotprolog && debugState == stopped"
+      },
+      {
+        "command": "dotprolog.nextRedo",
+        "title": "DotProlog: Step to Backtracking",
+        "enablement": "debugType == dotprolog && debugState == stopped"
+      },
+      {
+        "command": "dotprolog.nextClause",
+        "title": "DotProlog: Step to Clause",
+        "enablement": "debugType == dotprolog && debugState == stopped"
+      },
+      {
+        "command": "dotprolog.trace",
+        "title": "DotProlog: Trace Predicates",
+        "enablement": "debugType == dotprolog"
       }
     ],
     "configuration": {
@@ -161,15 +231,77 @@
           "default": "modern",
           "scope": "window",
           "description": "Language mode in loose-file sessions. Selected projects supply their own mode and flags."
+        },
+        "dotprolog.console": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "integratedTerminal",
+            "internalConsole"
+          ],
+          "description": "Auto uses the integrated terminal for projects and Debug Console for loose files.",
+          "default": "auto",
+          "scope": "window"
         }
       }
     },
     "menus": {
       "editor/title": [
         {
-          "command": "dotprolog.runFile",
+          "submenu": "dotprolog.launch",
           "when": "isWorkspaceTrusted && editorLangId == dotprolog && resourceScheme == file",
           "group": "navigation"
+        },
+        {
+          "command": "dotprolog.debugProject",
+          "when": "isWorkspaceTrusted && resourceExtname == .dplproj",
+          "group": "navigation"
+        }
+      ],
+      "dotprolog.launch": [
+        {
+          "command": "dotprolog.debugProject",
+          "group": "launch@0"
+        },
+        {
+          "command": "dotprolog.runProject",
+          "group": "launch@1"
+        },
+        {
+          "command": "dotprolog.debugFile",
+          "group": "launch@2"
+        },
+        {
+          "command": "dotprolog.runFile",
+          "group": "launch@3"
+        },
+        {
+          "command": "dotprolog.runLast",
+          "group": "launch@4"
+        },
+        {
+          "command": "dotprolog.selectProject",
+          "group": "launch@5"
+        },
+        {
+          "command": "dotprolog.consult",
+          "group": "launch@6"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "dotprolog.debugProject",
+          "when": "isWorkspaceTrusted && resourceExtname == .dplproj"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "dotprolog.querySelection",
+          "when": "isWorkspaceTrusted && editorLangId == dotprolog && resourceScheme == file && editorHasSelection"
+        },
+        {
+          "command": "dotprolog.queryLine",
+          "when": "isWorkspaceTrusted && editorLangId == dotprolog && resourceScheme == file && !editorHasSelection"
         }
       ]
     },
@@ -187,13 +319,9 @@
         ],
         "configurationAttributes": {
           "launch": {
-            "required": [
-              "program"
-            ],
             "properties": {
               "program": {
                 "type": "string",
-                "default": "${file}",
                 "description": "Prolog entry file to consult and initialize."
               },
               "stopOnEntry": {
@@ -208,11 +336,67 @@
                   "strict-iso"
                 ],
                 "description": "Language mode for the debug session."
+              },
+              "project": {
+                "type": "string",
+                "description": "Evaluate this .dplproj and consult its sources with its language mode and flags."
+              },
+              "configuration": {
+                "type": "string",
+                "description": "MSBuild configuration for project evaluation."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory for the debug adapter."
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Environment variables for this session."
+              },
+              "stdin": {
+                "type": "string",
+                "description": "Read program input from this text file."
+              },
+              "console": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "integratedTerminal",
+                  "internalConsole"
+                ],
+                "description": "Auto uses the integrated terminal for projects and Debug Console for loose files."
+              },
+              "breakOnException": {
+                "type": "boolean",
+                "default": false,
+                "description": "Stop before resetting the VM on an uncaught Prolog exception."
+              },
+              "traceBacktracking": {
+                "type": "boolean",
+                "default": false,
+                "description": "Show Prolog calls, head matches, exits and backtracking in Debug Console."
+              },
+              "tracePredicate": {
+                "type": "string",
+                "description": "Trace a specific name/arity or module:name/arity."
+              },
+              "justMyCode": {
+                "type": "boolean",
+                "default": true,
+                "description": "Step within project sources and files under the entry directory. Explicit breakpoints still stop elsewhere."
               }
             }
           }
         },
         "initialConfigurations": [
+          {
+            "type": "dotprolog",
+            "request": "launch",
+            "name": "DotProlog: Startup Project"
+          },
           {
             "type": "dotprolog",
             "request": "launch",
@@ -232,8 +416,36 @@
           "file": {
             "type": "string",
             "description": "Absolute path of the Prolog file or project to run."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "build",
+              "rebuild",
+              "clean",
+              "restore"
+            ]
           }
         }
+      }
+    ],
+    "submenus": [
+      {
+        "id": "dotprolog.launch",
+        "label": "Run and Debug DotProlog",
+        "icon": "$(play)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "dotprolog.querySelection",
+        "key": "shift+enter",
+        "when": "isWorkspaceTrusted && editorLangId == dotprolog && resourceScheme == file && editorTextFocus && editorHasSelection"
+      },
+      {
+        "command": "dotprolog.queryLine",
+        "key": "ctrl+enter",
+        "when": "isWorkspaceTrusted && editorLangId == dotprolog && resourceScheme == file && editorTextFocus && !editorHasSelection"
       }
     ]
   },

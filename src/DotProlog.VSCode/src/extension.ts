@@ -260,6 +260,10 @@ export function activate(context: vscode.ExtensionContext) {
                 { placeHolder: "Select one project for this window" },
             );
             if (selected) {
+                await context.workspaceState.update(
+                    "startupProject",
+                    undefined,
+                );
                 await vscode.workspace
                     .getConfiguration("dotprolog")
                     .update(
