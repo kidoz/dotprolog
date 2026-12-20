@@ -35,10 +35,12 @@ The format follows
   and nested fields in shared records.
 - VS Code suggests matching variables, record constructors and literals for
   imported CLR arguments, including nested fields and collection elements.
+  Open an imported predicate's completion details to inspect the same record
+  inputs and results as in its hover before inserting the call.
   Named record suggestions show the CLR type and the number of constructor
-  uses across parsed Prolog clauses. Constructor suggestions in `.pl` files
-  preview field order, Prolog and CLR types, and nested mappings for named
-  and inline records.
+  uses across parsed Prolog clauses. In `.pl` files, variables, constructors,
+  `[]` and discarded results preview the expected record or collection element
+  with field order, Prolog and CLR types, and nested mappings.
   Signature help for a named record shows the constructor use count below
   the CLR type. The active field shows its mapped property, type and live
   reference count, including unsaved edits. Fields containing records also

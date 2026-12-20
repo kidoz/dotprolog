@@ -58,7 +58,7 @@ internal sealed partial class ContractHover(string projectDirectory)
         return FormatField(description, references.FieldCount(file, name), markdown);
     }
 
-    private static string FormatPreview(StringBuilder text, bool markdown, string? counts = null, bool truncated = false)
+    internal static string FormatPreview(StringBuilder text, bool markdown, string? counts = null, bool truncated = false)
     {
         // Keep live counts visible even when the preview is truncated.
         Limit(text, truncated, counts is null ? MaxCharacters : MaxCharacters - counts.Length - 1);

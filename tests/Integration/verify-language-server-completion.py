@@ -66,6 +66,10 @@ def check_record_names(session, root):
         terms = completion(session, "constructor", len(prefix), len(original.splitlines()), source.as_uri(), "(")
         constructor = next(entry for entry in terms if entry["label"] == "parcel/1")
         assert constructor["documentation"] == parcel["documentation"], constructor
+        methods = completion(session, "unpack", prefix.index("unpack") + 3, len(original.splitlines()), source.as_uri())
+        unpack = next(entry for entry in methods if entry["label"] == "unpack/2")
+        assert unpack["documentation"].endswith("\n\n" + parcel["documentation"]), unpack
+        assert unpack["textEdit"]["newText"] == "unpack", unpack
         return parcel["documentation"]
 
     nested = parcel_preview()
@@ -123,6 +127,19 @@ def check_shop(command, snippets):
             detail = "CLR import · " + signature + " · "
             assert item["detail"] == detail + "1 Prolog call", item
             assert "in(record(product)) → Shop.Models.Product" in item["documentation"], item
+            layouts = product_layout
+            if file == "checkout":
+                layouts += ("\n\nShared record quote → Shop.Models.Quote\nquote/4 · models.dplmap:5"
+                            "\n  Sku  atom → string\n  Quantity  integer → long"
+                            "\n  DiscountPercent  int32 → int\n  TotalCents  integer → long")
+            assert item["documentation"].endswith("\n\n" + layouts), item
+            declaration = path.with_suffix(".dpli")
+            contract_line = declaration.read_text(encoding="utf-8").splitlines()[1]
+            session.send({"id": "compare-hover", "method": "textDocument/hover", "params": {
+                "textDocument": {"uri": declaration.as_uri()},
+                "position": {"line": 1, "character": contract_line.index(name + "/")}}})
+            hover = session.reply("compare-hover")["result"]["contents"]
+            assert hover["value"] == item["documentation"] + "\n1 Prolog call", hover
             assert item["insertTextFormat"] == (2 if snippets else 1)
             assert item["textEdit"] == {"newText": snippet if snippets else name, "range": {
                 "start": {"line": row, "character": start}, "end": {"line": row, "character": start + 9}}}, item
@@ -236,7 +253,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: completion capabilities, CLR import snippets and types, import completion counts, typed arguments, constructor completion counts, record name counts, record layout previews, constructor layout previews, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
+    print("PASS: completion capabilities, CLR import snippets and types, import completion counts, import layout previews, typed arguments, constructor completion counts, record name counts, record layout previews, constructor layout previews, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
 
 
 if __name__ == "__main__":

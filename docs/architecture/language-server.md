@@ -291,7 +291,14 @@ the static method signature alongside the same Prolog call count as hover and
 CodeLens. The reference index matches the resolved declaration and arity, so
 overloads have separate counts. Unsaved edits affect the next completion request.
 If declarations are incomplete or the project configuration is stale, the server
-omits the count. The documentation retains the argument mappings from predicate hover.
+omits the count.
+
+The project worker builds one description per import for completion and hover.
+It lists argument mappings, then expands record inputs and results in argument
+order, including records in lists and arrays. The description shares the
+48-field and 4,096 UTF-16 code unit limits of predicate hover. A repeated
+mapping expands once. The live call count stays in the completion detail so
+editing a call site leaves the documentation and insertion text unchanged.
 
 Clients advertising `textDocument.completion.completionItem.snippetSupport` receive a
 call snippet with a tab stop for each input and the final output. Import modes declare
@@ -300,9 +307,10 @@ types without parameter names, so the defaults are `Arg1`, `Arg2` and so on, the
 is after the closing parenthesis. Clients without snippet support receive the plain
 predicate name. An existing argument list or arity suffix also selects plain insertion.
 
-`verify-language-server-completion.py` checks both client capabilities with the F# and
-VB.NET providers in MultilingualShop. The VS Code tests insert a snippet and move the
-selection through its placeholders.
+`verify-language-server-completion.py` compares suggestions with declaration
+hovers for the F# and VB.NET providers in MultilingualShop, with and without
+snippet support. The VS Code tests check the preview before insertion and
+move the selection through snippet placeholders.
 
 ### CLR argument completion
 
@@ -325,8 +333,15 @@ declaration in the same reference index as constructor hover and CodeLens.
 Unsaved edits affect the next completion request. Inline layouts, incomplete
 declarations and stale project configurations omit the count.
 
-Constructor suggestions in `.pl` files preview the mapped functor, field order,
-Prolog and CLR types, and nested records. Named records include the same
+For each argument, the server formats the expected record layout once and
+shares it across matching suggestions. Variables and constructors preview
+the same fields. For lists and arrays of records, `[]` also previews the element
+layout. The return slot shows the layout on existing variables, a fresh
+result variable and `_`. Scalar slots have no layout. The preview describes
+the contract even when the variable's value is unknown.
+
+The preview shows the mapped functor, field order, Prolog and CLR types,
+and nested records. Named records include the same
 declaration location as record name completion in contracts. Inline records
 show their fields without a declaration location. The preview shares the hover
 limits of 48 fields and 4,096 UTF-16 code units. Truncation affects only the

@@ -643,21 +643,24 @@ suite("DotProlog in VS Code", () => {
                     ].documentation;
                 return typeof info === "string" ? info : info?.value;
             };
-            const suggestUnits = async (cursor: vscode.Position) => {
+            const suggestImport = async (
+                cursor: vscode.Position,
+                label: string,
+            ) => {
                 const imports =
                     await vscode.commands.executeCommand<vscode.CompletionList>(
                         "vscode.executeCompletionItemProvider",
                         source.uri,
                         cursor,
                     );
-                const units = imports.items.find(
+                const suggestion = imports.items.find(
                     (item) =>
                         (typeof item.label === "string"
                             ? item.label
-                            : item.label.label) === "units/2",
+                            : item.label.label) === label,
                 );
-                assert.ok(units);
-                return units;
+                assert.ok(suggestion, label);
+                return suggestion;
             };
             const predicateLenses = async (
                 importTitle: string,
@@ -697,8 +700,9 @@ suite("DotProlog in VS Code", () => {
                         declaration,
                     );
                     if (name === "units") {
-                        const suggestion = await suggestUnits(
+                        const suggestion = await suggestImport(
                             position.translate(0, 3),
+                            "units/2",
                         );
                         assert.equal(
                             suggestion.detail,
@@ -847,7 +851,7 @@ suite("DotProlog in VS Code", () => {
             await check(source.uri);
             await replace(source, original + "probe :- uni");
             const cursor = source.positionAt(source.getText().length);
-            const units = await suggestUnits(cursor);
+            const units = await suggestImport(cursor, "units/2");
             assert.equal(units.detail, unitsSignature + " · 1 Prolog call");
             assert.ok(units.insertText instanceof vscode.SnippetString);
             assert.ok(units.range);
@@ -899,6 +903,17 @@ suite("DotProlog in VS Code", () => {
                     ":- clr_import('Shop.Stock', 'Unpack', unpack/2, [in(record(parcel)), out(integer)]).\n",
             );
             const parcel = original + "probe :- unpack(parcel(";
+            const partialCall = original + "probe :- unp";
+            await replace(source, partialCall);
+            const unpackSuggestion = await suggestImport(
+                source.positionAt(partialCall.length),
+                "unpack/2",
+            );
+            assert.ok(
+                unpackSuggestion.insertText instanceof vscode.SnippetString,
+            );
+            assert.ok(typeof unpackSuggestion.documentation === "string");
+            assert.ok(unpackSuggestion.detail?.endsWith("0 Prolog calls"));
             const contents = "item(2)";
             await replace(source, parcel + contents + "), _).");
             const before = await signatureAt(source.positionAt(parcel.length));
@@ -911,6 +926,12 @@ suite("DotProlog in VS Code", () => {
             );
             assert.ok(
                 unpack.includes("Local record parcel → Shop.Parcel"),
+                unpack,
+            );
+            assert.ok(
+                unpack.includes(
+                    unpackSuggestion.documentation + "\n1 Prolog call",
+                ),
                 unpack,
             );
             assert.ok(
@@ -945,9 +966,13 @@ suite("DotProlog in VS Code", () => {
             );
             assert.ok(propertyInfo.includes(contentsPreview), propertyInfo);
             // A variable exposes the outer property without a nested functor taking precedence.
-            await replace(source, parcel + "Goods), _).");
+            await replace(source, parcel + "Goods), _), write(Goods).");
             const goods = source.positionAt(parcel.length);
             assert.equal(await hoverText(source, goods, "Goods"), propertyInfo);
+            assert.equal(
+                (await suggestImport(goods, "Goods")).documentation,
+                productLayout,
+            );
             const parcelHints = await vscode.commands.executeCommand<
                 vscode.InlayHint[]
             >(
@@ -1069,6 +1094,11 @@ suite("DotProlog in VS Code", () => {
             );
             const recordResult = await signatureAt(resultPosition);
             assert.equal(recordResult.activeParameter, 1);
+            for (const label of ["Result", "_"]) {
+                const choice = await suggestImport(resultPosition, label);
+                assert.equal(choice.documentation, productLayout);
+                assert.equal(choice.insertText, label);
+            }
             assert.equal(
                 parameterText(recordResult),
                 `Return value · out(record(product)) → Shop.Item\n\n${productLayout}`,

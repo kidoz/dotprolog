@@ -81,6 +81,18 @@ def check_shop(command, offsets):
                 if clr_type in layouts:
                     expected += "\n\n" + layouts[clr_type]
                 assert label == token and parameter["documentation"] == expected, parameter
+                # Compare the same argument in the unmodified shop, including the VB return slot.
+                variable = line[columns[index]:].split(",")[0].split(")")[0].strip()
+                column = line.index(variable, columns[index])
+                session.send({"id": "suggestions", "method": "textDocument/completion", "params": {
+                    "textDocument": {"uri": path.as_uri()}, "position": {"line": row, "character": column}}})
+                choices = {item["label"]: item for item in session.reply("suggestions")["result"]}
+                assert variable in choices, choices
+                assert choices[variable]["textEdit"]["range"]["end"]["character"] == column + len(variable)
+                if index == len(parameters) - 1:
+                    assert {"_", "Result"} <= choices.keys(), choices
+                for choice in choices.values():
+                    assert choice.get("documentation") == layouts.get(clr_type), choice
             assert request(path, row, line.index(")") + 1)["result"] is None
             assert request(path, row, -1)["error"]["code"] == -32602
 

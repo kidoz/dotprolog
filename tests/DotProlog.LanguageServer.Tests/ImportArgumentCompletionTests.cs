@@ -410,6 +410,61 @@ public sealed class ImportArgumentCompletionTests : IDisposable
     }
 
     [Fact]
+    public void RecordVariablesAndCollectionLiteralsPreviewTheExpectedLayout()
+    {
+        const string layout =
+            "Local record row → Model.Row\nrow/2 · stock.dpli:2\n  Key  atom → string\n  Active  boolean → bool";
+        var matches = Items("probe(Item, Count, Flag) :- read_row(It|em, Count, Flag).", snippets: false, trigger: false);
+        var item = Item(matches, "Item");
+        Assert.Equal(layout, item["documentation"]!.GetValue<string>());
+        Assert.Equal("Item", item["textEdit"]!["newText"]!.GetValue<string>());
+        foreach (var prefix in new[] { "scan(", "scan([", "scan([[" })
+        {
+            var choices = Items("p(Unknown) :- " + prefix + "|");
+            Assert.Equal(layout, Item(choices, "Unknown")["documentation"]!.GetValue<string>());
+            Assert.Equal(layout, Item(choices, prefix == "scan([[" ? "row/2" : "[]")["documentation"]!.GetValue<string>());
+        }
+        Assert.All(Items("p(Other) :- scan([[row(a, |"), choice => Assert.Null(choice!["documentation"]));
+        Assert.All(Items("p(Other) :- scan(Rows, |"), choice => Assert.Null(choice!["documentation"]));
+    }
+
+    [Fact]
+    public void ResultSuggestionsFollowInlineAndNestedFieldLayoutsWithoutInsertingConstructors()
+    {
+        const string api =
+            Api
+            + "\n:- clr_import('Shop.Stock', 'Batch', fetch/2, [in(atom), out(record('Model.Batch', pack, [field('Rows', array(record(row)))]))]).";
+        _workspace.Update(new DocumentSnapshot(_contract, api, 1));
+        const string call = "p(Result) :- fetch(key, |";
+        var results = Items(call);
+        Assert.Equal(["Result", "_", "Result2"], Labels(results));
+        var expected = Item(results, "Result")["documentation"]!.GetValue<string>();
+        Assert.StartsWith(
+            "Inline record → Model.Batch\npack/1\n  Rows  array(record(row)) → Model.Row[]",
+            expected,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("    row/2 · stock.dpli:2\n      Key  atom → string", expected);
+        Assert.All(results, item => Assert.Equal(expected, item!["documentation"]!.GetValue<string>()));
+        Assert.EndsWith(
+            expected,
+            Help(call)!["signatures"]![0]!["parameters"]![1]!["documentation"]!.GetValue<string>(),
+            StringComparison.Ordinal
+        );
+
+        const string field = "p :- fetch(key, pack(|";
+        var nested = Item(Items(field), "_")["documentation"]!.GetValue<string>();
+        Assert.StartsWith("Local record row → Model.Row", nested, StringComparison.Ordinal);
+        Assert.Contains(nested, Help(field)!["signatures"]![0]!["parameters"]![0]!["documentation"]!.GetValue<string>());
+        _workspace.Update(
+            new DocumentSnapshot(_contract, api.Replace("'Key', atom", "'Id', int32", StringComparison.Ordinal), 2)
+        );
+        Assert.Contains("Id  int32 → int", Item(Items(call), "_")["documentation"]!.GetValue<string>());
+        _workspace.Close(_contract);
+        Assert.Empty(Items(call));
+    }
+
+    [Fact]
     public void EarlierArgumentsOfTheCurrentCallInformLaterSlots()
     {
         Assert.Equal(["0"], Labels(Items("p :- read_row(Item, |")));

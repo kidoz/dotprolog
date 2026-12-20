@@ -27,8 +27,9 @@ internal static class ImportArgumentCompletion
         if (slot < tokens.Count && tokens[slot].Span.Start < prefix.Range.Start)
             return null;
 
-        var (term, clr, _) = type.Describe();
+        var (term, clr, record) = type.Describe();
         var detail = $"{(output ? "out" : "in")}({term}) → {clr}";
+        string? preview = null;
         JsonArray items = [];
         var names = new HashSet<string>(prefix.Variables, StringComparer.Ordinal);
         var variables = ImportArgumentVariables.Classify(outline, file, contracts, call, type);
@@ -58,12 +59,8 @@ internal static class ImportArgumentCompletion
             if (contracts.ConstructorUsage(type, references) is { } usage)
                 description += " · " + usage;
             var item = Add(FormattableString.Invariant($"{functor}/{type.Fields.Count}"), insertion, 4, description, 1, functor);
-            if (item is not null)
-            {
-                item["documentation"] = contracts.Hovers.Describe(type, markdown: false, counts: null);
-                if (expand && snippets)
-                    item["insertTextFormat"] = 2;
-            }
+            if (item is not null && expand && snippets)
+                item["insertTextFormat"] = 2;
         }
         else
         {
@@ -100,7 +97,10 @@ internal static class ImportArgumentCompletion
             filter ??= label;
             if (!filter.StartsWith(prefix.Text, StringComparison.Ordinal))
                 return null;
-            var item = DocumentCompletion.Item(label, insertion, kind, description, null, outline.Positions, prefix.Range);
+            // The layout describes the expected slot, even for an unknown variable or a discarded result.
+            if (record is not null)
+                preview ??= contracts.Hovers.Describe(record, markdown: false, counts: null);
+            var item = DocumentCompletion.Item(label, insertion, kind, description, preview, outline.Positions, prefix.Range);
             item["filterText"] = filter;
             item["sortText"] = rank.ToString(CultureInfo.InvariantCulture) + label;
             items.Add((JsonNode)item);

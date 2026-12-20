@@ -48,7 +48,8 @@ internal sealed partial class ContractHover
             text.Append(binding.Description);
             if (text.Length > MaxCharacters)
                 break;
-            CollectLayouts(binding, layouts);
+            if (binding.Export is { } export)
+                CollectExportLayouts(export, layouts);
         }
         if (text.Length == 0)
             return null;
@@ -62,26 +63,16 @@ internal sealed partial class ContractHover
         );
     }
 
-    private static void CollectLayouts(ContractPredicates.Binding binding, List<ImportType> layouts)
+    private static void CollectExportLayouts(ContractExport export, List<ImportType> layouts)
     {
-        if (binding.Parameters is { } parameters)
-            foreach (var parameter in parameters)
-            {
-                var type = parameter.Type;
-                while (type.Element is { } element)
-                    type = element;
-                if (type.TypeName is not null)
-                    layouts.Add(type);
-            }
-        if (binding.Export is { } export)
-            foreach (var argument in export.Arguments)
-            {
-                var type = argument.Type;
-                while (type.Element is { } element)
-                    type = element;
-                if (type.RecordMapping is { } record)
-                    layouts.Add(record);
-            }
+        foreach (var argument in export.Arguments)
+        {
+            var type = argument.Type;
+            while (type.Element is { } element)
+                type = element;
+            if (type.RecordMapping is { } record)
+                layouts.Add(record);
+        }
     }
 
     internal ContractPredicates.Binding DescribeImport(PrologDefinitionSite site, ContractImport method)
@@ -91,21 +82,27 @@ internal sealed partial class ContractHover
         signature.AppendJoin(", ", types.SkipLast(1).Select(type => type.Clr)).Append(')');
         Limit(signature);
         var text = Header(site, "Import", Determinism.Det).Append(signature);
+        List<ImportType> layouts = [];
         var parameters = new ContractPredicates.Parameter[types.Length];
         for (var i = 0; i < types.Length; i++)
         {
             var (mode, role) = i == types.Length - 1 ? ("out", "Return value") : ("in", "Input");
             var label = $"{mode}({types[i].Term})";
             var heading = $"{role} · {label} → {types[i].Clr}";
-            var documentation = types[i].Nested is { } record
-                ? Describe(record, markdown: false, counts: null, heading: heading)
-                : heading;
+            var documentation = heading;
+            if (types[i].Nested is { } record)
+            {
+                layouts.Add(record);
+                documentation = Describe(record, markdown: false, counts: null, heading: heading);
+            }
             parameters[i] = new(label, documentation, method.Signature[i]);
             if (text.Length <= MaxCharacters)
                 text.Append($"\n  {label} → {types[i].Clr}");
         }
-        Limit(text);
-        return new ContractPredicates.Binding(site, text.ToString(), signature.ToString(), parameters);
+        // An import has one binding per arity. Completion and hover share its layout, but counts stay live.
+        var complete = AppendLayouts(text, layouts);
+        var description = FormatPreview(text, markdown: false, truncated: !complete);
+        return new ContractPredicates.Binding(site, description, signature.ToString(), parameters);
     }
 
     internal string DescribeExport(PrologDefinitionSite site, ModuleContract module, ContractExport method)

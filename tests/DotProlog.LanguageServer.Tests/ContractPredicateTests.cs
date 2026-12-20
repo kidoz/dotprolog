@@ -512,6 +512,71 @@ public sealed class ContractPredicateTests : IDisposable
     }
 
     [Fact]
+    public void ImportCompletionSharesNestedLayoutsWithHoverAndSignatureHelp()
+    {
+        const string api =
+            Module
+            + "\n:- clr_record(row, 'Model.Row', entry, [field('Qty', integer)])."
+            + "\n:- clr_import('Shop.Stock', 'Read', units/2, "
+            + "[in(list(array(record(row)))), out(record('Model.Total', total, [field('Amount', int32)]))]).";
+        const string input = "Local record row → Model.Row\nentry/1 · stock.dpli:2\n  Qty  integer → long";
+        const string output = "Inline record → Model.Total\ntotal/1\n  Amount  int32 → int";
+        _workspace.Update(new DocumentSnapshot(_api, api, 1));
+        string Preview(bool snippets = true) => Completion(_source, 1, 15, snippets)["documentation"]!.GetValue<string>();
+        var preview = Preview();
+        Assert.EndsWith("\n\n" + input + "\n\n" + output, preview, StringComparison.Ordinal);
+        Assert.Equal(preview, Preview(snippets: false));
+        Assert.Equal(preview + "\n2 Prolog calls", Hover(_source, 1, 12));
+        var parameters = _workspace.SignatureHelp(_source, 1, 18)!["signatures"]![0]!["parameters"]!;
+        Assert.EndsWith(input, parameters[0]!["documentation"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.EndsWith(output, parameters[1]!["documentation"]!.GetValue<string>(), StringComparison.Ordinal);
+        _workspace.EditConfigurationCurrent = false;
+        Assert.Equal(preview, Preview());
+        Assert.Equal(preview, Hover(_source, 1, 12));
+        _workspace.EditConfigurationCurrent = true;
+        _workspace.Update(new DocumentSnapshot(_api, api.Replace("'Qty', integer", "'Id', int32", StringComparison.Ordinal), 2));
+        Assert.Equal(preview.Replace("Qty  integer → long", "Id  int32 → int", StringComparison.Ordinal), Preview());
+        _workspace.Close(_api);
+        Assert.DoesNotContain("Model.Row", Preview());
+    }
+
+    [Fact]
+    public void ImportCompletionKeepsOverloadsSeparateAndBoundsRepeatedLayouts()
+    {
+        var fields = string.Join(", ", Enumerable.Range(1, 51).Select(i => $"field(p{i}, int32)"));
+        var api =
+            Module
+            + $"\n:- clr_record(row, 'Model.Row', entry, [{fields}])."
+            + "\n:- clr_import('Shop.Stock', 'Read', units/2, [in(record(row)), out(record(row))])."
+            + "\n:- clr_import('Shop.Stock', 'Count', units/1, [out(int32)]).";
+        _workspace.Update(new DocumentSnapshot(_api, api, 1));
+        string Preview(int arity) =>
+            Assert.Single(_workspace.Completion(_source, 1, 15), item => item!["label"]!.GetValue<string>() == $"units/{arity}")![
+                "documentation"
+            ]!.GetValue<string>();
+        Assert.DoesNotContain("Model.Row", Preview(1));
+        Assert.EndsWith("p48  int32 → int\n…", Preview(2), StringComparison.Ordinal);
+        _workspace.Update(new DocumentSnapshot(_api, api.Replace(fields, "field(qty, int32)", StringComparison.Ordinal), 2));
+        Assert.Equal(2, Preview(2).Split("entry/1", StringSplitOptions.None).Length);
+        _workspace.Update(
+            new DocumentSnapshot(_api, api.Replace(fields, $"field({new string('a', 5000)}, int32)", StringComparison.Ordinal), 3)
+        );
+        Assert.True(Preview(2).Length <= 4096);
+        Assert.EndsWith("\n…", Preview(2), StringComparison.Ordinal);
+        Assert.EndsWith("\n…\n2 Prolog calls", Hover(_source, 1, 12), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LongImportSignaturesReserveSpaceForLiveCounts()
+    {
+        var api = Api.Replace("'Units'", $"'{new string('A', 5000)}'", StringComparison.Ordinal);
+        _workspace.Update(new DocumentSnapshot(_api, api, 1));
+        var signature = _workspace.SignatureHelp(_source, 1, 18)!["signatures"]![0]!["documentation"]!.GetValue<string>();
+        Assert.True(signature.Length <= 4096);
+        Assert.EndsWith("\n…\n2 Prolog calls", signature, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ImportCompletionCountsResolvedCallsAcrossUnsavedModulesAndOmitsStaleCounts()
     {
         const string signature = "CLR import · static long Shop.Stock.Units(string)";

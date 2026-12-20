@@ -84,7 +84,7 @@ internal static class DocumentSignatureHelp
                     new JsonObject
                     {
                         ["label"] = label.Append(')').ToString(),
-                        ["documentation"] = count is null ? description : description + "\n" + count,
+                        ["documentation"] = ContractHover.FormatPreview(new StringBuilder(description), markdown: false, count),
                         ["parameters"] = arguments,
                     }
             );

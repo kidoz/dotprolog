@@ -7,6 +7,11 @@
   opens matching local C#, F# and VB.NET source. Contract tooling recognizes
   additional integer widths, single precision, decimal, GUID and time types.
 
+- CLR import suggestions now preview record inputs and results, including
+  nested records in lists and arrays. Argument suggestions show the expected
+  layout on variables, constructors, `[]` and discarded results. Long
+  signatures leave room for the live call count in signature help.
+
 - Hover over a CLR import or export in a contract or Prolog clause to inspect
   record inputs and results. The preview expands each layout once across all
   displayed signatures and keeps the Prolog call count visible.

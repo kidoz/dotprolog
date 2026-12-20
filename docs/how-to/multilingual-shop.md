@@ -109,23 +109,33 @@ the call to the VB method in `checkout.pl`. The export shows **quote/3 · 0 Prol
 The C# console calls `TryQuote` through the generated facade, so that call
 falls outside the Prolog count.
 
+### Compare the same binding across editor features
+
 In `checkout.pl`, place the cursor after `calcu` in `calculate_price` and
-press **Ctrl+Space**. The suggestion shows the VB.NET method signature and
-**1 Prolog call**. Append `probe(Item) :- calculate_price(Item, 2, 0, _).`
+press **Ctrl+Space**. Open the suggestion details before accepting it.
+
+| Where to look | What to check |
+|---|---|
+| Completion for `calculate_price/4` | The VB.NET signature and **1 Prolog call** appear above the `Product` input and `Quote` result layouts. |
+| Completion at the start of `Item` | Both `Item` and `product/4` preview the four product fields. Only the constructor shows **0 constructor uses**. |
+| Completion at the start of `Quote` | `Quote`, `Result` and `_` preview the returned record. Keep `Quote` to pass it back to C#. |
+| Signature help inside the call | The first argument shows `Product`. The fourth shows `Quote`, ending with `TotalCents  integer → long`. |
+| Hover over `calculate_price` | Both layouts appear in the same order as in completion. The last line counts Prolog calls. |
+| Hover over the exported `quote` | The generated C# `TryQuote` signature uses the same layouts and has **0 Prolog calls**. |
+
+For the F# method, request completion on `available_units` in `inventory.pl`.
+Its input has the same `Product` layout. The result is a scalar `long`.
+
+Append `probe(Item) :- calculate_price(Item, 2, 0, _).`
 to `inventory.pl` without saving. Request completion again in `checkout.pl`
 to see **2 Prolog calls**. Place the cursor inside the argument list of
 `calculate_price` and run **Trigger Parameter Hints** from the Command Palette.
 The same count appears below the VB.NET signature. Undo the edit in
 `inventory.pl` and request the hints again to see **1 Prolog call**.
 
-Hover over `calculate_price` in `checkout.pl` to see the VB.NET method and
-the fields of its `Product` input and `Quote` result. Hover over `quote` in
-the clause head or its export in `checkout.dpli` to see the same layouts
-below the generated C# `TryQuote` signature. Both previews show the Prolog
-call count on the last line, even with CodeLens off.
-
-Temporarily append `probe :- quote(_, 1, _).` to `checkout.pl`. Hover over `quote`
-again to see **1 Prolog call** before saving, then undo the edit.
+Temporarily append `probe :- quote(_, 1, _).` to `checkout.pl`. Hover over
+`quote` in the clause head or its export in `checkout.dpli` to see
+**1 Prolog call** before saving, even with CodeLens off. Undo the edit.
 
 ## Check the CLR calls before running
 
@@ -139,7 +149,8 @@ cd ../../..
 
 The sample passes. To see the check, temporarily replace `Percent` in the
 `calculate_price/4` call with `2147483648`. Lint reports `DPL3056` at that number
-because it exceeds the range of VB `Integer`. Restore `Percent` before continuing.
+because it exceeds the range of VB `Integer`. It also reports `DPL3001` because
+`Percent` now appears only once. Restore `Percent` to clear both warnings.
 
 In VS Code, select `Shop.Rules.dplproj` and try **Ctrl+Space** after
 `calculate_price(` in `checkout.pl`. The first input accepts `Item` or the
@@ -156,12 +167,7 @@ to see the `calculate_price/4` arguments again. Undo the edit and try the
 second argument to see `Quantity`. The final argument offers `Quote` to
 receive the VB.NET method's return value.
 
-To compare the two layouts without inserting a constructor, place the cursor
-on `Item` in the original `calculate_price/4` call and run **Trigger Parameter
-Hints**. The first input shows the four fields of `Shop.Models.Product`.
-Repeat on the final argument, `Quote`. The return preview shows `Sku`,
-`Quantity`, `DiscountPercent` and `TotalCents` in constructor order.
-The `TotalCents` field maps Prolog `integer` to CLR `long`.
+### Trace a constructor across modules
 
 To inspect a record, temporarily replace `Item` in the
 `calculate_price/4` call with `product(notebook, 8, 3, 249)`. When the clause
@@ -213,7 +219,8 @@ still has four references.
 To check an F# call, temporarily change `available_units(Item, Units)` in
 `inventory.pl` to `available_units(Item)`. The F# function takes one parameter,
 but the Prolog call needs two arguments. Warning `DPL3057` suggests
-`available_units(in(record(product)), out(integer))`. In VS Code, open **Quick Fix**
+`available_units(in(record(product)), out(integer))`. The unused `Units` in the
+head also triggers `DPL3001`. In VS Code, open **Quick Fix**
 on `available_units` and choose **Capture CLR result in Result**. The call becomes
 `available_units(Item, Result)`. The fix preserves the existing `Units` in the
 head. To return the count, change the head to `available(Item, Result)` too.
