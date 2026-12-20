@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - **DotProlog: Import CLR Method** finds overloads in a built Modern project
   and previews a contract declaration or build selection. **Go to Implementation**
