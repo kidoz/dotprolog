@@ -44,6 +44,9 @@ export async function publishServer(target?: string): Promise<void> {
         throw new Error(`Unsupported VS Code target: ${target}`);
     }
     const output = path.join(root, "bin/server");
+    // Managed packages omit symbols. Never reuse developer or native build
+    // intermediates whose DLLs can carry absolute paths to local PDBs.
+    const artifacts = path.join(root, "bin/build", target || "managed");
     await rm(output, { recursive: true, force: true });
     await mkdir(output, { recursive: true });
     run("dotnet", [
@@ -51,6 +54,8 @@ export async function publishServer(target?: string): Promise<void> {
         path.resolve(root, "../DotProlog.LanguageServer"),
         "-c",
         "Release",
+        "--artifacts-path",
+        artifacts,
         "-o",
         output,
         "-m:1",
@@ -63,13 +68,17 @@ export async function publishServer(target?: string): Promise<void> {
                   "-p:IlcTreatWarningsAsErrors=true",
                   "-p:ILLinkTreatWarningsAsErrors=true",
               ]
-            : ["--no-self-contained", "-p:UseAppHost=false"]),
+            : [
+                  "--no-self-contained",
+                  "-p:UseAppHost=false",
+                  "-p:DebugType=none",
+              ]),
     ]);
     const assets: PackageAssets = JSON.parse(
         await readFile(
-            path.resolve(
-                root,
-                "../DotProlog.LanguageServer/obj/project.assets.json",
+            path.join(
+                artifacts,
+                "obj/DotProlog.LanguageServer/project.assets.json",
             ),
             "utf8",
         ),

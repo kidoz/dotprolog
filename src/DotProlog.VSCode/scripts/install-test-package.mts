@@ -116,5 +116,15 @@ if (target) {
     );
 } else {
     await access(path.join(server, "dotprolog-lsp.dll"));
+    const checkout = path.resolve(root, "../..");
+    for (const name of await readdir(server)) {
+        if (/^dotprolog[.-].*\.dll$/i.test(name)) {
+            const assembly = await readFile(path.join(server, name));
+            assert.ok(
+                !assembly.includes(checkout),
+                `Installed ${name} contains the local checkout path.`,
+            );
+        }
+    }
 }
 console.log(`Verified installed package: ${payload}`);
