@@ -110,9 +110,13 @@ to see **2 Prolog calls**. Place the cursor inside the argument list of
 The same count appears below the VB.NET signature. Undo the edit in
 `inventory.pl` and request the hints again to see **1 Prolog call**.
 
-Hover over `quote` in the export or the clause head in `checkout.pl`. The
-popup shows the same count below the generated signature, even with CodeLens
-off. Temporarily append `probe :- quote(_, 1, _).` to `checkout.pl`. Hover
+Hover over `calculate_price` in `checkout.pl` to see the VB.NET method and
+the fields of its `Product` input and `Quote` result. Hover over `quote` in
+the clause head or its export in `checkout.dpli` to see the same layouts
+below the generated C# `TryQuote` signature. Both previews show the Prolog
+call count on the last line, even with CodeLens off.
+
+Temporarily append `probe :- quote(_, 1, _).` to `checkout.pl`. Hover over `quote`
 again to see **1 Prolog call** before saving, then undo the edit.
 
 ## Check the CLR calls before running
@@ -143,6 +147,13 @@ The new call counts once its clause parses. Move past the closing parenthesis
 to see the `calculate_price/4` arguments again. Undo the edit and try the
 second argument to see `Quantity`. The final argument offers `Quote` to
 receive the VB.NET method's return value.
+
+To compare the two layouts without inserting a constructor, place the cursor
+on `Item` in the original `calculate_price/4` call and run **Trigger Parameter
+Hints**. The first input shows the four fields of `Shop.Models.Product`.
+Repeat on the final argument, `Quote`. The return preview shows `Sku`,
+`Quantity`, `DiscountPercent` and `TotalCents` in constructor order.
+The `TotalCents` field maps Prolog `integer` to CLR `long`.
 
 To inspect a record, temporarily replace `Item` in the
 `calculate_price/4` call with `product(notebook, 8, 3, 249)`. When the clause

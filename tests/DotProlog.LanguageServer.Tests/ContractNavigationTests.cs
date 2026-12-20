@@ -7,6 +7,9 @@ public sealed class ContractNavigationTests : IDisposable
 {
     private const string Shared = "/* 😀 */ :- clr_record(item, 'Shop.Item', item, [field('Name', atom)]).";
     private const string Container = ":- clr_record(box, 'Shop.Box', box, [field('Items', array(list(record(item))))]).";
+    private const string ItemsPreview =
+        "Shop.Box.Items · array(list(record(item))) → IReadOnlyList<Shop.Item>[]\n\n"
+        + "Shared record item → Shop.Item\nitem/1 · z.dplmap:1\n  Name  atom → string";
     private const string Local = ":- clr_record(local, 'Shop.Local', local, [field('In', record(item))]).";
     private const string Export = ":- clr_export(get/1, det, [out(value, list(record(item)))]).";
     private const string Import = ":- clr_import('Shop.Stock', 'Get', find/2, [in(record(item)),out(record(box))]).";
@@ -239,10 +242,7 @@ public sealed class ContractNavigationTests : IDisposable
             _workspace.Hover(uri, 0, column, false)!["contents"]!["value"]!.GetValue<string>()
         );
         var items = _workspace.Hover(UriOf("a.dplmap"), 0, Container.IndexOf("Items", StringComparison.Ordinal), false)!;
-        Assert.Equal(
-            "Shop.Box.Items · array(list(record(item))) → IReadOnlyList<Shop.Item>[]\n1 reference",
-            items["contents"]!["value"]!.GetValue<string>()
-        );
+        Assert.Equal(ItemsPreview + "\n1 reference", items["contents"]!["value"]!.GetValue<string>());
         _workspace.Close(UriOf("two.pl"));
         Assert.True(JsonNode.DeepEquals(current, _workspace.Hover(uri, 0, column, true)));
     }
@@ -274,10 +274,7 @@ public sealed class ContractNavigationTests : IDisposable
         Assert.True(JsonNode.DeepEquals(property["contents"], key["contents"]));
         Assert.Null(_workspace.Hover(UriOf("two.pl"), 1, call.Split('\n')[1].IndexOf("decoy", StringComparison.Ordinal), false));
         var list = _workspace.Hover(UriOf("two.pl"), 0, call.IndexOf("[[", StringComparison.Ordinal), false)!;
-        Assert.Equal(
-            "Shop.Box.Items · array(list(record(item))) → IReadOnlyList<Shop.Item>[]\n1 reference",
-            list["contents"]!["value"]!.GetValue<string>()
-        );
+        Assert.Equal(ItemsPreview + "\n1 reference", list["contents"]!["value"]!.GetValue<string>());
         Assert.Equal(1, list["range"]!["end"]!["line"]!.GetValue<int>());
 
         _workspace.Close(UriOf("two.pl"));
@@ -575,15 +572,58 @@ public sealed class ContractNavigationTests : IDisposable
             definition["targetRange"]!["start"]!["character"]!.GetValue<int>()
         );
         var items = hints[1]!["label"]![0]!;
-        Assert.Equal(
-            "Shop.Box.Items · array(list(record(item))) → IReadOnlyList<Shop.Item>[]\n1 reference",
-            items["tooltip"]!.GetValue<string>()
-        );
+        Assert.Equal(ItemsPreview + "\n1 reference", items["tooltip"]!.GetValue<string>());
         Assert.Equal(UriOf("a.dplmap"), items["location"]!["uri"]!.GetValue<string>());
         Assert.Null(items["command"]);
         var plain = _workspace.InlayHints(uri, 0, 0, 1, 0);
         Assert.Equal("Items:", plain[1]!["label"]!.GetValue<string>());
         Assert.True(JsonNode.DeepEquals(items["tooltip"], plain[1]!["tooltip"]));
+    }
+
+    [Fact]
+    public void NestedFieldPreviewsRefreshForLayoutEditsEvenWhenTheArgumentIsAVariable()
+    {
+        const string source = "p :- find(_, box(Items)).";
+        Edit("one.pl", source, 1);
+        var uri = UriOf("one.pl");
+        var column = source.IndexOf("Items", StringComparison.Ordinal);
+        string Tooltip() => Assert.Single(_workspace.InlayHints(uri, 0, 0, 1, 0))!["tooltip"]!.GetValue<string>();
+        string? Argument() => _workspace.Hover(uri, 0, column, false)?["contents"]!["value"]!.GetValue<string>();
+
+        var initial = _workspace.Fork();
+        Assert.Equal(ItemsPreview + "\n1 reference", Tooltip());
+        Assert.Equal(Tooltip(), Argument());
+        Edit("z.dplmap", "\n" + Shared.Replace("atom", "integer", StringComparison.Ordinal), 1);
+        var changed = ItemsPreview
+            .Replace("z.dplmap:1", "z.dplmap:2", StringComparison.Ordinal)
+            .Replace("atom → string", "integer → long", StringComparison.Ordinal);
+        Assert.True(_workspace.NeedsInlayHintRefresh(initial));
+        Assert.Equal(changed + "\n1 reference", Tooltip());
+        Assert.Equal(Tooltip(), Argument());
+        _workspace.EditConfigurationCurrent = false;
+        Assert.Null(Argument());
+        Assert.Equal(changed, Tooltip());
+        _workspace.EditConfigurationCurrent = true;
+        _workspace.Close(UriOf("z.dplmap"));
+        Assert.False(_workspace.NeedsInlayHintRefresh(initial));
+        Assert.Equal(ItemsPreview + "\n1 reference", Tooltip());
+    }
+
+    [Fact]
+    public void NestedFieldPreviewsKeepThePropertyCountAfterTruncation()
+    {
+        const string source = "p :- find(_, box([])), find(_, box([])).";
+        Edit("one.pl", source, 1);
+        var field = new string('a', 5000);
+        Edit("z.dplmap", Shared.Replace("Name", field, StringComparison.Ordinal), 1);
+        var uri = UriOf("one.pl");
+        var hover = _workspace.Hover(uri, 0, source.IndexOf('[', StringComparison.Ordinal), false)!;
+        var text = hover["contents"]!["value"]!.GetValue<string>();
+        Assert.True(text.Length <= 4096);
+        Assert.EndsWith("\n…\n2 references", text, StringComparison.Ordinal);
+        var hints = _workspace.InlayHints(uri, 0, 0, 1, 0, interactive: true);
+        Assert.Equal(2, hints.Count);
+        Assert.All(hints, hint => Assert.Equal(text, hint!["label"]![0]!["tooltip"]!.GetValue<string>()));
     }
 
     [Fact]
@@ -1469,11 +1509,11 @@ public sealed class ContractNavigationTests : IDisposable
         var slot = local.Split('\n')[1].IndexOf("Slot'", StringComparison.Ordinal);
         var qty = local.Split('\n')[1].IndexOf("Qty", StringComparison.Ordinal);
         Assert.Equal(
-            "Shop.Row.Slot · record → Shop.Slot\n0 references",
+            "Shop.Row.Slot · record → Shop.Slot\n\nInline record → Shop.Slot\nslot/1\n  Qty  integer → long\n0 references",
             _workspace.Hover(UriOf("one.dpli"), 1, slot, false)!["contents"]!["value"]!.GetValue<string>()
         );
         Assert.Equal(
-            "Other.Row.Slot · record → Shop.Slot\n0 references",
+            "Other.Row.Slot · record → Shop.Slot\n\nInline record → Shop.Slot\nslot/1\n  Qty  integer → long\n0 references",
             _workspace.Hover(UriOf("two.dpli"), 1, slot, false)!["contents"]!["value"]!.GetValue<string>()
         );
         Assert.Equal(

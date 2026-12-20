@@ -29,26 +29,33 @@ internal sealed partial class ContractHover(string projectDirectory)
         }
     }
 
-    internal static string FieldDescription(ImportType shape, int index)
+    internal (string Term, string Description) FieldDescription(ImportType shape, int index)
     {
         var (property, type) = shape.Fields[index];
-        var (term, clr, _) = type.Describe();
-        return $"{shape.TypeName}.{property} · {term} → {clr}";
+        var (term, clr, nested) = type.Describe();
+        var heading = $"{shape.TypeName}.{property} · {term} → {clr}";
+        return (term, nested is null ? heading : Describe(nested, markdown: false, counts: null, heading));
     }
 
-    internal string DescribeField(ImportType shape, int index, ReferenceIndex? references)
+    internal static string FormatField(string description, int? count, bool markdown) =>
+        FormatPreview(new StringBuilder(description), markdown, count is { } uses ? ContractIndex.ReferenceCount(uses) : null);
+
+    internal (string Label, string Documentation) SignatureField(ImportType shape, int index, ReferenceIndex? references)
     {
+        var (term, description) = FieldDescription(shape, index);
+        int? count = null;
         if (references is not null && _fieldSources is not null && _fieldSources.TryGetValue(shape, out var source))
-            return DescribeField(source.File, source.Names[index], references, markdown: false) ?? FieldDescription(shape, index);
-        return FieldDescription(shape, index);
+            count = references.FieldCount(source.File, source.Names[index]);
+        var documentation = FormatField(description, count, markdown: false);
+        return ($"{shape.Fields[index].Property}: {term}", documentation);
     }
 
     internal string? DescribeField(string file, SourceSpan name, ReferenceIndex references, bool markdown)
     {
         if (!_fields.TryGetValue((file, name), out var field))
             return null;
-        var text = new StringBuilder(FieldDescription(field.Shape, field.Index));
-        return FormatPreview(text, markdown, ContractIndex.ReferenceCount(references.FieldCount(file, name)));
+        var (_, description) = FieldDescription(field.Shape, field.Index);
+        return FormatField(description, references.FieldCount(file, name), markdown);
     }
 
     private static string FormatPreview(StringBuilder text, bool markdown, string? counts = null, bool truncated = false)
@@ -73,20 +80,38 @@ internal sealed partial class ContractHover(string projectDirectory)
         return $"{path}:{line}";
     }
 
-    internal string Describe(ImportType shape, bool markdown, string? counts)
+    internal string Describe(ImportType shape, bool markdown, string? counts, string? heading = null)
     {
-        StringBuilder text = new();
-        if (_declarations.TryGetValue(shape, out var declaration))
-        {
-            var scope = declaration.Shared ? "Shared" : "Local";
-            text.Append($"{scope} record {declaration.Name} → {shape.TypeName}");
-        }
-        else
-            text.Append($"Inline record → {shape.TypeName}");
+        StringBuilder text = new(heading);
+        var complete = AppendLayouts(text, [shape]);
+        return FormatPreview(text, markdown, counts, truncated: !complete);
+    }
+
+    private bool AppendLayouts(StringBuilder text, List<ImportType> shapes)
+    {
+        if (shapes.Count == 0)
+            return true;
         HashSet<ImportType> expanded = new(ReferenceEqualityComparer.Instance);
         var remaining = MaxFields;
-        var complete = AppendRecord(shape, "");
-        return FormatPreview(text, markdown, counts, truncated: !complete);
+        foreach (var shape in shapes)
+        {
+            if (expanded.Contains(shape))
+                continue;
+            if (remaining == 0 || text.Length >= MaxCharacters)
+                return false;
+            if (text.Length != 0)
+                text.Append("\n\n");
+            if (_declarations.TryGetValue(shape, out var declaration))
+            {
+                var scope = declaration.Shared ? "Shared" : "Local";
+                text.Append($"{scope} record {declaration.Name} → {shape.TypeName}");
+            }
+            else
+                text.Append($"Inline record → {shape.TypeName}");
+            if (!AppendRecord(shape, ""))
+                return false;
+        }
+        return true;
 
         // Resolved types have bounded depth. Expand a repeated layout just once per preview.
         bool AppendRecord(ImportType record, string indent)

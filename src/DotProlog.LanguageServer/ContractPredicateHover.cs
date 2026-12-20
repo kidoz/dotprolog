@@ -7,17 +7,15 @@ namespace DotProlog.LanguageServer;
 
 internal sealed partial class ContractHover
 {
-    private readonly Dictionary<
-        (string Module, string Name, int Arity),
-        List<(PrologDefinitionSite Site, string Text)>
-    > _predicates = [];
+    private readonly Dictionary<(string Module, string Name, int Arity), List<ContractPredicates.Binding>> _predicates = [];
 
-    internal void AddPredicate(PrologDefinitionSite site, string description)
+    internal void AddPredicate(ContractPredicates.Binding binding)
     {
+        var site = binding.Site;
         var key = (site.Module!, site.Name, site.Arity);
         if (!_predicates.TryGetValue(key, out var bindings))
             _predicates.Add(key, bindings = []);
-        bindings.Add((site, description));
+        bindings.Add(binding);
     }
 
     internal JsonObject? Predicate(
@@ -37,23 +35,53 @@ internal sealed partial class ContractHover
 
         // A contract token selects one mode. Source code may implement several CLR methods.
         StringBuilder text = new();
-        foreach (var (site, description) in bindings)
+        List<ImportType> layouts = [];
+        foreach (var binding in bindings)
         {
+            var site = binding.Site;
             if (origin.IsDeclaration && (origin.FileName != site.FileName || origin.Range != site.Range))
                 continue;
             if (!NavigationSites.SamePredicate(origin, site))
                 continue;
             if (text.Length != 0)
                 text.Append("\n\n");
-            text.Append(description);
+            text.Append(binding.Description);
             if (text.Length > MaxCharacters)
                 break;
+            CollectLayouts(binding, layouts);
         }
         if (text.Length == 0)
             return null;
-        // All displayed aliases share one Prolog predicate and one set of callers.
+        // Show all aliases before expanding their layouts against one shared preview limit.
+        var complete = AppendLayouts(text, layouts);
         var count = ContractIndex.PrologCallCount(origin, references);
-        return DocumentHover.Result(FormatPreview(text, markdown, count), markdown, positions.Range(origin.Range));
+        return DocumentHover.Result(
+            FormatPreview(text, markdown, count, truncated: !complete),
+            markdown,
+            positions.Range(origin.Range)
+        );
+    }
+
+    private static void CollectLayouts(ContractPredicates.Binding binding, List<ImportType> layouts)
+    {
+        if (binding.Parameters is { } parameters)
+            foreach (var parameter in parameters)
+            {
+                var type = parameter.Type;
+                while (type.Element is { } element)
+                    type = element;
+                if (type.TypeName is not null)
+                    layouts.Add(type);
+            }
+        if (binding.Export is { } export)
+            foreach (var argument in export.Arguments)
+            {
+                var type = argument.Type;
+                while (type.Element is { } element)
+                    type = element;
+                if (type.RecordMapping is { } record)
+                    layouts.Add(record);
+            }
     }
 
     internal ContractPredicates.Binding DescribeImport(PrologDefinitionSite site, ContractImport method)
@@ -66,9 +94,13 @@ internal sealed partial class ContractHover
         var parameters = new ContractPredicates.Parameter[types.Length];
         for (var i = 0; i < types.Length; i++)
         {
-            var mode = i == types.Length - 1 ? "out" : "in";
+            var (mode, role) = i == types.Length - 1 ? ("out", "Return value") : ("in", "Input");
             var label = $"{mode}({types[i].Term})";
-            parameters[i] = new(label, types[i].Clr, method.Signature[i]);
+            var heading = $"{role} · {label} → {types[i].Clr}";
+            var documentation = types[i].Nested is { } record
+                ? Describe(record, markdown: false, counts: null, heading: heading)
+                : heading;
+            parameters[i] = new(label, documentation, method.Signature[i]);
             if (text.Length <= MaxCharacters)
                 text.Append($"\n  {label} → {types[i].Clr}");
         }

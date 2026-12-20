@@ -35,7 +35,8 @@ The format follows
   and inline records.
   Signature help for a named record shows the constructor use count below
   the CLR type. The active field shows its mapped property, type and live
-  reference count, including unsaved edits.
+  reference count, including unsaved edits. Fields containing records also
+  preview the nested layout, including elements of lists and arrays.
   Go to Definition on a constructor in a typed import or export opens its
   `clr_record` declaration in the corresponding `.dpli` or `.dplmap` file.
   On an argument, it selects the property name in `field/2`, including for
@@ -48,11 +49,14 @@ The format follows
   Find All References on a mapped property or any of its constructor arguments
   selects all arguments for that property across Prolog files. Hover over a
   constructor argument or the property declaration to see the qualified CLR
-  name, Prolog and CLR types, and reference count.
+  name, Prolog and CLR types, and reference count. Both hovers and the
+  inlay hint preview the same nested fields as signature help.
   Click the CodeLens count above the property to open those arguments.
 - VS Code shows clickable Prolog call counts above resolved `clr_import`
   and `clr_export` declarations in the selected project. Hover over the
   declaration, clause head or call to see the same count with the CLR signature.
+  The hover also shows the fields of record inputs and results, including
+  nested records and collection elements.
 - VS Code shows separate clickable counts above shared and local `clr_record`
   declarations for `record(Name)` references and Prolog constructor uses.
   Hover over the mapping name or functor in `clr_record`, a `record(Name)` use
@@ -86,6 +90,8 @@ The format follows
   argument placeholders.
   Signature help highlights the active Prolog argument, shows its CLR type
   and lists the Prolog call count for each matching overload.
+  Record inputs and return values include a field layout preview, including
+  nested records and records in lists and arrays.
   The language server reports `DPL3056` on incompatible CLR inputs, including
   out-of-range integers, malformed lists and nested record fields.
   Hover shows the declared CLR type, Prolog functor, fields, nested mappings

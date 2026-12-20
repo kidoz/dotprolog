@@ -363,10 +363,79 @@ public sealed class ContractPredicateTests : IDisposable
         var hover = Hover(_source, 1, 12);
         Assert.Contains("static int Shop.Missing.Read(IReadOnlyList<Model.Row[]>)", hover);
         Assert.Contains("in(list(array(record(row)))) → IReadOnlyList<Model.Row[]>", hover);
+        Assert.EndsWith(
+            "\n\nLocal record row → Model.Row\nrow/1 · stock.dpli:3\n  Qty  integer → long\n2 Prolog calls",
+            hover,
+            StringComparison.Ordinal
+        );
         _workspace.Update(new DocumentSnapshot(_api, api.Replace("Model.Row", "Model.Item", StringComparison.Ordinal), 2));
         Assert.Contains("Model.Item[]", Hover(_source, 1, 12));
         _workspace.Update(new DocumentSnapshot(_api, api + "\ninvalid.", 3));
         Assert.Null(_workspace.Hover(_source, 1, 12, false));
+    }
+
+    [Fact]
+    public void ImportHoverExpandsNestedRecordsOnceAcrossInputsAndResults()
+    {
+        const string api =
+            Module
+            + "\n:- clr_record(row, 'Model.Row', entry, [field('Qty', integer)])."
+            + "\n:- clr_import('Shop.Stock', 'Read', units/2, "
+            + "[in(record('Model.Batch', batch, [field('Rows', list(record(row)))])), out(array(record(row)))]).";
+        _workspace.Update(new DocumentSnapshot(_api, api, 1));
+        var text = Hover(_client, 2, 20);
+        Assert.Contains("out(array(record(row))) → Model.Row[]", text);
+        Assert.EndsWith(
+            "Inline record → Model.Batch\nbatch/1\n  Rows  list(record(row)) → IReadOnlyList<Model.Row>"
+                + "\n    entry/1 · stock.dpli:2\n      Qty  integer → long\n2 Prolog calls",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(text, Hover(_api, 2, api.Split('\n')[2].IndexOf("units", StringComparison.Ordinal)));
+        _workspace.EditConfigurationCurrent = false;
+        Assert.Equal(text[..text.LastIndexOf('\n')], Hover(_client, 2, 20));
+    }
+
+    [Fact]
+    public void ExportHoverSharesLayoutsAcrossAliasesButKeepsDistinctDeclarations()
+    {
+        const string api =
+            Module
+            + "\n:- clr_record(row, 'Model.Row', row, [field('Qty', integer)])."
+            + "\n:- clr_record(copy, 'Model.Row', row, [field('Qty', integer)])."
+            + "\n:- clr_export(stock/1, det, [out(values, list(record(row)))])."
+            + "\n:- clr_export(stock/1, semidet, [in(value, record(row))], 'Has')."
+            + "\n:- clr_export(stock/1, det, [out(value, record(copy))], 'Copy').";
+        _workspace.Update(new DocumentSnapshot(_api, api, 1));
+        const string row = "Local record row → Model.Row\nrow/1 · stock.dpli:2\n  Qty  integer → long";
+        const string copy = "Local record copy → Model.Row\nrow/1 · stock.dpli:3\n  Qty  integer → long";
+        var first = Hover(_api, 3, ExportColumn);
+        Assert.EndsWith(row + "\n1 Prolog call", first, StringComparison.Ordinal);
+        Assert.DoesNotContain(copy, first);
+        var last = Hover(_api, 5, ExportColumn);
+        Assert.EndsWith(copy + "\n1 Prolog call", last, StringComparison.Ordinal);
+        Assert.DoesNotContain(row, last);
+        var source = Hover(_source, 1, 0);
+        Assert.Contains("bool Has(Model.Row value)", source);
+        Assert.Contains("Copy()", source);
+        Assert.EndsWith(row + "\n\n" + copy + "\n1 Prolog call", source, StringComparison.Ordinal);
+        Assert.Equal(2, source.Split(row, StringSplitOptions.None).Length);
+        Assert.Equal(source, Hover(_client, 2, 10));
+    }
+
+    [Fact]
+    public void PredicateHoverLimitsFieldsAcrossInputAndResultAndReservesTheCallCount()
+    {
+        var fields = string.Join(", ", Enumerable.Range(1, 30).Select(i => $"field(p{i}, int32)"));
+        var api =
+            Module
+            + $"\n:- clr_record(a, 'Model.A', a, [{fields}])."
+            + $"\n:- clr_record(b, 'Model.B', b, [{fields}])."
+            + "\n:- clr_import('Shop.Stock', 'Read', units/2, [in(record(a)), out(record(b))]).";
+        _workspace.Update(new DocumentSnapshot(_api, api, 1));
+        var text = _workspace.Hover(_source, 1, 12, true)!["contents"]!["value"]!.GetValue<string>();
+        Assert.Contains("p30  int32 → int\n\nLocal record b", text);
+        Assert.EndsWith("p18  int32 → int\n…\n2 Prolog calls\n```", text, StringComparison.Ordinal);
     }
 
     [Fact]

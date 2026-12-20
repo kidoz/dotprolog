@@ -568,7 +568,7 @@ suite("DotProlog in VS Code", () => {
                     )
                     .join("\n");
             };
-            const checkPredicates = async () => {
+            const checkPredicates = async (recordName: string) => {
                 const head = await checkDefinition(
                     stock,
                     module.children[1].selectionRange.start,
@@ -596,6 +596,12 @@ suite("DotProlog in VS Code", () => {
                 const facade = await hoverText(source, head.start, "stock");
                 assert.ok(facade.includes("Export stock/1 · det"));
                 assert.ok(facade.includes("Shop.Item Stock()"));
+                assert.ok(
+                    facade.includes(
+                        productLayout.replace("product", recordName),
+                    ),
+                    facade,
+                );
                 assert.equal(
                     facade,
                     await hoverText(
@@ -615,7 +621,7 @@ suite("DotProlog in VS Code", () => {
                     ),
                 );
             };
-            await checkPredicates();
+            await checkPredicates("product");
             const original = source.getText();
             const unitsMethod = "static long Shop.Stock.Units(string)";
             const unitsSignature = "CLR import · " + unitsMethod;
@@ -628,6 +634,13 @@ suite("DotProlog in VS Code", () => {
             const signatureText = (help: vscode.SignatureHelp) => {
                 const info =
                     help.signatures[help.activeSignature].documentation;
+                return typeof info === "string" ? info : info?.value;
+            };
+            const parameterText = (help: vscode.SignatureHelp) => {
+                const info =
+                    help.signatures[help.activeSignature].parameters[
+                        help.activeParameter
+                    ].documentation;
                 return typeof info === "string" ? info : info?.value;
             };
             const suggestUnits = async (cursor: vscode.Position) => {
@@ -865,11 +878,7 @@ suite("DotProlog in VS Code", () => {
                         ? parameter.label
                         : signature.label.slice(...parameter.label);
                 assert.equal(label, index === 0 ? "in(atom)" : "out(integer)");
-                const info = parameter.documentation;
-                assert.equal(
-                    typeof info === "string" ? info : info?.value,
-                    mapping,
-                );
+                assert.equal(parameterText(help), mapping);
             };
             await eventually(selected, (value) => value === "Arg1");
             await checkParameter(0, "Input · in(atom) → string");
@@ -883,6 +892,74 @@ suite("DotProlog in VS Code", () => {
             );
             // The mapping key is product, but its Prolog functor is item.
             const savedApi = stock.getText();
+            await replace(
+                stock,
+                savedApi +
+                    ":- clr_record(parcel, 'Shop.Parcel', parcel, [field('Contents', record(product))]).\n" +
+                    ":- clr_import('Shop.Stock', 'Unpack', unpack/2, [in(record(parcel)), out(integer)]).\n",
+            );
+            const parcel = original + "probe :- unpack(parcel(";
+            const contents = "item(2)";
+            await replace(source, parcel + contents + "), _).");
+            const before = await signatureAt(source.positionAt(parcel.length));
+            const contentsPreview = `Shop.Parcel.Contents · record(product) → Shop.Item\n\n${productLayout}\n1 reference`;
+            assert.equal(parameterText(before), contentsPreview);
+            const unpack = await hoverText(
+                source,
+                source.positionAt(parcel.indexOf("unpack(")),
+                "unpack",
+            );
+            assert.ok(
+                unpack.includes("Local record parcel → Shop.Parcel"),
+                unpack,
+            );
+            assert.ok(
+                unpack.includes(
+                    "Contents  record(product) → Shop.Item\n    item/1 · shared models.dplmap:1\n      Units  int32 → int\n1 Prolog call",
+                ),
+                unpack,
+            );
+            assert.equal(
+                unpack,
+                await hoverText(
+                    stock,
+                    stock.positionAt(stock.getText().indexOf("unpack/2")),
+                    "unpack",
+                ),
+            );
+            const nested = await signatureAt(
+                source.positionAt(parcel.length + "item(".length),
+            );
+            assert.equal(
+                parameterText(nested),
+                "Shop.Item.Units · int32 → int\n2 references",
+            );
+            const after = await signatureAt(
+                source.positionAt(parcel.length + contents.length),
+            );
+            assert.equal(parameterText(after), parameterText(before));
+            const propertyInfo = await hoverText(
+                stock,
+                stock.positionAt(stock.getText().indexOf("'Contents'")),
+                "'Contents'",
+            );
+            assert.ok(propertyInfo.includes(contentsPreview), propertyInfo);
+            // A variable exposes the outer property without a nested functor taking precedence.
+            await replace(source, parcel + "Goods), _).");
+            const goods = source.positionAt(parcel.length);
+            assert.equal(await hoverText(source, goods, "Goods"), propertyInfo);
+            const parcelHints = await vscode.commands.executeCommand<
+                vscode.InlayHint[]
+            >(
+                "vscode.executeInlayHintProvider",
+                source.uri,
+                new vscode.Range(goods, goods.translate(0, "Goods".length)),
+            );
+            assert.equal(parcelHints.length, 1);
+            const contentsLabel = parcelHints[0].label;
+            assert.ok(Array.isArray(contentsLabel));
+            assert.equal(contentsLabel[0].value, "Contents:");
+            assert.equal(contentsLabel[0].tooltip, contentsPreview);
             await replace(
                 stock,
                 savedApi +
@@ -965,13 +1042,41 @@ suite("DotProlog in VS Code", () => {
                 signatureText(outside),
                 "static long Shop.Stock.Read(Shop.Item)\n0 Prolog calls",
             );
-            await replace(source, call + "item(Units2), _).");
-            const parsed = await signatureAt(
-                source.positionAt(call.length + "item(Units2), ".length),
+            assert.equal(
+                parameterText(outside),
+                `Input · in(record(product)) → Shop.Item\n\n${productLayout}`,
             );
+            await replace(source, call + "item(Units2), _).");
+            const resultPosition = source.positionAt(
+                call.length + "item(Units2), ".length,
+            );
+            const parsed = await signatureAt(resultPosition);
             assert.equal(
                 signatureText(parsed),
                 "static long Shop.Stock.Read(Shop.Item)\n1 Prolog call",
+            );
+            assert.equal(
+                parameterText(parsed),
+                "Return value · out(integer) → long",
+            );
+            const readApi = stock.getText();
+            await replace(
+                stock,
+                readApi.replace(
+                    "in(record(product)), out(integer)",
+                    "in(record(product)), out(record(product))",
+                ),
+            );
+            const recordResult = await signatureAt(resultPosition);
+            assert.equal(recordResult.activeParameter, 1);
+            assert.equal(
+                parameterText(recordResult),
+                `Return value · out(record(product)) → Shop.Item\n\n${productLayout}`,
+            );
+            await replace(stock, readApi);
+            assert.equal(
+                parameterText(await signatureAt(resultPosition)),
+                parameterText(parsed),
             );
             const constructorPosition = source.positionAt(call.length);
             await checkDefinition(
@@ -1016,14 +1121,7 @@ suite("DotProlog in VS Code", () => {
                 signatureText(complete),
                 `${recordType}\n2 constructor uses`,
             );
-            const info =
-                complete.signatures[complete.activeSignature].parameters[
-                    complete.activeParameter
-                ].documentation;
-            assert.equal(
-                typeof info === "string" ? info : info?.value,
-                unitsLabel.tooltip,
-            );
+            assert.equal(parameterText(complete), unitsLabel.tooltip);
             assert.ok(unitsLabel.location);
             assert.equal(unitsLabel.location.uri.fsPath, models.uri.fsPath);
             assert.equal(models.getText(unitsLabel.location.range), "'Units'");
@@ -1342,7 +1440,7 @@ suite("DotProlog in VS Code", () => {
 
             await vscode.commands.executeCommand("dotprolog.restartServer");
             await checkRenamedUse();
-            await checkPredicates();
+            await checkPredicates("'StockItem'");
             await checkRecordHover("'StockItem'");
             await checkMappingOutline("StockItem");
             await mappingLenses("'StockItem'", "1 reference", 1);

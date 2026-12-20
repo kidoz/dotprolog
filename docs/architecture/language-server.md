@@ -346,6 +346,13 @@ Parameter documentation gives the corresponding CLR type. Clients that support l
 offsets receive UTF-16 pairs, so two arguments with identical types remain distinct.
 Other clients receive string labels.
 
+For record inputs and return values, the parameter documentation includes the
+same field layout as constructor completion. Lists and arrays retain their full
+type in the heading and show the layout of the record element below it.
+The analysis worker prepares this documentation when it resolves the import.
+Each record preview includes up to 48 fields and fits within 4,096 UTF-16 code
+units including the heading. The preview leaves the label and its offsets intact.
+
 Each method signature shows its Prolog call count below the CLR method name
 and types. The count uses the same resolved declaration as completion and hover.
 An unfinished call can show several overloads, each with its own count. Only
@@ -368,10 +375,13 @@ signature shows the constructor use count below the CLR type. It uses the same
 declaration as constructor completion and CodeLens. One call can contain several
 uses of a constructor, for example in a list. Inline records omit this count.
 
-The active field's documentation shows the qualified CLR property, its type
-and the same reference count as hover and inlay hints. The server looks up
-each field by mapping identity and
-declaration position, so identical layouts in separate declarations stay distinct.
+The active field's documentation shows the qualified CLR property and its type.
+If the field contains a record directly or through lists or arrays, the layout
+appears below that heading. The final line gives the enclosing property's
+reference count, even when the preview is truncated. For example, a single
+`pack([row(a), row(b)])` contributes one reference to the `Rows` field of
+`pack/1` and two uses of `row/1`. The server looks up each field by mapping
+identity and declaration position, so identical layouts stay distinct.
 Signature help can follow an unfinished call, but only parsed clauses contribute
 references. If the project configuration is stale or declarations are incomplete,
 the server omits counts. The constructor label preserves the functor as written
@@ -433,8 +443,10 @@ This includes inline records and records inside lists and arrays.
 For clients advertising `textDocument.inlayHint`, the server returns a label
 part with a plain-text tooltip and a location. The tooltip shows the qualified
 property, its Prolog type, its CLR type and the same reference count as
-the argument hover and CodeLens. If project reevaluation fails or declarations
-are incomplete, available hints retain their type information and omit the count.
+the argument hover and CodeLens. A record field also shows its nested layout,
+including the element type of a list or array. If project reevaluation fails or
+declarations are incomplete, available hints retain their type information
+and any resolved layout and omit the count.
 The location selects the property
 token in `field/2`, including quotes. Definition requests at that token select
 the same property within the field declaration. Other clients receive a string
@@ -453,8 +465,9 @@ When a label, tooltip, target or hint position in an unchanged open file changes
 requests `workspace/inlayHint/refresh` from clients advertising refresh support.
 This includes changes to a property's count when another Prolog file gains or
 loses a constructor. Changing a value in that file without changing the count
-leaves the original tooltip unchanged. Unsaved mapping edits and restoration
-on close also trigger a refresh when they affect a hint.
+leaves the original tooltip unchanged. The server stores the layout with the
+label so that editing a nested field refreshes the tooltip even when the outer
+argument is a variable. Closing an unsaved mapping restores the saved layout.
 `verify-language-server-inlay-hints.py` checks both client modes with
 MultilingualShop.
 
@@ -637,9 +650,14 @@ server never loads a provider assembly or calls its methods to answer a hover re
   signature, including aliases, output records, `Try` methods and streaming results.
   The argument list follows Prolog order. Hovering over a contract name selects that
   declaration. A source head or call shows all exports of that predicate.
+- After the signatures, the hover shows record layouts in argument order,
+  including records inside lists and arrays. Each layout expands once across
+  all displayed signatures and nested fields. Two declarations with identical
+  CLR types and fields keep their own names and source locations.
 - Each entry includes determinism and the contract's project-relative path and line.
-  Plain text and fenced Markdown use the origin token's UTF-16 range. A preview is
-  limited to 4,096 UTF-16 code units before Markdown formatting.
+  Plain text and fenced Markdown use the origin token's UTF-16 range. The whole
+  preview is limited to 48 fields and 4,096 UTF-16 code units before Markdown
+  formatting.
 - The last line shows the number of resolved Prolog calls in the current snapshot,
   using the same reference index as CodeLens. A source hover with several export
   aliases shows this count once. The server reserves room for the count when it
@@ -685,6 +703,10 @@ units of text and marks truncation with an ellipsis.
 
 Hovering over a Prolog constructor argument or the property name in `field/2`
 shows the qualified CLR property, Prolog type, CLR type and reference count.
+For a record or a collection of records, the hover includes the same bounded
+layout as constructor signature help. The final count belongs to the enclosing
+property, even after truncation. For example, `box([item(a), item(b)])` has
+one reference to the list property and two uses of the `item/1` constructor.
 In Prolog, the range covers the innermost mapped argument, including a complete
 list or quoted literal. A nested constructor's functor retains its record hover.
 In a `.dpli` or `.dplmap` file the range covers the property token, including

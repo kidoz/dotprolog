@@ -105,11 +105,12 @@ internal sealed partial class ContractIndex
                 {
                     var (path, names) = predicates.FieldSources[first.Mapping];
                     fields = new SourceOutline.FieldLabel[first.Mapping.Fields.Count];
+                    // Label equality must detect edits to nested layouts even when the argument is a variable.
                     for (var index = 0; index < fields.Length; index++)
                     {
                         fields[index] = new(
                             first.Mapping.Fields[index].Property,
-                            ContractHover.FieldDescription(first.Mapping, index),
+                            Hovers.FieldDescription(first.Mapping, index).Description,
                             path,
                             names[index]
                         );

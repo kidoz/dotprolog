@@ -30,13 +30,7 @@ internal static class DocumentSignatureHelp
                 record.Name,
                 $"{role} · {term} → {clr}",
                 contracts.ConstructorUsage(record.Mapping, references),
-                record.Mapping.Fields.Select(
-                    (field, index) =>
-                    {
-                        var (type, _, _) = field.Type.Describe();
-                        return ($"{field.Property}: {type}", contracts.Hovers.DescribeField(record.Mapping, index, references));
-                    }
-                )
+                record.Mapping.Fields.Select((_, index) => contracts.Hovers.SignatureField(record.Mapping, index, references))
             );
         }
         else
@@ -53,13 +47,7 @@ internal static class DocumentSignatureHelp
                     call.Name,
                     method,
                     ContractIndex.PrologCallCount(binding.Site, references),
-                    parameters.Select(
-                        (parameter, index) =>
-                        {
-                            var role = index == parameters.Count - 1 ? "Return value" : "Input";
-                            return (parameter.Label, $"{role} · {parameter.Label} → {parameter.ClrType}");
-                        }
-                    )
+                    parameters.Select(parameter => (parameter.Label, parameter.Documentation))
                 );
             }
         }

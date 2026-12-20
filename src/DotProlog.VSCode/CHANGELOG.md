@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Hover over a CLR import or export in a contract or Prolog clause to inspect
+  record inputs and results. The preview expands each layout once across all
+  displayed signatures and keeps the Prolog call count visible.
+
+- Hover over a mapped property, its Prolog argument or its inlay hint to
+  preview nested records. Editing a nested field updates the tooltip even
+  when the argument is a variable.
+
+- Constructor signature help previews nested record fields, including records
+  inside lists and arrays. The final line shows the enclosing property's
+  reference count, even when the layout is truncated.
+
+- Signature help previews the fields of record inputs and return values,
+  even when the argument is a variable. Lists and arrays show the layout
+  of their record elements.
+
 - Constructor suggestions in `.pl` files preview field order, Prolog and CLR
   types, and nested mappings for named and inline records.
 

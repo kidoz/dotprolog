@@ -85,6 +85,85 @@ public sealed class ImportArgumentCompletionTests : IDisposable
     }
 
     [Fact]
+    public void MethodHelpPreviewsNamedInputsAndNestedReturnsFromTheCurrentContract()
+    {
+        const string api =
+            Api
+            + """
+
+                :- clr_record(batch, 'Model.Batch', pack, [field('Rows', list(record(row)))]).
+                :- clr_import('Shop.Stock', 'Batch', fetch/2, [in(record(row)), out(record(batch))]).
+                """;
+        const string expected = """
+            Return value · out(record(batch)) → Model.Batch
+
+            Local record batch → Model.Batch
+            pack/1 · stock.dpli:7
+              Rows  list(record(row)) → IReadOnlyList<Model.Row>
+                row/2 · stock.dpli:2
+                  Key  atom → string
+                  Active  boolean → bool
+            """;
+        const string call = "p :- fetch(Item, |Result).";
+        _workspace.Update(new DocumentSnapshot(_contract, api, 1));
+        var help = Help(call, offsets: true)!;
+        Assert.Equal(1, help["activeParameter"]!.GetValue<int>());
+        var signature = Assert.Single(help["signatures"]!.AsArray())!;
+        var parameters = signature["parameters"]!;
+        Assert.Equal("fetch(in(record(row)), out(record(batch)))", signature["label"]!.GetValue<string>());
+        Assert.Equal(
+            "Input · in(record(row)) → Model.Row\n\nLocal record row → Model.Row\nrow/2 · stock.dpli:2\n  Key  atom → string\n  Active  boolean → bool",
+            parameters[0]!["documentation"]!.GetValue<string>()
+        );
+        Assert.Equal(expected.ReplaceLineEndings("\n"), parameters[1]!["documentation"]!.GetValue<string>());
+        _workspace.Update(
+            new DocumentSnapshot(_contract, api.Replace("'Key', atom", "'Id', int32", StringComparison.Ordinal), 2)
+        );
+        var updated = Help(call)!["signatures"]![0]!["parameters"]!;
+        Assert.Contains("Id  int32 → int", updated[0]!["documentation"]!.GetValue<string>());
+        Assert.Equal(
+            expected.ReplaceLineEndings("\n").Replace("Key  atom → string", "Id  int32 → int", StringComparison.Ordinal),
+            updated[1]!["documentation"]!.GetValue<string>()
+        );
+        _workspace.Close(_contract);
+        Assert.Null(Help(call));
+    }
+
+    [Fact]
+    public void MethodHelpKeepsCollectionTypesAndPreviewsInlineResults()
+    {
+        const string api =
+            Api
+            + "\n:- clr_import('Shop.Stock', 'Locate', locate/2, [in(list(array(record(row)))), out(record('Geo.Point', point, [field('X', int32), field('Y', int32)]))]).";
+        _workspace.Update(new DocumentSnapshot(_contract, api, 1));
+        var parameters = Help("p :- locate(Rows, |")!["signatures"]![0]!["parameters"]!;
+        Assert.StartsWith(
+            "Input · in(list(array(record(row)))) → IReadOnlyList<Model.Row[]>\n\nLocal record row → Model.Row",
+            parameters[0]!["documentation"]!.GetValue<string>(),
+            StringComparison.Ordinal
+        );
+        Assert.Equal(
+            "Return value · out(record) → Geo.Point\n\nInline record → Geo.Point\npoint/2\n  X  int32 → int\n  Y  int32 → int",
+            parameters[1]!["documentation"]!.GetValue<string>()
+        );
+    }
+
+    [Fact]
+    public void ParameterPreviewBoundsIncludeTheHeadingAndPreserveOtherArguments()
+    {
+        var api = Api.Replace("'Key'", $"'{new string('x', 5000)}'", StringComparison.Ordinal);
+        _workspace.Update(new DocumentSnapshot(_contract, api, 1));
+        var signature = Help("p :- read_row(|")!["signatures"]![0]!;
+        var parameters = signature["parameters"]!;
+        var first = parameters[0]!["documentation"]!.GetValue<string>();
+        Assert.StartsWith("Input · in(record(row)) → Model.Row\n\nLocal record row", first, StringComparison.Ordinal);
+        Assert.EndsWith("\n…", first, StringComparison.Ordinal);
+        Assert.True(first.Length <= 4096);
+        Assert.Equal("Input · in(int32) → int", parameters[1]!["documentation"]!.GetValue<string>());
+        Assert.Equal("Return value · out(boolean) → bool", parameters[2]!["documentation"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void SignatureCountsFollowParsedUsesAndOmitStaleReferences()
     {
         const string prefix = "probe(row(a, true), 1, ok). p :- read_row(row(";
@@ -178,10 +257,23 @@ public sealed class ImportArgumentCompletionTests : IDisposable
             "Return value · record(batch) → Model.Batch\n0 constructor uses",
             signature["documentation"]!.GetValue<string>()
         );
-        Assert.Equal(
-            "Model.Batch.Rows · list(record(row)) → IReadOnlyList<Model.Row>\n0 references",
-            signature["parameters"]![1]!["documentation"]!.GetValue<string>()
-        );
+        const string rows = """
+            Model.Batch.Rows · list(record(row)) → IReadOnlyList<Model.Row>
+
+            Local record row → Model.Row
+            row/2 · stock.dpli:2
+              Key  atom → string
+              Active  boolean → bool
+            """;
+        var preview = rows.ReplaceLineEndings("\n");
+        Assert.Equal(preview + "\n0 references", signature["parameters"]![1]!["documentation"]!.GetValue<string>());
+        const string finished = call + ")|])).";
+        string Rows() => Help(finished)!["signatures"]![0]!["parameters"]![1]!["documentation"]!.GetValue<string>();
+        Assert.Equal(preview + "\n1 reference", Rows());
+        _workspace.EditConfigurationCurrent = false;
+        Assert.Equal(preview, Rows());
+        _workspace.EditConfigurationCurrent = true;
+        Assert.Equal(preview + "\n1 reference", Rows());
         var method = Help(call + ")])|")!;
         Assert.Equal("fetch(in(atom), out(record(batch)))", method["signatures"]![0]!["label"]!.GetValue<string>());
         Assert.EndsWith(
@@ -191,6 +283,67 @@ public sealed class ImportArgumentCompletionTests : IDisposable
         );
         Assert.Equal(1, method["activeParameter"]!.GetValue<int>());
         Assert.Null(Help(call + ")]))|"));
+    }
+
+    [Fact]
+    public void ConstructorFieldHelpPreviewsInlineArrayElementsAndPreservesOffsets()
+    {
+        const string api =
+            Api
+            + """
+
+                :- clr_record(route, 'Geo.Route', path, [field('Name', atom), field('Points', array(record('Geo.Point', point, [field('X', int32), field('Y', int32)])))]).
+                :- clr_import('Shop.Stock', 'Trace', trace_route/2, [in(record(route)), out(integer)]).
+                """;
+        _workspace.Update(new DocumentSnapshot(_contract, api, 1));
+        const string call = "p :- trace_route(path('😀', [|point(1,2), point(3,4)]), _).";
+        var help = Help(call, offsets: true)!;
+        Assert.Equal(1, help["activeParameter"]!.GetValue<int>());
+        var signature = help["signatures"]![0]!;
+        var label = signature["label"]!.GetValue<string>();
+        var field = signature["parameters"]![1]!;
+        var range = field["label"]!;
+        Assert.Equal("Points: array(record)", label[range[0]!.GetValue<int>()..range[1]!.GetValue<int>()]);
+        const string expected = """
+            Geo.Route.Points · array(record) → Geo.Point[]
+
+            Inline record → Geo.Point
+            point/2
+              X  int32 → int
+              Y  int32 → int
+            1 reference
+            """;
+        Assert.Equal(expected.ReplaceLineEndings("\n"), field["documentation"]!.GetValue<string>());
+        Assert.Equal(
+            "Geo.Route.Name · atom → string\n1 reference",
+            signature["parameters"]![0]!["documentation"]!.GetValue<string>()
+        );
+        _workspace.Update(
+            new DocumentSnapshot(_contract, api.Replace("'X', int32", "'East', integer", StringComparison.Ordinal), 2)
+        );
+        var updated = Help(call)!["signatures"]![0]!["parameters"]![1]!["documentation"]!.GetValue<string>();
+        Assert.Equal(
+            expected.ReplaceLineEndings("\n").Replace("X  int32 → int", "East  integer → long", StringComparison.Ordinal),
+            updated
+        );
+    }
+
+    [Fact]
+    public void TruncatedNestedFieldPreviewsKeepTheParentPropertyCount()
+    {
+        var api =
+            Api.Replace("'Key'", $"'{new string('x', 5000)}'", StringComparison.Ordinal)
+            + """
+
+                :- clr_record(batch, 'Model.Batch', pack, [field('First', record(row))]).
+                :- clr_import('Shop.Stock', 'Store', store/2, [in(record(batch)), out(integer)]).
+                """;
+        _workspace.Update(new DocumentSnapshot(_contract, api, 1));
+        var help = Help("p :- store(pack(|X), _), store(pack(Y), _).")!;
+        var text = help["signatures"]![0]!["parameters"]![0]!["documentation"]!.GetValue<string>();
+        Assert.StartsWith("Model.Batch.First · record(row) → Model.Row\n\nLocal record row", text, StringComparison.Ordinal);
+        Assert.True(text.Length <= 4096);
+        Assert.EndsWith("\n…\n2 references", text, StringComparison.Ordinal);
     }
 
     [Fact]

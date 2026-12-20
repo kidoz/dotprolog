@@ -19,6 +19,7 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Click the reference count above a shared or local record to find its uses in contracts and mappings.
 - Click the constructor count to find Prolog terms that use that record layout.
 - Hover over an imported or exported predicate to see its CLR signature, argument mappings and Prolog call count.
+- Predicate hovers preview record inputs and results in field order, including nested records and collection elements.
 - See the static method signature and live Prolog call count in CLR import suggestions.
 - Insert imported CLR predicates with editable argument placeholders.
 - Get argument suggestions for CLR calls, including matching variables, mapped records and literals.
@@ -26,8 +27,10 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - See expected signatures when a CLR call has too few or too many arguments.
 - See input type warnings on CLR calls, including nested record fields and list elements.
 - Signature help highlights the current input or return value while you type a CLR call.
+- Preview record inputs and return values in signature help, including records inside lists and arrays.
 - Each overload shows its own Prolog call count below the CLR method signature.
 - Inside a mapped record constructor, signature help highlights the current field and shows its CLR type and live reference count.
+- For a field that contains another record, signature help previews the nested layout, including elements of lists and arrays.
 - For named records, signature help shows the constructor use count below the CLR type.
 - Hover over a record constructor to see the CLR type and its properties in argument order.
 - Named record hovers show both mapping references and constructor uses, even with CodeLens off.
@@ -35,6 +38,7 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Hover over a field label for its types and live reference count or follow the link to the field declaration.
 - Hover over a mapped property to see its qualified name, Prolog and CLR types, and reference count.
 - Hover over a constructor argument to see the same property details and count, even with inlay hints off.
+- For record fields, the property, argument and inlay hint all preview the nested layout. A list of two records counts as one reference to the enclosing property.
 - Find All References on a mapped property lists its arguments across Prolog source files.
 - Click a CodeLens count above a mapped property to open those arguments.
 - Press **F12** on a record constructor in a parsed clause to open its `clr_record` declaration.

@@ -53,6 +53,13 @@ def check_shop(command, kind):
             return text
 
         checkout = root / "checkout.dpli"
+        product_layout = ("Shared record product → Shop.Models.Product\nproduct/4 · models.dplmap:1\n"
+                          "  Sku  atom → string\n  OnHand  int32 → int\n"
+                          "  Reserved  int32 → int\n  UnitCents  int32 → int")
+        quote_layout = ("Shared record quote → Shop.Models.Quote\nquote/4 · models.dplmap:5\n"
+                        "  Sku  atom → string\n  Quantity  integer → long\n"
+                        "  DiscountPercent  int32 → int\n  TotalCents  integer → long")
+        both_layouts = product_layout + "\n\n" + quote_layout
         for path, name, signature in [
             (stock, "available_units", "static long Shop.Inventory.Stock.AvailableUnits(Shop.Models.Product)"),
             (checkout, "calculate_price", "static Shop.Models.Quote Shop.Discounts.Pricing.Calculate(Shop.Models.Product, long, int)"),
@@ -61,13 +68,17 @@ def check_shop(command, kind):
             assert declaration == binding(path.with_suffix(".pl"), name + "(", name)
             assert signature in declaration and "in(record(product)) → Shop.Models.Product" in declaration, declaration
             assert "· det · " + path.name + ":2" in declaration, declaration
+            layouts = product_layout if path == stock else both_layouts
+            assert declaration.endswith("\n\n" + layouts + "\n1 Prolog call" + fence), declaration
         available = binding(stock, "available/2", "available")
         assert available == binding(checkout.with_suffix(".pl"), "available(Item", "available")
         assert "long Available(Shop.Models.Product item)" in available, available
+        assert available.endswith("\n\n" + product_layout + "\n1 Prolog call" + fence), available
         quote = binding(checkout, "quote/3", "quote", 0)
         assert quote == binding(checkout.with_suffix(".pl"), "quote(Item", "quote", 0)
         assert "Export quote/3 · semidet" in quote, quote
         assert "bool TryQuote(Shop.Models.Product item, long quantity, out Shop.Models.Quote result)" in quote, quote
+        assert quote.endswith("\n\n" + both_layouts + "\n0 Prolog calls" + fence), quote
         session.open(checkout.as_uri(), checkout.read_text(encoding="utf-8").replace("'Calculate'", "'CalculateNew'"))
         changed_method = binding(checkout.with_suffix(".pl"), "calculate_price(", "calculate_price")
         assert "Pricing.CalculateNew(" in changed_method, changed_method
@@ -185,6 +196,9 @@ def check_shop(command, kind):
         argument_hover(inventory, "249", property_hover(overlay, "Product", "UnitCents", "integer → long", "1 reference"))
         changed = hover(session, "overlay", column, line, stock.as_uri())["contents"]
         assert "UnitCents  integer → long" in changed["value"] and "models.dplmap:2" in changed["value"]
+        edited_layout = product_layout.replace("dplmap:1", "dplmap:2").replace("UnitCents  int32 → int", "UnitCents  integer → long")
+        assert edited_layout in binding(inventory, "available_units(", "available_units", 2)
+        assert edited_layout in binding(checkout, "quote/3", "quote", 0)
         assert hover(session, "decl", original.index("product"), 1, models.as_uri())["contents"] == changed
         assert hover(session, "constructor-edit", start, row, inventory.as_uri())["contents"] == changed
         functor_hover(overlay, 1, "'product'", changed)
@@ -200,6 +214,18 @@ def check_shop(command, kind):
         assert binding(stock, "available/2", "available") == available
         assert binding(checkout, "quote/3", "quote", 0) == quote
         binding(checkout, "calculate_price/4", "calculate_price")
+
+        # A collection field has one reference even when it contains two constructors.
+        nested = original.replace("field('Sku', atom)", "field('Sku', list(record(quote)))", 1)
+        session.open(models.as_uri(), nested)
+        values = "[quote(a, 1, 0, 4), quote(b, 2, 0, 8)]"
+        constructor(inventory, f"available_units(product({values}, 8, 3, 249), _)", "product")
+        layout = ("list(record(quote)) → IReadOnlyList<Shop.Models.Quote>\n\n"
+                  "Shared record quote → Shop.Models.Quote\nquote/4 · models.dplmap:5\n"
+                  "  Sku  atom → string\n  Quantity  integer → long\n"
+                  "  DiscountPercent  int32 → int\n  TotalCents  integer → long")
+        argument_hover(inventory, values, property_hover(nested, "Product", "Sku", layout, "1 reference"))
+        property_hover(nested, "Quote", "Sku", "atom → string", "2 references")
         session.finish()
     finally:
         session.close()
@@ -243,7 +269,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: builtin, record and contract predicate hover, Prolog call counts, constructor hover, declared functor hover, record reference counts, constructor use counts, mapped property hover, argument hover, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
+    print("PASS: builtin, record and contract predicate hover, predicate layout previews, Prolog call counts, constructor hover, declared functor hover, record reference counts, constructor use counts, mapped property hover, argument hover, nested property previews, negotiated markup, UTF-16 ranges, shadowing, data exclusion, current edits and StrictIso notes")
 
 
 if __name__ == "__main__":

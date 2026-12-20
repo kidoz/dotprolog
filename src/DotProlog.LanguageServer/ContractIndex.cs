@@ -260,7 +260,7 @@ internal sealed partial class ContractIndex(string projectDirectory)
             foreach (var binding in group)
             {
                 var site = binding.Site;
-                Hovers.AddPredicate(site, binding.Description);
+                Hovers.AddPredicate(binding);
                 if (binding.ImportSignature is not null)
                     _imports.Add(new PredicateIndicator(site.Name, site.Arity), binding);
             }

@@ -117,8 +117,28 @@ def check_shop(command, refresh, interactive):
         session.close_document(mapping.as_uri())
         acknowledge()
         assert hints()["result"] == result
+
+        # Only the nested layout changes. The outer property, argument and count stay fixed.
+        nested = original.replace("field('Sku', atom)", "field('Sku', array(record(quote)))", 1)
+        session.open(mapping.as_uri(), nested)
+        acknowledge()
+        preview = ("Shop.Models.Product.Sku · array(record(quote)) → Shop.Models.Quote[]\n\n"
+                   "Shared record quote → Shop.Models.Quote\nquote/4 · models.dplmap:5\n"
+                   "  Sku  atom → string\n  Quantity  integer → long\n"
+                   "  DiscountPercent  int32 → int\n  TotalCents  integer → long\n1 reference")
+        first = part(result[0])
+        assert part(hints()["result"][0]) == {**first, "tooltip": preview}
+        session.send({"method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": mapping.as_uri(), "version": 2},
+            "contentChanges": [{"text": nested.replace("'TotalCents', integer", "'TotalCents', int32")}]}})
+        acknowledge()
+        changed = preview.replace("TotalCents  integer → long", "TotalCents  int32 → int")
+        assert part(hints()["result"][0]) == {**first, "tooltip": changed}
+        session.close_document(mapping.as_uri())
+        acknowledge()
+        assert hints()["result"] == result
         requests = [item["id"] for item in session.history if item.get("method") == "workspace/inlayHint/refresh"]
-        assert len(requests) == len(set(requests)) == (6 if refresh else 0), requests
+        assert len(requests) == len(set(requests)) == (9 if refresh else 0), requests
         session.finish()
     finally:
         session.close()
@@ -129,4 +149,4 @@ if __name__ == "__main__":
         raise SystemExit("Usage: verify-language-server-inlay-hints.py <executable> [arguments...]")
     for refresh, interactive in ((False, False), (False, True), (True, False), (True, True)):
         check_shop(sys.argv[1:], refresh, interactive)
-    print("PASS: record field inlay hints, field links and tooltips, live hint counts, F# inputs, VB.NET results, UTF-16 ranges and negotiated refresh")
+    print("PASS: record field inlay hints, field links and tooltips, live hint counts, nested tooltip refresh, F# inputs, VB.NET results, UTF-16 ranges and negotiated refresh")

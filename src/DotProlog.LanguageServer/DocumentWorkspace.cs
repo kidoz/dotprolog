@@ -59,9 +59,11 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             var (argument, field) = fields[index];
             if (!tooltips.TryGetValue(field, out var tooltip))
             {
-                tooltip = references is null
-                    ? field.Tooltip
-                    : contracts?.Hovers.DescribeField(field.File, field.Name, references, markdown: false) ?? field.Tooltip;
+                tooltip = ContractHover.FormatField(
+                    field.Tooltip,
+                    references?.FieldCount(field.File, field.Name),
+                    markdown: false
+                );
                 tooltips.Add(field, tooltip);
             }
             var hint = new JsonObject
