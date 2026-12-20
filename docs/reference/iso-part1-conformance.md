@@ -226,6 +226,38 @@ test checks all declarations against the mapping, including declarations
 that put the ID on a separate line. Update the inventory test and table when
 the planned counts change.
 
+### Random seed selection and replay
+
+```sh
+just iso-random
+just iso-random --seed 42 --count 32
+just iso-random --seed 42 --count 2 --route matrix
+```
+
+The campaign seed selects a reproducible sample of distinct 32-bit
+property seeds. The default campaign seed is 20261220. Each seed is the
+first four bytes of SHA-256 of the ASCII text
+`dotprolog-v1/SEED/INDEX`, read as an unsigned big-endian integer.
+The index starts at zero and repeated values are discarded. Increasing
+the sample size keeps the previous prefix. A sample can contain 1 to
+4,096 seeds. Both modes use the same sample across every family.
+
+Each batch contains up to 16 seeds per family. A standalone campaign
+uses a new directory under `artifacts/iso-random/` and leaves ordinary
+replay history untouched. The runner stops at the first failing batch
+and applies the usual reduction to its first reproducible mismatch.
+Use the property seed in a case ID, not the campaign seed. For example,
+the first default property seed is 2000332884.
+
+```sh
+just iso-properties --family dcg --seed 2000332884 --route vm-il
+```
+
+Use `just iso-group --failed RUN_DIRECTORY` to retry the failures from
+a batch. Only a complete set of successful batches produces a campaign
+summary.
+
+
 ### Replay a case by ID
 
 In the offline report, expand a requirement and choose **Copy command** under

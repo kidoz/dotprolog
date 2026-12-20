@@ -44,10 +44,11 @@ def valid_id(case):
     return CORE_CASE.fullmatch(case) is not None
 
 
-def start(rows):
-    ROOT.mkdir(parents=True, exist_ok=True)
+def start(rows, *, root=None):
+    root = ROOT if root is None else root
+    root.mkdir(parents=True, exist_ok=True)
     prefix = datetime.now(timezone.utc).strftime("run-%Y%m%dT%H%M%S.%fZ-")
-    directory = Path(tempfile.mkdtemp(prefix=prefix, dir=ROOT))
+    directory = Path(tempfile.mkdtemp(prefix=prefix, dir=root))
     (directory / "plan.tsv").write_text("".join("\t".join(row) + "\n" for row in rows), encoding="utf-8")
     for _, name, source, events in iso_properties.fixtures(rows):
         (directory / f"{name}.pl").write_text(source, encoding="utf-8")

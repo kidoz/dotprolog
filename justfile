@@ -132,6 +132,11 @@ iso-matrix *filters:
 iso-properties *filters:
     @python3 tests/conformance/iso_group.py --suite property "$@"
 
+# Sample distinct reproducible seeds across all property families.
+[positional-arguments]
+iso-random *options:
+    @python3 tests/conformance/iso_random.py "$@"
+
 # Minimize a failed generated property from a saved replay, optionally filtering by seed, mode or route.
 [positional-arguments]
 iso-shrink directory *filters:

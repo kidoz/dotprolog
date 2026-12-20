@@ -161,14 +161,14 @@ def execute(directory, rows, log=None):
     return subprocess.run(command, cwd=HERE.parents[1], env=env, **output).returncode
 
 
-def run(rows, baseline=None, *, promote=False):
-    if baseline is None:
+def run(rows, baseline=None, *, promote=False, root=None):
+    if baseline is None and root is None:
         baseline = history.previous(rows)
     prior = history.load(baseline) if baseline else {}
     if baseline and set(rows) - prior.keys():
         raise ValueError(f"Baseline {baseline} does not cover every requested execution")
     print(f"Baseline {baseline}" if baseline else "No previous complete run for this selection.")
-    directory = history.start(rows)
+    directory = history.start(rows, root=root)
     code = execute(directory, rows)
     try:
         history.finish(directory, rows, baseline, prior, code)
