@@ -107,7 +107,7 @@ These counts do not represent a new run of the original review.
 ## Modifications
 
 The original review identified seven changes to ISO behavior. CHG-01 was fixed earlier.
-The following corrections are in the unreleased version. The tests cover these cases only.
+Version 0.19.0 includes the following corrections. The tests cover these cases only.
 
 | ID | Ref | Behavior after correction | Regression coverage |
 |---|---|---|---|
@@ -122,13 +122,13 @@ The following corrections are in the unreleased version. The tests cover these c
 
 | ID | Severity | Ref | Gap | Status |
 |---|---|---|---|---|
-| MGAP-01 | Medium | 6.3.3, 6.3.4.2 | Both modes already read `X = - '->'(a,b)` as `X = -('->'(a,b))`. Modern still misread `X = \+ ;(a,b)` as a disjunction. The prefix has priority 900 and exceeds the right operand limit of 699. Both modes now reject it with DPL0004 and accept `X = (\+ ;(a,b))` | Fixed (unreleased) |
+| MGAP-01 | Medium | 6.3.3, 6.3.4.2 | Both modes already read `X = - '->'(a,b)` as `X = -('->'(a,b))`. Modern still misread `X = \+ ;(a,b)` as a disjunction. The prefix has priority 900 and exceeds the right operand limit of 699. Both modes now reject it with DPL0004 and accept `X = (\+ ;(a,b))` | Fixed in 0.19.0 |
 | MGAP-02 | Medium | 7.1.3, 5.5.10, 7.10.5 | Modern raises `evaluation_error(float_overflow)` for `inf` and `infinite`, and `evaluation_error(undefined)` for `nan`, including in `nan =:= nan`. No non-finite value reaches `writeq/1`. StrictIso rejects each name with `type_error(evaluable, Name/0)` | Fixed in 0.18.0 |
-| MGAP-03 | Medium | 5.4, 7.4.3 | Rechecking all 41 native extensions confirmed that plain user definitions already took precedence in direct and constructed calls. The remaining cases involved `'*->'/2` in disjunctions, qualified calls and earlier compiled callers. `NativePredicateShadowingTests` checks the inventory and the fixes. Generated C# and direct IL tests load a replacement after installation | Fixed (unreleased) |
-| MGAP-04 | Low | Part 2 6.2.6, Part 3 7.4.4 | Modern rejected module definitions and exports of `length/2` and `reverse/2` (DPL1019) and grammar rules defining `member//0` (DPL1007). `iso_library_names.pl` checks local and imported definitions, earlier calls and library visibility in unrelated modules. See also GAP-97 | Fixed (unreleased) |
-| MGAP-05 | Medium | 5.4 | The [processor reference](iso-processor-characteristics.md#text-and-syntax) now covers the extra operators and their readings, double-quoted minus, the final full stop, Unicode layout, `spacing/1`, strings and rationals. The [language guide](../language-guide.md#arithmetic-extensions) covers arithmetic names, callable `(^)/2` and `sumlist/2` | Fixed (unreleased) |
-| MGAP-06 | Low | 5.4 | Corrected the [writing and loading rules](../explanation/language-modes.md#reading-written-terms), flag inventory and [SWI comparisons](swi-compatibility.md#syntax-and-data-types). Modern displays unquoted text with `print/1,2` and enumerates `occurs_check`. A new `ensure_loaded/1` dependency already used the parent's entering quote convention. The recheck also found a separate StrictIso writer defect (GAP-100) | Fixed (unreleased) |
-| MGAP-07 | Medium | Part 3 5.5.13, 7.13.5, EXT-14 | Modern expanded `m:([a], token)` correctly in a rule but `phrase/2,3` tried to call `m:(',')/4`. The shared grammar fixture checks qualification, binding time, answer order and cut scope | Fixed (unreleased) |
+| MGAP-03 | Medium | 5.4, 7.4.3 | Rechecking all 41 native extensions confirmed that plain user definitions already took precedence in direct and constructed calls. The remaining cases involved `'*->'/2` in disjunctions, qualified calls and earlier compiled callers. `NativePredicateShadowingTests` checks the inventory and the fixes. Generated C# and direct IL tests load a replacement after installation | Fixed in 0.19.0 |
+| MGAP-04 | Low | Part 2 6.2.6, Part 3 7.4.4 | Modern rejected module definitions and exports of `length/2` and `reverse/2` (DPL1019) and grammar rules defining `member//0` (DPL1007). `iso_library_names.pl` checks local and imported definitions, earlier calls and library visibility in unrelated modules. See also GAP-97 | Fixed in 0.19.0 |
+| MGAP-05 | Medium | 5.4 | The [processor reference](iso-processor-characteristics.md#text-and-syntax) now covers the extra operators and their readings, double-quoted minus, the final full stop, Unicode layout, `spacing/1`, strings and rationals. The [language guide](../language-guide.md#arithmetic-extensions) covers arithmetic names, callable `(^)/2` and `sumlist/2` | Fixed in 0.19.0 |
+| MGAP-06 | Low | 5.4 | Corrected the [writing and loading rules](../explanation/language-modes.md#reading-written-terms), flag inventory and [SWI comparisons](swi-compatibility.md#syntax-and-data-types). Modern displays unquoted text with `print/1,2` and enumerates `occurs_check`. A new `ensure_loaded/1` dependency already used the parent's entering quote convention. The recheck also found a separate StrictIso writer defect (GAP-100) | Fixed in 0.19.0 |
+| MGAP-07 | Medium | Part 3 5.5.13, 7.13.5, EXT-14 | Modern expanded `m:([a], token)` correctly in a rule but `phrase/2,3` tried to call `m:(',')/4`. The shared grammar fixture checks qualification, binding time, answer order and cut scope | Fixed in 0.19.0 |
 
 ## ISO tracker gaps in Modern
 
