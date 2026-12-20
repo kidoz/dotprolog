@@ -24,6 +24,13 @@ GROUPS = {
     "operators": ("8.14.3", "op"),
     "readerflags": ("8.17.1", "set_prolog_flag"),
     "atoms": ("8.16.3", "sub_atom"),
+    "numbers": ("8.16.8", "number_codes"),
+    "floats": ("9.3.7", "sqrt"),
+    "bits": ("9.4.6", "xor"),
+    "ordering": ("8.4.4", "keysort"),
+    "updates": ("8.9.5", "retractall"),
+    "modules": ("6.2.5.2", "import"),
+    "dcg": ("8.18.1.1", "phrase"),
     "all": ("8.6.1", "is"), "cycle": ("8.2.1", "="), "first": ("7.8.4", "!"), "no_return": ("8.15.1", "\\+"),
 }
 
@@ -49,7 +56,7 @@ def valid_events(case, answers):
     elif tagged:
         return False
     journal = answers[end + 1:]
-    if family != "database":
+    if family not in ("database", "updates"):
         return not journal
     return bool(journal) and all(item.startswith("db ") and item[3:].strip() for item in journal)
 

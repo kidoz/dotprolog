@@ -45,7 +45,14 @@ public sealed partial class LocalIsoConformanceTests
                 or "fileterms"
                 or "operators"
                 or "readerflags"
-                or "atoms",
+                or "atoms"
+                or "numbers"
+                or "floats"
+                or "bits"
+                or "ordering"
+                or "updates"
+                or "modules"
+                or "dcg",
                 var digits,
             ]
         && uint.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var seed)
@@ -92,6 +99,41 @@ public sealed partial class LocalIsoConformanceTests
         return [.. events[..^3], selected, "end"];
     }
 
+    private static string[] RegressionEvents(string name, string fixture)
+    {
+        using var reader = new StringReader(fixture);
+        Assert.StartsWith($"% property#{name} ", reader.ReadLine(), StringComparison.Ordinal);
+        Assert.StartsWith("% group ", reader.ReadLine(), StringComparison.Ordinal);
+        List<string> expected = [];
+        while (reader.ReadLine() is { } line && line.StartsWith("% expect ", StringComparison.Ordinal))
+            expected.Add(line["% expect ".Length..]);
+        Assert.Single(expected, item => item == "end");
+        var end = expected.IndexOf("end");
+        Assert.DoesNotContain(expected.Take(end), item => item.StartsWith("db ", StringComparison.Ordinal));
+        if (name.Split("_v1_", StringSplitOptions.None)[0] is "database" or "updates")
+        {
+            Assert.True(end + 1 < expected.Count);
+            foreach (var item in expected.Skip(end + 1))
+            {
+                Assert.StartsWith("db ", item, StringComparison.Ordinal);
+                Assert.False(string.IsNullOrWhiteSpace(item[3..]));
+            }
+        }
+        else
+            Assert.Equal("end", expected[^1]);
+        return [.. expected];
+    }
+
+    [Theory]
+    [InlineData("database_v1_0", "8.9.3 retract")]
+    [InlineData("updates_v1_0", "8.9.5 retractall")]
+    public void FrozenDatabaseRegressionRetainsJournalAfterExhaustion(string name, string group)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var fixture = $"% property#{name} Modern vm-il\n% group {group}\n% expect end\n% expect db keep(3)\n";
+        Assert.Equal(["end", "db keep(3)"], RegressionEvents(name, fixture));
+    }
+
     private static (string Source, Dictionary<string, string[]> Cases) DifferentialFixture(string id, PrologLanguageMode mode)
     {
         if (!SeparateFixture(id))
@@ -104,27 +146,8 @@ public sealed partial class LocalIsoConformanceTests
         {
             // Frozen answers and source travel together. No generator or replay directory is required.
             var fixture = File.ReadAllText(Path.Combine(RegressionDirectory, name + ".pl"));
-            using var reader = new StringReader(fixture);
-            Assert.StartsWith($"% property#{name} ", reader.ReadLine(), StringComparison.Ordinal);
-            Assert.StartsWith("% group ", reader.ReadLine(), StringComparison.Ordinal);
-            List<string> expected = [];
-            while (reader.ReadLine() is { } line && line.StartsWith("% expect ", StringComparison.Ordinal))
-                expected.Add(line["% expect ".Length..]);
-            Assert.Single(expected, item => item == "end");
-            var end = expected.IndexOf("end");
-            Assert.DoesNotContain(expected.Take(end), item => item.StartsWith("db ", StringComparison.Ordinal));
-            if (name.StartsWith("database_v1_", StringComparison.Ordinal))
-            {
-                Assert.True(end + 1 < expected.Count);
-                foreach (var item in expected.Skip(end + 1))
-                {
-                    Assert.StartsWith("db ", item, StringComparison.Ordinal);
-                    Assert.False(string.IsNullOrWhiteSpace(item[3..]));
-                }
-            }
-            else
-                Assert.Equal("end", expected[^1]);
-            return (fixture, new(StringComparer.Ordinal) { [id] = ModeEvents(name, mode, [.. expected]) });
+            var expected = RegressionEvents(name, fixture);
+            return (fixture, new(StringComparer.Ordinal) { [id] = ModeEvents(name, mode, expected) });
         }
         var plan =
             Environment.GetEnvironmentVariable("DOTPROLOG_ISO_GROUP")

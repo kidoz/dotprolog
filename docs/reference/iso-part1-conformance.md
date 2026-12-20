@@ -352,14 +352,17 @@ and `just iso-group --suite all` keep their existing plans and baselines.
 
 ### Generate property tests
 
-Run `just iso-properties --family all` for nineteen families of generated
-Prolog programs. With the default 16 seeds, this runs 304 programs in
-StrictIso and Modern for 608 comparisons. The default `matrix` route
+Run `just iso-properties --family all` for 26 families of generated
+Prolog programs. With the default 16 seeds, this runs 416 programs in
+StrictIso and Modern for 832 comparisons. The default `matrix` route
 uses all four execution paths and requires NativeAOT build tools. Use
 `--route vm-il` for a faster comparison on bytecode and direct IL.
 
-The independent Python models in `tests/conformance/iso_properties.py`
-predict every answer in order, including duplicates, any exception,
+The family registry lives in `tests/conformance/iso_properties.py`.
+The seven families from `numbers` through `dcg` use the models in
+`iso_numeric_properties.py` and `iso_language_properties.py` in the
+same directory. The independent Python models predict every answer
+in order, including duplicates, any exception,
 exhaustion (`end`) and the surviving database facts (`db` events).
 Neither generation nor replay requires SWI-Prolog.
 
@@ -384,6 +387,13 @@ Neither generation nor replay requires SWI-Prolog.
 | `operators` | Changing and removing operators affects buffered expressions. An active `current_op/3` enumeration retains its original definitions. |
 | `readerflags` | Runtime flag changes affect buffered input. Character conversion preserves quoted text and character literals. Escape handling follows the language mode. |
 | `atoms` | Atom conversion preserves Unicode scalar values. Splits and substrings retain their order, including empty results and overlapping matches. |
+| `numbers` | Character and code lists agree on values, canonical spellings and conversion errors. |
+| `floats` | Exact eighths exercise rounding and decomposition, mathematical functions and domain errors. |
+| `bits` | Signed bit operations and shifts preserve integers beyond machine word sizes. |
+| `ordering` | Term comparison, duplicate removal and stable ordering respect type and structure. |
+| `updates` | Open clause and retract calls retain their entry view across changes. The final database matches the model. |
+| `modules` | Selective imports and reexports preserve answer order, local definitions and visibility. |
+| `dcg` | Grammar rules preserve prefix order, remainders, ambiguity and generated duplicates. |
 
 For example, the sharing model labels variables by first occurrence.
 When two bindings refer to the same variable they both show `$0`.
@@ -710,6 +720,52 @@ also matches at the end. Shared arguments test equal halves and
 substrings with equal margins. Each seed produces 111 answers and
 one end marker in each mode.
 
+The `numbers` family parses each spelling as both character codes and
+characters. It checks the numeric type and value, canonical output and
+a partially bound code list. Cases include negative integers wider than
+64 bits, exact fractional values, exponents, leading layout, malformed
+input and errors for an open list and a multi-character element.
+
+The `floats` family uses integer multiples of one eighth. It checks
+rounding to the nearest integer with ties toward positive infinity,
+rounding down and up, truncation and the signed fractional part.
+It takes the square root of the square and compares sines and cosines
+rounded to millionths. This measures agreement at that precision.
+The domain probes require `evaluation_error(undefined)` for the
+square root of a negative number and the logarithm of zero.
+
+The `bits` model uses unbounded signed integers. It predicts left shifts
+by multiplication and right shifts by floor division. Negative counts
+reverse direction. The inputs include a zero shift, negative operands
+and shifts beyond the operand width.
+
+The `ordering` family uses the standard term order. For example, the
+float `2.0` precedes both `-1` and `2`. Integer and float keys stay
+distinct. Equal keys have decreasing position tags, so comparing whole
+pairs would give a different result from stable `keysort/2`. Compound
+keys exercise arity, functor name and nested arguments.
+
+The `updates` family changes the database after the first answer from
+`clause/2`. The open call still returns removed clauses. A fresh call
+sees the new first and last clauses. On redo, `retract/1` must remove
+each original matching occurrence exactly once, even though each
+removal immediately asserts a replacement. The trace includes the
+surviving clauses after `end`, including duplicates, on replay and
+in a saved regression.
+
+The `modules` family defines a provider, a selective reexport and a
+client. It compares a call through the import with a qualified call
+through the reexport. A second name resolves locally until qualified
+with the provider. The program checks the defining and importing
+modules and confirms that private rows stay hidden from the client.
+
+The `dcg` family recognizes one positive token or a pair of identical
+positive tokens as one unit. A lookahead rule restores the first token.
+The model lists every prefix and remainder for `phrase/3`, then all
+complete parses for `phrase/2`. Generating two identical units produces
+sentences of lengths 2, 3, 3 and 4 in that order. Both length-three
+answers matter.
+
 ```sh
 just iso-properties --family all --list
 just iso-properties --family unification --seed 6 --mode Modern
@@ -730,6 +786,13 @@ just iso-properties --family fileterms --seed 0 --count 8 --route vm-il
 just iso-properties --family operators --seed 0 --count 8 --route vm-il
 just iso-properties --family readerflags --seed 0 --count 8 --route vm-il
 just iso-properties --family atoms --seed 0 --count 8 --route vm-il
+just iso-properties --family numbers --seed 0 --route vm-il
+just iso-properties --family floats --seed 0 --route vm-il
+just iso-properties --family bits --seed 0 --route vm-il
+just iso-properties --family ordering --seed 0 --route vm-il
+just iso-properties --family updates --seed 0 --route vm-il
+just iso-properties --family modules --seed 0 --route vm-il
+just iso-properties --family dcg --seed 0 --route vm-il
 just iso-case 'property#sharing_v1_0'
 just iso-failed --list
 ```
@@ -963,7 +1026,7 @@ runs. A retry never supplies full-suite coverage evidence.
 Keep all three files together when moving a run. For differential comparisons,
 keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
 filtered core group, all six named suites, both differential routes
-and all nineteen property families under `iso-replays-linux-x64`.
+and all 26 property families under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.

@@ -108,7 +108,14 @@ class FamilyTests(unittest.TestCase):
                 ("differential#fileterms_v1_0", "8.14.1", "read_term"),
                 ("differential#operators_v1_0", "8.14.3", "op"),
                 ("differential#readerflags_v1_0", "8.17.1", "set_prolog_flag"),
-                ("differential#atoms_v1_0", "8.16.3", "sub_atom")})
+                ("differential#atoms_v1_0", "8.16.3", "sub_atom"),
+                ("differential#numbers_v1_0", "8.16.8", "number_codes"),
+                ("differential#floats_v1_0", "9.3.7", "sqrt"),
+                ("differential#bits_v1_0", "9.4.6", "xor"),
+                ("differential#ordering_v1_0", "8.4.4", "keysort"),
+                ("differential#updates_v1_0", "8.9.5", "retractall"),
+                ("differential#modules_v1_0", "6.2.5.2", "import"),
+                ("differential#dcg_v1_0", "8.18.1.1", "phrase")})
 
     def test_plan_and_replay_selection_distinguish_equal_seeds(self):
         with redirect_stdout(io.StringIO()) as output, patch.object(iso_group, "run") as run:
