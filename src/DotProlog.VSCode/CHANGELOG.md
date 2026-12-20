@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Start a project from a helper file, use an integrated debug terminal and
+  discover SDK tasks. Inspect compound terms, retry points and dynamic clauses.
+  Add conditions, hit counts, logpoints and predicate or exception breakpoints.
+- Query editor selections in the REPL. Run, debug and cover zero-arity
+  `test_*` predicates in Test Explorer.
+
 - Run the active Prolog file or an SDK project in a terminal. F5 starts the
   source debugger with line breakpoints, stepping, call stacks, clause variables
   and interactive input in the Debug Console.

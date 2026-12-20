@@ -36,46 +36,100 @@ Problems panel for every contract that uses it.
 
 ## Run and debug
 
-In a trusted workspace, open a saved `.pl` file with an initialization goal.
-Use **DotProlog: Run File** (the play button) for an interactive terminal.
-**DotProlog: Run Project** runs the selected `.dplproj` through `dotnet run` with
-the configured build configuration. With no selection, it finds projects in the
-workspace and asks you to choose if there are several. This command can restore
-packages and run MSBuild targets.
+Open a trusted folder and press **F5** in a Prolog file. With a single enclosing
+`.dplproj`, even F5 in a helper module starts the project. **DotProlog: Select Project**
+pins a project in the workspace settings for analysis and execution. If multiple
+projects share the same directory, the launcher remembers your choice. Select
+**Loose files** to clear the pin. Automatic launch discovery still applies.
+Choose **Debug Current File** from the editor play menu to bypass discovery.
 
-Press **F5** on the entry file to debug without creating a launch configuration.
-Click the gutter beside a clause head or goal to set a line breakpoint. A head
-breakpoint stops after matching. Breakpoints become verified as their files load.
-Use **Step Into**, **Step Over**, **Step Out**, **Continue** or **Pause**. Pause
-takes effect at the next source point. Select a frame in **Call Stack** to inspect
-initialized clause variables in **Variables**, **Watch** or the Debug Console.
-Enter a variable name while paused. While running, the Debug Console sends each
-submitted line to the program. For `read/1`, include the final period.
-**Run Without Debugging** also uses the Debug Console.
+| Action                              | What runs                                                                                            |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **F5** or **Run Without Debugging** | Bundled Prolog engine with the selected project's sources, flags and mode, or the current loose file |
+| **Run File**                        | Current source and its imports in a task terminal                                                    |
+| **Run Project**                     | SDK build and execution via `dotnet run`, including generated CLR bindings                           |
+| **Debug Project**                   | Source debug session for the selected project, also available on a `.dplproj` in Explorer            |
+| **Run Last Configuration**          | Most recent source launch in this window                                                             |
+| **Tasks: Run Task**                 | Build, rebuild, clean and restore tasks for discovered projects                                      |
 
-For example, open `samples/GreymereAdventure/greymere_adventure.pl`, set a
-breakpoint on `handle_command(Command) :-` and press **F5**. Enter `talk(reeve).`
-at the prompt. Inspect `Command`, then continue and enter `quit.` to finish.
+Project launches evaluate MSBuild with `dotprolog.dotnetPath`. File launches
+use `dotprolog.mode` and work without an SDK in a native package. Source debugging
+retains tail callers, so deep recursion can use more memory. Generated CLR imports
+and mixed managed stacks require a separate SDK workflow.
 
-To keep the same entry file while editing other modules, use a launch configuration.
+### Try Greymere
+
+1. Open `samples/GreymereAdventure`. Set a breakpoint on `handle_command(Command) :-`
+   in `greymere_adventure.pl`. Switch to `greymere_art.pl` and press **F5**.
+2. Enter `talk(reeve).` in the integrated terminal, including the period. Expand
+   `Command` in **Variables**, inspect its argument and open **Dynamic database**.
+3. Continue and enter `quit.` to finish. Use the arrow keys to recall input or
+   Ctrl+C to stop the session.
+
+A saved configuration is optional. This one uses the directory containing the project.
 
 ```json
 {
     "type": "dotprolog",
     "request": "launch",
     "name": "Debug Greymere",
-    "program": "${workspaceFolder}/greymere_adventure.pl",
-    "stopOnEntry": true
+    "project": "${workspaceFolder}/GreymereAdventure.dplproj",
+    "cwd": "${workspaceFolder}",
+    "configuration": "Debug",
+    "console": "integratedTerminal",
+    "stopOnEntry": false,
+    "justMyCode": true,
+    "breakOnException": true,
+    "traceBacktracking": false
 }
 ```
 
-File runs and debugging use the bundled bytecode engine with the entry file's
-directory as the working directory. Save imported files first. The default mode
-comes from `dotprolog.mode`. A launch configuration may override `mode` with
-`modern` or `strict-iso`. Use **Run Project** for SDK-generated CLR bindings and
-project settings. Source debugging retains tail callers and can use more memory
-on deep recursion. Each stop shows up to 256 source frames and 256 named
-variables per frame, with term previews limited to 4,096 characters.
+Set `stdin` to `${workspaceFolder}/winning_path.txt` to replay the game. Set
+`env` to an object of environment strings. Use `program` for a specific entry file.
+With both `program` and `project`, the entry file loads first. Loose files accept
+`mode` values `modern` and `strict-iso`. Set `console` to `internalConsole` for
+Debug Console input. While paused, the Debug Console accepts variable names only.
+
+### Inspect a running program
+
+- Click a clause head to stop after it matches or click a goal to stop before
+  it runs. Set a function breakpoint such as `handle_command/1` or
+  `greymere_adventure:handle_command/1`. Use `assertz/1`, `asserta/1`, `retract/1`
+  or `retractall/1` for direct database calls.
+- Conditions compare printed terms (`Command == talk(reeve)`, `X \\== Y`) or
+  decimal numbers (`N >= 3`). Hit counts accept `3`, `>= 3` and `% 3`. Logpoints
+  interpolate clause variables, for example `command {Command}`.
+- **Step Into**, **Step Over**, **Step Out**, **Continue** and **Pause** work at
+  source points. **Just My Code** steps inside the project directory and
+  explicit sources. The **DotProlog: Step to** commands stop at a clause,
+  a successful return, a failure or the next source point after a retry.
+- Enable uncaught exceptions or VM failures under **Breakpoints**. A VM failure
+  can be an ordinary search step. **DotProlog: Trace Predicates** filters the
+  Debug Console by predicate. Use `tracePredicate` for a saved filter. The trace
+  shows source calls, head matches, exits, cuts, failures, retries and uncaught
+  exceptions. Fail and Redo describe VM transfers at the last source location.
+- Inspect the selected frame in **Variables** and **Watch**. Enable
+  `debug.inlineValues` for inline bindings. **Choice points** lists retry
+  addresses and available callers. **Dynamic database** lists current clauses.
+  Previews are bounded to 4,096 characters. The adapter shows up to 2,048
+  frames, 256 list elements per expansion and 256 database rows per request.
+
+### Query and test
+
+**DotProlog: Open REPL** starts a fresh prompt. **Consult Current File** loads
+the source or enclosing project without starting its initialization goals.
+Use **Shift+Enter** for a selection or **Ctrl+Enter** for a single-line goal
+under the cursor. Try `member(X, [a,b]).`, then type `;` and press Enter for
+another answer. An empty line accepts the answer. Tab completes predicate names,
+and arrow keys recall commands. Use `:clear`, `:reload` or `:quit`.
+**Reload REPL Sources** starts a fresh engine and evaluates project settings again.
+
+**Test Explorer** discovers zero-argument predicates beginning with `test_`.
+Use **Run Test** or **Debug Test** above a definition or run a group from the
+Testing view. Each test starts in a fresh process. Failed goals, failed initialization,
+halts and exceptions fail the test. The coverage profile counts executed source
+lines with clause or goal markers. Run and coverage sessions time out after 60
+seconds per test. Debug sessions allow time at breakpoints.
 
 ## Import a CLR method
 
@@ -293,13 +347,14 @@ evaluation and configured executables can execute code.
 
 ## Settings and commands
 
-| Setting                   | Default  | Purpose                                                                |
-| ------------------------- | -------- | ---------------------------------------------------------------------- |
-| `dotprolog.serverPath`    | Empty    | Absolute alternative server executable or DLL; empty uses the bundle.  |
-| `dotprolog.dotnetPath`    | `dotnet` | Executable used to launch a managed server and evaluate projects.      |
-| `dotprolog.project`       | Empty    | Selected project; relative paths require exactly one workspace folder. |
-| `dotprolog.configuration` | `Debug`  | Selected project's MSBuild configuration.                              |
-| `dotprolog.mode`          | `modern` | Loose-session mode: `modern` or `strict-iso`.                          |
+| Setting                   | Default  | Purpose                                                                               |
+| ------------------------- | -------- | ------------------------------------------------------------------------------------- |
+| `dotprolog.serverPath`    | Empty    | Absolute alternative server executable or DLL; empty uses the bundle.                 |
+| `dotprolog.dotnetPath`    | `dotnet` | Executable used to launch a managed server and evaluate projects.                     |
+| `dotprolog.project`       | Empty    | Selected project; relative paths require exactly one workspace folder.                |
+| `dotprolog.console`       | `auto`   | In auto mode, projects use the integrated terminal and loose files use Debug Console. |
+| `dotprolog.configuration` | `Debug`  | Selected project's MSBuild configuration.                                             |
+| `dotprolog.mode`          | `modern` | Loose-session mode: `modern` or `strict-iso`.                                         |
 
 Settings changes restart the server. Use **DotProlog: Restart Language Server** to retry after a
 failure and **DotProlog: Show Language Server Output** for startup and evaluation logs.

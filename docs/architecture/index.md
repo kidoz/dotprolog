@@ -464,11 +464,31 @@ analysis, navigation, CLR bindings and the VS Code extension.
 VS Code starts a dedicated process for each debug session. The bundled host selects the
 Debug Adapter Protocol with `--debug-adapter`. Its default language server process continues to
 analyze documents independently. Both protocols use length-prefixed UTF-8 messages. The adapter
-routes program output to Debug Console events and queues console input separately for Prolog reads.
+routes program output to DAP events. The extension forwards program I/O to an optional
+integrated terminal. Project launches evaluate MSBuild and use its source items, flags and mode.
+The separate `--repl` process owns its engine and can enumerate solutions without entering a paused VM.
 
 `SourceDebugger` instruments file-backed bytecode as it is compiled. A jump to the next instruction
-marks each matched head and goal. The debugger records initialized variable slots and maps return
+marks each matched head, goal and successful clause return. The debugger records initialized variable slots and maps return
 addresses to caller locations. On a stop, the execution thread walks the current VM environment links
-and renders a snapshot with the term writer. Backtracking restores those links and bindings through
+and records dereferenced cells. The request thread expands terms under the session lock while
+the worker waits. Resuming invalidates these references. A scratch heap renders detached dynamic
+clauses. Coverage unions visited lines across fresh per-test sessions. Backtracking restores those links and bindings through
 the ordinary VM machinery. Debug sessions keep tail callers and disable private code reuse to keep
 source addresses stable. Ordinary runs, generated C# and emitted IL retain their normal optimizations.
+
+
+### Compiled debugging boundary
+
+The direct IL emitter records source sequence points in portable PDBs. They locate instructions
+but do not describe the VM slot names, initialized prefixes or retry state needed for the Prolog
+debugger. Generated C# registers compiled predicate blocks through `CompiledExecution`, which
+bypasses the bytecode jump markers. Compiling the editor host with NativeAOT still leaves its
+debuggee running as bytecode.
+
+For a compiled debugger, first carry source locations and variable slots through the compiled
+program model and emit optional probes at retained block boundaries. Verify continuation links,
+cuts and retries on both emitters before joining managed and Prolog stacks. Mixed debugging
+also needs a single owner of suspension and resume across the CLR and Prolog adapters.
+NativeAOT applications need their own retained metadata and probes. The current source adapter
+does not attach to any of these compiled targets.
