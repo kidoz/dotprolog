@@ -77,10 +77,17 @@ main :-
 []
 ```
 
-Помните вопрос, который глава 8 отложила, — *кто все бездетные?* С `person/1` и `childless/1`,
-определёнными как там, теперь это одна строка:
+Кто из членов семьи бездетен? Для этого примера добавьте к фактам о родстве и
+возрасте факты о поле и правила из главы 8. Замените прежнее определение `main`.
 
 ```prolog
+male(tom). male(bob). male(jim).
+female(pam). female(liz). female(ann). female(pat).
+
+person(X) :- male(X).
+person(X) :- female(X).
+childless(X) :- person(X), \+ parent(X, _).
+
 main :-
     findall(P, childless(P), L),
     write(L), nl.

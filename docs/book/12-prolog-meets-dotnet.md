@@ -12,13 +12,21 @@ skill is connected to, and then point you onward.
 
 ## Calling Prolog from C#
 
-Here is a complete C# fragment that loads some facts and asks a question. If you have never seen
-C#, read it the way you would a foreign newspaper: you will not catch every word, but you will
-spot the Prolog inside it straight away.
+Create a C# console project with the `DotProlog.Compiler` package using the
+[embedding guide](../how-to/embed-engine.md). Put this code in `Program.cs`.
+Even if you have never seen C#, you will recognise the Prolog facts.
 
 ```csharp
-var engine = new PrologEngine();
-engine.ConsultText("colour(red).  colour(green).  colour(blue).");
+using DotProlog.Compiler;
+
+using var engine = new PrologEngine();
+var loaded = engine.ConsultText("colour(red). colour(green). colour(blue).\n");
+if (!loaded.Success)
+{
+    foreach (var diagnostic in loaded.Diagnostics)
+        Console.Error.WriteLine(diagnostic);
+    return;
+}
 
 foreach (PrologSolution solution in engine.Query("colour(C)").Solutions())
 {
@@ -28,7 +36,7 @@ foreach (PrologSolution solution in engine.Query("colour(C)").Solutions())
 bool ok = engine.Query("1 < 2").Prove();
 ```
 
-The middle of the first line is three Prolog facts, exactly as you would write them in a file.
+The call to `ConsultText` loads three Prolog facts from a string.
 The query `colour(C)` is a query like any in this book, and the `foreach` walks its solutions
 one at a time — `red`, `green`, `blue` — the way backtracking offered them to you in chapter 4.
 `Prove()` asks only *yes or no*, like a query with no variables. Everything you learned about
@@ -57,18 +65,22 @@ test_discount_reduces_price :-
     R =:= 85.
 
 test_tier_boundaries :-
-    tier(1000, gold),
-    tier(999, silver),
-    tier(0, bronze).
+    tier(1000, A), A == gold,
+    tier(999, B),  B == silver,
+    tier(500, C),  C == silver,
+    tier(499, D),  D == bronze.
 
 tier(Total, gold)   :- Total >= 1000, !.
 tier(Total, silver) :- Total >= 500, !.
 tier(_, bronze).
 ```
 
-No test framework to learn: a test is a rule, and proving it is passing it. Each test runs in a
-fresh engine, so tests cannot disturb one another through the dynamic database. The repository
-carries a real example in `samples/PricingTests` — run it yourself:
+Each call to `tier/2` starts with a fresh variable. Passing `silver` directly
+would skip the `gold` clause, hiding a mistake in the upper threshold.
+Here the test asks for the tier first, then checks the answer with `==`.
+
+Each test runs in a fresh engine. From the repository root, run the seven tests
+in the related `samples/PricingTests` project.
 
 ```console
 dotnet test --project samples/PricingTests/PricingTests.dplproj
@@ -80,11 +92,12 @@ Test run summary: Passed!
   failed: 0
   succeeded: 7
   skipped: 0
-  duration: 429ms
 ```
 
-Try it on your own code: put a few `test_` predicates for the adventure game's `exit/3` rule
-into a copy of that project and watch them turn up in the summary.
+Try it with the game from chapter 11. In a [new test project](../how-to/run-tests.md#create-your-own-test-project),
+copy just the `door/3` and `opposite/2` facts and both `exit/3` rules into a new
+`map.pl` file. Add `test_return :- exit(kitchen, south, hall).` to that file.
+Run the tests and look for the extra passing test in the summary.
 
 ## Prolog projects and typed facades
 
@@ -121,13 +134,12 @@ time, because runtime-loaded predicates run on DotProlog's own bytecode machine 
 being turned into new machine code. Your text adventure from chapter 11 could be one file you
 hand to a friend, and it could still load extra rooms from a `rooms.pl` beside it.
 
-!!! note "An honest word about status"
-    DotProlog is young. Nothing is published to NuGet, .NET's package registry, yet — which is
-    why this book had you clone the repository and run everything from inside it, and why that
-    remains the right way to work today. The pieces in this chapter are real and exercised by
-    the project's tests, but expect edges. When something surprises you,
-    [open an issue](https://github.com/kidoz/dotprolog/issues); early users shape a young
-    project more than they usually realise.
+!!! note "NuGet packages"
+    This book runs the examples from a checkout. For your own project, you can
+    [install the templates](../index.md#create-a-console-project) with
+    `dotnet new install DotProlog.Templates`. To run individual files, install
+    the CLI with `dotnet tool install --global DotProlog.Tool` and run
+    `dotnet prolog run first.pl` from the directory containing the file.
 
 ## Where next
 

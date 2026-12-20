@@ -77,10 +77,17 @@ main :-
 []
 ```
 
-Remember the question chapter 8 postponed — *who are all the childless people?* With `person/1`
-and `childless/1` defined as they were there, it is one line now:
+Who has no children? For this example, keep the parent and age facts above.
+Add the following facts and rules from chapter 8 and replace the old `main`.
 
 ```prolog
+male(tom). male(bob). male(jim).
+female(pam). female(liz). female(ann). female(pat).
+
+person(X) :- male(X).
+person(X) :- female(X).
+childless(X) :- person(X), \+ parent(X, _).
+
 main :-
     findall(P, childless(P), L),
     write(L), nl.

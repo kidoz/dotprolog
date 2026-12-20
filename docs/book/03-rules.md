@@ -229,9 +229,9 @@ stop. If the sentence sounds wrong, the clause is wrong — the `sibling` bug wa
 before it was visible, since *X and Y are siblings if some P is a parent of both* says nothing
 about X and Y being different people.
 
-A few layout conventions make programs easier to read aloud. None of them change the meaning —
-Prolog does not care about spaces or line breaks, only full stops — but this book follows them,
-and so does most Prolog you will meet:
+Indentation helps us read a rule. Some spaces matter to Prolog, too. Write
+`parent(tom, bob)` with no space before the opening parenthesis. Follow the
+full stop at the end of each clause with a space or a newline.
 
 - Keep all clauses of one predicate together, and put a blank line between predicates.
 - A short rule fits on one line. When a body grows past that, put the head and `:-` on the

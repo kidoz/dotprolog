@@ -269,13 +269,15 @@ do(Command)    :- format('I do not know how to ~w.~n', [Command]).
 держит наше обещание «всегда успешна», первое подошедшее предложение оказывается единственным,
 которое выполняется.
 
-Сам цикл, с `quit`, обрабатываемым до диспетчеризации:
+Перед вызовом `do/1` цикл проверяет, ввёл ли игрок `quit.` или закончился
+ввод. В конце файла `read/1` возвращает атом `end_of_file`. Проверка `==`
+сравнивает прочитанный терм с каждым из этих атомов без связывания переменных.
 
 ```prolog
 loop :-
     write('> '),
     read(Command),
-    (   Command = quit
+    (   (Command == quit ; Command == end_of_file)
     ->  writeln('Thanks for playing. Goodbye!')
     ;   do(Command),
         loop
@@ -311,26 +313,27 @@ Exits: north south east
 Thanks for playing. Goodbye!
 ```
 
-!!! note "Как тестировать игру, не играя в неё"
-    Этот трюк вы встречали в [главе 10](10-words-and-text.md): вместо того чтобы набирать
-    сценарий сеанса вручную, подайте его в программу через канал. С целой игрой он работает
-    ничуть не хуже. В POSIX-оболочке:
+### Как тестировать игру, не играя в неё
 
-    ```console
-    printf 'go(north).\ntake(loaf).\nsing.\ngo(south).\nquit.\n' | dotnet run --project src/DotProlog.Tool -- run adventure.pl
-    ```
+Этот трюк вы встречали в [главе 10](10-words-and-text.md): вместо того чтобы набирать
+сценарий сеанса вручную, подайте его в программу через канал. С целой игрой он работает
+ничуть не хуже. В POSIX-оболочке:
 
-    В PowerShell:
+```console
+printf 'go(north).\ntake(loaf).\nsing.\ngo(south).\nquit.\n' | dotnet run --project src/DotProlog.Tool -- run adventure.pl
+```
 
-    ```powershell
-    @("go(north).", "take(loaf).", "sing.", "go(south).", "quit.") |
-        dotnet run --project src/DotProlog.Tool -- run adventure.pl
-    ```
+В PowerShell:
 
-    Ввод из канала не отображается на экране, поэтому транскрипт выглядит скупее
-    интерактивного — ответы идут сразу после каждого `>`, — но игра та же самая. Держите под
-    рукой выигрышный сценарий, и после каждого изменения игру можно будет перепроверить одной
-    командой.
+```powershell
+@("go(north).", "take(loaf).", "sing.", "go(south).", "quit.") |
+    dotnet run --project src/DotProlog.Tool -- run adventure.pl
+```
+
+Ввод из канала не отображается на экране, поэтому транскрипт выглядит скупее
+интерактивного — ответы идут сразу после каждого `>`, — но игра та же самая. Держите под
+рукой выигрышный сценарий, и после каждого изменения игру можно будет перепроверить одной
+командой.
 
 ## Запираем погреб — и побеждаем
 
@@ -388,7 +391,7 @@ won :- holding(crown).
 loop :-
     write('> '),
     read(Command),
-    (   Command = quit
+    (   (Command == quit ; Command == end_of_file)
     ->  writeln('Thanks for playing. Goodbye!')
     ;   do(Command),
         (   won
@@ -530,7 +533,7 @@ won :- holding(crown).
 loop :-
     write('> '),
     read(Command),
-    (   Command = quit
+    (   (Command == quit ; Command == end_of_file)
     ->  writeln('Thanks for playing. Goodbye!')
     ;   do(Command),
         (   won
@@ -584,6 +587,7 @@ Exits: west
 There is a crown here.
 > take(crown).
 You take the crown.
+
 The silver crown is yours. You win!
 ```
 

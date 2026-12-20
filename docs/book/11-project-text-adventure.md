@@ -268,13 +268,15 @@ matches anything, so it must come last: it is the fallback for commands the game
 And because every command keeps our always-succeed promise, the first clause that matches is the
 only one that runs.
 
-The loop itself, with `quit` handled before dispatch:
+Before calling `do/1`, the loop checks for `quit.` or the end of input. At the end
+of a piped script, `read/1` returns the atom `end_of_file`. The `==` tests compare
+the input with each atom without binding any variables.
 
 ```prolog
 loop :-
     write('> '),
     read(Command),
-    (   Command = quit
+    (   (Command == quit ; Command == end_of_file)
     ->  writeln('Thanks for playing. Goodbye!')
     ;   do(Command),
         loop
@@ -310,24 +312,25 @@ Exits: north south east
 Thanks for playing. Goodbye!
 ```
 
-!!! note "Testing a game without playing it"
-    You met this trick in [chapter 10](10-words-and-text.md): pipe a scripted session into the
-    program instead of typing it. It works just as well for a whole game. In a POSIX shell:
+### Testing a game without playing it
 
-    ```console
-    printf 'go(north).\ntake(loaf).\nsing.\ngo(south).\nquit.\n' | dotnet run --project src/DotProlog.Tool -- run adventure.pl
-    ```
+You met this trick in [chapter 10](10-words-and-text.md): pipe a scripted session into the
+program instead of typing it. It works just as well for a whole game. In a POSIX shell:
 
-    In PowerShell:
+```console
+printf 'go(north).\ntake(loaf).\nsing.\ngo(south).\nquit.\n' | dotnet run --project src/DotProlog.Tool -- run adventure.pl
+```
 
-    ```powershell
-    @("go(north).", "take(loaf).", "sing.", "go(south).", "quit.") |
-        dotnet run --project src/DotProlog.Tool -- run adventure.pl
-    ```
+In PowerShell:
 
-    Piped input is not echoed, so the transcript looks barer than an interactive one — the
-    responses appear straight after each `>` — but it is the same game. Keep a winning script
-    around and you can re-test the game after every change in one command.
+```powershell
+@("go(north).", "take(loaf).", "sing.", "go(south).", "quit.") |
+    dotnet run --project src/DotProlog.Tool -- run adventure.pl
+```
+
+Piped input is not echoed, so the transcript looks barer than an interactive one — the
+responses appear straight after each `>` — but it is the same game. Keep a winning script
+around and you can re-test the game after every change in one command.
 
 ## Locking the cellar, and winning
 
@@ -385,7 +388,7 @@ prompt:
 loop :-
     write('> '),
     read(Command),
-    (   Command = quit
+    (   (Command == quit ; Command == end_of_file)
     ->  writeln('Thanks for playing. Goodbye!')
     ;   do(Command),
         (   won
@@ -527,7 +530,7 @@ won :- holding(crown).
 loop :-
     write('> '),
     read(Command),
-    (   Command = quit
+    (   (Command == quit ; Command == end_of_file)
     ->  writeln('Thanks for playing. Goodbye!')
     ;   do(Command),
         (   won
@@ -581,6 +584,7 @@ Exits: west
 There is a crown here.
 > take(crown).
 You take the crown.
+
 The silver crown is yours. You win!
 ```
 

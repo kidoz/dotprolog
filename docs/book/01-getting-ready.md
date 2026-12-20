@@ -8,7 +8,7 @@ the end, when this book says *run this program*, you know exactly what to do.
 
 Two downloads, both free:
 
-1. **The .NET 10 SDK** — from
+1. **The .NET 10 SDK, version 10.0.404 or later** — from
    [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/10.0). Pick the SDK (not
    the runtime) for your operating system and follow the installer.
 2. **Git** — from [git-scm.com](https://git-scm.com/downloads), if you do not already have it.
@@ -21,8 +21,9 @@ dotnet --version
 git --version
 ```
 
-If each prints a version number, you are set. Any text editor will do for writing programs;
-[Visual Studio Code](https://code.visualstudio.com/) is a fine free choice.
+Check for SDK `10.0.404` or later. If you use SDK 11, install the .NET 10 runtime
+as well to run the repository examples. Any text editor will do for writing programs,
+including [Visual Studio Code](https://code.visualstudio.com/).
 
 ## Get DotProlog
 
@@ -138,7 +139,7 @@ where. For now, the shape to remember is:
 :- initialization(main).
 
 main :-
-    <the question goes here>,
+    write(hello),
     nl.
 ```
 

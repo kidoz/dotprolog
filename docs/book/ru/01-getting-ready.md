@@ -9,7 +9,7 @@
 
 Две загрузки, обе бесплатные:
 
-1. **.NET 10 SDK** — с сайта
+1. **.NET 10 SDK версии 10.0.404 или новее** — с сайта
    [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/10.0). Выберите SDK (а
    не рантайм) для своей операционной системы и следуйте указаниям установщика.
 2. **Git** — с сайта [git-scm.com](https://git-scm.com/downloads), если он у вас ещё не
@@ -23,9 +23,9 @@ dotnet --version
 git --version
 ```
 
-Если каждая команда печатает номер версии, всё готово. Для написания программ подойдёт любой
-текстовый редактор; [Visual Studio Code](https://code.visualstudio.com/) — хороший бесплатный
-выбор.
+Проверьте, что версия SDK не ниже `10.0.404`. С SDK 11 для примеров из
+репозитория также нужна среда выполнения .NET 10. Для написания программ подойдёт
+любой текстовый редактор, например [Visual Studio Code](https://code.visualstudio.com/).
 
 ## Получите DotProlog
 
@@ -142,7 +142,7 @@ first.pl(8,1): error DPL0005: Expected '.' to end the clause but found end of fi
 :- initialization(main).
 
 main :-
-    <the question goes here>,
+    write(hello),
     nl.
 ```
 

@@ -53,7 +53,7 @@ Type the examples in rather than copying them. Your fingers learn faster than yo
 
 ## About DotProlog
 
-DotProlog is an open-source Prolog for .NET 10, written in C#. The same rules you write in this
+DotProlog is an open-source Prolog for .NET 10 and .NET 11, written in C#. The same rules you write in this
 book can later be called from C#, F#, or Visual Basic programs, tested with `dotnet test`, and
 shipped inside self-contained native executables. None of that is needed to learn Prolog — but it is
 waiting for you in [chapter 12](12-prolog-meets-dotnet.md) and the
