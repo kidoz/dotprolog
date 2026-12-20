@@ -2,7 +2,7 @@
 
 Use [Propack 0.18.0](manage-packages.md#install-propack-0180) for these commands.
 Standalone 0.17.2 ignores the policy file. For compilation and
-`dotnet prolog package check`, use a DotProlog toolchain with policy support, such as 0.19.0.
+`dotnet prolog package check`, use a DotProlog toolchain with policy support, such as 0.20.0.
 
 `propack.policy.json` is the base for both checks. It sits beside the lock, and schema 1 manifests
 stay unchanged. The lock still proves the bytes. The policy decides which of those bytes are
