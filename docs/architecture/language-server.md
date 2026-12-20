@@ -325,6 +325,13 @@ declaration in the same reference index as constructor hover and CodeLens.
 Unsaved edits affect the next completion request. Inline layouts, incomplete
 declarations and stale project configurations omit the count.
 
+Constructor suggestions in `.pl` files preview the mapped functor, field order,
+Prolog and CLR types, and nested records. Named records include the same
+declaration location as record name completion in contracts. Inline records
+show their fields without a declaration location. The preview shares the hover
+limits of 48 fields and 4,096 UTF-16 code units. Truncation affects only the
+documentation. Both snippets and plain text insert all fields.
+
 Literal suggestions include booleans, numeric zero, the empty atom and empty list.
 The empty string requires a consistent string reading across the source units.
 The result slot offers variables and `_`. No provider code runs during completion.

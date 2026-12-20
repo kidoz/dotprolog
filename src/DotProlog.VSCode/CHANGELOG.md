@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Constructor suggestions in `.pl` files preview field order, Prolog and CLR
+  types, and nested mappings for named and inline records.
+
 - Preview a record before accepting its name in a contract or mapping. The
   suggestion shows the declaration location, field order, Prolog and CLR types
   and nested mappings.

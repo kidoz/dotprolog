@@ -60,8 +60,9 @@ With a project selected, type `(`, `,` or `[` in a CLR call or press **Ctrl+Spac
 For example, the first argument of `available_units(` in the MultilingualShop sample
 accepts `Item` or the `product/4` constructor. The suggestion shows how many times
 the project uses that constructor, including unsaved edits in other Prolog files.
-Select the constructor and press **Tab**
-to move through `Sku`, `OnHand`, `Reserved` and `UnitCents`. On the second field,
+Open the constructor suggestion’s details to preview the field order, Prolog and
+CLR types, and nested records. Accept the constructor and press **Tab** to move
+through `Sku`, `OnHand`, `Reserved` and `UnitCents`. On the second field,
 signature help highlights `OnHand: int32` and shows `Shop.Models.Product.OnHand`
 as a CLR `int`. The record signature shows how many times the project uses
 `product/4`, and the active field shows its own reference count.

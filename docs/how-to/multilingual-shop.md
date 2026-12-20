@@ -132,9 +132,10 @@ because it exceeds the range of VB `Integer`. Restore `Percent` before continuin
 In VS Code, select `Shop.Rules.dplproj` and try **Ctrl+Space** after
 `calculate_price(` in `checkout.pl`. The first input accepts `Item` or the
 `product/4` constructor. In the unchanged sample, the suggestion shows
-`Shop.Models.Product · 0 constructor uses`. Both modules pass `Item` as a
-variable. Accepting the constructor gives you four editable
-fields in the order declared in `models.dplmap`. Press **Tab** to move from
+`Shop.Models.Product · 0 constructor uses`. Highlight `product/4` and open
+its details to see the same layout as in `inventory.dpli`. The preview shows
+that `OnHand` comes before `Reserved`, even though both map to a CLR `int`.
+Accept the constructor to insert four editable fields. Press **Tab** to move from
 `Sku` to `OnHand`. Signature help highlights `OnHand: int32` and identifies
 `Shop.Models.Product.OnHand` as a CLR `int`. It also shows how many times the
 property is used in parsed clauses, including unsaved edits in `inventory.pl`.

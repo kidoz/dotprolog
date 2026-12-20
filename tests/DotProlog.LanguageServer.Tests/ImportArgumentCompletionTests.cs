@@ -214,6 +214,10 @@ public sealed class ImportArgumentCompletionTests : IDisposable
         var inline = Item(Items("p :- locate(point(1,2), _). q :- locate(|"), "point/2");
         Assert.Contains("Geo.Point", inline["detail"]!.GetValue<string>());
         Assert.DoesNotContain("constructor use", inline["detail"]!.GetValue<string>());
+        Assert.Equal(
+            "Inline record → Geo.Point\npoint/2\n  X  int32 → int\n  Y  int32 → int",
+            inline["documentation"]!.GetValue<string>()
+        );
     }
 
     [Fact]
@@ -289,20 +293,74 @@ public sealed class ImportArgumentCompletionTests : IDisposable
     }
 
     [Fact]
+    public void ConstructorPreviewFollowsNestedLayoutsAndUnsavedContractChanges()
+    {
+        const string api =
+            Api
+            + """
+
+                :- clr_record(batch, 'Model.Batch', pack, [field('Rows', list(record(row))), field('First', record(row))]).
+                :- clr_import('Shop.Stock', 'Store', store/2, [in(record(batch)), out(integer)]).
+                """;
+        const string expected = """
+            Local record batch → Model.Batch
+            pack/2 · stock.dpli:7
+              Rows  list(record(row)) → IReadOnlyList<Model.Row>
+                row/2 · stock.dpli:2
+                  Key  atom → string
+                  Active  boolean → bool
+              First  record(row) → Model.Row
+            """;
+        _workspace.Update(new DocumentSnapshot(_contract, api, 1));
+        var pack = Item(Items("p :- store(|"), "pack/2");
+        Assert.Equal(expected.ReplaceLineEndings("\n"), pack["documentation"]!.GetValue<string>());
+        Assert.Equal("pack(${1:Rows}, ${2:First})$0", pack["textEdit"]!["newText"]!.GetValue<string>());
+        var nested = Item(Items("p :- store(pack([|"), "row/2");
+        Assert.Equal(
+            Item(Items("p :- read_row(|"), "row/2")["documentation"]!.GetValue<string>(),
+            nested["documentation"]!.GetValue<string>()
+        );
+        _workspace.Update(
+            new DocumentSnapshot(_contract, api.Replace("'Key', atom", "'Id', int32", StringComparison.Ordinal), 2)
+        );
+        var updated = Item(Items("p :- store(|"), "pack/2");
+        Assert.Equal(
+            expected.ReplaceLineEndings("\n").Replace("Key  atom → string", "Id  int32 → int", StringComparison.Ordinal),
+            updated["documentation"]!.GetValue<string>()
+        );
+        Assert.Equal(pack["textEdit"]!["newText"]!.GetValue<string>(), updated["textEdit"]!["newText"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void LargeConstructorPreviewsDoNotTruncateSnippetFields()
+    {
+        var fields = string.Join(", ", Enumerable.Range(1, 50).Select(i => $"field('Key{i}', int32)"));
+        var api = Api.Replace("field('Key', atom), field('Active', boolean)", fields, StringComparison.Ordinal);
+        _workspace.Update(new DocumentSnapshot(_contract, api, 1));
+        var item = Item(Items("p :- read_row(|"), "row/50");
+        Assert.EndsWith("Key48  int32 → int\n…", item["documentation"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.EndsWith("${50:Key50})$0", item["textEdit"]!["newText"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ConstructorUsesOrderedFreshFieldNamesAndFullUtf16Replacement()
     {
         const string text = "probe(Key) :- write('😀'), read_row(ro|Tail, 1, _).";
         var item = Item(Items(text), "row/2");
         Assert.Equal(2, item["insertTextFormat"]!.GetValue<int>());
         Assert.Equal("row(${1:Key2}, ${2:Active})$0", item["textEdit"]!["newText"]!.GetValue<string>());
-        Assert.Contains("Active · boolean", item["documentation"]!.GetValue<string>());
+        const string layout =
+            "Local record row → Model.Row\nrow/2 · stock.dpli:2\n  Key  atom → string\n  Active  boolean → bool";
+        Assert.Equal(layout, item["documentation"]!.GetValue<string>());
         var start = text.IndexOf("ro|Tail", StringComparison.Ordinal);
         Assert.Equal(start, item["textEdit"]!["range"]!["start"]!["character"]!.GetValue<int>());
         Assert.Equal(start + 6, item["textEdit"]!["range"]!["end"]!["character"]!.GetValue<int>());
         var plain = Item(Items(text, false), "row/2");
+        Assert.Equal(layout, plain["documentation"]!.GetValue<string>());
         Assert.Equal(1, plain["insertTextFormat"]!.GetValue<int>());
         Assert.Equal("row(Key2, Active)", plain["textEdit"]!["newText"]!.GetValue<string>());
         var repair = Item(Items("p :- read_row(ro|w(a,true), 1, _)."), "row/2");
+        Assert.Equal(layout, repair["documentation"]!.GetValue<string>());
         Assert.Equal("row", repair["textEdit"]!["newText"]!.GetValue<string>());
         Assert.EndsWith(" · 1 constructor use", repair["detail"]!.GetValue<string>(), StringComparison.Ordinal);
     }

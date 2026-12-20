@@ -60,10 +60,7 @@ internal static class ImportArgumentCompletion
             var item = Add(FormattableString.Invariant($"{functor}/{type.Fields.Count}"), insertion, 4, description, 1, functor);
             if (item is not null)
             {
-                item["documentation"] = string.Join(
-                    "\n",
-                    type.Fields.Select(field => $"{field.Property} · {field.Type.Describe().Term}")
-                );
+                item["documentation"] = contracts.Hovers.Describe(type, markdown: false, counts: null);
                 if (expand && snippets)
                     item["insertTextFormat"] = 2;
             }

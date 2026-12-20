@@ -30,7 +30,9 @@ The format follows
 - VS Code suggests matching variables, record constructors and literals for
   imported CLR arguments, including nested fields and collection elements.
   Named record suggestions show the CLR type and the number of constructor
-  uses across parsed Prolog clauses.
+  uses across parsed Prolog clauses. Constructor suggestions in `.pl` files
+  preview field order, Prolog and CLR types, and nested mappings for named
+  and inline records.
   Signature help for a named record shows the constructor use count below
   the CLR type. The active field shows its mapped property, type and live
   reference count, including unsaved edits.

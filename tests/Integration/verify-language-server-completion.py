@@ -51,12 +51,21 @@ def check_record_names(session, root):
     session.open(mapping.as_uri(), models)
     assert product(mapping, models) == product(contract, api) == shared + "5 references · 0 constructor uses"
 
+    session.open(contract.as_uri(), api +
+                 "\n:- clr_import('Shop.Inventory.Stock', 'Unpack', unpack/2, [in(record(parcel)), out(integer)]).")
+    original = source.read_text(encoding="utf-8").rstrip()
+    prefix = "probe :- unpack("
+    session.open(source.as_uri(), original + "\n" + prefix)
+
     def parcel_preview():
         row, line = next((i, line) for i, line in enumerate(api.splitlines()) if "record(product)" in line)
         column = line.index("record(product)") + len("record(")
         choices = completion(session, "nested", column, row, contract.as_uri())
         parcel = next(entry for entry in choices if entry["label"] == "parcel")
         assert parcel["textEdit"]["newText"] == "parcel", parcel
+        terms = completion(session, "constructor", len(prefix), len(original.splitlines()), source.as_uri(), "(")
+        constructor = next(entry for entry in terms if entry["label"] == "parcel/1")
+        assert constructor["documentation"] == parcel["documentation"], constructor
         return parcel["documentation"]
 
     nested = parcel_preview()
@@ -69,6 +78,8 @@ def check_record_names(session, root):
     session.send({"method": "textDocument/didChange", "params": {
         "textDocument": {"uri": mapping.as_uri(), "version": 3}, "contentChanges": [{"text": models}]}})
     assert parcel_preview() == nested
+    session.close_document(source.as_uri())
+    session.close_document(contract.as_uri())
     session.open(source.as_uri(), source.read_text(encoding="utf-8").replace(
         "calculate_price(Item,", "calculate_price(product(book, 9, 2, 10),"))
     assert product(mapping, models) == product(contract, api) == shared + "5 references · 1 constructor use"
@@ -76,6 +87,7 @@ def check_record_names(session, root):
     assert product(contract, api) == shared + "4 references · 1 constructor use"
     session.close_document(source.as_uri())
     assert product(contract, api) == initial
+    return layout
 
 
 def check_shop(command, snippets):
@@ -87,7 +99,7 @@ def check_shop(command, snippets):
         provider = session.reply(1)["result"]["capabilities"]["completionProvider"]
         assert provider["triggerCharacters"] == [":", "(", ",", "["], provider
         session.send({"method": "initialized", "params": {}})
-        check_record_names(session, root)
+        product_layout = check_record_names(session, root)
         for file, name, arity, signature, snippet in [
             ("inventory", "available_units", 2, "static long Shop.Inventory.Stock.AvailableUnits(Shop.Models.Product)",
              "available_units(${1:Arg1}, ${2:Result})$0"),
@@ -146,7 +158,7 @@ def check_shop(command, snippets):
             assert product["insertTextFormat"] == (2 if snippets else 1)
             detail = "Record constructor · in(record(product)) → Shop.Models.Product · "
             assert product["detail"] == detail + "0 constructor uses", product
-            assert "OnHand · int32" in product["documentation"]
+            assert product["documentation"] == product_layout, product
             assert "constructor use" not in items["Item"]["detail"]
 
             # Keep the completion position fixed while editing the other provider's module.
@@ -224,7 +236,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: completion capabilities, CLR import snippets and types, import completion counts, typed arguments, constructor completion counts, record name counts, record layout previews, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
+    print("PASS: completion capabilities, CLR import snippets and types, import completion counts, typed arguments, constructor completion counts, record name counts, record layout previews, constructor layout previews, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
 
 
 if __name__ == "__main__":

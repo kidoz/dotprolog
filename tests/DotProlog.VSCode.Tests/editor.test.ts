@@ -907,6 +907,7 @@ suite("DotProlog in VS Code", () => {
             };
             const constructor = await suggestedConstructor();
             assert.ok(constructor?.insertText instanceof vscode.SnippetString);
+            assert.equal(constructor.documentation, productLayout);
             const constructorDetail =
                 "Record constructor · in(record(product)) → Shop.Item · ";
             assert.equal(
@@ -1240,8 +1241,10 @@ suite("DotProlog in VS Code", () => {
             };
             const [showRecords, showConstructors, showFields] =
                 await mappingLenses("product", "2 references", 2);
+            const existing = await suggestedConstructor();
+            assert.equal(existing?.documentation, productLayout);
             assert.equal(
-                (await suggestedConstructor())?.detail,
+                existing?.detail,
                 constructorDetail + "2 constructor uses",
             );
             for (const command of [showRecords, showConstructors, showFields]) {
