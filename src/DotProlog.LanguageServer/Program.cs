@@ -6,6 +6,18 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args is ["--debug-adapter"])
+        {
+            using var input = Console.OpenStandardInput();
+            using var adapter = new DebugAdapter(Console.OpenStandardOutput());
+            return await adapter.RunAsync(input).ConfigureAwait(false);
+        }
+        if (args is ["--run-file", var path, "--mode", var language] && PrologLanguageModes.TryParse(language, out var fileMode))
+        {
+            using var engine = new Compiler.PrologEngine(fileMode);
+            return SourceRunner.Run(engine, path);
+        }
+
         var mode = PrologLanguageMode.Modern;
         string? projectPath = null;
         var configuration = "Debug";
