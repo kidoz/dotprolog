@@ -525,6 +525,21 @@ public sealed class MachineTests
         Assert.Equal(7, machine.ExitCode);
     }
 
+    private static (int Definitions, int EstimatedNames) MeasureValidationSignatures(
+        BytecodeProgram program,
+        ReadOnlySpan<int> builtins
+    )
+    {
+        using var snapshot = new BytecodeProgram.DefinitionRanges(program, stackalloc (int, int)[64]);
+        return (snapshot.DefinitionCount, program.EstimatePredicateNameCount(builtins, snapshot.Ranges));
+    }
+
+    private static (int Start, int End)[] DefinitionRanges(BytecodeProgram program)
+    {
+        using var snapshot = new BytecodeProgram.DefinitionRanges(program, stackalloc (int, int)[64]);
+        return snapshot.Ranges.ToArray();
+    }
+
     [Fact]
     public void ValidationCountsSharedNamesAcrossBuiltinsAndDefinitions()
     {
@@ -533,7 +548,7 @@ public sealed class MachineTests
         var first = symbols.InternFunctor("shared", 1);
         symbols.InternFunctor("unused", 1);
         var last = symbols.InternFunctor("other", 0);
-        Assert.Equal((0, 0), program.MeasureValidationSignatures([]));
+        Assert.Equal((0, 0), MeasureValidationSignatures(program, []));
 
         program.Builtins.Register("other", 0, static _ => true);
         program.Builtins.Register("shared", 1, static _ => true);
@@ -545,13 +560,13 @@ public sealed class MachineTests
         var builtins = new int[program.Builtins.DistinctFunctorCount];
         program.Builtins.CopySortedFunctors(builtins);
         Assert.Equal(new[] { first, last }, builtins);
-        Assert.Equal((3, 3), program.MeasureValidationSignatures(builtins));
+        Assert.Equal((3, 3), MeasureValidationSignatures(program, builtins));
 
         program.RemoveStaticDefinition(extra);
-        Assert.Equal((2, 2), program.MeasureValidationSignatures(builtins));
+        Assert.Equal((2, 2), MeasureValidationSignatures(program, builtins));
 
         program.RemoveStaticDefinition(first);
-        Assert.Equal((1, 2), program.MeasureValidationSignatures(builtins));
+        Assert.Equal((1, 2), MeasureValidationSignatures(program, builtins));
     }
 
     [Fact]
@@ -563,9 +578,9 @@ public sealed class MachineTests
         for (var i = 0; i < 8192; i++)
             program.DefinePredicate(symbols.InternFunctor($"p_{i}", 1), BytecodeProgram.TopLevelReturnAddress);
 
-        Assert.Equal((8192, 8192), program.MeasureValidationSignatures([]));
+        Assert.Equal((8192, 8192), MeasureValidationSignatures(program, []));
         program.DefinePredicate(symbols.InternFunctor("p_0", 2), BytecodeProgram.TopLevelReturnAddress);
-        var measured = program.MeasureValidationSignatures([]);
+        var measured = MeasureValidationSignatures(program, []);
         Assert.Equal(8193, measured.Definitions);
         Assert.InRange(measured.EstimatedNames, 8192, 8193);
     }
@@ -575,7 +590,7 @@ public sealed class MachineTests
     {
         var program = new BytecodeProgram();
         var symbols = program.Symbols;
-        Assert.Equal(int.MaxValue, program.NextDefinedPredicate(0));
+        Assert.Empty(DefinitionRanges(program));
 
         var first = symbols.InternFunctor("first", 1);
         program.DefinePredicate(first, BytecodeProgram.TopLevelReturnAddress);
@@ -586,14 +601,34 @@ public sealed class MachineTests
         var last = symbols.InternFunctor("last", 1);
         program.DeclareDynamic(last);
 
-        Assert.Equal(first, program.NextDefinedPredicate(0));
-        Assert.Equal(removed, program.NextDefinedPredicate(first + 1));
+        Assert.Equal(new[] { (first, removed + 1), (last, last + 1) }, DefinitionRanges(program));
         program.RemoveStaticDefinition(removed);
-        Assert.Equal((2, 2), program.MeasureValidationSignatures([]));
-        Assert.Equal(last, program.NextDefinedPredicate(first + 1));
-        Assert.Equal(last, program.NextDefinedPredicate(last));
-        Assert.Equal(int.MaxValue, program.NextDefinedPredicate(last + 1));
-        Assert.Equal(int.MaxValue, program.NextDefinedPredicate(int.MaxValue));
+        Assert.Equal((2, 2), MeasureValidationSignatures(program, []));
+        Assert.Equal(new[] { (first, first + 1), (last, last + 1) }, DefinitionRanges(program));
+        Assert.True(program.AbolishDynamic(last));
+        Assert.Equal(new[] { (first, first + 1) }, DefinitionRanges(program));
+    }
+
+    [Theory]
+    [InlineData(63)]
+    [InlineData(64)]
+    [InlineData(65)]
+    [InlineData(257)]
+    public void ValidationRetainsEveryRangeAcrossBufferGrowth(int count)
+    {
+        var program = new BytecodeProgram();
+        var expected = new (int, int)[count];
+        for (var i = 0; i < count; i++)
+        {
+            program.Symbols.InternFunctor($"unused_{i}", 1);
+            var first = program.Symbols.InternFunctor($"p_{i}", 1);
+            program.DefinePredicate(first, BytecodeProgram.TopLevelReturnAddress);
+            program.DefinePredicate(program.Symbols.InternFunctor($"p_{i}", 2), BytecodeProgram.TopLevelReturnAddress);
+            expected[i] = (first, first + 2);
+        }
+
+        Assert.Equal(expected, DefinitionRanges(program));
+        Assert.Equal((2 * count, count), MeasureValidationSignatures(program, []));
     }
 
     [Fact]
@@ -606,7 +641,7 @@ public sealed class MachineTests
             program.Symbols.InternFunctor($"padding{i}", 0);
         var target = program.Symbols.InternFunctor("target", 0);
         var caller = program.Emit(OpCode.Execute, target, 0);
-        Assert.Equal(0, program.CountDefinedPredicates());
+        Assert.Equal(0, MeasureValidationSignatures(program, []).Definitions);
         Assert.Equal(RunResult.Failure, machine.Run(caller));
 
         // Compiled targets also have negative addresses. Only the undefined sentinel means missing.
@@ -615,18 +650,17 @@ public sealed class MachineTests
             new CompiledProgram([], [], [], 0)
         );
         program.DefinePredicate(target, compiled);
-        Assert.Equal((1, 1), program.MeasureValidationSignatures([]));
-        Assert.Equal(target, program.NextDefinedPredicate(0));
-        Assert.Equal(1, program.CountDefinedPredicates());
+        Assert.Equal((1, 1), MeasureValidationSignatures(program, []));
+        Assert.Equal(new[] { (target, target + 1) }, DefinitionRanges(program));
         Assert.Equal(RunResult.Success, machine.Run(caller));
         program.DefinePredicate(target, program.Emit(OpCode.Fail));
         Assert.Equal(RunResult.Failure, machine.Run(caller));
         program.DefinePredicate(target, program.Emit(OpCode.Proceed));
-        Assert.Equal(1, program.CountDefinedPredicates());
+        Assert.Equal(1, MeasureValidationSignatures(program, []).Definitions);
         Assert.Equal(RunResult.Success, machine.Run(caller));
 
         program.RemoveStaticDefinition(target);
-        Assert.Equal(0, program.CountDefinedPredicates());
+        Assert.Equal(0, MeasureValidationSignatures(program, []).Definitions);
         Assert.Equal(RunResult.Failure, machine.Run(caller));
         Assert.Equal(-1, program.EntryPointOf(-1));
         Assert.Equal(-1, program.EntryPointOf(int.MaxValue));

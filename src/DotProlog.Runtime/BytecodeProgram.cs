@@ -434,33 +434,55 @@ public sealed class BytecodeProgram
     /// <summary>Whether <paramref name="functorId"/> has a definition.</summary>
     public bool IsDefined(int functorId) => EntryPointOf(functorId) != Undefined;
 
-    private ReadOnlySpan<int> PredicateEntries => _entryPoints.AsSpan(0, Math.Min(_entryPoints.Length, Symbols.FunctorCount));
-
-    internal int CountDefinedPredicates()
+    // Snapshot consecutive functor IDs once for sizing and copying a replacement.
+    // Compiled targets can be negative, so only the undefined sentinel separates runs.
+    internal readonly ref struct DefinitionRanges
     {
-        var entries = PredicateEntries;
-        return entries.Length - entries.Count(Undefined);
+        private readonly (int Start, int End)[]? _rented;
+
+        internal int DefinitionCount { get; }
+        internal ReadOnlySpan<(int Start, int End)> Ranges { get; }
+
+        internal DefinitionRanges(BytecodeProgram source, Span<(int Start, int End)> buffer)
+        {
+            var limit = Math.Min(source._entryPoints.Length, source.Symbols.FunctorCount);
+            ReadOnlySpan<int> entries = source._entryPoints.AsSpan(0, limit);
+            var count = 0;
+            var end = 0;
+            while (end < entries.Length)
+            {
+                var gap = entries[end..].IndexOfAnyExcept(Undefined);
+                if (gap < 0)
+                    break;
+                var start = end + gap;
+                var length = entries[start..].IndexOf(Undefined);
+                end = length < 0 ? entries.Length : start + length;
+
+                if (count == buffer.Length)
+                {
+                    var larger = ArrayPool<(int, int)>.Shared.Rent(Math.Max(1, count * 2));
+                    buffer.CopyTo(larger);
+                    if (_rented is not null)
+                        ArrayPool<(int, int)>.Shared.Return(_rented);
+                    _rented = larger;
+                    buffer = larger;
+                }
+                buffer[count++] = (start, end);
+                DefinitionCount += end - start;
+            }
+            Ranges = buffer[..count];
+        }
+
+        public void Dispose()
+        {
+            if (_rented is not null)
+                ArrayPool<(int, int)>.Shared.Return(_rented);
+        }
     }
 
-    // Return the first defined functor at or after start, or a value above all
-    // valid IDs for the merge with builtins. Compiled targets can be negative.
-    internal int NextDefinedPredicate(int start)
-    {
-        if (start >= Symbols.FunctorCount || start >= _entryPoints.Length)
-            return int.MaxValue;
-        return _entryPoints[start] != Undefined ? start : SkipUndefined(start);
-    }
-
-    private int SkipUndefined(int start)
-    {
-        var offset = PredicateEntries[start..].IndexOfAnyExcept(Undefined);
-        return offset < 0 ? int.MaxValue : start + offset;
-    }
-
-    // Count definitions exactly and estimate shared names in the same walk.
-    // Each slot remembers a block of 32 atom IDs. Evicting a block can count
-    // a name again, but cannot merge names or affect the definition count.
-    internal (int Definitions, int EstimatedNames) MeasureValidationSignatures(ReadOnlySpan<int> builtins)
+    // Each slot remembers a block of 32 atom IDs. Eviction can count a name
+    // again, but cannot merge names or affect the definition count.
+    internal int EstimatePredicateNameCount(ReadOnlySpan<int> builtins, ReadOnlySpan<(int Start, int End)> ranges)
     {
         Span<(int Block, uint Bits)> seen = stackalloc (int, uint)[128];
         seen.Clear();
@@ -469,14 +491,11 @@ public sealed class BytecodeProgram
             if (FirstVisit(seen, Symbols.GetFunctor(id).NameAtom))
                 names++;
 
-        var definitions = 0;
-        for (var id = NextDefinedPredicate(0); id != int.MaxValue; id = NextDefinedPredicate(id + 1))
-        {
-            definitions++;
-            if (FirstVisit(seen, Symbols.GetFunctor(id).NameAtom))
-                names++;
-        }
-        return (definitions, names);
+        foreach (var (start, end) in ranges)
+            for (var id = start; id < end; id++)
+                if (FirstVisit(seen, Symbols.GetFunctor(id).NameAtom))
+                    names++;
+        return names;
 
         static bool FirstVisit(Span<(int Block, uint Bits)> seen, int atom)
         {

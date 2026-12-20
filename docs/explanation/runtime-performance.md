@@ -3102,11 +3102,11 @@ with 511, 512, 513 and 1,024 distinct builtins in both modes.
 
 The validator used to count defined entries, optionally walk the
 definitions to estimate shared names, then walk them again to copy
-signatures. It now chooses the sizing pass using the live atom and
+signatures. This version chose the sizing pass using the live atom and
 functor counts and the replacement length. When a name estimate could
-help, that pass returns both the exact definition count and the name
-estimate. Otherwise a single count suffices. Copying still takes a
-separate pass. No list of definitions or cached count survives a reload.
+help, that pass returned both the exact definition count and the name
+estimate. Otherwise a single count sufficed. Copying still required a
+separate walk of the entry table.
 
 On 2026-12-20, Release runs compared this change with `2629e6f` plus
 the preceding shared-name and gap-skipping changes on an Apple M4 Max
@@ -3142,6 +3142,52 @@ Four alternating pairs of `--measure-reload-gc` runs measured 160
 fresh and 160 reused engine reloads per workload per build. Median
 allocations for construction, first load and reload stayed unchanged
 across the five standard workloads.
+
+### Reusing ranges of defined predicates during reload
+
+Replacement validation now records consecutive defined functor IDs as
+ranges during sizing. It reuses those ranges for name estimation and
+signature copying. The first 64 ranges fit on the stack. The bundled
+libraries occupy five ranges in Modern and 61 in Strict ISO.
+
+On 2026-12-20, Release runs compared this change with `2560976` on an
+Apple M4 Max with macOS Arm64 and .NET 10.0.16, tiering off. A probe
+measured sizing and summed the IDs in copy order on reused Modern
+engines. This isolates the walks and excludes symbol registration.
+Capacity estimates and ID sums matched. Three alternating pairs of
+processes each ran three warmup batches and 11 measured batches.
+The table shows median CPU microseconds per operation.
+
+| Layout of 8,192 extra unary definitions | Before | After |
+| --- | ---: | ---: |
+| Adjacent IDs | 23.13 | 18.06 |
+| Eight unused IDs before each definition | 168.20 | 95.50 |
+| 65,536 unused IDs before the group | 29.63 | 22.05 |
+| 524,288 unused IDs before the group | 90.37 | 50.77 |
+
+For complete one-rule reloads, six processes alternated builds for
+16 paired batches of three reloads after four warmup batches. With
+524,288 unused IDs followed by 8,192 definitions, median CPU time
+fell from 996 to 950 µs in Modern and from 1,001 to 962 µs in Strict
+ISO. With the same gap and no extra definitions, both modes used
+about 7% less CPU. With eight unused IDs between definitions, the
+differences were small and varied in direction across processes.
+
+Four alternating pairs of `--measure-reload-gc` runs measured 160
+fresh and 160 reused engine reloads per workload per build. Median
+allocations stayed unchanged across the five standard workloads.
+Fresh engine reloads of the pricing and text grammar samples initially
+took 8% and 6% longer. A repeat alternating builds within each of ten
+processes, with 80 measured pairs after 12 warmups, found less than
+0.3% difference in median elapsed and CPU times for both samples.
+
+Fragmentation has a first-use allocation cost. In separate processes,
+after three small reloads, increasing the Modern program to 64 ranges
+added no allocation. At 65 ranges the first reload allocated 2,272
+extra bytes. Adding 8,192 isolated definitions cost about 251 KiB
+extra in Modern and 256 KiB in Strict ISO on the first reload. The
+median of the next 11 reloads matched the baseline in both modes.
+Adding 8,192 adjacent definitions incurred no extra allocation.
 
 ## Local before/after evidence
 

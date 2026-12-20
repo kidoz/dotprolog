@@ -162,58 +162,57 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
     private void CopyValidationSignatures(BytecodeProgram program, ReadOnlySpan<int> builtins, int sourceLength)
     {
-        // Use the live counts as an upper bound before scanning. When shared
-        // names could reduce the reservation, count definitions in the same pass.
-        var atomLimit = Math.Min(program.Symbols.FunctorCount, program.Symbols.AtomCount);
-        var (definitions, names) =
-            atomLimit > LibrarySymbolCapacity && sourceLength < atomLimit
-                ? program.MeasureValidationSignatures(builtins)
-                : (program.CountDefinedPredicates(), atomLimit);
-
+        // The bundled predicates occupy 5 ranges in Modern and 61 in Strict ISO.
+        using var definitions = new BytecodeProgram.DefinitionRanges(program, stackalloc (int, int)[64]);
         // A builtin can also have a definition. Gaps and host-only symbols need
         // no space here, and several arities can share one name.
-        var estimate = (long)builtins.Length + definitions + Program.Symbols.FunctorCount;
+        var estimate = (long)builtins.Length + definitions.DefinitionCount + Program.Symbols.FunctorCount;
         var signatures = (int)Math.Min(estimate, program.Symbols.FunctorCount);
 
         // Strict ISO starts with about 405 signatures. Once the first 512 slots
         // fill up, leave the same room for new names as in Modern.
         var minimum = program.LanguageMode == PrologLanguageMode.StrictIso && signatures <= 512 ? 416 : LibrarySymbolCapacity;
-        var atoms = Math.Min(signatures, atomLimit);
+        var atoms = Math.Min(signatures, program.Symbols.AtomCount);
 
         // A small replacement can reuse names shared by several arities. Leave
         // room for one new atom per source character. Includes can still grow the table.
-        if (atoms > LibrarySymbolCapacity)
+        if (atoms > LibrarySymbolCapacity && sourceLength < atoms)
+        {
+            var names = program.EstimatePredicateNameCount(builtins, definitions.Ranges);
             atoms = (int)Math.Min(atoms, (long)names + Program.Symbols.AtomCount + sourceLength);
+        }
 
         Program.Symbols.EnsureAtomAndFunctorCapacity(Math.Max(minimum, atoms), Math.Max(minimum, signatures));
         Program.Builtins.EnsureCapacity(builtins.Length);
 
         // Merge in live functor order. A shared ID needs both registrations.
         var nextBuiltin = 0;
-        var defined = program.NextDefinedPredicate(0);
-        while (nextBuiltin < builtins.Length || defined != int.MaxValue)
+        foreach (var (start, end) in definitions.Ranges)
         {
-            var builtin = nextBuiltin < builtins.Length ? builtins[nextBuiltin] : int.MaxValue;
-            var id = Math.Min(builtin, defined);
-            var functor = program.Symbols.GetFunctor(id);
-            var name = program.Symbols.AtomName(functor.NameAtom);
-            if (id == builtin)
+            for (var id = start; id < end; id++)
             {
-                nextBuiltin++;
-                Program.Builtins.Register(
-                    name,
-                    functor.Arity,
-                    static _ => throw new InvalidOperationException("Cannot execute a builtin during replacement validation.")
-                );
+                while (nextBuiltin < builtins.Length && builtins[nextBuiltin] <= id)
+                    RegisterBuiltin(builtins[nextBuiltin++]);
+
+                var functor = program.Symbols.GetFunctor(id);
+                var target = Program.Symbols.InternFunctor(program.Symbols.AtomName(functor.NameAtom), functor.Arity);
+                if (program.IsDynamic(id))
+                    Program.DeclareDynamic(target, program.IsUserPredicate(id));
+                else
+                    Program.DefinePredicate(target, BytecodeProgram.TopLevelReturnAddress, program.IsUserPredicate(id));
             }
-            if (id != defined)
-                continue;
-            defined = program.NextDefinedPredicate(id + 1);
-            var target = Program.Symbols.InternFunctor(name, functor.Arity);
-            if (program.IsDynamic(id))
-                Program.DeclareDynamic(target, program.IsUserPredicate(id));
-            else
-                Program.DefinePredicate(target, BytecodeProgram.TopLevelReturnAddress, program.IsUserPredicate(id));
+        }
+        while (nextBuiltin < builtins.Length)
+            RegisterBuiltin(builtins[nextBuiltin++]);
+
+        void RegisterBuiltin(int id)
+        {
+            var functor = program.Symbols.GetFunctor(id);
+            Program.Builtins.Register(
+                program.Symbols.AtomName(functor.NameAtom),
+                functor.Arity,
+                static _ => throw new InvalidOperationException("Cannot execute a builtin during replacement validation.")
+            );
         }
     }
 

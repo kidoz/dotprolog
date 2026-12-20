@@ -253,12 +253,15 @@ can count a builtin with a definition twice. The live functor and atom
 counts cap the respective estimates before applying the language mode's
 minimum reservation.
 
-Before scanning the entry table, the validator takes the smaller of the
-live atom and functor counts as an upper bound on the names to copy.
-If that bound exceeds 768 and the replacement text is shorter, one
-pass counts defined predicates and estimates how many names they
-share with one another and with builtins. Otherwise the validator
-only counts definitions.
+The validator scans the entry table once, up to the number of interned
+functors. It records consecutive runs of defined IDs as half-open ranges
+and adds their lengths to get the exact definition count. Up to 64 ranges
+fit in a 512-byte stack buffer. More fragmented tables use a pooled array
+that the validator returns after copying the signatures.
+
+The validator reuses these ranges to estimate shared names when the
+atom reservation exceeds 768 and the replacement text is shorter than
+that reservation. It includes builtin names in the estimate.
 
 A 1 KiB stack buffer tracks blocks of 32 atom IDs during name estimation.
 Reusing a slot can count a name twice but cannot merge names or change
@@ -269,11 +272,9 @@ for new names and included sources. A rejected replacement discards them.
 The validator merges distinct builtin functor IDs with defined predicate
 IDs in live ID order. It sorts a private copy of the builtin IDs only
 when needed. Up to 512 IDs fit in a stack buffer. Larger registries use
-a rented array that the validator returns after the copy. The predicate
-scan checks adjacent entries directly and searches past runs of the
-undefined sentinel. It stops at the end of the entry table or the last
-interned functor, whichever comes first. Builtins beyond that point
-still participate in the merge. When a functor has both a builtin and
+a rented array that the validator returns after the copy. The validator
+walks the recorded ranges in order and includes builtins in gaps and
+beyond the entry table. When a functor has both a builtin and
 a definition, the validator installs both under the same private ID.
 
 Within one validation module, consecutive predicates with the same

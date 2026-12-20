@@ -577,7 +577,13 @@ public sealed class SourceLoadingTests : IDisposable
         for (var i = 0; i < 4096; i++)
             symbols.InternFunctor($"unused_{i}", 1);
 
-        // Intern the arities in separate groups so equal names are far apart.
+        // Separate the two arities and leave gaps between unary predicates so
+        // validation must grow its range buffer before checking the last definition.
+        for (var i = 1; i <= 512; i++)
+        {
+            symbols.InternFunctor($"item_{i}", 1);
+            symbols.InternFunctor($"gap_{i}", 1);
+        }
         var facts =
             string.Concat(Enumerable.Range(1, 512).Select(i => $"item_{i}(a).\n"))
             + string.Concat(Enumerable.Range(1, 512).Select(i => $"item_{i}(a, b).\n"));
