@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using DotProlog.Compiler;
 using DotProlog.Runtime;
@@ -34,7 +35,9 @@ internal static class DifferentialRunner
         if (!program.IsDefined(id) || BytecodeProgram.IsCompiledTarget(program.EntryPointOf(id)) != compiled)
             throw new InvalidOperationException($"Unexpected dispatch for {predicate}/2 (compiled={compiled}).");
 
-        using var input = new StringReader("f(a).\nb.\n");
+        using TextReader input = predicate.StartsWith("roundtrip_v1_", StringComparison.Ordinal)
+            ? new LoopbackReader(output)
+            : new StringReader("f(a).\nb.\n");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         engine.Machine.CancellationToken = deadline.Token;
@@ -75,6 +78,22 @@ internal static class DifferentialRunner
                 return;
             events.Add("out " + JsonEncodedText.Encode(buffer.ToString()).ToString());
             buffer.Clear();
+        }
+    }
+
+    // Each term is written before it is read. Unconsumed output remains visible to FlushOutput.
+    private sealed class LoopbackReader(StringWriter output) : TextReader
+    {
+        private readonly StringBuilder _buffer = output.GetStringBuilder();
+
+        public override int Peek() => _buffer.Length == 0 ? -1 : _buffer[0];
+
+        public override int Read()
+        {
+            var value = Peek();
+            if (value >= 0)
+                _buffer.Remove(0, 1);
+            return value;
         }
     }
 

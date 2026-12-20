@@ -352,9 +352,9 @@ and `just iso-group --suite all` keep their existing plans and baselines.
 
 ### Generate property tests
 
-Run `just iso-properties --family all` for nine families of generated
-Prolog programs. With the default 16 seeds, this runs 144 programs in
-StrictIso and Modern for 288 comparisons. The default `matrix` route
+Run `just iso-properties --family all` for ten families of generated
+Prolog programs. With the default 16 seeds, this runs 160 programs in
+StrictIso and Modern for 320 comparisons. The default `matrix` route
 uses all four execution paths and requires NativeAOT build tools. Use
 `--route vm-il` for a faster comparison on bytecode and direct IL.
 
@@ -374,6 +374,7 @@ Neither generation nor replay requires SWI-Prolog.
 | `control` | Cuts prune only the choices in their scope. Negation restores bindings, `once/1` commits to one success, and exceptions transfer control to the matching handler. |
 | `collection` | Collection preserves the required order, variable sharing and free-variable groups. Sorting respects duplicate policies and keeps equal keys in input order. |
 | `terms` | Term construction and decomposition preserve structure and variable identity. Copies use fresh variables. Comparisons follow standard term order. |
+| `roundtrip` | Reading, writing and reading again preserve quoted atoms, Unicode code points, operator grouping and variable sharing. Each read allocates fresh variables. |
 
 For example, the sharing model labels variables by first occurrence.
 When two bindings refer to the same variable they both show `$0`.
@@ -455,6 +456,22 @@ name and then arguments recursively. They check `compare/3` against
 variable, a float, an integer, an atom and a compound. No check depends
 on which of two distinct variables was allocated first.
 
+For `roundtrip`, each execution has a private in-memory stream. The host
+feeds `user_output` back to `user_input`. Each fact supplies source text
+as character codes. The program writes the text unquoted, parses it with
+`read_term/3`, writes the parsed term with `write_term/3` and `quoted(true)`,
+then reads that output. The writer uses the first read's variable names.
+Both operator notation and `ignore_ops(true)` are exercised. The model
+checks the meaning of both reads independently, allowing equivalent spellings.
+
+The atom checks compare code points, including doubled quotes, escapes,
+combining marks and characters outside the basic multilingual plane.
+For example, the decomposed form of é retains codes 101 and 769.
+The tree checks distinguish `a - b * c` from `(a - b) * c` and
+`a - b - c` from `a - (b - c)`. In seed 1 the last answer must be
+`X=node($0,pair($1,$0),$0) Y=node($2,pair($3,$2),$2)`.
+The numbers show which positions share a variable within each read.
+
 ```sh
 just iso-properties --family all --list
 just iso-properties --family unification --seed 6 --mode Modern
@@ -465,6 +482,7 @@ just iso-properties --family database --seed 0 --count 2 --route vm-il
 just iso-properties --family control --seed 0 --count 8 --route vm-il
 just iso-properties --family collection --seed 0 --route vm-il
 just iso-properties --family terms --seed 0 --count 5 --route vm-il
+just iso-properties --family roundtrip --seed 1 --route vm-il
 just iso-case 'property#sharing_v1_0'
 just iso-failed --list
 ```
@@ -698,7 +716,7 @@ runs. A retry never supplies full-suite coverage evidence.
 Keep all three files together when moving a run. For differential comparisons,
 keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
 filtered core group, all six named suites, both differential routes
-and all nine property families under `iso-replays-linux-x64`.
+and all ten property families under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.

@@ -6,7 +6,8 @@ from itertools import product
 
 MAX_SEED = 2**32 - 1
 MAX_COUNT = 32
-FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control", "collection", "terms")
+FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control", "collection",
+            "terms", "roundtrip")
 CASE = re.compile(r"property#(" + "|".join(FAMILIES) + r")_v1_(0|[1-9][0-9]{0,9})")
 
 
@@ -482,6 +483,46 @@ def mode_events(answers, mode):
     return result
 
 
+@dataclass(frozen=True)
+class RoundTrip(FactProgram):
+    # Input spelling, expected value (atom or syntax tree), ignore_ops.
+    facts: tuple[tuple[str, str | tuple | None, bool], ...]
+    rule = "roundtrip"
+
+    def arguments(self, fact):
+        source, value, canonical = fact
+        kind = "skip" if value is None else "atom" if isinstance(value, str) else "tree"
+        codes = ",".join(str(ord(c)) for c in source)
+        return f"{kind}, [{codes}], {str(canonical).lower()}"
+
+    def body(self, predicate):
+        # Feed source as data so the compiler cannot pre-parse the test expression.
+        return f"""{predicate}(Kind, Codes, Canonical), Kind \\= skip,
+    atom_codes(Source, Codes),
+    write_term(user_output, Source, [quoted(false)]), put_char(user_output, '.'), nl(user_output),
+    read_term(user_input, First, [variable_names(Names)]),
+    write_term(user_output, First, [quoted(true), ignore_ops(Canonical), variable_names(Names)]),
+    put_char(user_output, '.'), nl(user_output),
+    read_term(user_input, Second, []),
+    ( Kind == atom -> atom_codes(First, X), atom_codes(Second, Y)
+    ; X = First, Y = Second )"""
+
+    def events(self):
+        for _, value, _ in self.facts:
+            if value is None:
+                continue
+            if isinstance(value, str):
+                first = second = list_term(map(ord, value))
+            else:
+                labels = {}
+                first = term_text(value, labels)
+                # The second parse preserves aliases but allocates fresh variables.
+                fresh = {key: f"${i}" for i, key in enumerate(labels, len(labels))}
+                second = term_text(value, fresh)
+            yield f"X={first} Y={second}"
+        yield "end"
+
+
 def generate(seed, family="walk"):
     # Same fixed 32-bit recurrence as the indexing fixtures. No global or runtime RNG state.
     state = seed
@@ -576,6 +617,25 @@ def generate(seed, family="walk"):
         facts = [("keep", right, left) if next_int(2) else ("keep", left, right) for left, right in pairs]
         facts.insert(next_int(7), ("skip", atom, atom))
         return Terms(tuple(facts))
+
+    if family == "roundtrip":
+        word = f"Name {next_int(1000)}"
+        unicode_atom = ("é", "e\u0301", "λ", "漢")[next_int(4)] + "🪐"
+        escape = ((r"'a\nb'", "a\nb"), (r"'a\\b'", "a\\b"), (r"'a\tb'", "a\tb"))[next_int(3)]
+        a, b, c = ("ABC", "ABA", "ABB", "AAB", "AAA")[seed % 5]
+        shared = ("node", a, ("pair", b, a), c)
+        minus, times = '"-"', '"*"'
+        precedence = (("a - b * c", (minus, "a", (times, "b", "c"))),
+                      ("(a - b) * c", (times, (minus, "a", "b"), "c")))[next_int(2)]
+        association = (("a - b - c", (minus, (minus, "a", "b"), "c")),
+                       ("a - (b - c)", (minus, "a", (minus, "b", "c"))))[next_int(2)]
+        facts = [
+            (f"'{word}''s'", word + "'s", False), (f"'{unicode_atom}'", unicode_atom, True),
+            (*escape, False), (*precedence, bool(seed % 2)), (*association, not seed % 2),
+            (term_text(shared), shared, bool(next_int(2))),
+        ]
+        facts.insert(next_int(7), ("unused", None, False))
+        return RoundTrip(tuple(facts))
 
     if family != "walk":
         raise ValueError(f"Unknown property family {family!r}")
