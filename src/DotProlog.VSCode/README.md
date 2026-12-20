@@ -33,6 +33,7 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Find All References on a mapped property lists its arguments across Prolog source files.
 - Click a CodeLens count above a mapped property to open those arguments.
 - Press **F12** on a record constructor in a parsed clause to open its `clr_record` declaration.
+- Press **Shift+F12** on a Prolog constructor to find all constructors for the same named mapping.
 - CLR directive completion and record name completion, definitions and references.
 - Hover on shared and local records to inspect field types, nested records and source locations.
 - Rename Symbol for shared record mappings across a selected project.

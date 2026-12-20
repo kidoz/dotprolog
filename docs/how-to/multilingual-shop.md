@@ -131,8 +131,14 @@ Hover over the second `product` on that line, just after `'Shop.Models.Product'`
 This is the Prolog functor. Its popup shows the same field layout and both counts.
 Click **product/4 · 1 constructor use** above the declaration or press
 **Shift+F12** on the third argument of `clr_record/4`. Open the result to
-select `product` in `checkout.pl`. Undo the edit. The constructor count
-returns to zero and the mapping still has four references.
+select `product` in `checkout.pl`.
+
+Leave that edit in place. In `inventory.pl`, temporarily replace `Item` in
+`available_units(Item, Units)` with `product(notebook, 8, 3, 249)`. Press
+**Shift+F12** on `product` in this call. The results include both the F# call
+in `inventory.pl` and the VB.NET call in `checkout.pl` because both use the same
+mapping. Undo both edits. The constructor count returns to zero and the
+mapping still has four references.
 
 To check an F# call, temporarily change `available_units(Item, Units)` in
 `inventory.pl` to `available_units(Item)`. The F# function takes one parameter,

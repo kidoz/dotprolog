@@ -171,6 +171,12 @@ def check_constructors(command):
                                            "arguments": [mapping.as_uri(), 1, start]}, lens
                 actual = references(session, name, mapping.as_uri(), row, col)
                 assert actual == uses, actual
+                declaration = {"uri": mapping.as_uri(), "range": lens["range"]}
+                for use in uses:
+                    position = use["range"]["start"]
+                    origin = (use["uri"], position["line"], position["character"] + 1)
+                    assert references(session, "from-source", *origin) == uses
+                    assert references(session, "with-functor", *origin, True) == uses + [declaration]
 
         check([], [])
         stock = append_probe(session, inventory, "probe :- write('😀'), available_units('product'(sku,8,3,249), _), write(product(decoy,1,2,3)).")
@@ -179,6 +185,8 @@ def check_constructors(command):
         price = append_probe(session, checkout, "probe :- calculate_price(product(book,8,3,249), 2, 0, quote(Key,2,0,498)).")
         acknowledge(session)
         check([price("product"), stock("'product'")], [price("quote")])
+        decoy = stock("product(decoy")["range"]["start"]
+        assert references(session, "decoy", inventory.as_uri(), decoy["line"], decoy["character"], True) == []
         session.close_document(inventory.as_uri())
         acknowledge(session)
         check([price("product")], [price("quote")])
@@ -309,7 +317,7 @@ def main(command):
             session.finish()
         finally:
             session.close()
-    print("PASS: references, mapped property references, field CodeLens, predicate CodeLens, record CodeLens, constructor CodeLens, optional heads, UTF-16 locations, DCG/meta calls, loose-file isolation, reexports, overlays, disk updates and membership")
+    print("PASS: references, mapped property references, field CodeLens, predicate CodeLens, record CodeLens, constructor CodeLens, constructor references from source, optional heads, UTF-16 locations, DCG/meta calls, loose-file isolation, reexports, overlays, disk updates and membership")
 
 
 if __name__ == "__main__":

@@ -1057,6 +1057,21 @@ suite("DotProlog in VS Code", () => {
                         (site) => source.getText(site.range) === "item",
                     ),
                 );
+                const fromSource = await vscode.commands.executeCommand<
+                    vscode.Location[]
+                >(
+                    "vscode.executeReferenceProvider",
+                    source.uri,
+                    occurrences[uses - 1].range.start,
+                );
+                const location = (site: vscode.Location) => [
+                    site.uri.fsPath,
+                    site.range,
+                ];
+                assert.deepEqual(
+                    fromSource.map(location),
+                    constructorSites.map(location),
+                );
                 assert.equal(
                     fieldLens.command!.command,
                     "dotprolog.showFieldReferences",

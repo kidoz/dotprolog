@@ -302,6 +302,47 @@ public sealed class ContractNavigationTests : IDisposable
     }
 
     [Fact]
+    public void ConstructorReferencesFromSourceMatchTheDeclaredFunctorAndExcludeSameNamedPredicates()
+    {
+        const string mapping = "/* 😀 */ :- clr_record(item, 'Shop.Item', 'item', [field('Name', atom)]).";
+        const string head = "get([item(book)]).";
+        const string call = "p :- write('😀'), find('item'(X), box([[item(a),\r\nitem(b)]])), write(item(decoy)), item(X).";
+        var uri = UriOf("two.pl");
+        Edit("z.dplmap", mapping, 1);
+        Edit("one.pl", head, 1);
+        Edit("two.pl", call + "\nitem(a).", 1);
+        var quoted = call.IndexOf("'item'", StringComparison.Ordinal);
+        var functor = mapping.IndexOf("'item'", StringComparison.Ordinal);
+        JsonArray FromSource(bool declaration) => _workspace.References(uri, 0, quoted + 1, declaration);
+        foreach (var include in new[] { false, true })
+        {
+            var expected = _workspace.References(UriOf("z.dplmap"), 0, functor, include);
+            Assert.Equal(include ? 5 : 4, expected.Count);
+            Assert.True(JsonNode.DeepEquals(expected, FromSource(include)));
+            Assert.True(JsonNode.DeepEquals(expected, _workspace.References(uri, 1, 0, include)));
+            Assert.True(
+                JsonNode.DeepEquals(
+                    expected,
+                    _workspace.References(UriOf("one.pl"), 0, head.IndexOf("item", StringComparison.Ordinal), include)
+                )
+            );
+        }
+        CheckRange(FromSource(true)[4]!, "z.dplmap", mapping, "'item'");
+        var outer = _workspace.References(uri, 0, call.IndexOf("box", StringComparison.Ordinal), true);
+        Assert.Equal(2, outer.Count);
+        CheckRange(outer[0]!, "a.dplmap", Container, "box", Container.LastIndexOf("box", StringComparison.Ordinal));
+        CheckRange(outer[1]!, "two.pl", call, "box");
+        Assert.Empty(_workspace.References(uri, 0, quoted + 6, true));
+        Assert.Empty(_workspace.References(uri, 1, "item(b)]])), write(".Length, true));
+        var predicate = _workspace.References(uri, 2, 0, false);
+        CheckRange(Assert.Single(predicate)!, "two.pl", call, "item", call.LastIndexOf("item", StringComparison.Ordinal));
+        _workspace.Close(UriOf("one.pl"));
+        Assert.Equal(3, FromSource(false).Count);
+        Edit("z.dplmap", mapping + mapping, 2);
+        Assert.Empty(FromSource(true));
+    }
+
+    [Fact]
     public void FieldReferencesSelectWholeArgumentsAcrossHeadsCallsAndCollections()
     {
         const string first = "get([item('😀 tea')]).";
@@ -467,6 +508,11 @@ public sealed class ContractNavigationTests : IDisposable
         JsonArray SharedUses() => _workspace.References(UriOf("z.dplmap"), 0, sharedFunctor, false);
         CheckRange(Assert.Single(LocalUses())!, "one.pl", source, "'item'");
         CheckRange(Assert.Single(SharedUses())!, "one.pl", source, "item", second);
+        Assert.True(JsonNode.DeepEquals(LocalUses(), _workspace.References(UriOf("one.pl"), 0, first, false)));
+        Assert.True(JsonNode.DeepEquals(SharedUses(), _workspace.References(UriOf("one.pl"), 0, second, false)));
+        var localSites = _workspace.References(UriOf("one.pl"), 0, first, true);
+        Assert.Equal(2, localSites.Count);
+        CheckRange(localSites[1]!, "two.dpli", api, "item");
         var lens = Assert.Single(_workspace.CodeLenses(UriOf("two.dpli"), ReferenceLenses.Constructors))!;
         Assert.Equal("item/1 · 1 constructor use", lens["command"]!["title"]!.GetValue<string>());
         var parts = _workspace.InlayHints(UriOf("one.pl"), 0, 0, 1, 0, interactive: true);
@@ -487,6 +533,7 @@ public sealed class ContractNavigationTests : IDisposable
         var rebound = Assert.Single(_workspace.Definition(UriOf("one.pl"), 0, first, false))!;
         Assert.Empty(LocalUses());
         Assert.Equal(2, SharedUses().Count);
+        Assert.True(JsonNode.DeepEquals(SharedUses(), _workspace.References(UriOf("one.pl"), 0, first, false)));
         Assert.EndsWith(
             "\n0 references\n0 constructor uses",
             _workspace.Hover(UriOf("two.dpli"), 1, localFunctor, false)!["contents"]!["value"]!.GetValue<string>(),
@@ -574,6 +621,13 @@ public sealed class ContractNavigationTests : IDisposable
         Assert.Equal(UriOf("z.dplmap"), Assert.Single(inner)!["uri"]!.GetValue<string>());
         var uses = _workspace.References(UriOf("z.dplmap"), 0, Shared.LastIndexOf("item", StringComparison.Ordinal), false);
         CheckRange(Assert.Single(uses)!, "two.pl", source, "item", source.LastIndexOf("item", StringComparison.Ordinal));
+        Assert.Empty(_workspace.References(UriOf("two.pl"), 0, source.IndexOf("item", StringComparison.Ordinal), true));
+        Assert.True(
+            JsonNode.DeepEquals(
+                uses,
+                _workspace.References(UriOf("two.pl"), 0, source.LastIndexOf("item", StringComparison.Ordinal), false)
+            )
+        );
         Assert.Empty(_workspace.CodeLenses(UriOf("two.dpli"), ReferenceLenses.Constructors));
     }
 
@@ -593,12 +647,14 @@ public sealed class ContractNavigationTests : IDisposable
         Assert.Single(_workspace.References(UriOf("z.dplmap"), 0, field, false));
         var functor = Shared.LastIndexOf("item", StringComparison.Ordinal);
         CheckRange(Assert.Single(_workspace.References(UriOf("z.dplmap"), 0, functor, false))!, "probe.pl", call, "item");
+        Assert.Single(_workspace.References(UriOf("probe.pl"), 0, column, false));
         Edit("two.pl", ":- module(two, []). find(_, _). " + include, 2);
         Assert.Empty(_workspace.Definition(UriOf("probe.pl"), 0, column, true));
         Assert.Null(_workspace.Hover(UriOf("probe.pl"), 0, column, true));
         Assert.Empty(_workspace.InlayHints(UriOf("probe.pl"), 0, 0, 1, 0));
         Assert.Empty(_workspace.References(UriOf("z.dplmap"), 0, field, false));
         Assert.Empty(_workspace.References(UriOf("z.dplmap"), 0, functor, false));
+        Assert.Empty(_workspace.References(UriOf("probe.pl"), 0, column, true));
     }
 
     [Fact]

@@ -371,6 +371,14 @@ supporting definition links, the origin covers the functor token and the
 target range covers the directive. Constructor names are independent of
 mapping keys and stay unchanged during mapping rename.
 
+Find All References on a Prolog constructor uses the same lookup as Go to
+Definition. It returns the same results as a request on the third argument
+of `clr_record/4`, including the originating constructor. With
+`includeDeclaration` enabled, the server also includes that third argument
+in physical file order. The first argument has its own `record(Name)`
+references. These queries work independently of CodeLens. A predicate call
+with the same spelling and arity still resolves through the predicate index.
+
 ### Record field inlay hints
 
 In project mode, the server advertises `inlayHintProvider` and answers

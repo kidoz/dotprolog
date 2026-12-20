@@ -198,8 +198,9 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     internal JsonArray References(string uri, int line, int character, bool includeDeclaration)
     {
         var key = DocumentSnapshot.Key(uri);
-        return Contracts?.References(key, line, character, includeDeclaration, _references)
-            ?? _references.Find(_outlines.GetValueOrDefault(key), line, character, includeDeclaration);
+        var outline = _outlines.GetValueOrDefault(key);
+        return Contracts?.References(key, line, character, includeDeclaration, _references, outline)
+            ?? _references.Find(outline, line, character, includeDeclaration);
     }
 
     internal JsonObject? Hover(string uri, int line, int character, bool markdown)

@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Click the constructor count above `clr_record` or press **Shift+F12** on
-  its third argument to find Prolog constructors for that mapping.
+- Press **Shift+F12** on a mapped Prolog constructor or on the third argument
+  of `clr_record` to find constructors for the same mapping. You can also
+  click the constructor count above the declaration.
 
 - Hover over the mapping name or functor in `clr_record`, a `record(Name)` use
   or a mapped Prolog constructor to see the field layout and both counts,

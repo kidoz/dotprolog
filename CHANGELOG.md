@@ -49,6 +49,8 @@ The format follows
   declarations for `record(Name)` references and Prolog constructor uses.
   Hover over the mapping name or functor in `clr_record`, a `record(Name)` use
   or a mapped Prolog constructor to see both counts, even with CodeLens disabled.
+  Press **Shift+F12** on a constructor in Prolog source to find all constructors
+  bound to the same named mapping.
 - The editor, CLI lint and SDK builds suggest visible CLR signatures with
   `DPL3057` when a call has too few or too many arguments. Each signature
   includes the final argument for the method result. When only that argument

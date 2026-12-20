@@ -87,6 +87,7 @@ internal sealed partial class ContractIndex(string projectDirectory)
         internal SourceSpan? Declaration { get; } = declaration;
         internal string? Type { get; } = type;
         internal ImportType? Shape { get; init; }
+        internal Site? Functor { get; set; }
         internal List<Site> References { get; } = [];
 
         // A resolved record's reference list includes the declaration itself exactly once.
@@ -144,7 +145,8 @@ internal sealed partial class ContractIndex(string projectDirectory)
                     if (site.Shape is { } shape)
                     {
                         index.Hovers.Add(shape, name.Name, path, name.Span.Line, document.Shared);
-                        document.Functors.Add(new Site(document, functor) { Shape = shape });
+                        site.Functor = new Site(document, functor) { Shape = shape };
+                        document.Functors.Add(site.Functor);
                     }
                     document.Sites.Add(site);
                     if (duplicateFile || !scope.TryAdd(site.Key, site))
@@ -388,14 +390,28 @@ internal sealed partial class ContractIndex(string projectDirectory)
         return lenses;
     }
 
-    internal JsonArray? References(string file, int line, int character, bool includeDeclaration, ReferenceIndex references)
+    internal JsonArray? References(
+        string file,
+        int line,
+        int character,
+        bool includeDeclaration,
+        ReferenceIndex references,
+        SourceOutline? source
+    )
     {
-        if (!_documents.TryGetValue(file, out var document))
-            return null;
-        if (document.FieldAt(line, character) is { } property)
+        var document = _documents.GetValueOrDefault(file);
+        if (document?.FieldAt(line, character) is { } property)
             return references.FindField(document.FileName, property.Name, includeDeclaration ? property.Location() : null);
-        if (DeclarationsComplete && document.FunctorAt(line, character) is { Shape: { } shape } functor)
-            return references.FindConstructors(document.FileName, shape, includeDeclaration ? functor.Location() : null);
+        if (DeclarationsComplete)
+        {
+            var functor = document is null
+                ? NamedConstructorAt(source, line, character)?.Declaration.Functor
+                : document.FunctorAt(line, character);
+            if (functor?.Shape is { } shape)
+                return references.FindConstructors(functor.Owner.FileName, shape, includeDeclaration ? functor.Location() : null);
+        }
+        if (document is null)
+            return null;
         JsonArray result = [];
         if (document.At(line, character) is not { } site)
             return document.HasPredicates ? null : [];

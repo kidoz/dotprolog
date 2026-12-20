@@ -137,19 +137,23 @@ internal sealed partial class ContractIndex
         );
     }
 
-    private JsonArray? ConstructorDefinition(SourceOutline? outline, int line, int character, bool links)
+    private (SourceSpan Name, Site Declaration)? NamedConstructorAt(SourceOutline? outline, int line, int character)
     {
         if (outline is null || outline.Constructors.Count == 0)
             return null;
-        var positions = outline.Positions;
         if (
-            positions.Offset(line, character) is not { } offset
+            outline.Positions.Offset(line, character) is not { } offset
             || ConstructorAt(outline, offset) is not { } record
             || !_records.TryGetValue(record.Mapping, out var declaration)
         )
             return null;
-        return Definition(positions, record.Name, declaration, links);
+        return (record.Name, declaration);
     }
+
+    private JsonArray? ConstructorDefinition(SourceOutline? outline, int line, int character, bool links) =>
+        outline is not null && NamedConstructorAt(outline, line, character) is { } record
+            ? Definition(outline.Positions, record.Name, record.Declaration, links)
+            : null;
 
     internal JsonObject? ConstructorHover(
         SourceOutline outline,
