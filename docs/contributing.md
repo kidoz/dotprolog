@@ -1,7 +1,8 @@
 # Contributing
 
-DotProlog targets .NET 10 and C# 14. Keep the solution buildable and add focused tests when changing
-runtime, language, compiler, SDK, or tooling behavior.
+DotProlog uses C# 14 and targets .NET 10. SDK projects support .NET 10 and .NET 11.
+Keep the solution buildable and add focused tests when changing runtime, language,
+compiler, SDK, or tooling behavior.
 
 ## Repository checks
 
@@ -31,6 +32,7 @@ dotnet tool restore
 dotnet csharpier check .
 uv run --locked --only-group dev ruff check tests/Integration tests/conformance
 uv run --locked --only-group dev mypy
+uv run --locked --only-group docs python tests/conformance/iso_tracker_check.py
 uv run --locked --only-group docs mkdocs build --strict
 dotnet build DotProlog.slnx
 dotnet test --solution DotProlog.slnx --no-ansi
