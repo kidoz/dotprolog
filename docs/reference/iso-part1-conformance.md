@@ -352,9 +352,9 @@ and `just iso-group --suite all` keep their existing plans and baselines.
 
 ### Generate property tests
 
-Run `just iso-properties --family all` for seventeen families of generated
-Prolog programs. With the default 16 seeds, this runs 272 programs in
-StrictIso and Modern for 544 comparisons. The default `matrix` route
+Run `just iso-properties --family all` for eighteen families of generated
+Prolog programs. With the default 16 seeds, this runs 288 programs in
+StrictIso and Modern for 576 comparisons. The default `matrix` route
 uses all four execution paths and requires NativeAOT build tools. Use
 `--route vm-il` for a faster comparison on bytecode and direct IL.
 
@@ -382,6 +382,7 @@ Neither generation nor replay requires SWI-Prolog.
 | `redirection` | Current input and output survive backtracking and exceptions. Closing a current stream restores the standard stream and releases its alias. |
 | `fileterms` | Term I/O preserves Unicode and variable sharing. After a syntax error the reader can read the following term and return to it after EOF. |
 | `operators` | Changing and removing operators affects buffered expressions. An active `current_op/3` enumeration retains its original definitions. |
+| `readerflags` | Runtime flag changes affect buffered input. Character conversion preserves quoted text and character literals. Escape handling follows the language mode. |
 
 For example, the sharing model labels variables by first occurrence.
 When two bindings refer to the same variable they both show `$0`.
@@ -661,6 +662,36 @@ four unary specifiers, including `fx` and `xf`. A seventh input tries to
 declare a list containing a fresh name and the protected comma. It yields
 no answer only if the expected permission error leaves the name absent.
 
+The `readerflags` family tests all six changes between `chars`, `codes`
+and `atom` for `double_quotes`. Each input line starts with two identical
+terms. The program changes the quote setting and turns off character
+conversion between reads. It checks the resulting representation as
+well as the decoded code points. Each seed covers a newline, a tab,
+a backslash, a double quote, an octal escape and a hexadecimal escape.
+Every string also contains a supplementary Unicode character.
+
+The first input in seed 0 starts with `row(z,'z',0'z,"z\t🏥")`. With
+`char_conversion(z,a)` enabled, the bare atom becomes `a`. The quoted
+atom stays `z`, the character literal stays 122 and the string is a
+list of three characters. After switching to `codes` and disabling
+conversion, the bare atom stays `z` and the string becomes
+`[122,9,127973]`. The mapping is still available for inspection.
+
+The program then changes the mapping, enables conversion again and
+checks the next bare atom. It catches a syntax error for `"\d"`,
+removes the mapping with an identity declaration and reads the
+original atom. Each case restores the initial flags. A seventh input
+checks that rejecting `double_quotes=strings` preserves the old value.
+
+One final answer checks the extensions below. Replays and promoted
+regressions retain both expectations, even for a single-mode retry.
+
+| Quoted input | StrictIso | Modern code point |
+|---|---|---:|
+| `"\e"` | Syntax error | 27 |
+| `"\u03BB"` | Syntax error | 955 |
+| `"\U0001FA90"` | Syntax error | 129680 |
+
 ```sh
 just iso-properties --family all --list
 just iso-properties --family unification --seed 6 --mode Modern
@@ -679,6 +710,7 @@ just iso-properties --family positions --seed 0 --count 8 --route vm-il
 just iso-properties --family redirection --seed 0 --count 8 --route vm-il
 just iso-properties --family fileterms --seed 0 --count 8 --route vm-il
 just iso-properties --family operators --seed 0 --count 8 --route vm-il
+just iso-properties --family readerflags --seed 0 --count 8 --route vm-il
 just iso-case 'property#sharing_v1_0'
 just iso-failed --list
 ```
@@ -912,7 +944,7 @@ runs. A retry never supplies full-suite coverage evidence.
 Keep all three files together when moving a run. For differential comparisons,
 keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
 filtered core group, all six named suites, both differential routes
-and all seventeen property families under `iso-replays-linux-x64`.
+and all eighteen property families under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.

@@ -7,7 +7,8 @@ from itertools import product
 MAX_SEED = 2**32 - 1
 MAX_COUNT = 32
 FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control", "collection",
-            "terms", "roundtrip", "syntax", "exceptions", "streams", "positions", "redirection", "fileterms", "operators")
+            "terms", "roundtrip", "syntax", "exceptions", "streams", "positions", "redirection", "fileterms",
+            "operators", "readerflags")
 CASE = re.compile(r"property#(" + "|".join(FAMILIES) + r")_v1_(0|[1-9][0-9]{0,9})")
 
 
@@ -1038,6 +1039,90 @@ class Operators(FactProgram):
         yield "end"
 
 
+@dataclass(frozen=True)
+class ReaderCase:
+    initial: str
+    changed: str
+    source: str
+    target: str
+    replacement: str
+    escape: str
+    value: int
+    scalar: int
+
+    def expressions(self):
+        if self.initial == "invalid":
+            return ""
+        c = self.source
+        text = f'{c}{self.escape}{chr(self.scalar)}'
+        row = f"""row({c},'{c}',0'{c},"{text}")."""
+        return f'{row} {row} {c}. "\\d". {c}.'
+
+
+@dataclass(frozen=True)
+class ReaderFlags(FactProgram):
+    facts: tuple[ReaderCase, ...]
+    rule = "readerflags"
+
+    def arguments(self, fact):
+        # Preserve escape spelling until the runtime reader consumes the buffered line.
+        line = fact.expressions().replace("\\", "\\\\").replace("'", "''")
+        return (f"{fact.initial}, {fact.changed}, {fact.source}, {fact.target}, "
+                f"{fact.replacement}, '{line}'")
+
+    def body(self, predicate):
+        return rf"""current_prolog_flag(double_quotes, Original), current_prolog_flag(char_conversion, Enabled),
+    ( {predicate}(Initial, Changed, From, To, Replacement, Line),
+      current_prolog_flag(double_quotes, Original), current_prolog_flag(char_conversion, Enabled),
+      ( Initial == invalid ->
+          ( catch((set_prolog_flag(double_quotes, strings), Status = accepted),
+                  error(domain_error(flag_value, double_quotes+strings), _), Status = rejected)
+            -> true ; Status = failed ),
+          current_prolog_flag(double_quotes, After),
+          (Status == rejected, After == Original -> fail ; X = invalid, Y = check(Status, After))
+      ; write_term(user_output, Line, [quoted(false)]), nl(user_output),
+        char_conversion(From, To), set_prolog_flag(char_conversion, on),
+        set_prolog_flag(double_quotes, Initial), current_prolog_flag(double_quotes, Initial),
+        read_term(user_input, row(On, Single, Literal, First), []),
+        ( atom(First) -> Kind1 = atom, atom_codes(First, Codes1)
+        ; First = [H1|_], integer(H1) -> Kind1 = codes, Codes1 = First
+        ; Kind1 = chars, atom_chars(A1, First), atom_codes(A1, Codes1) ),
+        set_prolog_flag(char_conversion, off), current_char_conversion(From, Saved),
+        set_prolog_flag(double_quotes, Changed), current_prolog_flag(double_quotes, Changed),
+        read_term(user_input, row(Off, Quoted, Number, Second), []),
+        ( atom(Second) -> Kind2 = atom, atom_codes(Second, Codes2)
+        ; Second = [H2|_], integer(H2) -> Kind2 = codes, Codes2 = Second
+        ; Kind2 = chars, atom_chars(A2, Second), atom_codes(A2, Codes2) ),
+        char_conversion(From, Replacement), set_prolog_flag(char_conversion, on),
+        current_char_conversion(From, Replacement), read_term(user_input, Remapped, []),
+        catch(read_term(user_input, Bad, []), error(syntax_error(_), _), Bad = syntax),
+        char_conversion(From, From), \+ current_char_conversion(From, _),
+        read_term(user_input, Identity, []),
+        set_prolog_flag(double_quotes, Original), set_prolog_flag(char_conversion, Enabled),
+        X = enabled(On, Single, Literal, Kind1, Codes1),
+        Y = disabled(Off, Quoted, Number, Kind2, Codes2, mapping(Saved, Remapped, Bad, Identity)) )
+    ; X = escapes, set_prolog_flag(double_quotes, codes),
+      write_term(user_output, '"\\e". "\\u03BB". "\\U0001FA90".', [quoted(false)]), nl(user_output),
+      catch(read_term(user_input, [E], []), error(syntax_error(_), _), E = syntax),
+      catch(read_term(user_input, [U], []), error(syntax_error(_), _), U = syntax),
+      catch(read_term(user_input, [Wide], []), error(syntax_error(_), _), Wide = syntax),
+      set_prolog_flag(double_quotes, Original), Y = extensions(E, U, Wide) )"""
+
+    def events(self):
+        for fact in self.facts:
+            if fact.initial == "invalid":
+                # The invalid setting must raise the expected error and preserve the flag.
+                continue
+            c, n = fact.source, ord(fact.source)
+            codes = list_term((n, fact.value, fact.scalar))
+            yield (f"X=enabled({fact.target},{c},{n},{fact.initial},{codes}) "
+                   f"Y=disabled({c},{c},{n},{fact.changed},{codes},"
+                   f"mapping({fact.target},{fact.replacement},syntax,{c}))")
+        yield "StrictIso X=escapes Y=extensions(syntax,syntax,syntax)"
+        yield "Modern X=escapes Y=extensions(27,955,129680)"
+        yield "end"
+
+
 def generate(seed, family="walk"):
     # Same fixed 32-bit recurrence as the indexing fixtures. No global or runtime RNG state.
     state = seed
@@ -1256,6 +1341,20 @@ def generate(seed, family="walk"):
             facts.append(OperatorCase(name, other, p, q, initial, changed, unary.pop(next_int(len(unary)))))
         facts.insert(next_int(7), OperatorCase(name, other, 350, 0, "invalid", "none", "none"))
         return Operators(tuple(facts))
+
+    if family == "readerflags":
+        facts = []
+        escapes = [(r"\n", 10), (r"\t", 9), (r"\\", 92), (r'\"', 34), ("\\101\\", 65), ("\\x3BB\\", 955)]
+        for initial, changed in product(("chars", "codes", "atom"), repeat=2):
+            if initial == changed:
+                continue
+            source = "jqvz"[next_int(4)]  # Never rewrite the row functor.
+            target, replacement = "abc"[next_int(3)], "fgh"[next_int(3)]
+            escape, value = escapes.pop(next_int(len(escapes)))
+            facts.append(ReaderCase(initial, changed, source, target, replacement, escape, value,
+                                    0x1F300 + next_int(256)))
+        facts.insert(next_int(7), ReaderCase("invalid", "none", "j", "a", "f", "", 0, 0))
+        return ReaderFlags(tuple(facts))
 
     if family != "walk":
         raise ValueError(f"Unknown property family {family!r}")

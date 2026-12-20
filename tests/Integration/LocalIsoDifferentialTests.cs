@@ -43,7 +43,8 @@ public sealed partial class LocalIsoConformanceTests
                 or "positions"
                 or "redirection"
                 or "fileterms"
-                or "operators",
+                or "operators"
+                or "readerflags",
                 var digits,
             ]
         && uint.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var seed)
@@ -72,14 +73,20 @@ public sealed partial class LocalIsoConformanceTests
 
     private static string[] ModeEvents(string name, PrologLanguageMode mode, string[] events)
     {
-        if (!name.StartsWith("collection_v1_", StringComparison.Ordinal))
+        var probe = name.Split("_v1_", StringSplitOptions.None)[0] switch
+        {
+            "collection" => "msort",
+            "readerflags" => "escapes",
+            _ => null,
+        };
+        if (probe is null)
             return events;
 
         // A single frozen program carries both expectations, even on a single-mode retry.
         Assert.True(events.Length >= 3);
         Assert.Equal("end", events[^1]);
-        Assert.StartsWith("StrictIso X=msort Y=", events[^3], StringComparison.Ordinal);
-        Assert.StartsWith("Modern X=msort Y=", events[^2], StringComparison.Ordinal);
+        Assert.StartsWith($"StrictIso X={probe} Y=", events[^3], StringComparison.Ordinal);
+        Assert.StartsWith($"Modern X={probe} Y=", events[^2], StringComparison.Ordinal);
         var selected = mode == PrologLanguageMode.StrictIso ? events[^3]["StrictIso ".Length..] : events[^2]["Modern ".Length..];
         return [.. events[..^3], selected, "end"];
     }

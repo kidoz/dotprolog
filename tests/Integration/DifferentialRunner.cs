@@ -48,6 +48,7 @@ internal static class DifferentialRunner
             syntax
             || predicate.StartsWith("roundtrip_v1_", StringComparison.Ordinal)
             || predicate.StartsWith("operators_v1_", StringComparison.Ordinal)
+            || predicate.StartsWith("readerflags_v1_", StringComparison.Ordinal)
                 ? new LoopbackReader(output)
                 : new StringReader(file?.Input ?? "f(a).\nb.\n");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);

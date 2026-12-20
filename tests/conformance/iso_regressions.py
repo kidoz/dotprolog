@@ -22,6 +22,7 @@ GROUPS = {
     "redirection": ("8.11.4", "set_output"),
     "fileterms": ("8.14.1", "read_term"),
     "operators": ("8.14.3", "op"),
+    "readerflags": ("8.17.1", "set_prolog_flag"),
     "all": ("8.6.1", "is"), "cycle": ("8.2.1", "="), "first": ("7.8.4", "!"), "no_return": ("8.15.1", "\\+"),
 }
 
@@ -38,6 +39,11 @@ def valid_events(case, answers):
         if (len(tagged) != 2 or tagged != answers[end - 2:end]
                 or tagged[0] != "StrictIso X=msort Y=unavailable"
                 or not (tagged[1] == 'Modern X=msort Y="[]"' or tagged[1].startswith('Modern X=msort Y="."('))):
+            return False
+    elif family == "readerflags":
+        if (tagged != answers[end - 2:end] or tagged != [
+                "StrictIso X=escapes Y=extensions(syntax,syntax,syntax)",
+                "Modern X=escapes Y=extensions(27,955,129680)"]):
             return False
     elif tagged:
         return False
