@@ -57,6 +57,15 @@ public sealed class Machine : IDisposable
     private int _stackTop;
     private int _e = -1;
 
+    // Only the source debugger emits fall-through jumps as sequence points.
+    // Read environments synchronously while dispatch is suspended on its own thread.
+    internal Action<int, int>? DebugPoint { get; set; }
+
+    internal (int Parent, int ReturnAddress) DebugCaller(int frame) =>
+        ((int)_stack[frame + FrameEnvironment].Integer, (int)_stack[frame + FrameContinuation].Integer);
+
+    internal Cell DebugSlot(int frame, int slot) => _stack[frame + FrameHeaderSize + slot];
+
     private ChoicePoint[] _choicePoints = [];
     private int _b;
     private int _b0;
@@ -695,6 +704,7 @@ public sealed class Machine : IDisposable
                     break;
 
                 case OpCode.Jump:
+                    DebugPoint?.Invoke(_pc - 1, _e);
                     _pc = code[_pc];
                     break;
 

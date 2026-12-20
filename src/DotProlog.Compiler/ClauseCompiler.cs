@@ -33,6 +33,7 @@ internal sealed class ClauseCompiler
     private readonly bool _sourceGoals;
     private readonly CompilationSourceMap? _sourceMap;
     private string? _sourceFileName;
+    private SourceDebugger.Clause? _debugClause;
     private readonly Dictionary<string, int> _slots;
 
     private Queue<(int Slot, CompoundTerm Term)>? _pendingHead;
@@ -170,8 +171,10 @@ internal sealed class ClauseCompiler
         _sourceMap?.Record(start, _sourceFileName, head.Span);
         var slotCountOperand = start + 1;
 
+        _debugClause = _sourceMap?.Debugger?.BeginClause(_sourceFileName, headName, head is CompoundTerm term ? term.Arity : 0);
         CompileHead(head);
-
+        if (headName != "$directive")
+            _debugClause?.Mark(head.Span);
         if (body is null)
         {
             _program.Emit(OpCode.Deallocate);
@@ -179,7 +182,10 @@ internal sealed class ClauseCompiler
         }
         else
         {
-            CompileSequence(body, isTail: true);
+            // Keep the caller visible across tail calls only in a source debug session.
+            CompileSequence(body, isTail: _debugClause is null);
+            if (_debugClause is not null)
+                EmitReturnIfLast(true);
         }
 
         _program.Patch(slotCountOperand, _slotCount);
@@ -320,6 +326,7 @@ internal sealed class ClauseCompiler
     private void CompileGoal(SyntaxTerm goal, bool isLast)
     {
         _sourceMap?.Record(_program.CodeLength, _sourceFileName, goal.Span);
+        _debugClause?.Mark(goal.Span);
         if (goal is AtomTerm { Name: "!" })
         {
             // A cut inside the condition of if-then-else is local to that condition; everywhere else
@@ -426,6 +433,7 @@ internal sealed class ClauseCompiler
         }
 
         _program.Emit(OpCode.Call, functorId, arity);
+        _debugClause?.RecordCaller();
     }
 
     /// <summary>
@@ -505,6 +513,7 @@ internal sealed class ClauseCompiler
         }
 
         _program.Emit(OpCode.Call, functor, 2);
+        _debugClause?.RecordCaller();
         var end = _program.Emit(OpCode.Jump, previousEnd) + 1;
         _program.Patch(control, _program.CodeLength);
         return end;
@@ -665,6 +674,7 @@ internal sealed class ClauseCompiler
                 {
                     var slot = AllocateTemporary();
                     _slots[variable.Name] = slot;
+                    _debugClause?.AddVariable(variable.Name, slot);
                     _program.Emit(OpCode.InitVariable, slot);
                     break;
                 }
@@ -726,6 +736,7 @@ internal sealed class ClauseCompiler
         }
 
         _program.Emit(OpCode.MetaCall);
+        _debugClause?.RecordCaller();
         EmitReturnIfLast(isLast);
     }
 
@@ -859,6 +870,7 @@ internal sealed class ClauseCompiler
 
         slot = AllocateTemporary();
         _slots[variable.Name] = slot;
+        _debugClause?.AddVariable(variable.Name, slot);
         return true;
     }
 

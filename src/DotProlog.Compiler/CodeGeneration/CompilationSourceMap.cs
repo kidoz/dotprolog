@@ -11,6 +11,8 @@ internal sealed class CompilationSourceMap
     private readonly Dictionary<SyntaxTerm, string> _documents = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<int, CompiledSourceLocation> _locations = [];
 
+    internal SourceDebugger? Debugger { get; init; }
+
     internal IReadOnlyDictionary<int, CompiledSourceLocation> Locations => _locations;
 
     internal void Register(string? fileName, string text)
@@ -34,7 +36,7 @@ internal sealed class CompilationSourceMap
 
     internal void Record(int address, string? fileName, SourceSpan span)
     {
-        if (fileName is null || span.Length <= 0 || !_sources.TryGetValue(fileName, out var text))
+        if (Debugger is not null || fileName is null || span.Length <= 0 || !_sources.TryGetValue(fileName, out var text))
         {
             return;
         }
