@@ -28,7 +28,7 @@ def check_shop(command, offsets):
                 "textDocument": {"uri": path.as_uri()}, "position": {"line": row, "character": column}}})
             return session.reply("signature")
 
-        def field(path, row, prefix, index, label, documentation):
+        def field(path, row, prefix, index, label, documentation, count=0):
             column = len(prefix.encode("utf-16-le")) // 2
             result = request(path, row, column)["result"]
             assert result["activeParameter"] == index, result
@@ -38,7 +38,8 @@ def check_shop(command, offsets):
             if offsets:
                 start, end = token
                 token = signature["label"].encode("utf-16-le")[2 * start:2 * end].decode("utf-16-le")
-            assert token == label and parameter["documentation"] == documentation, parameter
+            suffix = "1 reference" if count == 1 else f"{count} references"
+            assert token == label and parameter["documentation"] == documentation + "\n" + suffix, parameter
             return signature
 
         for file, name, method, parameters in [
@@ -82,6 +83,14 @@ def check_shop(command, offsets):
             field(path, position[0], prefix, 1, "Available: integer", "Shop.Models.Product.Available · integer → long")
             session.close_document(mapping.as_uri())
             assert field(path, position[0], prefix, 1, "OnHand: int32", "Shop.Models.Product.OnHand · int32 → int") == product
+            # A parsed use in another unsaved module counts even while this clause is unfinished.
+            other = root / ("checkout.pl" if file == "inventory" else "inventory.pl")
+            call = ("calculate_price(product(book, 9, 2, 10), 2, 0, _)" if file == "inventory"
+                    else "available_units(product(book, 9, 2, 10), _)")
+            session.open(other.as_uri(), other.read_text(encoding="utf-8") + "\ncheck :- " + call + ".")
+            field(path, position[0], prefix, 1, "OnHand: int32", "Shop.Models.Product.OnHand · int32 → int", count=1)
+            session.close_document(other.as_uri())
+            assert field(path, position[0], prefix, 1, "OnHand: int32", "Shop.Models.Product.OnHand · int32 → int") == product
             edited = request(path, *position)["result"]
             assert edited["activeParameter"] == 1, edited
             assert method in edited["signatures"][0]["documentation"], edited
@@ -98,6 +107,14 @@ def check_shop(command, offsets):
                 quote = field(path, position[0], result_call, 2, "DiscountPercent: int32",
                               "Shop.Models.Quote.DiscountPercent · int32 → int")
                 assert quote["documentation"] == "Return value · record(quote) → Shop.Models.Quote", quote
+            finished = result_call + "0, 20))." if file == "checkout" else tail + "_)."
+            session.send({"method": "textDocument/didChange", "params": {
+                "textDocument": {"uri": path.as_uri(), "version": 3},
+                "contentChanges": [{"text": source + "\n" + finished}]}})
+            field(path, position[0], prefix, 1, "OnHand: int32", "Shop.Models.Product.OnHand · int32 → int", count=1)
+            if file == "checkout":
+                field(path, position[0], result_call, 2, "DiscountPercent: int32",
+                      "Shop.Models.Quote.DiscountPercent · int32 → int", count=1)
             session.close_document(path.as_uri())
         session.finish()
     finally:
@@ -109,4 +126,4 @@ if __name__ == "__main__":
         raise SystemExit("Usage: verify-language-server-signatures.py <executable> [arguments...]")
     for support in (False, True):
         check_shop(sys.argv[1:], support)
-    print("PASS: CLR signature help, F# and VB.NET inputs and returns, record field signatures, nested arguments, overlays and label offsets")
+    print("PASS: CLR signature help, F# and VB.NET inputs and returns, record field signatures, signature field counts, nested arguments, overlays and label offsets")

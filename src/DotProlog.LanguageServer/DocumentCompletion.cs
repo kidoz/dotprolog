@@ -14,6 +14,7 @@ internal static class DocumentCompletion
         int line,
         int character,
         ContractIndex? contracts,
+        ReferenceIndex? references,
         bool snippets,
         bool argumentTrigger = false
     )
@@ -21,14 +22,14 @@ internal static class DocumentCompletion
         JsonArray items = [];
         if (outline is null)
             return items;
-        var positions = new SourcePositions(outline.Text);
+        var positions = outline.Positions;
         if (positions.Offset(line, character) is not { } offset || outline.CompletionText.At(offset) is not { } prefix)
             return items;
         if (
             contracts is { HasImports: true }
             && prefix.Module is null
             && ImportCall.Find(outline, file, offset) is { } call
-            && ImportArgumentCompletion.Convert(outline, file, contracts, call, prefix, positions, snippets) is { } arguments
+            && ImportArgumentCompletion.Convert(outline, file, contracts, references, call, prefix, snippets) is { } arguments
         )
             return arguments;
         // A comma outside a mapped call should not open a list of every predicate.

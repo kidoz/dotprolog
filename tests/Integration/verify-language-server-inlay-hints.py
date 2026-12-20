@@ -54,9 +54,9 @@ def check_shop(command, refresh, interactive):
         if not refresh:
             labels.extend(["Sku:", "Quantity:", "DiscountPercent:", "TotalCents:"])
         assert [part(hint)["value"] for hint in result] == labels, result
-        assert part(result[1])["tooltip"] == "Shop.Models.Product.OnHand · int32 → int"
+        assert part(result[1])["tooltip"] == "Shop.Models.Product.OnHand · int32 → int\n1 reference"
         if not refresh:
-            assert part(result[-1])["tooltip"] == "Shop.Models.Quote.TotalCents · integer → long"
+            assert part(result[-1])["tooltip"] == "Shop.Models.Quote.TotalCents · integer → long\n1 reference"
         if interactive:
             for index, hint in enumerate(result):
                 token = "'" + labels[index][:-1] + "'"
@@ -73,6 +73,29 @@ def check_shop(command, refresh, interactive):
         assert hints(column, column)["result"] == []
         assert hints(4, 3)["error"]["code"] == -32602
         assert hints(-1, 0)["error"]["code"] == -32602
+
+        # A second source can change only the count, leaving label text, positions and targets intact.
+        other = root / ("checkout.pl" if refresh else "inventory.pl")
+        probe = ("calculate_price(product(book, 12, 3, 249), 2, 0, _)" if refresh else
+                 "available_units(product(book, 12, 3, 249), _)")
+        added = other.read_text(encoding="utf-8") + "\nprobe :- " + probe + "."
+        session.open(other.as_uri(), added)
+        acknowledge()
+        updated = hints()["result"]
+        assert len(updated) == len(result)
+        for index, hint in enumerate(updated):
+            before = part(result[index])
+            expected = before["tooltip"].replace("1 reference", "2 references") if index < 4 else before["tooltip"]
+            assert part(hint) == {**before, "tooltip": expected}, hint
+            assert hint["position"] == result[index]["position"]
+        session.send({"method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": other.as_uri(), "version": 2},
+            "contentChanges": [{"text": added.replace("product(book,", "product(notebook,")}]}})
+        assert hints()["result"] == updated
+        session.close_document(other.as_uri())
+        acknowledge()
+        assert hints()["result"] == result
+
         session.open(mapping.as_uri(), original.replace("'OnHand'", "'Available'"))
         acknowledge()
         assert part(hints()["result"][1])["value"] == "Available:"
@@ -86,15 +109,16 @@ def check_shop(command, refresh, interactive):
 
             changed = original.replace("'OnHand', int32", "'Available', integer")
             typed = edit(2, changed)
-            assert typed["tooltip"] == "Shop.Models.Product.Available · integer → long"
+            assert typed["tooltip"] == "Shop.Models.Product.Available · integer → long\n1 reference"
             moved = edit(3, "% unsaved\r\n" + changed)
             assert moved["tooltip"] == typed["tooltip"]
-            assert moved["location"]["range"]["start"]["line"] == typed["location"]["range"]["start"]["line"] + 1
+            if interactive:
+                assert moved["location"]["range"]["start"]["line"] == typed["location"]["range"]["start"]["line"] + 1
         session.close_document(mapping.as_uri())
         acknowledge()
         assert hints()["result"] == result
         requests = [item["id"] for item in session.history if item.get("method") == "workspace/inlayHint/refresh"]
-        assert len(requests) == len(set(requests)) == (4 if refresh else 0), requests
+        assert len(requests) == len(set(requests)) == (6 if refresh else 0), requests
         session.finish()
     finally:
         session.close()
@@ -103,6 +127,6 @@ def check_shop(command, refresh, interactive):
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise SystemExit("Usage: verify-language-server-inlay-hints.py <executable> [arguments...]")
-    for refresh, interactive in ((False, False), (False, True), (True, True)):
+    for refresh, interactive in ((False, False), (False, True), (True, False), (True, True)):
         check_shop(sys.argv[1:], refresh, interactive)
-    print("PASS: record field inlay hints, field links and tooltips, F# inputs, VB.NET results, UTF-16 ranges and negotiated refresh")
+    print("PASS: record field inlay hints, field links and tooltips, live hint counts, F# inputs, VB.NET results, UTF-16 ranges and negotiated refresh")

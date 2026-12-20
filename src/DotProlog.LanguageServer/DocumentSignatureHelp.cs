@@ -10,15 +10,13 @@ internal static class DocumentSignatureHelp
         SourceOutline outline,
         string file,
         ContractIndex contracts,
+        ReferenceIndex? references,
         int line,
         int character,
         bool labelOffsets
     )
     {
-        if (
-            new SourcePositions(outline.Text).Offset(line, character) is not { } offset
-            || ImportCall.Find(outline, file, offset) is not { } call
-        )
+        if (outline.Positions.Offset(line, character) is not { } offset || ImportCall.Find(outline, file, offset) is not { } call)
             return null;
 
         var active = call.Path[0].Parameter;
@@ -31,11 +29,13 @@ internal static class DocumentSignatureHelp
             Add(
                 record.Name,
                 $"{role} · {term} → {clr}",
-                record.Mapping.Fields.Select(field =>
-                {
-                    var (type, mapped, _) = field.Type.Describe();
-                    return ($"{field.Property}: {type}", $"{clr}.{field.Property} · {type} → {mapped}");
-                })
+                record.Mapping.Fields.Select(
+                    (field, index) =>
+                    {
+                        var (type, _, _) = field.Type.Describe();
+                        return ($"{field.Property}: {type}", contracts.Hovers.DescribeField(record.Mapping, index, references));
+                    }
+                )
             );
         }
         else

@@ -29,8 +29,11 @@ The format follows
   and nested fields in shared records.
 - VS Code suggests matching variables, record constructors and literals for
   imported CLR arguments, including nested fields and collection elements.
+  Named record suggestions show the CLR type and the number of constructor
+  uses across parsed Prolog clauses.
   Signature help inside a record constructor highlights the active field and
-  shows its mapped CLR property and type.
+  shows its mapped CLR property, type and live reference count across parsed
+  Prolog clauses, including unsaved edits.
   Go to Definition on a constructor in a typed import or export opens its
   `clr_record` declaration in the corresponding `.dpli` or `.dplmap` file.
   On an argument, it selects the property name in `field/2`, including for
@@ -38,8 +41,8 @@ The format follows
   Hovering over the constructor shows the CLR type and its properties in
   argument order, including for inline mappings.
   Inlay hints display the property name beside each argument without
-  changing the Prolog source. Each label shows the Prolog and CLR types on
-  hover and links to the property's declaration in the mapping.
+  changing the Prolog source. Each label links to the property's declaration
+  and shows the Prolog and CLR types and live reference count on hover.
   Find All References on a mapped property or any of its constructor arguments
   selects all arguments for that property across Prolog files. Hover over a
   constructor argument or the property declaration to see the qualified CLR

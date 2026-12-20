@@ -124,14 +124,14 @@ internal sealed partial class ContractIndex
         }
     }
 
-    internal JsonArray FieldLabel(SourceOutline.FieldLabel field)
+    internal JsonArray FieldLabel(SourceOutline.FieldLabel field, string tooltip)
     {
         var target = _documents[field.File];
         return new JsonArray(
             new JsonObject
             {
                 ["value"] = field.Property + ":",
-                ["tooltip"] = field.Tooltip,
+                ["tooltip"] = tooltip,
                 ["location"] = new JsonObject { ["uri"] = target.Uri, ["range"] = target.Positions.Range(field.Name) },
             }
         );

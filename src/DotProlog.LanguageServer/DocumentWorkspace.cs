@@ -19,6 +19,9 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
 
     internal bool EditConfigurationCurrent { get; set; } = true;
 
+    private ReferenceIndex? CurrentReferences =>
+        EditConfigurationCurrent && Contracts?.DeclarationsComplete == true ? _references : null;
+
     internal JsonArray InlayHints(
         string uri,
         int startLine,
@@ -47,21 +50,32 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             else
                 high = middle;
         }
+        var contracts = Contracts;
+        var references = CurrentReferences;
+        // A visible list can repeat the same property many times. Format it once per request.
+        Dictionary<SourceOutline.FieldLabel, string> tooltips = new(ReferenceEqualityComparer.Instance);
         for (var index = low; index < fields.Count && fields[index].Argument.Start < end; index++)
         {
             var (argument, field) = fields[index];
+            if (!tooltips.TryGetValue(field, out var tooltip))
+            {
+                tooltip = references is null
+                    ? field.Tooltip
+                    : contracts?.Hovers.DescribeField(field.File, field.Name, references, markdown: false) ?? field.Tooltip;
+                tooltips.Add(field, tooltip);
+            }
             var hint = new JsonObject
             {
                 ["position"] = positions.Position(argument.Start),
                 ["kind"] = 2, // InlayHintKind.Parameter
                 ["paddingRight"] = true,
             };
-            if (interactive && Contracts is { } contracts)
-                hint["label"] = contracts.FieldLabel(field);
+            if (interactive && contracts is not null)
+                hint["label"] = contracts.FieldLabel(field, tooltip);
             else
             {
                 hint["label"] = field.Property + ":";
-                hint["tooltip"] = field.Tooltip;
+                hint["tooltip"] = tooltip;
             }
             hints.Add((JsonNode)hint);
         }
@@ -72,6 +86,9 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     // compilation unit can also change the labels in an unchanged open source.
     internal bool NeedsInlayHintRefresh(DocumentWorkspace previous)
     {
+        var references = CurrentReferences;
+        var priorReferences = previous.CurrentReferences;
+        HashSet<SourceOutline.FieldLabel> compared = new(ReferenceEqualityComparer.Instance);
         foreach (var (file, document) in _documents)
         {
             if (!previous._documents.TryGetValue(file, out var before) || before.Version != document.Version)
@@ -80,6 +97,15 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             var old = previous._outlines.GetValueOrDefault(file)?.FieldArguments;
             if ((current?.Count ?? 0) != (old?.Count ?? 0) || current is { Count: > 0 } && !current.SequenceEqual(old!))
                 return true;
+            if (current is null || ReferenceEquals(references, priorReferences))
+                continue;
+            // An edit elsewhere can change only the count on an otherwise identical hint.
+            foreach (var (_, field) in current)
+                if (
+                    compared.Add(field)
+                    && references?.FieldCount(field.File, field.Name) != priorReferences?.FieldCount(field.File, field.Name)
+                )
+                    return true;
         }
         return false;
     }
@@ -174,6 +200,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
                 line,
                 character,
                 Contracts,
+                CurrentReferences,
                 snippets,
                 argumentTrigger
             );
@@ -191,7 +218,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     {
         var key = DocumentSnapshot.Key(uri);
         return Contracts is { } contracts && !contracts.Contains(key) && _outlines.TryGetValue(key, out var outline)
-            ? DocumentSignatureHelp.Convert(outline, key, contracts, line, character, labelOffsets)
+            ? DocumentSignatureHelp.Convert(outline, key, contracts, CurrentReferences, line, character, labelOffsets)
             : null;
     }
 
@@ -207,7 +234,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     {
         var key = DocumentSnapshot.Key(uri);
         var contracts = Contracts;
-        var references = EditConfigurationCurrent && contracts?.DeclarationsComplete == true ? _references : null;
+        var references = CurrentReferences;
         if (contracts?.Contains(key) == true && contracts.Hover(key, line, character, markdown, references) is { } hover)
             return hover;
         if (!_outlines.TryGetValue(key, out var outline))

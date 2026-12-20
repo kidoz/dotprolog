@@ -561,7 +561,7 @@ public sealed class ContractNavigationTests : IDisposable
         Assert.Equal(3, hints.Count);
         var first = Assert.Single(hints[0]!["label"]!.AsArray())!;
         Assert.Equal("Name:", first["value"]!.GetValue<string>());
-        Assert.Equal("Shop.Item.Name · atom → string", first["tooltip"]!.GetValue<string>());
+        Assert.Equal("Shop.Item.Name · atom → string\n2 references", first["tooltip"]!.GetValue<string>());
         Assert.True(JsonNode.DeepEquals(hints[0]!["label"], hints[2]!["label"]));
         var location = first["location"]!;
         Assert.Equal(UriOf("z.dplmap"), location["uri"]!.GetValue<string>());
@@ -576,7 +576,7 @@ public sealed class ContractNavigationTests : IDisposable
         );
         var items = hints[1]!["label"]![0]!;
         Assert.Equal(
-            "Shop.Box.Items · array(list(record(item))) → IReadOnlyList<Shop.Item>[]",
+            "Shop.Box.Items · array(list(record(item))) → IReadOnlyList<Shop.Item>[]\n1 reference",
             items["tooltip"]!.GetValue<string>()
         );
         Assert.Equal(UriOf("a.dplmap"), items["location"]!["uri"]!.GetValue<string>());
@@ -584,6 +584,52 @@ public sealed class ContractNavigationTests : IDisposable
         var plain = _workspace.InlayHints(uri, 0, 0, 1, 0);
         Assert.Equal("Items:", plain[1]!["label"]!.GetValue<string>());
         Assert.True(JsonNode.DeepEquals(items["tooltip"], plain[1]!["tooltip"]));
+    }
+
+    [Fact]
+    public void HintTooltipsRefreshOnlyWhenAnotherSourceChangesTheDisplayedCount()
+    {
+        const string head = "get([item(book)]).";
+        const string description = "Shop.Item.Name · atom → string";
+        var uri = UriOf("one.pl");
+        Edit("one.pl", head, 1);
+        string Tooltip(bool interactive = false)
+        {
+            var hint = Assert.Single(_workspace.InlayHints(uri, 0, 0, 1, 0, interactive))!;
+            return (interactive ? hint["label"]![0]! : hint)["tooltip"]!.GetValue<string>();
+        }
+        void Check(string count)
+        {
+            var hover = _workspace.Hover(uri, 0, head.IndexOf("book", StringComparison.Ordinal), false)!;
+            Assert.Equal(description + "\n" + count, Tooltip());
+            Assert.Equal(hover["contents"]!["value"]!.GetValue<string>(), Tooltip(true));
+        }
+
+        Check("1 reference");
+        var initial = _workspace.Fork();
+        Edit("two.pl", "p :- find(item(a), box([[item(b)]])).", 1);
+        Assert.True(_workspace.NeedsInlayHintRefresh(initial));
+        Check("3 references");
+        var added = _workspace.Fork();
+        Edit("two.pl", "p :- find(item(tea), box([[item(coffee)]])).", 2);
+        Assert.False(_workspace.NeedsInlayHintRefresh(added));
+        Check("3 references");
+        _workspace.Close(UriOf("two.pl"));
+        Assert.True(_workspace.NeedsInlayHintRefresh(added));
+        Assert.False(_workspace.NeedsInlayHintRefresh(initial));
+        Check("1 reference");
+
+        _workspace.EditConfigurationCurrent = false;
+        Assert.True(_workspace.NeedsInlayHintRefresh(initial));
+        Assert.Equal(description, Tooltip());
+        Assert.Equal(description, Tooltip(true));
+        var stale = _workspace.Fork();
+        _workspace.EditConfigurationCurrent = true;
+        Assert.True(_workspace.NeedsInlayHintRefresh(stale));
+        Check("1 reference");
+        Edit("two.dpli", ":- clr_module('Two').\ninvalid.", 1);
+        Assert.True(_workspace.NeedsInlayHintRefresh(initial));
+        Assert.Equal(description, Tooltip(true));
     }
 
     [Fact]
@@ -604,6 +650,10 @@ public sealed class ContractNavigationTests : IDisposable
         for (var index = 0; index < hints.Count; index++)
         {
             var link = hints[index]!["label"]![0]!["location"]!;
+            Assert.Equal(
+                "Shop.Item.Name · atom → string\n1 reference",
+                hints[index]!["label"]![0]!["tooltip"]!.GetValue<string>()
+            );
             Assert.Equal(UriOf("one.dpli"), link["uri"]!.GetValue<string>());
             Assert.Equal(1, link["range"]!["start"]!["line"]!.GetValue<int>());
             Assert.Equal(columns[index], link["range"]!["start"]!["character"]!.GetValue<int>());

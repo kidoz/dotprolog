@@ -15,11 +15,13 @@ internal sealed partial class ContractHover(string projectDirectory)
 
     private readonly Dictionary<ImportType, Declaration> _declarations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<(string File, SourceSpan Name), (ImportType Shape, int Index)> _fields = [];
+    private Dictionary<ImportType, (string File, IReadOnlyList<SourceSpan> Names)>? _fieldSources;
 
     // Include unused and inline records. Constructor occurrences alone cannot describe a field with zero uses.
     internal void AddFields(ContractPredicates predicates, CancellationToken token)
     {
-        foreach (var (shape, (file, names)) in predicates.FieldSources)
+        _fieldSources = predicates.FieldSources;
+        foreach (var (shape, (file, names)) in _fieldSources)
         {
             token.ThrowIfCancellationRequested();
             for (var index = 0; index < names.Count; index++)
@@ -32,6 +34,13 @@ internal sealed partial class ContractHover(string projectDirectory)
         var (property, type) = shape.Fields[index];
         var (term, clr, _) = type.Describe();
         return $"{shape.TypeName}.{property} · {term} → {clr}";
+    }
+
+    internal string DescribeField(ImportType shape, int index, ReferenceIndex? references)
+    {
+        if (references is not null && _fieldSources is not null && _fieldSources.TryGetValue(shape, out var source))
+            return DescribeField(source.File, source.Names[index], references, markdown: false) ?? FieldDescription(shape, index);
+        return FieldDescription(shape, index);
     }
 
     internal string? DescribeField(string file, SourceSpan name, ReferenceIndex references, bool markdown)

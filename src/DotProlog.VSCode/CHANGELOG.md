@@ -2,8 +2,15 @@
 
 ## Unreleased
 
-- Hover over a constructor argument to see the mapped CLR property,
-  Prolog and CLR types, and the number of references across Prolog files.
+- Named record suggestions show the number of constructor uses beside the
+  CLR type. The count includes unsaved changes in other Prolog files.
+
+- Signature help inside a record constructor shows how many times the active
+  property is used in parsed Prolog clauses, including unsaved edits.
+
+- Hover over a constructor argument or its inlay hint to see the mapped CLR
+  property, Prolog and CLR types, and the number of references across Prolog
+  files. Counts update as you edit other files, even before saving.
 
 - Press **Shift+F12** on a constructor argument to find all uses of its
   mapped property across Prolog files, including unsaved edits.

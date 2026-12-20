@@ -80,7 +80,24 @@ def check_shop(command, snippets):
                 "product(${1:Sku}, ${2:OnHand}, ${3:Reserved}, ${4:UnitCents})$0" if snippets
                 else "product(Sku, OnHand, Reserved, UnitCents)"), product
             assert product["insertTextFormat"] == (2 if snippets else 1)
-            assert "Shop.Models.Product" in product["detail"] and "OnHand · int32" in product["documentation"]
+            detail = "Record constructor · in(record(product)) → Shop.Models.Product · "
+            assert product["detail"] == detail + "0 constructor uses", product
+            assert "OnHand · int32" in product["documentation"]
+            assert "constructor use" not in items["Item"]["detail"]
+
+            # Keep the completion position fixed while editing the other provider's module.
+            other = root / ("checkout.pl" if arity == 2 else "inventory.pl")
+            call = ("calculate_price(product(book, 9, 2, 10), 2, 0, _)" if arity == 2
+                    else "available_units(product(book, 9, 2, 10), _)")
+            session.open(other.as_uri(), other.read_text(encoding="utf-8") + "\ncheck :- " + call + ".")
+
+            def suggested_product():
+                suggestions = completion(session, "updated", len(clause), row, uri)
+                return next(entry for entry in suggestions if entry["label"] == "product/4")
+
+            assert suggested_product() == {**product, "detail": detail + "1 constructor use"}
+            session.close_document(other.as_uri())
+            assert suggested_product() == product
             fields = arguments(3, "product(book,", ",")
             assert "in(int32)" in fields["0"]["detail"], fields
             if arity == 4:
@@ -144,7 +161,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: completion capabilities, CLR import snippets and types, typed arguments, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
+    print("PASS: completion capabilities, CLR import snippets and types, typed arguments, constructor completion counts, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
 
 
 if __name__ == "__main__":

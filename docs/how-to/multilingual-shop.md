@@ -102,10 +102,14 @@ because it exceeds the range of VB `Integer`. Restore `Percent` before continuin
 
 In VS Code, select `Shop.Rules.dplproj` and try **Ctrl+Space** after
 `calculate_price(` in `checkout.pl`. The first input accepts `Item` or the
-`product/4` constructor. Accepting the constructor gives you four editable
+`product/4` constructor. In the unchanged sample, the suggestion shows
+`Shop.Models.Product · 0 constructor uses`. Both modules pass `Item` as a
+variable. Accepting the constructor gives you four editable
 fields in the order declared in `models.dplmap`. Press **Tab** to move from
 `Sku` to `OnHand`. Signature help highlights `OnHand: int32` and identifies
-`Shop.Models.Product.OnHand` as a CLR `int`. Move past the closing parenthesis
+`Shop.Models.Product.OnHand` as a CLR `int`. It also shows how many times the
+property is used in parsed clauses, including unsaved edits in `inventory.pl`.
+The new call counts once its clause parses. Move past the closing parenthesis
 to see the `calculate_price/4` arguments again. Undo the edit and try the
 second argument to see `Quantity`. The final argument offers `Quote` to
 receive the VB.NET method's return value.
@@ -115,9 +119,13 @@ To inspect a record, temporarily replace `Item` in the
 is complete, VS Code can display `Sku:`, `OnHand:`, `Reserved:` and `UnitCents:`
 beside the four arguments. Hover over `8` to see
 `Shop.Models.Product.OnHand · int32 → int` and **1 reference**.
+Before saving, try **Ctrl+Space** at the start of `Item` in the
+`available_units(Item, Units)` call in `inventory.pl`. The `product/4`
+suggestion now shows **1 constructor use**. Return to `checkout.pl`.
 Press **F12** on `8` to select `'OnHand'` in `models.dplmap`. Both features work
-with inlay hints off. If hints are on, the `OnHand:` label also links to the
-property. Click **OnHand · 1 reference** above the
+with inlay hints off. If hints are on, hover over the `OnHand:` label to see
+the same types and count. The label also links to the property.
+Click **OnHand · 1 reference** above the
 field or press **Shift+F12** and open the `checkout.pl` result. VS Code
 selects `8` in the constructor, even before you save the edit.
 
@@ -141,6 +149,8 @@ in `inventory.pl` and the VB.NET call in `checkout.pl` because both use the same
 mapping.
 
 Hover over `12` in `inventory.pl` to see **2 references** before saving.
+The `OnHand:` label beside `8` in `checkout.pl` now shows the same count
+even though you edited only `inventory.pl`.
 Press **Shift+F12** on `12`. The results select `12` in
 `inventory.pl` and `8` in `checkout.pl`. Both values supply `Product.OnHand`.
 Undo both edits. The constructor count returns to zero and the mapping

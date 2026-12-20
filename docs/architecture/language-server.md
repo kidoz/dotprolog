@@ -315,6 +315,12 @@ the current call. It keeps variables without clear evidence and omits known
 incompatible shapes. These hints do not prove that a variable is bound or that an
 integer fits a particular width. Record snippets use the mapped functor and fresh
 field placeholders. Clients without snippet support receive plain compound terms.
+For a named record, the completion detail shows the CLR type and the number of
+constructor uses in parsed Prolog clauses. The server looks up the resolved
+declaration in the same reference index as constructor hover and CodeLens.
+Unsaved edits affect the next completion request. Inline layouts, incomplete
+declarations and stale project configurations omit the count.
+
 Literal suggestions include booleans, numeric zero, the empty atom and empty list.
 The empty string requires a consistent string reading across the source units.
 The result slot offers variables and `_`. No provider code runs during completion.
@@ -340,8 +346,13 @@ Unfinished indirect calls need a resolved goal before the server offers hints.
 When a single import applies, signature help and completion follow the same path
 through record fields, lists and arrays. The innermost matching constructor shows
 the field names and Prolog types in declaration order. The active field's documentation
-shows the qualified CLR property and its type. The constructor label preserves the
-functor as written in the source, even if the mapping key differs. The signature
+shows the qualified CLR property, its type and the same reference count as
+hover and inlay hints. The server looks up each field by mapping identity and
+declaration position, so identical layouts in separate declarations stay distinct.
+Signature help can follow an unfinished call, but only parsed clauses contribute
+references. If the project configuration is stale or declarations are incomplete,
+the server omits counts. The constructor label preserves the functor as written
+in the source, even if the mapping key differs. The signature
 identifies an input or a return value according to the enclosing import.
 
 Closing a constructor restores the enclosing record or method. A nested expression
@@ -398,7 +409,10 @@ This includes inline records and records inside lists and arrays.
 
 For clients advertising `textDocument.inlayHint`, the server returns a label
 part with a plain-text tooltip and a location. The tooltip shows the qualified
-property, its Prolog type and its CLR type. The location selects the property
+property, its Prolog type, its CLR type and the same reference count as
+the argument hover and CodeLens. If project reevaluation fails or declarations
+are incomplete, available hints retain their type information and omit the count.
+The location selects the property
 token in `field/2`, including quotes. Definition requests at that token select
 the same property within the field declaration. Other clients receive a string
 label with a tooltip on the hint. Both formats are complete in the first response.
@@ -414,7 +428,10 @@ requested UTF-16 range.
 
 When a label, tooltip, target or hint position in an unchanged open file changes, the server
 requests `workspace/inlayHint/refresh` from clients advertising refresh support.
-This covers edits to unsaved mappings and restoration on close.
+This includes changes to a property's count when another Prolog file gains or
+loses a constructor. Changing a value in that file without changing the count
+leaves the original tooltip unchanged. Unsaved mapping edits and restoration
+on close also trigger a refresh when they affect a hint.
 `verify-language-server-inlay-hints.py` checks both client modes with
 MultilingualShop.
 

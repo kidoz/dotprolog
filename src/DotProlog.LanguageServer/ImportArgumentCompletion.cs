@@ -12,9 +12,9 @@ internal static class ImportArgumentCompletion
         SourceOutline outline,
         string file,
         ContractIndex contracts,
+        ReferenceIndex? references,
         ImportCall call,
         PrologCompletionPrefix prefix,
-        SourcePositions positions,
         bool snippets
     )
     {
@@ -54,14 +54,10 @@ internal static class ImportArgumentCompletion
             var atom = ContractImport.PredicateText(functor);
             var expand = DocumentCompletion.CanInsertArguments(outline.CompletionText, prefix.Range);
             var insertion = expand ? Constructor(type, atom, names, snippets) : atom;
-            var item = Add(
-                FormattableString.Invariant($"{functor}/{type.Fields.Count}"),
-                insertion,
-                4,
-                "Record constructor · " + detail,
-                1,
-                functor
-            );
+            var description = "Record constructor · " + detail;
+            if (contracts.ConstructorUsage(type, references) is { } usage)
+                description += " · " + usage;
+            var item = Add(FormattableString.Invariant($"{functor}/{type.Fields.Count}"), insertion, 4, description, 1, functor);
             if (item is not null)
             {
                 item["documentation"] = string.Join(
@@ -94,7 +90,7 @@ internal static class ImportArgumentCompletion
             filter ??= label;
             if (!filter.StartsWith(prefix.Text, StringComparison.Ordinal))
                 return null;
-            var item = DocumentCompletion.Item(label, insertion, kind, description, null, positions, prefix.Range);
+            var item = DocumentCompletion.Item(label, insertion, kind, description, null, outline.Positions, prefix.Range);
             item["filterText"] = filter;
             item["sortText"] = rank.ToString(CultureInfo.InvariantCulture) + label;
             items.Add((JsonNode)item);

@@ -62,12 +62,12 @@ public sealed class ImportArgumentCompletionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("p :- read_row(row(|", 0)]
-    [InlineData("p :- read_row(row('a,b', /* ) */ |", 1)]
-    [InlineData("p :- read_row(row(key, |true), 3, Flag).", 1)]
-    [InlineData("p :- scan([[row(a,true), row(b, |", 1)]
-    [InlineData("p :- read_row(row(f('x,y', |", 0)]
-    public void RecordHelpHighlightsTheMappedProperty(string source, int active)
+    [InlineData("p :- read_row(row(|", 0, "0 references")]
+    [InlineData("p :- read_row(row('a,b', /* ) */ |", 1, "0 references")]
+    [InlineData("p :- read_row(row(key, |true), 3, Flag).", 1, "1 reference")]
+    [InlineData("p :- scan([[row(a,true), row(b, |", 1, "0 references")]
+    [InlineData("p :- read_row(row(f('x,y', |", 0, "0 references")]
+    public void RecordHelpHighlightsTheMappedProperty(string source, int active, string count)
     {
         var help = Help(source)!;
         Assert.Equal(active, help["activeParameter"]!.GetValue<int>());
@@ -77,9 +77,48 @@ public sealed class ImportArgumentCompletionTests : IDisposable
         var field = signature["parameters"]![active]!;
         Assert.Equal(active == 0 ? "Key: atom" : "Active: boolean", field["label"]!.GetValue<string>());
         Assert.Equal(
-            active == 0 ? "Model.Row.Key · atom → string" : "Model.Row.Active · boolean → bool",
+            (active == 0 ? "Model.Row.Key · atom → string" : "Model.Row.Active · boolean → bool") + "\n" + count,
             field["documentation"]!.GetValue<string>()
         );
+    }
+
+    [Fact]
+    public void SignatureCountsFollowParsedUsesAndOmitStaleReferences()
+    {
+        const string prefix = "probe(row(a, true), 1, ok). p :- read_row(row(";
+        const string complete = prefix + "|b, false), 1, Flag).";
+        const string description = "Model.Row.Key · atom → string";
+        string Key(string source) => Help(source)!["signatures"]![0]!["parameters"]![0]!["documentation"]!.GetValue<string>();
+
+        Assert.Equal(description + "\n1 reference", Key(prefix + "|"));
+        Assert.Equal(description + "\n2 references", Key(complete));
+        _workspace.EditConfigurationCurrent = false;
+        Assert.Equal(description, Key(complete));
+        _workspace.EditConfigurationCurrent = true;
+        Assert.Equal(description + "\n1 reference", Key(prefix + "|"));
+    }
+
+    [Fact]
+    public void IdenticalRecordLayoutsCountOnlyUsesOfTheSelectedDeclaration()
+    {
+        const string api =
+            Api
+            + """
+
+                :- clr_record(copy, 'Model.Row', row, [field('Key', atom), field('Active', boolean)]).
+                :- clr_import('Shop.Stock', 'Copy', copy_row/2, [in(record(copy)), out(boolean)]).
+                """;
+        _workspace.Update(new DocumentSnapshot(_contract, api, 1));
+        const string prefix = "p :- read_row(row(a, true), 1, _). q :- ";
+        var original = Help(prefix + "read_row(row(|")!;
+        var copy = Help(prefix + "copy_row(row(|")!;
+        const string key = "Model.Row.Key · atom → string\n";
+        Assert.Equal(key + "1 reference", original["signatures"]![0]!["parameters"]![0]!["documentation"]!.GetValue<string>());
+        Assert.Equal(key + "0 references", copy["signatures"]![0]!["parameters"]![0]!["documentation"]!.GetValue<string>());
+        var first = Item(Items(prefix + "read_row(|"), "row/2");
+        var second = Item(Items(prefix + "copy_row(|"), "row/2");
+        Assert.EndsWith(" · 1 constructor use", first["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.EndsWith(" · 0 constructor uses", second["detail"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -101,7 +140,7 @@ public sealed class ImportArgumentCompletionTests : IDisposable
         var signature = outer["signatures"]![0]!;
         Assert.Equal("pack(Count: int32, Rows: list(record(row)))", signature["label"]!.GetValue<string>());
         Assert.Equal(
-            "Model.Batch.Rows · list(record(row)) → IReadOnlyList<Model.Row>",
+            "Model.Batch.Rows · list(record(row)) → IReadOnlyList<Model.Row>\n0 references",
             signature["parameters"]![1]!["documentation"]!.GetValue<string>()
         );
         var method = Help(call + ")])|")!;
@@ -123,7 +162,13 @@ public sealed class ImportArgumentCompletionTests : IDisposable
         Assert.Equal("'point'(X: int32, Y: int32)", label);
         var range = signature["parameters"]![1]!["label"]!;
         Assert.Equal("Y: int32", label[range[0]!.GetValue<int>()..range[1]!.GetValue<int>()]);
-        Assert.Equal("Geo.Point.Y · int32 → int", signature["parameters"]![1]!["documentation"]!.GetValue<string>());
+        Assert.Equal(
+            "Geo.Point.Y · int32 → int\n0 references",
+            signature["parameters"]![1]!["documentation"]!.GetValue<string>()
+        );
+        var inline = Item(Items("p :- locate(point(1,2), _). q :- locate(|"), "point/2");
+        Assert.Contains("Geo.Point", inline["detail"]!.GetValue<string>());
+        Assert.DoesNotContain("constructor use", inline["detail"]!.GetValue<string>());
     }
 
     [Fact]
@@ -181,6 +226,24 @@ public sealed class ImportArgumentCompletionTests : IDisposable
     }
 
     [Fact]
+    public void ConstructorSuggestionsCountParsedUsesAndOmitStaleCounts()
+    {
+        const string detail = "Record constructor · in(record(row)) → Model.Row";
+        const string head = "probe(row(a, true), 1, ok). ";
+        const string call = "p :- read_row(row(b, false), 2, _). ";
+        const string edit = "q :- read_row(|";
+        string Describe(string source) => Item(Items(source), "row/2")["detail"]!.GetValue<string>();
+
+        Assert.Equal(detail + " · 0 constructor uses", Describe("q :- write(row(a, true)), read_row(|"));
+        Assert.Equal(detail + " · 1 constructor use", Describe(head + edit));
+        Assert.Equal(detail + " · 2 constructor uses", Describe(head + call + "q :- scan([[|"));
+        _workspace.EditConfigurationCurrent = false;
+        Assert.Equal(detail, Describe(head + call + edit));
+        _workspace.EditConfigurationCurrent = true;
+        Assert.Equal(detail + " · 0 constructor uses", Describe(edit));
+    }
+
+    [Fact]
     public void ConstructorUsesOrderedFreshFieldNamesAndFullUtf16Replacement()
     {
         const string text = "probe(Key) :- write('😀'), read_row(ro|Tail, 1, _).";
@@ -196,6 +259,7 @@ public sealed class ImportArgumentCompletionTests : IDisposable
         Assert.Equal("row(Key2, Active)", plain["textEdit"]!["newText"]!.GetValue<string>());
         var repair = Item(Items("p :- read_row(ro|w(a,true), 1, _)."), "row/2");
         Assert.Equal("row", repair["textEdit"]!["newText"]!.GetValue<string>());
+        Assert.EndsWith(" · 1 constructor use", repair["detail"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     [Theory]

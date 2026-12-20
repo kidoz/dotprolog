@@ -365,6 +365,9 @@ internal sealed partial class ContractIndex(string projectDirectory)
 
     private static string ConstructorUseCount(int count) => $"{count} constructor {(count == 1 ? "use" : "uses")}";
 
+    internal string? ConstructorUsage(ImportType shape, ReferenceIndex? references) =>
+        references is not null && _records.ContainsKey(shape) ? ConstructorUseCount(references.ConstructorCount(shape)) : null;
+
     internal static string PrologCallCount(int count) => $"{count} Prolog {(count == 1 ? "call" : "calls")}";
 
     internal JsonArray CodeLenses(string file, DocumentSnapshot snapshot, ReferenceIndex references, ReferenceLenses enabled)

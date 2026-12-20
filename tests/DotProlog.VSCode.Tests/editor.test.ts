@@ -858,21 +858,29 @@ suite("DotProlog in VS Code", () => {
             );
             const call = original + "probe(Units) :- read_item(";
             await replace(source, call);
-            const typed =
-                await vscode.commands.executeCommand<vscode.CompletionList>(
-                    "vscode.executeCompletionItemProvider",
-                    source.uri,
-                    source.positionAt(call.length),
-                    "(",
+            const suggestedConstructor = async () => {
+                const typed =
+                    await vscode.commands.executeCommand<vscode.CompletionList>(
+                        "vscode.executeCompletionItemProvider",
+                        source.uri,
+                        source.positionAt(call.length),
+                        "(",
+                    );
+                return typed.items.find(
+                    (item) =>
+                        (typeof item.label === "string"
+                            ? item.label
+                            : item.label.label) === "item/1",
                 );
-            const constructor = typed.items.find(
-                (item) =>
-                    (typeof item.label === "string"
-                        ? item.label
-                        : item.label.label) === "item/1",
-            );
+            };
+            const constructor = await suggestedConstructor();
             assert.ok(constructor?.insertText instanceof vscode.SnippetString);
-            assert.ok(constructor.detail?.includes("in(record(product))"));
+            const constructorDetail =
+                "Record constructor · in(record(product)) → Shop.Item · ";
+            assert.equal(
+                constructor.detail,
+                constructorDetail + "1 constructor use",
+            );
             assert.ok(constructor.range);
             const insertion =
                 constructor.range instanceof vscode.Range
@@ -883,11 +891,11 @@ suite("DotProlog in VS Code", () => {
             );
             await eventually(selected, (value) => value === "Units2");
             assert.equal(source.getText(), call + "item(Units2)");
-            const signatureAtCursor = () =>
+            const signatureAtCursor = (position = editor.selection.start) =>
                 vscode.commands.executeCommand<vscode.SignatureHelp>(
                     "vscode.executeSignatureHelpProvider",
                     source.uri,
-                    editor.selection.start,
+                    position,
                 );
             const inside = await signatureAtCursor();
             assert.equal(inside.activeParameter, 0);
@@ -901,10 +909,11 @@ suite("DotProlog in VS Code", () => {
                     : record.label.slice(...fieldLabel),
                 "Units: int32",
             );
+            const unitsDescription = "Shop.Item.Units · int32 → int";
             const fieldInfo = property.documentation;
             assert.equal(
                 typeof fieldInfo === "string" ? fieldInfo : fieldInfo?.value,
-                "Shop.Item.Units · int32 → int",
+                `${unitsDescription}\n1 reference`,
             );
             await vscode.commands.executeCommand(
                 "jumpToNextSnippetPlaceholder",
@@ -955,7 +964,19 @@ suite("DotProlog in VS Code", () => {
             assert.equal(parts.length, 1);
             const [unitsLabel] = parts;
             assert.equal(unitsLabel.value, "Units:");
-            assert.equal(unitsLabel.tooltip, "Shop.Item.Units · int32 → int");
+            assert.equal(
+                unitsLabel.tooltip,
+                `${unitsDescription}\n2 references`,
+            );
+            const complete = await signatureAtCursor(argument);
+            const info =
+                complete.signatures[complete.activeSignature].parameters[
+                    complete.activeParameter
+                ].documentation;
+            assert.equal(
+                typeof info === "string" ? info : info?.value,
+                unitsLabel.tooltip,
+            );
             assert.ok(unitsLabel.location);
             assert.equal(unitsLabel.location.uri.fsPath, models.uri.fsPath);
             assert.equal(models.getText(unitsLabel.location.range), "'Units'");
@@ -1115,10 +1136,26 @@ suite("DotProlog in VS Code", () => {
                     fieldLens.range.start,
                     "'Units'",
                 );
-                assert.ok(
-                    fieldInfo.includes(`${unitsLabel.tooltip}\n${fieldCount}`),
-                    fieldInfo,
+                const tooltip = `${unitsDescription}\n${fieldCount}`;
+                assert.ok(fieldInfo.includes(tooltip), fieldInfo);
+                const updatedHints = await vscode.commands.executeCommand<
+                    vscode.InlayHint[]
+                >(
+                    "vscode.executeInlayHintProvider",
+                    source.uri,
+                    new vscode.Range(
+                        new vscode.Position(0, 0),
+                        source.positionAt(source.getText().length),
+                    ),
                 );
+                assert.equal(updatedHints.length, uses);
+                for (const hint of updatedHints) {
+                    assert.ok(Array.isArray(hint.label));
+                    assert.equal(hint.label[0].tooltip, tooltip);
+                    assert.ok(
+                        hint.label[0].location?.range.isEqual(fieldLens.range),
+                    );
+                }
                 const argumentsInFile = fieldUses.filter(
                     (site) => site.uri.fsPath === source.uri.fsPath,
                 );
@@ -1141,6 +1178,10 @@ suite("DotProlog in VS Code", () => {
             };
             const [showRecords, showConstructors, showFields] =
                 await mappingLenses("product", "2 references", 2);
+            assert.equal(
+                (await suggestedConstructor())?.detail,
+                constructorDetail + "2 constructor uses",
+            );
             for (const command of [showRecords, showConstructors, showFields]) {
                 await vscode.window.showTextDocument(models, {
                     preview: false,
