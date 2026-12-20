@@ -1,12 +1,13 @@
 # Publish with NativeAOT
 
 Use this guide to publish an existing DotProlog console project as a self-contained native
-executable. Install the .NET 10 SDK and the native build tools for your operating system, as
-listed in the [.NET NativeAOT prerequisites](https://learn.microsoft.com/dotnet/core/deploying/native-aot/).
+executable. Use [a supported SDK](../getting-started.md#prerequisites) and install the
+native build tools for your operating system listed in the [.NET NativeAOT prerequisites](https://learn.microsoft.com/dotnet/core/deploying/native-aot/).
 
 ## Publish the application
 
-For a project named `HelloProlog/HelloProlog.dplproj`, run:
+From the directory containing the [default console project](../index.md#create-a-console-project),
+publish for the host platform. This example targets macOS on Apple silicon.
 
 ```console
 dotnet publish HelloProlog/HelloProlog.dplproj -c Release -r osx-arm64 -p:PublishAot=true
@@ -22,6 +23,7 @@ Run the executable in the publish directory printed by `dotnet publish`. For the
 ./HelloProlog/bin/Release/net10.0/osx-arm64/publish/HelloProlog
 ```
 
+For a .NET 11 project, use its project name and the `net11.0` output directory.
 On Windows, run `HelloProlog.exe` from the corresponding publish directory. Confirm that the
 application produces the same results as its managed build, and investigate any trimming or AOT
 warnings before distributing it.
@@ -42,16 +44,26 @@ Install the compiler from NuGet.org as the `DotProlog.Compiler.Cli` .NET tool:
 dotnet tool install DotProlog.Compiler.Cli --tool-path artifacts/compiler-tools --version 0.20.0
 ./artifacts/compiler-tools/plc --version
 ./artifacts/compiler-tools/plc samples/HelloProlog/hello.pl --output artifacts/installed-hello --aot
+./artifacts/installed-hello/native/PrologProgram
 ```
 
 Replace `--tool-path artifacts/compiler-tools` with `--global` to install `plc` on your tool PATH, or
 use `--local` inside a directory with a tool manifest. Run the installed command from any working
-directory; it includes the required DotProlog libraries. To test an unreleased checkout, pack the
-project and add `--add-source artifacts/compiler` to the installation command. The compiler requires
-.NET 10. Native publishing also needs the SDK and native toolchain.
-The installation options follow the [.NET tool installation reference](https://learn.microsoft.com/dotnet/core/tools/dotnet-tool-install).
+directory. The tool includes the required DotProlog libraries and runs on .NET 10.
+Native publishing also needs the SDK and native toolchain. See the
+[.NET tool installation reference](https://learn.microsoft.com/dotnet/core/tools/dotnet-tool-install).
 
-The output directory must not already exist. The native target defaults to the current host;
+To test the compiler from the current checkout, pack it into an empty directory
+and install from that directory alone. Use a fresh tool path so an existing
+installation cannot affect the result.
+
+```sh
+dotnet pack src/DotProlog.Compiler.Cli -c Release -o artifacts/compiler-feed
+dotnet tool install DotProlog.Compiler.Cli --tool-path artifacts/checkout-tools --source artifacts/compiler-feed
+./artifacts/checkout-tools/plc --version
+```
+
+The directory passed to `plc --output` must not already exist. The native target defaults to the current host;
 use `--rid` to select another target supported by your build toolchain. Windows produces
 `PrologProgram.exe`. Use `:- initialization(main).` in the source to select the startup goal.
 

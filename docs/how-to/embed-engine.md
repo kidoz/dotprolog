@@ -1,21 +1,23 @@
 # Embed Prolog in C#
 
 Use an embedded engine when a .NET application needs to consult source and query answers at run
-time. Install the .NET 10 SDK and create a console application in your projects directory:
+time. Use [a supported SDK](../getting-started.md#prerequisites) and the .NET 10 runtime.
+Start in your projects directory.
 
 ```console
 dotnet new console -n PrologHostApp --framework net10.0
-dotnet add PrologHostApp/PrologHostApp.csproj package DotProlog.Compiler
+cd PrologHostApp
+dotnet package add DotProlog.Compiler
 ```
 
-Replace `PrologHostApp/Program.cs` with:
+Replace `Program.cs` in that directory with the following code.
 
 ```csharp
 using DotProlog.Compiler;
 using DotProlog.Runtime;
 
 using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
-var loaded = engine.ConsultText("colour(red). colour(green). colour(blue).");
+var loaded = engine.ConsultText("colour(red). colour(green). colour(blue).\n");
 if (!loaded.Success)
 {
     foreach (var diagnostic in loaded.Diagnostics)
@@ -35,9 +37,10 @@ foreach (PrologSolution solution in engine.Query("colour(C)").Solutions())
 Run the host:
 
 ```console
-dotnet run --project PrologHostApp/PrologHostApp.csproj
+dotnet run
 ```
 
+The final `\n` supplies the whitespace StrictIso expects after the last full stop.
 The output should contain `red`, `green`, and `blue`, one per line. Substitute your own source
 and goal once the host works. Check consultation diagnostics before querying.
 

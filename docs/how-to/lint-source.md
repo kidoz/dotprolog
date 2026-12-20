@@ -1,8 +1,9 @@
 # Lint source locally and in CI
 
 Use this guide to check existing `.pl` files without executing their directives or initialization
-goals. Commands below use the tool from a repository checkout with the .NET 10 SDK installed;
-run them from its root. Replace `program.pl` and `library.pl` with your source paths.
+goals. Run these commands from the [repository root](build-and-test.md). Replace example
+file names with your own paths. With the [installed CLI](../index.md#run-a-single-file),
+replace `dotnet run --project src/DotProlog.Tool -- lint` with `dotnet prolog lint`.
 
 ## Check source
 
@@ -29,7 +30,7 @@ on Windows), since such a directory inside the project can lead out of it. When 
 shared parent, name a root that contains both:
 
 ```console
-dotnet run --project src/DotProlog.Tool -- lint --include-root path/to/project program.pl rules.pl
+dotnet run --project src/DotProlog.Tool -- lint --include-root path/to/project path/to/project/src/program.pl path/to/project/src/rules.pl
 ```
 
 Expansion stops after 1,000 inclusions or 16 MiB of included text in one run; what remains is

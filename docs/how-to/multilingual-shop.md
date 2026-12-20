@@ -6,8 +6,9 @@ quote. The rules call F# to check stock and VB.NET to calculate the price.
 
 ## Run the shop
 
-Use the .NET 10 SDK from the repository root. The sample uses the SDK and compiler
-from this checkout. Its default Modern language mode enables CLR imports and shared mappings.
+Run from the [repository root](build-and-test.md) with the .NET 10 runtime installed.
+The sample uses the SDK and compiler from this checkout. Its default Modern language
+mode enables CLR imports and shared mappings.
 
 ```console
 dotnet run --project samples/MultilingualShop/Shop.Console
@@ -51,13 +52,21 @@ Open `Shop.Rules/Shop.Rules.dplproj`. Ordinary project references bring the two
 providers and the C# models into the build. The provider projects reference only
 `Shop.Models`. Neither needs a handwritten adapter or a DotProlog dependency.
 
-After building, select `Shop.Rules.dplproj` in a trusted VS Code workspace.
+The editor examples use [the extension built from this checkout](https://github.com/kidoz/dotprolog/blob/main/src/DotProlog.VSCode/README.md#build-and-test).
+After building the shop, select `Shop.Rules.dplproj` in a trusted VS Code workspace.
 Use **Go to Implementation** on `available_units` in `inventory.pl` to open
 `Shop.Inventory/Stock.fs`. Repeat on `calculate_price` in `checkout.pl` to open
 `Shop.Discounts/Pricing.vb`. **F12** still opens the matching contract.
 To explore the available overloads without changing the sample, run
 **DotProlog: Import CLR Method**, choose **Insert into contract**, search
 for `Pricing.Calculate` and cancel before inserting.
+
+Navigation needs local source files that match the provider builds and their debug symbols.
+If the project moved or navigation stops finding a method, rebuild from the repository root.
+
+```sh
+dotnet build samples/MultilingualShop/Shop.Rules/Shop.Rules.dplproj --no-incremental
+```
 
 Both contracts use the [shared mappings](../dotnet-integration.md#share-record-mappings-across-modules)
 in `Shop.Rules/models.dplmap`. The product in the console becomes

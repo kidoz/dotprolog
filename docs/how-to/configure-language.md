@@ -16,7 +16,7 @@ Replace the path with your file. StrictIso shares the default `double_quotes=cha
 character model with Modern. Implementation-specific syntax, directives, flags, options, and
 controls are rejected. An unreplaced extension predicate name is instead an undefined strict
 procedure and follows the `unknown` flag; user-defined static and dynamic predicates remain
-available. With the packaged tool installed, use `dotnet prolog run` followed by the same options.
+available. With the [packaged tool installed](../index.md#run-a-single-file), use `dotnet prolog run` followed by the same options.
 
 ## Keep code-list text in either mode
 
@@ -64,7 +64,7 @@ requires a matching engine. See the [SDK settings reference](../dotnet-integrati
 Select strict mode before consulting source:
 
 ```csharp
-var engine = new PrologEngine(PrologLanguageMode.StrictIso);
+using var engine = new PrologEngine(PrologLanguageMode.StrictIso);
 ```
 
 Use the `DotProlog.Compiler` and `DotProlog.Runtime` namespaces. The parameterless constructor

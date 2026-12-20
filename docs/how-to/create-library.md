@@ -1,7 +1,8 @@
 # Create a typed Prolog library
 
 Use a `.dplproj` library and a `.dpli` contract to expose Prolog predicates as ordinary .NET
-methods. Install the .NET 10 SDK, then run these commands in your projects directory:
+methods. Use [a supported SDK](../getting-started.md#prerequisites) and the .NET 10 runtime.
+In your projects directory, install the templates once and create the library.
 
 ```console
 dotnet new install DotProlog.Templates
@@ -9,7 +10,9 @@ dotnet new prolog-lib -n PricingRules
 ```
 
 The template pins the DotProlog SDK and compiler package in its generated project. Keep their
-versions aligned when updating the project.
+versions aligned when updating the project. The examples target .NET 10. To use .NET 11,
+run both template commands with SDK 11, adding `--Framework net11.0` to `prolog-lib`
+and changing the C# console option below to `--framework net11.0`.
 
 ## Define the rules and contract
 
@@ -65,7 +68,7 @@ Replace `PricingApp/Program.cs` with:
 ```csharp
 using PricingRules;
 
-IPricingModule pricing = PricingModule.Create();
+using IPricingModule pricing = PricingModule.Create();
 Console.WriteLine(pricing.Discount(100.0, 15));
 Console.WriteLine(pricing.InCatalogue("widget"));
 ```

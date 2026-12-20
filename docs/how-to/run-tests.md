@@ -4,7 +4,7 @@ Use a `.dplproj` test project for predicates that should be checked by `dotnet t
 
 ## Run the repository example
 
-From a checkout with the .NET 10 SDK installed, build the task assembly and run the sample:
+From the [repository root](build-and-test.md), build the task assembly and run the sample.
 
 ```console
 dotnet build src/DotProlog.Build.Tasks
@@ -16,31 +16,36 @@ its goal succeeds and runs in a fresh engine. Check the summary for zero failure
 
 ## Create your own test project
 
-With the .NET 10 SDK installed, run these commands in your projects directory:
+Use [a supported SDK](../getting-started.md#prerequisites) and the .NET 10 runtime.
+In your projects directory, install the templates once and create the test project.
 
 ```console
 dotnet new install DotProlog.Templates
 dotnet new prolog-test -n PrologChecks
 ```
 
-Add a `.pl` file inside `PrologChecks` containing:
+The template creates `tests.pl` with two tests. Leave it in place and save these
+additional tests as `PrologChecks/extra.pl`.
 
 ```prolog
-test_addition :-
-    2 + 2 =:= 4.
+test_multiplication :-
+    6 * 7 =:= 42.
 
-test_lists :-
-    append([a, b], [c], [a, b, c]).
+test_reverse :-
+    reverse([a, b, c], [c, b, a]).
 ```
 
-Run the project:
+Run from inside the project so the SDK finds its `global.json` and selects
+Microsoft.Testing.Platform. Running from the parent directory without that setting
+can produce `MSB1001: Unknown switch` for `--project`.
 
-```console
-dotnet test --project PrologChecks/PrologChecks.dplproj
+```sh
+cd PrologChecks
+dotnet test --project PrologChecks.dplproj
 ```
 
-Both new tests should pass, along with the template's tests. To check failure reporting, change
-the expected arithmetic result to `5`, rerun, then restore `4`.
+Expect four passing tests. Change `42` to `43` in `extra.pl` and rerun. Only
+`test_multiplication` should fail. Restore `42` and check that all four pass again.
 
 The template includes the Microsoft.Testing.Platform selection. When adding the project to a
 solution, keep this setting in the solution-root `global.json`, alongside any SDK selection:

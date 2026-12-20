@@ -18,7 +18,7 @@ contains a complete C# consumer.
 
 ## Run the repository consumers
 
-From the DotProlog repository root with the .NET 10 SDK installed:
+Run these commands from the [repository root](build-and-test.md).
 
 ```console
 dotnet build src/DotProlog.Build.Tasks
