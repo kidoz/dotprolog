@@ -1263,7 +1263,9 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     /// machine cannot run them while it is busy. They run as soon as the goal ends, ahead of the goals
     /// already waiting, which is as close as a queue gets to running them inside the consult.
     /// </remarks>
-    public RunResult RunPendingGoals()
+    public RunResult RunPendingGoals() => DrainPendingGoals(failOnInitializationError: false);
+
+    internal RunResult DrainPendingGoals(bool failOnInitializationError)
     {
         if (_preparationHalted)
         {
@@ -1313,6 +1315,11 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
             if (result == RunResult.Failure)
             {
+                if (!directive && failOnInitializationError)
+                {
+                    ClearPendingGoals();
+                    return RunResult.Failure;
+                }
                 Output.Write(directive ? "Warning: directive failed.\n" : "Warning: initialization goal failed.\n");
             }
 

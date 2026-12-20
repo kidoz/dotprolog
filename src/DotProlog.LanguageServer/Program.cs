@@ -15,9 +15,13 @@ internal static class Program
         if (args is ["--run-file", var path, "--mode", var language] && PrologLanguageModes.TryParse(language, out var fileMode))
         {
             using var engine = new Compiler.PrologEngine(fileMode);
-            return SourceRunner.Run(engine, path);
+            return SourceRunner.Run(engine, [path]);
         }
 
+        var repl = args is ["--repl", ..];
+        if (repl)
+            args = args[1..];
+        string? source = null;
         var mode = PrologLanguageMode.Modern;
         string? projectPath = null;
         var configuration = "Debug";
@@ -28,6 +32,9 @@ internal static class Program
                 return Usage();
             switch (args[index])
             {
+                case "--file" when repl:
+                    source = args[index + 1];
+                    break;
                 case "--mode":
                     if (!PrologLanguageModes.TryParse(args[index + 1], out mode))
                         return Usage();
@@ -53,6 +60,8 @@ internal static class Program
             var project = projectPath is null
                 ? null
                 : await ProjectEvaluator.EvaluateAsync(projectPath, configuration).ConfigureAwait(false);
+            if (repl)
+                return SourceRunner.Repl(Console.In, Console.Out, mode, project, source);
             Func<CancellationToken, Task<ProjectConfiguration>>? reload = project is null
                 ? null
                 : token => ProjectEvaluator.EvaluateAsync(project.ProjectPath, configuration, token);

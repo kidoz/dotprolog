@@ -5,9 +5,9 @@ using DotProlog.Runtime;
 
 namespace DotProlog.LanguageServer;
 
-// Each session has a dedicated process. Only the worker touches the VM. The request
-// loop sees immutable snapshots and can interrupt a stop or a blocking read.
-internal sealed class DebugAdapter : IDisposable
+// Each session has a dedicated process. The worker owns the VM until a stop.
+// While it waits, inspection is read-only and serialized by _gate.
+internal sealed partial class DebugAdapter : IDisposable
 {
     private readonly Stream _output;
     private readonly CancellationTokenSource _stop = new();
@@ -16,7 +16,7 @@ internal sealed class DebugAdapter : IDisposable
     private readonly DebugInput _input;
     private readonly DebugOutput _stdout;
     private readonly DebugOutput _stderr;
-    private readonly Dictionary<string, Dictionary<int, int>> _breakpoints = new(DocumentSnapshot.KeyComparer);
+    private readonly Dictionary<string, Dictionary<int, DebugBreakpoint>> _breakpoints = new(DocumentSnapshot.KeyComparer);
     private readonly Dictionary<string, HashSet<int>> _lines = new(DocumentSnapshot.KeyComparer);
     private readonly List<Frame> _frames = [];
     private int _sequence;
@@ -32,7 +32,29 @@ internal sealed class DebugAdapter : IDisposable
     private Task? _worker;
     private SourceDebugger? _debugger;
 
-    private sealed record Frame(int Id, SourceDebugger.Point Point, Dictionary<string, string> Variables);
+    private sealed record Frame(int Id, SourceDebugger.Point Point, Dictionary<string, Cell> Variables);
+
+    private readonly Dictionary<string, DebugBreakpoint> _functions = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, Cell> _terms = [];
+    private readonly Dictionary<Cell, int> _handles = [];
+    private readonly Dictionary<string, HashSet<int>> _covered = new(DocumentSnapshot.KeyComparer);
+    private string? _project;
+    private string? _test;
+    private string? _stdin;
+    private string? _exception;
+    private string? _tracePredicate;
+    private string _configuration = "Debug";
+    private bool _exceptionFilter;
+    private bool _justMyCode;
+    private string? _sourceDirectory;
+    private HashSet<string>? _roots;
+    private bool _breakOnException;
+    private bool _coverage;
+    private bool _trace;
+    private bool _breakOnFailure;
+    private bool _pendingStep;
+    private int _choices;
+    private int _database;
 
     internal DebugAdapter(Stream output)
     {
@@ -105,35 +127,92 @@ internal sealed class DebugAdapter : IDisposable
                             ["supportsConfigurationDoneRequest"] = true,
                             ["supportsTerminateRequest"] = true,
                             ["supportsEvaluateForHovers"] = true,
+                            ["supportsConditionalBreakpoints"] = true,
+                            ["supportsHitConditionalBreakpoints"] = true,
+                            ["supportsLogPoints"] = true,
+                            ["supportsFunctionBreakpoints"] = true,
+                            ["supportsExceptionInfoRequest"] = true,
+                            ["exceptionBreakpointFilters"] = new JsonArray(
+                                new JsonObject
+                                {
+                                    ["filter"] = "uncaught",
+                                    ["label"] = "Uncaught Prolog exceptions",
+                                    ["default"] = false,
+                                },
+                                new JsonObject
+                                {
+                                    ["filter"] = "failure",
+                                    ["label"] = "VM failure before backtracking",
+                                    ["default"] = false,
+                                }
+                            ),
                         }
                     );
                     break;
                 case "launch":
-                    if (_program is not null)
+                    if (_program is not null || _project is not null)
                         throw new InvalidOperationException("Already launched.");
                     var file = args["program"]?.GetValue<string>();
+                    var project = args["project"]?.GetValue<string>();
                     if (
-                        !Path.IsPathFullyQualified(file ?? "")
-                        || !File.Exists(file)
-                        || !file.EndsWith(".pl", StringComparison.OrdinalIgnoreCase)
+                        project is not null
+                        && (
+                            !Path.IsPathFullyQualified(project)
+                            || !File.Exists(project)
+                            || !project.EndsWith(".dplproj", StringComparison.OrdinalIgnoreCase)
+                        )
+                    )
+                        throw new InvalidOperationException("Choose an existing .dplproj project using its absolute path.");
+                    if (
+                        (file is not null || project is null)
+                        && (
+                            !Path.IsPathFullyQualified(file ?? "")
+                            || !File.Exists(file)
+                            || !file.EndsWith(".pl", StringComparison.OrdinalIgnoreCase)
+                        )
                     )
                         throw new InvalidOperationException("Choose an existing .pl file using its absolute path.");
                     if (!PrologLanguageModes.TryParse(args["mode"]?.GetValue<string>() ?? "modern", out _mode))
                         throw new InvalidOperationException("Expected modern or strict-iso mode.");
                     _noDebug = args["noDebug"]?.GetValue<bool>() ?? false;
                     _step = args["stopOnEntry"]?.GetValue<bool>() == true ? "entry" : "continue";
-                    _program = Path.GetFullPath(file);
+                    _justMyCode = args["justMyCode"]?.GetValue<bool>() ?? true;
+                    _test = args["test"]?.GetValue<string>();
+                    _stdin = args["stdin"]?.GetValue<string>();
+                    _configuration = args["configuration"]?.GetValue<string>() ?? "Debug";
+                    _coverage = args["coverage"]?.GetValue<bool>() ?? false;
+                    _breakOnException = args["breakOnException"]?.GetValue<bool>() ?? false;
+                    _trace = args["traceBacktracking"]?.GetValue<bool>() ?? false;
+                    _tracePredicate = args["tracePredicate"]?.GetValue<string>();
+                    _program = file is null ? null : Path.GetFullPath(file);
+                    _project = project;
                     Reply();
                     Event("initialized");
                     break;
                 case "setBreakpoints":
                     Reply(SetBreakpoints(args));
                     break;
+                case "setFunctionBreakpoints":
+                    Reply(SetFunctions(args));
+                    break;
                 case "setExceptionBreakpoints":
+                    var filters = args["filters"]?.AsArray() ?? [];
+                    _exceptionFilter = filters.Any(filter => filter?.GetValue<string>() == "uncaught");
+                    _breakOnFailure = filters.Any(filter => filter?.GetValue<string>() == "failure");
                     Reply();
                     break;
+                case "exceptionInfo":
+                    Reply(
+                        new JsonObject
+                        {
+                            ["exceptionId"] = "PrologException",
+                            ["description"] = _exception,
+                            ["breakMode"] = "unhandled",
+                        }
+                    );
+                    break;
                 case "configurationDone":
-                    if (_program is null || _worker is not null)
+                    if ((_program is null && _project is null) || _worker is not null)
                         throw new InvalidOperationException("Expected one launch.");
                     Reply();
                     _worker = Task.Run(RunProgram);
@@ -143,7 +222,7 @@ internal sealed class DebugAdapter : IDisposable
                     break;
                 case "stackTrace":
                     var frames = new JsonArray();
-                    foreach (var frame in _frames)
+                    foreach (var frame in Page(_frames, args, "startFrame", "levels"))
                         frames.Add(
                             (JsonNode)
                                 new JsonObject
@@ -155,7 +234,7 @@ internal sealed class DebugAdapter : IDisposable
                                     ["source"] = Source(frame.Point.File),
                                 }
                         );
-                    Reply(new JsonObject { ["stackFrames"] = frames, ["totalFrames"] = frames.Count });
+                    Reply(new JsonObject { ["stackFrames"] = frames, ["totalFrames"] = _frames.Count });
                     break;
                 case "scopes":
                     var scope = FindFrame(args["frameId"]);
@@ -163,46 +242,41 @@ internal sealed class DebugAdapter : IDisposable
                         new JsonObject
                         {
                             ["scopes"] = new JsonArray(
-                                new JsonObject
-                                {
-                                    ["name"] = "Clause variables",
-                                    ["variablesReference"] = scope.Id,
-                                    ["expensive"] = false,
-                                }
+                                Scope("Clause variables", scope.Id, false),
+                                Scope("Choice points", _choices, true),
+                                Scope("Dynamic database", _database, true)
                             ),
                         }
                     );
                     break;
                 case "variables":
-                    var variables = new JsonArray();
-                    foreach (var (name, value) in FindFrame(args["variablesReference"]).Variables)
-                        variables.Add(
-                            (JsonNode)
-                                new JsonObject
-                                {
-                                    ["name"] = name,
-                                    ["value"] = value,
-                                    ["variablesReference"] = 0,
-                                }
-                        );
-                    Reply(new JsonObject { ["variables"] = variables });
+                    Reply(Variables(args));
                     break;
                 case "evaluate":
                     var expression = args["expression"]?.GetValue<string>() ?? "";
-                    string result;
                     if (_frames.Count == 0 && args["context"]?.GetValue<string>() == "repl" && _worker is { IsCompleted: false })
                     {
                         _input.Submit(expression);
-                        result = "";
+                        Reply(new JsonObject { ["result"] = "", ["variablesReference"] = 0 });
                     }
                     else
                     {
                         var frame = FindFrame(args["frameId"]);
-                        result =
-                            frame.Variables.GetValueOrDefault(expression.Trim())
-                            ?? throw new InvalidOperationException("Unknown clause variable.");
+                        if (!frame.Variables.TryGetValue(expression.Trim(), out var term))
+                            throw new InvalidOperationException("Unknown clause variable.");
+                        Reply(new JsonObject { ["result"] = _debugger!.Value(term), ["variablesReference"] = HandleFor(term) });
                     }
-                    Reply(new JsonObject { ["result"] = result, ["variablesReference"] = 0 });
+                    break;
+                case "dotprolog/input":
+                    if (_stdin is not null)
+                        throw new InvalidOperationException("Input is redirected.");
+                    _input.Submit(args["line"]?.GetValue<string>() ?? "");
+                    Reply();
+                    break;
+                case "dotprolog/trace":
+                    _trace = args["enabled"]?.GetValue<bool>() ?? true;
+                    _tracePredicate = args["predicate"]?.GetValue<string>();
+                    Reply();
                     break;
                 case "pause":
                     if (_noDebug || _frames.Count != 0)
@@ -210,6 +284,10 @@ internal sealed class DebugAdapter : IDisposable
                     _step = "pause";
                     Reply();
                     break;
+                case "nextSolution":
+                case "nextFailure":
+                case "nextRedo":
+                case "nextClause":
                 case "continue":
                 case "stepIn":
                 case "stepOut":
@@ -218,7 +296,13 @@ internal sealed class DebugAdapter : IDisposable
                         throw new InvalidOperationException("Program is not stopped.");
                     _step = command;
                     _frames.Clear();
+                    _terms.Clear();
+                    _handles.Clear();
+                    _exception = null;
+                    _pendingStep = false;
                     Reply();
+                    if (command is "nextSolution" or "nextFailure" or "nextRedo" or "nextClause")
+                        Event("continued", new JsonObject { ["threadId"] = 1, ["allThreadsContinued"] = true });
                     _resume.Set();
                     break;
                 case "terminate":
@@ -250,20 +334,30 @@ internal sealed class DebugAdapter : IDisposable
             ["source"] = Source(path),
             ["line"] = line,
             ["verified"] = verified,
+            ["message"] = verified ? null : "Waiting for an executable clause or goal on this line.",
         };
 
     private JsonObject SetBreakpoints(JsonObject args)
     {
         var path = Path.GetFullPath(args["source"]?["path"]?.GetValue<string>() ?? "");
-        Dictionary<int, int> selected = [];
+        Dictionary<int, DebugBreakpoint> selected = [];
         var result = new JsonArray();
         foreach (var item in args["breakpoints"]?.AsArray() ?? new JsonArray())
         {
             var line = item?["line"]?.GetValue<int>() ?? 0;
             if (line < 1)
                 throw new InvalidOperationException("Expected a positive line number.");
-            selected.TryAdd(line, ++_nextBreakpoint);
-            result.Add((JsonNode)Breakpoint(path, line, selected[line], _lines.GetValueOrDefault(path)?.Contains(line) == true));
+            var rule = new DebugBreakpoint(++_nextBreakpoint, item);
+            selected[line] = rule;
+            var bp = Breakpoint(
+                path,
+                line,
+                rule.Id,
+                rule.Error is null && _lines.GetValueOrDefault(path)?.Contains(line) == true
+            );
+            if (rule.Error is not null)
+                bp["message"] = rule.Error;
+            result.Add((JsonNode)bp);
         }
         _breakpoints[path] = selected;
         return new JsonObject { ["breakpoints"] = result };
@@ -275,8 +369,16 @@ internal sealed class DebugAdapter : IDisposable
         {
             if (!_lines.TryGetValue(file, out var lines))
                 _lines[file] = lines = [];
-            if (lines.Add(line) && _breakpoints.TryGetValue(file, out var points) && points.TryGetValue(line, out var id))
-                Event("breakpoint", new JsonObject { ["reason"] = "changed", ["breakpoint"] = Breakpoint(file, line, id, true) });
+            if (
+                lines.Add(line)
+                && _breakpoints.TryGetValue(file, out var points)
+                && points.TryGetValue(line, out var rule)
+                && rule.Error is null
+            )
+                Event(
+                    "breakpoint",
+                    new JsonObject { ["reason"] = "changed", ["breakpoint"] = Breakpoint(file, line, rule.Id, true) }
+                );
         }
     }
 
@@ -295,66 +397,154 @@ internal sealed class DebugAdapter : IDisposable
                 && last.Column < point.Column;
             _previousFrame = frame;
             _previousPoint = point;
-            var hit = !sameLine && _breakpoints.GetValueOrDefault(point.File)?.ContainsKey(point.Line) == true;
-            var reason = hit
-                ? "breakpoint"
+            if (_coverage)
+            {
+                if (!_covered.TryGetValue(point.File, out var hits))
+                    _covered[point.File] = hits = [];
+                hits.Add(point.Line);
+            }
+            if (_noDebug)
+                return;
+            if (point.Entry && point.Name != "directive")
+                Trace("Unify", point, point.Name);
+            else if (point.Goal is { } goal)
+                Trace(goal == "!" ? "Cut" : "Call", point, goal);
+            string? Lookup(string key)
+            {
+                foreach (var (name, slot) in point.Slots)
+                    if (name == key)
+                        return _debugger!.Value(frame, slot);
+                return null;
+            }
+            void Log(string text) => Output("console", text + "\n");
+            var hit =
+                !sameLine
+                && _breakpoints.GetValueOrDefault(point.File)?.GetValueOrDefault(point.Line)?.Stops(Lookup, Log) == true;
+            var function = point.Entry ? point.Name : point.Goal;
+            var named = function is not null && _functions.Count > 0 && FunctionHit(function, point.Entry, Lookup, Log);
+            var external =
+                _justMyCode
+                && !_roots!.Contains(point.File)
+                && !point.File.StartsWith(
+                    _sourceDirectory!,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+                );
+            var reason =
+                hit ? "breakpoint"
+                : named ? "function breakpoint"
+                : external && _step != "pause" ? null
+                : _pendingStep ? "step"
                 : _step switch
                 {
                     "entry" when point.Name != "directive" => _step,
                     "pause" => _step,
                     "stepIn" => "step",
+                    "nextClause" when point.Entry => "step",
                     "next" when frame <= _pausedFrame => "step",
                     "stepOut" when frame < _pausedFrame => "step",
                     _ => null,
                 };
             if (reason is null)
                 return;
-            Flush();
-            _pausedFrame = frame;
-            _resume.Reset();
-            foreach (var (site, environment) in _debugger!.Frames(point, frame).Take(256))
-            {
-                var values = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var (name, slot) in site.Slots.Take(256))
-                    values[name] = _debugger.Value(environment, slot);
-                _frames.Add(new Frame(++_nextFrame, site, values));
-            }
-            Event(
-                "stopped",
-                new JsonObject
-                {
-                    ["reason"] = reason,
-                    ["threadId"] = 1,
-                    ["allThreadsStopped"] = true,
-                }
-            );
+            Stop(point, frame, reason);
         }
         _resume.Wait(_stop.Token);
     }
 
-    private void RunProgram()
+    private void Stop(SourceDebugger.Point point, int frame, string reason)
+    {
+        Flush();
+        _pausedFrame = frame;
+        _resume.Reset();
+        _choices = ++_nextFrame;
+        _database = ++_nextFrame;
+        foreach (var (site, environment) in _debugger!.Frames(point, frame).Take(2048))
+        {
+            var values = new Dictionary<string, Cell>(StringComparer.Ordinal);
+            foreach (var (name, slot) in site.Slots)
+                values[name] = _debugger.Slot(environment, slot);
+            _frames.Add(new Frame(++_nextFrame, site, values));
+        }
+        Event(
+            "stopped",
+            new JsonObject
+            {
+                ["reason"] = reason,
+                ["description"] = _exception,
+                ["text"] = _exception,
+                ["threadId"] = 1,
+                ["allThreadsStopped"] = true,
+            }
+        );
+    }
+
+    private async Task RunProgram()
     {
         var code = 70;
         try
         {
-            using var engine = new PrologEngine(_mode)
+            var project = _project is null
+                ? null
+                : await ProjectEvaluator.EvaluateAsync(_project, _configuration, _stop.Token).ConfigureAwait(false);
+            var sources = project?.Sources ?? [];
+            if (_program is not null)
+                sources = [_program, .. sources.Where(file => !DocumentSnapshot.KeyComparer.Equals(file, _program))];
+            if (sources.Count == 0)
+                throw new InvalidDataException("This project has no PrologCompile sources.");
+            _sourceDirectory = Path.GetDirectoryName(_project ?? _program!)! + Path.DirectorySeparatorChar;
+            _roots = new(sources, DocumentSnapshot.KeyComparer);
+            using var redirected = _stdin is null ? null : File.OpenText(_stdin);
+            using var engine = new PrologEngine(project?.Mode ?? _mode, project?.Flags)
             {
-                Input = _input,
+                Input = (TextReader?)redirected ?? (_test is null ? _input : TextReader.Null),
                 Output = _stdout,
                 Error = _stderr,
             };
             engine.Machine.CancellationToken = _stop.Token;
-            if (!_noDebug)
-                _debugger = new SourceDebugger(engine, Loaded, Visit);
-            code = SourceRunner.Run(engine, _program!);
+            if (!_noDebug || _coverage)
+            {
+                _debugger = new SourceDebugger(engine, Loaded, Visit) { Returned = Returned };
+                if (!_noDebug)
+                    _debugger.Observe(Transfer, ExceptionThrown);
+            }
+            code = SourceRunner.Run(engine, sources, _test);
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested)
         {
             code = 130;
         }
+        catch (Exception error)
+            when (error
+                    is IOException
+                        or InvalidDataException
+                        or UnauthorizedAccessException
+                        or ArgumentException
+                        or InvalidOperationException
+                        or System.ComponentModel.Win32Exception
+                        or System.Text.Json.JsonException
+            )
+        {
+            await _stderr.WriteLineAsync(error.Message).ConfigureAwait(false);
+            code = 65;
+        }
         finally
         {
             Flush();
+            if (_coverage)
+                foreach (var (path, lines) in _lines)
+                {
+                    var items = new JsonArray();
+                    foreach (var line in lines)
+                        items.Add(
+                            (JsonNode)
+                                new JsonObject
+                                {
+                                    ["line"] = line,
+                                    ["hit"] = _covered.GetValueOrDefault(path)?.Contains(line) == true,
+                                }
+                        );
+                    Event("dotprolog/coverage", new JsonObject { ["path"] = path, ["lines"] = items });
+                }
             Event("exited", new JsonObject { ["exitCode"] = code });
             Event("terminated");
         }
