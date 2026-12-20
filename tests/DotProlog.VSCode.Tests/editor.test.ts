@@ -80,6 +80,166 @@ suite("DotProlog in VS Code", () => {
         );
     });
 
+    test("F5 resolves the active file and exposes caller variables, stepping and interactive input", async () => {
+        const doc = await document(
+            "debug session.pl",
+            [
+                ":- initialization(main).",
+                "main :-",
+                "    X = hello,",
+                "    speak(X),",
+                "    read(Y),",
+                "    writeln(Y).",
+                "speak(Message) :-",
+                "    writeln(Message).",
+            ].join("\n"),
+        );
+        const bp = new vscode.SourceBreakpoint(
+            new vscode.Location(doc.uri, new vscode.Position(3, 0)),
+        );
+        const stops: string[] = [];
+        let output = "";
+        let exit: number | undefined;
+        const tracker = vscode.debug.registerDebugAdapterTrackerFactory(
+            "dotprolog",
+            {
+                createDebugAdapterTracker() {
+                    return {
+                        onDidSendMessage(message) {
+                            if (message.event === "stopped")
+                                stops.push(message.body.reason);
+                            if (message.event === "output")
+                                output += message.body.output;
+                            if (message.event === "exited")
+                                exit = message.body.exitCode;
+                        },
+                    };
+                },
+            },
+        );
+        vscode.debug.addBreakpoints([bp]);
+        try {
+            await vscode.commands.executeCommand(
+                "workbench.action.debug.start",
+            );
+            await eventually(
+                () => stops.length,
+                (count) => count === 1,
+            );
+            const session = (await eventually(
+                () => vscode.debug.activeDebugSession,
+                (value) => value?.type === "dotprolog",
+            ))!;
+            assert.equal(session.type, "dotprolog");
+            assert.equal(stops[0], "breakpoint");
+            const stack = async () =>
+                (await session.customRequest("stackTrace", { threadId: 1 }))
+                    .stackFrames;
+            const initial = await stack();
+            assert.equal(initial[0].line, 4);
+            assert.equal(initial[0].name, "main/0");
+            const step = async (command: string) => {
+                const before = stops.length;
+                await session.customRequest(command, { threadId: 1 });
+                await eventually(
+                    () => stops.length,
+                    (n) => n > before,
+                );
+                return stack();
+            };
+            const inside = await step("stepIn");
+            assert.equal(inside[0].name, "speak/1");
+            assert.equal(inside[1].name, "main/0");
+            const { scopes } = await session.customRequest("scopes", {
+                frameId: inside[0].id,
+            });
+            const { variables } = await session.customRequest("variables", {
+                variablesReference: scopes[0].variablesReference,
+            });
+            assert.equal(variables[0].name, "Message");
+            assert.equal(variables[0].value, "hello");
+            assert.equal(
+                (
+                    await session.customRequest("evaluate", {
+                        context: "watch",
+                        frameId: inside[1].id,
+                        expression: "X",
+                    })
+                ).result,
+                "hello",
+            );
+            assert.equal((await step("next"))[0].line, 8);
+            assert.equal((await step("stepOut"))[0].line, 5);
+            await session.customRequest("continue", { threadId: 1 });
+            await session.customRequest("evaluate", {
+                context: "repl",
+                expression: "goodbye.",
+            });
+            await eventually(
+                () => exit,
+                (value) => value !== undefined,
+            );
+            assert.equal(exit, 0);
+            assert.match(output, /hello\s+goodbye/);
+            // After exited, VS Code still needs to finish the disconnect handshake
+            // before removing breakpoints or starting another session.
+            await eventually(
+                () => vscode.debug.activeDebugSession,
+                (value) => value?.id !== session.id,
+            );
+        } finally {
+            tracker.dispose();
+            vscode.debug.removeBreakpoints([bp]);
+            if (
+                exit === undefined &&
+                vscode.debug.activeDebugSession?.type === "dotprolog"
+            )
+                await vscode.debug.stopDebugging(
+                    vscode.debug.activeDebugSession,
+                );
+        }
+    });
+
+    test("Run File and Run Project create working terminal processes", async () => {
+        await document("terminal file.pl", ":- initialization(writeln(ok)).\n");
+        const project = path.join(folder, "terminal project.dplproj");
+        // Use the real .dplproj language target selection with a tiny pre-generated entry point.
+        await fs.copyFile(
+            path.resolve(__dirname, "../../../DotProlog.Sdk/Sdk/Sdk.props"),
+            path.join(folder, "Sdk.props"),
+        );
+        await fs.writeFile(
+            project,
+            '<Project Sdk="Microsoft.NET.Sdk"><Import Project="Sdk.props" /><PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><EnableDefaultItems>false</EnableDefaultItems></PropertyGroup><ItemGroup><Compile Include="Program.cs" /></ItemGroup></Project>',
+        );
+        await fs.writeFile(
+            path.join(folder, "Program.cs"),
+            "System.Console.WriteLine(123);",
+        );
+        const codes: (number | undefined)[] = [];
+        const listener = vscode.tasks.onDidEndTaskProcess((event) => {
+            if (event.execution.task.source === "DotProlog")
+                codes.push(event.exitCode);
+        });
+        try {
+            for (const command of [
+                "dotprolog.runFile",
+                "dotprolog.runProject",
+            ]) {
+                const before = codes.length;
+                await vscode.commands.executeCommand(command);
+                await eventually(
+                    () => codes.length,
+                    (n) => n > before,
+                );
+                assert.equal(codes[before], 0, command);
+            }
+        } finally {
+            listener.dispose();
+            await fs.rm(project);
+        }
+    });
+
     test("unsaved diagnostics update and clear without changing disk", async () => {
         const original = "valid(a).\n";
         const doc = await document("diagnostics.pl", original);

@@ -3,6 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { LanguageClient, ReferencesRequest } from "vscode-languageclient/node";
 import { launch, Settings } from "./launch";
+import { bundledServer, registerExecution } from "./execution";
 import { importClrMethod } from "./clrImports";
 
 let client: LanguageClient | undefined;
@@ -60,6 +61,7 @@ export function activate(context: vscode.ExtensionContext) {
     disposed = false;
     output = vscode.window.createOutputChannel("DotProlog", { log: true });
     context.subscriptions.push(output);
+    registerExecution(context);
 
     async function start() {
         const previous = client;
@@ -84,19 +86,7 @@ export function activate(context: vscode.ExtensionContext) {
         };
         relativeProjectClient =
             !!settings.project && !path.isAbsolute(settings.project);
-        const native = context.asAbsolutePath(
-            path.join(
-                "bin",
-                "server",
-                process.platform === "win32"
-                    ? "dotprolog-lsp.exe"
-                    : "dotprolog-lsp",
-            ),
-        );
-        const bundled = await fs.access(native).then(
-            () => native,
-            () => context.asAbsolutePath("bin/server/dotprolog-lsp.dll"),
-        );
+        const bundled = await bundledServer(context);
         const command = launch(
             settings,
             bundled,

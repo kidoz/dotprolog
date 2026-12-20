@@ -1,7 +1,7 @@
 {
   "name": "dotprolog",
   "displayName": "DotProlog",
-  "description": "Prolog on .NET: diagnostics, completion, hover, navigation and predicate rename.",
+  "description": "Prolog on .NET: run and debug Prolog, with diagnostics, completion, hover, navigation and predicate rename.",
   "version": "1.1.0",
   "publisher": "kidoz",
   "license": "MIT",
@@ -14,7 +14,8 @@
     "node": ">=22"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Debuggers"
   ],
   "keywords": [
     "prolog",
@@ -27,7 +28,8 @@
   ],
   "activationEvents": [
     "onLanguage:dotprolog",
-    "onLanguage:dotprolog-contract"
+    "onLanguage:dotprolog-contract",
+    "onDebugResolve:dotprolog"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -94,6 +96,17 @@
     ],
     "commands": [
       {
+        "command": "dotprolog.runFile",
+        "title": "DotProlog: Run File",
+        "icon": "$(play)",
+        "enablement": "isWorkspaceTrusted && editorLangId == dotprolog"
+      },
+      {
+        "command": "dotprolog.runProject",
+        "title": "DotProlog: Run Project",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "dotprolog.importClrMethod",
         "title": "DotProlog: Import CLR Method",
         "enablement": "isWorkspaceTrusted && (editorLangId == dotprolog || editorLangId == dotprolog-contract)"
@@ -150,7 +163,79 @@
           "description": "Language mode in loose-file sessions. Selected projects supply their own mode and flags."
         }
       }
-    }
+    },
+    "menus": {
+      "editor/title": [
+        {
+          "command": "dotprolog.runFile",
+          "when": "isWorkspaceTrusted && editorLangId == dotprolog && resourceScheme == file",
+          "group": "navigation"
+        }
+      ]
+    },
+    "breakpoints": [
+      {
+        "language": "dotprolog"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "dotprolog",
+        "label": "DotProlog",
+        "languages": [
+          "dotprolog"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "default": "${file}",
+                "description": "Prolog entry file to consult and initialize."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false,
+                "description": "Stop at the first matching source clause."
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "modern",
+                  "strict-iso"
+                ],
+                "description": "Language mode for the debug session."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "dotprolog",
+            "request": "launch",
+            "name": "DotProlog: Current File",
+            "program": "${file}"
+          }
+        ]
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "dotprolog",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "Absolute path of the Prolog file or project to run."
+          }
+        }
+      }
+    ]
   },
   "scripts": {
     "compile": "tsc --noEmit && npm run compile:scripts && node bin/scripts/build.mjs",

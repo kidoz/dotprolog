@@ -25,6 +25,12 @@ suite("DotProlog Restricted Mode", () => {
             assert.equal(declaration.languageId, "dotprolog-contract");
             assert.deepEqual(vscode.languages.getDiagnostics(file), []);
         }
+        for (const command of ["dotprolog.runFile", "dotprolog.runProject"]) {
+            await assert.rejects(
+                async () => vscode.commands.executeCommand(command),
+                /Trust this workspace/,
+            );
+        }
         // Restart must also honor trust rather than launching the bundled server.
         await vscode.commands.executeCommand("dotprolog.restartServer");
         assert.equal(api.serverPid(), undefined);
