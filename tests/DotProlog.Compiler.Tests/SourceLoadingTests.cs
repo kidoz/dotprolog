@@ -577,7 +577,10 @@ public sealed class SourceLoadingTests : IDisposable
         for (var i = 0; i < 4096; i++)
             symbols.InternFunctor($"unused_{i}", 1);
 
-        var facts = string.Concat(Enumerable.Range(1, 512).Select(i => $"item_{i}(a). item_{i}(a, b).\n"));
+        // Intern the arities in separate groups so equal names are far apart.
+        var facts =
+            string.Concat(Enumerable.Range(1, 512).Select(i => $"item_{i}(a).\n"))
+            + string.Concat(Enumerable.Range(1, 512).Select(i => $"item_{i}(a, b).\n"));
         engine.ConsultOrThrow(facts, "items.pl");
         var atoms = symbols.AtomCount;
         var functors = symbols.FunctorCount;
@@ -590,6 +593,33 @@ public sealed class SourceLoadingTests : IDisposable
 
         engine.ConsultOrThrow("pick(Y) :- item_512(X), item_512(X, Y).\n", "rules.pl");
         Assert.True(engine.Query("findall(Y, pick(Y), [b])").Prove());
+    }
+
+    [Fact]
+    public void ReconsultChecksBuiltinsRegisteredOutOfFunctorOrder()
+    {
+        using var engine = new PrologEngine();
+        engine.ConsultOrThrow("pick(old).\n", "rules.pl");
+        var symbols = engine.Program.Symbols;
+        symbols.InternFunctor("early", 0);
+        for (var i = 0; i < 4096; i++)
+            symbols.InternFunctor($"unused_{i}", 0);
+        engine.ConsultOrThrow(":- dynamic(item/1). item(kept).\n", "items.pl");
+
+        // The last builtin lies beyond the entry table and is registered twice.
+        for (var i = 0; i < 512; i++)
+            engine.Program.Builtins.Register($"host_{i}", 0, static _ => true);
+        engine.Program.Builtins.Register("host_511", 0, static _ => false);
+        engine.Program.Builtins.Register("early", 0, static _ => true);
+
+        var atoms = symbols.AtomCount;
+        var rejected = engine.ConsultText("pick(rejected). :- dynamic(host_511/0).\n", "rules.pl");
+        Assert.Equal(CompilerDiagnosticIds.InvalidDynamicDeclaration, Assert.Single(rejected.Diagnostics).Id);
+        Assert.Equal(atoms, symbols.AtomCount);
+        Assert.True(engine.Query("pick(old)").Prove());
+
+        engine.ConsultOrThrow("pick(X) :- early, \\+ host_511, item(X).\n", "rules.pl");
+        Assert.True(engine.Query("findall(X, pick(X), [kept])").Prove());
     }
 
     [Theory]

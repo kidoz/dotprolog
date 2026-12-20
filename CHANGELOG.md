@@ -99,8 +99,10 @@ The format follows
 
 - Reloading a Prolog file allocates less memory when checking the
   replacement against existing predicates and module declarations.
-  The validator sizes its private symbol tables from the installed
-  predicates, reducing allocations when a large program reloads a small file.
+  When a large program reloads a small file, one pass counts defined
+  predicates and estimates the number of names shared across arities.
+  Validation skips gaps between defined predicates while preserving
+  builtins registered anywhere in the symbol table.
   Validation reuses matching declaration properties until a predicate
   needs its own mutable metadata.
   Modules create their default reader settings only when needed.

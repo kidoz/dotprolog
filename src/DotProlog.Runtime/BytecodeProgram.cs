@@ -434,7 +434,63 @@ public sealed class BytecodeProgram
     /// <summary>Whether <paramref name="functorId"/> has a definition.</summary>
     public bool IsDefined(int functorId) => EntryPointOf(functorId) != Undefined;
 
-    internal int CountDefinedPredicates() => _entryPoints.Length - _entryPoints.AsSpan().Count(Undefined);
+    private ReadOnlySpan<int> PredicateEntries => _entryPoints.AsSpan(0, Math.Min(_entryPoints.Length, Symbols.FunctorCount));
+
+    internal int CountDefinedPredicates()
+    {
+        var entries = PredicateEntries;
+        return entries.Length - entries.Count(Undefined);
+    }
+
+    // Return the first defined functor at or after start, or a value above all
+    // valid IDs for the merge with builtins. Compiled targets can be negative.
+    internal int NextDefinedPredicate(int start)
+    {
+        if (start >= Symbols.FunctorCount || start >= _entryPoints.Length)
+            return int.MaxValue;
+        return _entryPoints[start] != Undefined ? start : SkipUndefined(start);
+    }
+
+    private int SkipUndefined(int start)
+    {
+        var offset = PredicateEntries[start..].IndexOfAnyExcept(Undefined);
+        return offset < 0 ? int.MaxValue : start + offset;
+    }
+
+    // Count definitions exactly and estimate shared names in the same walk.
+    // Each slot remembers a block of 32 atom IDs. Evicting a block can count
+    // a name again, but cannot merge names or affect the definition count.
+    internal (int Definitions, int EstimatedNames) MeasureValidationSignatures(ReadOnlySpan<int> builtins)
+    {
+        Span<(int Block, uint Bits)> seen = stackalloc (int, uint)[128];
+        seen.Clear();
+        var names = 0;
+        foreach (var id in builtins)
+            if (FirstVisit(seen, Symbols.GetFunctor(id).NameAtom))
+                names++;
+
+        var definitions = 0;
+        for (var id = NextDefinedPredicate(0); id != int.MaxValue; id = NextDefinedPredicate(id + 1))
+        {
+            definitions++;
+            if (FirstVisit(seen, Symbols.GetFunctor(id).NameAtom))
+                names++;
+        }
+        return (definitions, names);
+
+        static bool FirstVisit(Span<(int Block, uint Bits)> seen, int atom)
+        {
+            var block = atom >> 5;
+            ref var slot = ref seen[block & (seen.Length - 1)];
+            if (slot.Block != block)
+                slot = (block, 0);
+            var bit = 1u << (atom & 31);
+            if ((slot.Bits & bit) != 0)
+                return false;
+            slot.Bits |= bit;
+            return true;
+        }
+    }
 
     /// <summary>Whether <paramref name="functorId"/> names a currently defined user procedure.</summary>
     internal bool IsUserPredicate(int functorId) =>

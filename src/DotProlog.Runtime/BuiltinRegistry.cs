@@ -103,6 +103,22 @@ public sealed class BuiltinRegistry
     // Each registration keeps its own ID even when a later one replaces the lookup for that functor.
     internal IReadOnlyList<int> RegisteredFunctors => _functors;
 
+    // Registrations can be repeated or made out of functor order.
+    internal void CopySortedFunctors(Span<int> destination)
+    {
+        var ordered = true;
+        var previous = -1;
+        var i = 0;
+        foreach (var entry in _idByFunctor)
+        {
+            ordered &= entry.Key > previous;
+            destination[i++] = entry.Key;
+            previous = entry.Key;
+        }
+        if (!ordered)
+            destination.Sort();
+    }
+
     internal int DistinctFunctorCount => _idByFunctor.Count;
 
     internal PrologBuiltin Implementation(int builtinId) => _implementations[builtinId];

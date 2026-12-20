@@ -3006,6 +3006,143 @@ separate processes measuring 40 full reloads each after ten warmups
 gave the opposite result, 14.30 to 13.36 ms and 14.06 to 13.36 ms.
 The effect on full replacement speed remains uncertain.
 
+### Sharing predicate names across arities during reload
+
+A validator can have thousands of functors but only a few hundred
+predicate names. The previous reservation used the live atom count
+as a cap, so unrelated names interned by a host could erase the savings
+from shared names. For small replacements the validator now estimates
+the number of names used by builtins and defined predicates with a
+fixed 1 KiB buffer. It allows space for new names in the replacement.
+The estimate affects only the initial atom capacity. The validator
+still copies every visible arity.
+
+On 2026-12-20, we compared this change with `2629e6f` in Release on
+an Apple M4 Max with macOS Arm64 and .NET 10.0.16, tiering off.
+The host interned 65,536 unused functors with distinct names, then
+installed 8,192 predicate signatures. With 16 arities per name these
+were 512 names, each taking one through 16 arguments. A reused engine
+loaded `anchor(x).` and `pick(X) :- anchor(X).` in separate named
+texts and reloaded the second with `ConsultText`.
+
+Six processes alternated builds for 16 paired batches of three reloads
+after four warmup batches. These are medians per reload, before → after.
+
+| Mode | Arities per name | Managed bytes | CPU time (ms) |
+| --- | ---: | ---: | ---: |
+| Modern | 1 | 1,020,184 → 1,020,184 | 3.12 → 2.49 |
+| Modern | 16 | 1,020,184 → 645,304 | 2.98 → 2.37 |
+| Strict ISO | 1 | 1,010,680 → 1,010,680 | 3.08 → 2.48 |
+| Strict ISO | 16 | 1,010,680 → 630,648 | 3.14 → 2.44 |
+
+The same pass records the highest builtin functor ID. Skipping builtin
+lookups above it helped even when each predicate had a distinct name.
+The host was busy during these runs. Without the unused functors,
+timings varied across processes. At 16 arities per name, allocations
+without those extra functors fell from 659,768 to 645,304 bytes in
+Modern and from 650,264 to 630,648 in Strict ISO. Grouping the
+signatures by arity instead of by name gave the same allocation results.
+
+A second probe loaded 8,192 facts from source with 16 arities per
+name, a different first argument atom in each fact and `x` in the
+remaining positions. Four alternating pairs measured the third reload
+of a separate one-fact file. Median allocations fell from 1,370,840
+to 995,960 bytes in Modern and from 1,361,336 to 981,304 in Strict ISO.
+Replacing the entire large file bypassed the estimate. The median
+difference there was under 50 bytes in both modes.
+
+With two arities and a shared argument atom, one Strict ISO comparison
+showed a 2,976-byte increase. Four more pairs with 12 warmups and
+40 measured reloads each gave the same median in every process,
+1,149,024 bytes.
+
+Eight alternating pairs of `--measure-reload-gc` runs showed unchanged
+median construction, first load and reload allocations across the five
+standard workloads. Each build measured 320 fresh and 320 reused engine
+reloads per workload.
+
+### Skipping gaps in the predicate table during reload
+
+A host can intern many functors without defining predicates for them.
+The validator previously checked every functor ID while copying the
+visible signatures. It now searches for the next entry other than the
+undefined sentinel and merges the resulting IDs with the distinct
+builtin IDs in ascending order. At this stage the validator still
+scanned the entire entry table separately to count definitions.
+
+On 2026-12-20, six processes alternated Release builds for 16 paired
+batches of three reloads after four warmup batches. The baseline was
+`2629e6f` with the preceding shared-name optimization. Both builds ran
+on an Apple M4 Max with macOS Arm64 and .NET 10.0.16, tiering off.
+Each engine loaded `anchor(x).` and `pick(X) :- anchor(X).` in separate
+named texts, then reloaded the second using `ConsultText`. The table
+shows median CPU time per reload in milliseconds, before → after.
+
+| Additional host symbols | Modern | Strict ISO |
+| --- | ---: | ---: |
+| None | 0.510 → 0.510 | 0.486 → 0.474 |
+| 65,536 unused IDs after the loaded predicates | 1.017 → 0.527 | 0.980 → 0.478 |
+| 65,536 unused IDs before the loaded predicates | 1.031 → 0.533 | 1.011 → 0.511 |
+| Same gap followed by a host builtin | 1.028 → 0.534 | 1.024 → 0.507 |
+| Same gap followed by 8,192 unary definitions | 1.174 → 1.109 | 1.141 → 1.078 |
+| 8,192 adjacent unary definitions | 1.056 → 1.051 | 1.015 → 1.007 |
+| Eight unused IDs before each of 8,192 unary definitions | 1.241 → 1.248 | 1.229 → 1.215 |
+
+The largest gains came from skipping a single long gap. Results for
+many short gaps varied by process. Median managed allocations were
+unchanged in all seven cases and in the five standard workloads across
+eight alternating pairs of `--measure-reload-gc` runs.
+
+A separate probe compared 514,458 starting positions against a scalar
+scan, including removed definitions and compiled targets. Managed and
+NativeAOT runs also agreed on rejection, rollback and successful retry
+with 511, 512, 513 and 1,024 distinct builtins in both modes.
+
+### Counting definitions during name estimation
+
+The validator used to count defined entries, optionally walk the
+definitions to estimate shared names, then walk them again to copy
+signatures. It now chooses the sizing pass using the live atom and
+functor counts and the replacement length. When a name estimate could
+help, that pass returns both the exact definition count and the name
+estimate. Otherwise a single count suffices. Copying still takes a
+separate pass. No list of definitions or cached count survives a reload.
+
+On 2026-12-20, Release runs compared this change with `2629e6f` plus
+the preceding shared-name and gap-skipping changes on an Apple M4 Max
+with macOS Arm64 and .NET 10.0.16, tiering off. A probe isolated the
+sizing calculation on reused Modern engines with a one-rule replacement.
+Three alternating pairs measured 11 batches per process after three
+warmup batches. These are median CPU microseconds per calculation.
+
+| Extra symbols before the loaded predicates | Before | After |
+| --- | ---: | ---: |
+| 8,192 adjacent unary definitions | 26.17 | 21.71 |
+| Eight unused IDs before each of 8,192 unary definitions | 154.90 | 142.23 |
+| 65,536 unused IDs followed by 8,192 unary definitions | 50.90 | 29.37 |
+| 524,288 unused IDs followed by 8,192 unary definitions | 213.47 | 76.70 |
+| 524,288 unused IDs alone | 147.23 | 52.90 |
+
+The probe returned identical capacity estimates for both builds.
+The largest gains came from avoiding a separate count across long
+gaps. With many unused IDs but few definitions, the upper bound can
+also trigger a name estimate that the exact count would have ruled out.
+
+Six processes alternated builds for 16 paired batches of three complete
+reloads after four warmup batches. With 524,288 unused IDs followed by
+8,192 unary definitions, median CPU time per reload fell from 3.11 to
+2.97 ms in Modern and from 3.03 to 2.88 ms in Strict ISO. With eight
+unused IDs between definitions, the Strict ISO median rose from 3.50
+to 3.69 ms. Repeating only that case in six processes gave 3.41 to
+3.36 ms of CPU time, while elapsed time rose from 3.84 to 4.09 ms.
+The host was heavily loaded and results varied across processes. These
+runs do not establish a general speedup for complete reloads.
+
+Four alternating pairs of `--measure-reload-gc` runs measured 160
+fresh and 160 reused engine reloads per workload per build. Median
+allocations for construction, first load and reload stayed unchanged
+across the five standard workloads.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

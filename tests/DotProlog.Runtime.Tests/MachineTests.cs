@@ -526,6 +526,77 @@ public sealed class MachineTests
     }
 
     [Fact]
+    public void ValidationCountsSharedNamesAcrossBuiltinsAndDefinitions()
+    {
+        var program = new BytecodeProgram();
+        var symbols = program.Symbols;
+        var first = symbols.InternFunctor("shared", 1);
+        symbols.InternFunctor("unused", 1);
+        var last = symbols.InternFunctor("other", 0);
+        Assert.Equal((0, 0), program.MeasureValidationSignatures([]));
+
+        program.Builtins.Register("other", 0, static _ => true);
+        program.Builtins.Register("shared", 1, static _ => true);
+        program.Builtins.Register("shared", 1, static _ => false);
+        program.DefinePredicate(first, BytecodeProgram.TopLevelReturnAddress);
+        program.DefinePredicate(symbols.InternFunctor("shared", 2), BytecodeProgram.TopLevelReturnAddress);
+        var extra = symbols.InternFunctor("extra", 1);
+        program.DefinePredicate(extra, BytecodeProgram.TopLevelReturnAddress);
+        var builtins = new int[program.Builtins.DistinctFunctorCount];
+        program.Builtins.CopySortedFunctors(builtins);
+        Assert.Equal(new[] { first, last }, builtins);
+        Assert.Equal((3, 3), program.MeasureValidationSignatures(builtins));
+
+        program.RemoveStaticDefinition(extra);
+        Assert.Equal((2, 2), program.MeasureValidationSignatures(builtins));
+
+        program.RemoveStaticDefinition(first);
+        Assert.Equal((1, 2), program.MeasureValidationSignatures(builtins));
+    }
+
+    [Fact]
+    public void ValidationNeverMergesDifferentNamesWhenTheSameBitIsReused()
+    {
+        var program = new BytecodeProgram();
+        var symbols = program.Symbols;
+        // Two full passes through the name bitmap, with a different name at each position.
+        for (var i = 0; i < 8192; i++)
+            program.DefinePredicate(symbols.InternFunctor($"p_{i}", 1), BytecodeProgram.TopLevelReturnAddress);
+
+        Assert.Equal((8192, 8192), program.MeasureValidationSignatures([]));
+        program.DefinePredicate(symbols.InternFunctor("p_0", 2), BytecodeProgram.TopLevelReturnAddress);
+        var measured = program.MeasureValidationSignatures([]);
+        Assert.Equal(8193, measured.Definitions);
+        Assert.InRange(measured.EstimatedNames, 8192, 8193);
+    }
+
+    [Fact]
+    public void PredicateScanSkipsGapsAndRemovedDefinitionsInFunctorOrder()
+    {
+        var program = new BytecodeProgram();
+        var symbols = program.Symbols;
+        Assert.Equal(int.MaxValue, program.NextDefinedPredicate(0));
+
+        var first = symbols.InternFunctor("first", 1);
+        program.DefinePredicate(first, BytecodeProgram.TopLevelReturnAddress);
+        var removed = symbols.InternFunctor("removed", 1);
+        program.DefinePredicate(removed, BytecodeProgram.TopLevelReturnAddress);
+        for (var i = 0; i < 4096; i++)
+            symbols.InternFunctor($"unused_{i}", 1);
+        var last = symbols.InternFunctor("last", 1);
+        program.DeclareDynamic(last);
+
+        Assert.Equal(first, program.NextDefinedPredicate(0));
+        Assert.Equal(removed, program.NextDefinedPredicate(first + 1));
+        program.RemoveStaticDefinition(removed);
+        Assert.Equal((2, 2), program.MeasureValidationSignatures([]));
+        Assert.Equal(last, program.NextDefinedPredicate(first + 1));
+        Assert.Equal(last, program.NextDefinedPredicate(last));
+        Assert.Equal(int.MaxValue, program.NextDefinedPredicate(last + 1));
+        Assert.Equal(int.MaxValue, program.NextDefinedPredicate(int.MaxValue));
+    }
+
+    [Fact]
     public void ExecuteTracksMissingCompiledAndBytecodeDefinitionsAcrossTableGrowth()
     {
         var program = new BytecodeProgram();
@@ -544,6 +615,8 @@ public sealed class MachineTests
             new CompiledProgram([], [], [], 0)
         );
         program.DefinePredicate(target, compiled);
+        Assert.Equal((1, 1), program.MeasureValidationSignatures([]));
+        Assert.Equal(target, program.NextDefinedPredicate(0));
         Assert.Equal(1, program.CountDefinedPredicates());
         Assert.Equal(RunResult.Success, machine.Run(caller));
         program.DefinePredicate(target, program.Emit(OpCode.Fail));

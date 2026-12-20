@@ -125,7 +125,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     // Compile a replacement without executing its directives or publishing
     // anything to live callers. Resolution needs signatures, not clause bodies,
     // executable addresses or copies of a suspended machine's choice points.
-    private PrologEngine(PrologEngine live, int[] validationCode)
+    private PrologEngine(PrologEngine live, int[] validationCode, int sourceLength)
     {
         _replacementCaller = live.Machine;
         _replacementFiles = new(StringComparer.Ordinal);
@@ -142,43 +142,79 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         Program.Flags.ReplaceWith(program.Flags);
         _modules = live._modules.CopyForPreparation(Program.Modules);
 
+        var count = program.Builtins.DistinctFunctorCount;
+        int[]? rented = null;
+        Span<int> builtins = count <= 512 ? stackalloc int[count] : (rented = ArrayPool<int>.Shared.Rent(count)).AsSpan(0, count);
+        try
+        {
+            program.Builtins.CopySortedFunctors(builtins);
+            CopyValidationSignatures(program, builtins, sourceLength);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<int>.Shared.Return(rented);
+        }
+
+        Machine = new Machine(Program, forSourceValidation: true);
+        Program.RuntimeCompiler = this;
+    }
+
+    private void CopyValidationSignatures(BytecodeProgram program, ReadOnlySpan<int> builtins, int sourceLength)
+    {
+        // Use the live counts as an upper bound before scanning. When shared
+        // names could reduce the reservation, count definitions in the same pass.
+        var atomLimit = Math.Min(program.Symbols.FunctorCount, program.Symbols.AtomCount);
+        var (definitions, names) =
+            atomLimit > LibrarySymbolCapacity && sourceLength < atomLimit
+                ? program.MeasureValidationSignatures(builtins)
+                : (program.CountDefinedPredicates(), atomLimit);
+
         // A builtin can also have a definition. Gaps and host-only symbols need
         // no space here, and several arities can share one name.
-        var builtins = program.Builtins.DistinctFunctorCount;
-        var estimate = (long)builtins + program.CountDefinedPredicates() + Program.Symbols.FunctorCount;
+        var estimate = (long)builtins.Length + definitions + Program.Symbols.FunctorCount;
         var signatures = (int)Math.Min(estimate, program.Symbols.FunctorCount);
 
         // Strict ISO starts with about 405 signatures. Once the first 512 slots
         // fill up, leave the same room for new names as in Modern.
         var minimum = program.LanguageMode == PrologLanguageMode.StrictIso && signatures <= 512 ? 416 : LibrarySymbolCapacity;
-        Program.Symbols.EnsureAtomAndFunctorCapacity(
-            Math.Max(minimum, Math.Min(signatures, program.Symbols.AtomCount)),
-            Math.Max(minimum, signatures)
-        );
-        Program.Builtins.EnsureCapacity(builtins);
-        for (var id = 0; id < program.Symbols.FunctorCount; id++)
+        var atoms = Math.Min(signatures, atomLimit);
+
+        // A small replacement can reuse names shared by several arities. Leave
+        // room for one new atom per source character. Includes can still grow the table.
+        if (atoms > LibrarySymbolCapacity)
+            atoms = (int)Math.Min(atoms, (long)names + Program.Symbols.AtomCount + sourceLength);
+
+        Program.Symbols.EnsureAtomAndFunctorCapacity(Math.Max(minimum, atoms), Math.Max(minimum, signatures));
+        Program.Builtins.EnsureCapacity(builtins.Length);
+
+        // Merge in live functor order. A shared ID needs both registrations.
+        var nextBuiltin = 0;
+        var defined = program.NextDefinedPredicate(0);
+        while (nextBuiltin < builtins.Length || defined != int.MaxValue)
         {
-            var builtin = program.Builtins.TryGetId(id, out _);
-            if (!builtin && !program.IsDefined(id))
-                continue;
+            var builtin = nextBuiltin < builtins.Length ? builtins[nextBuiltin] : int.MaxValue;
+            var id = Math.Min(builtin, defined);
             var functor = program.Symbols.GetFunctor(id);
             var name = program.Symbols.AtomName(functor.NameAtom);
-            if (builtin)
+            if (id == builtin)
+            {
+                nextBuiltin++;
                 Program.Builtins.Register(
                     name,
                     functor.Arity,
                     static _ => throw new InvalidOperationException("Cannot execute a builtin during replacement validation.")
                 );
-            if (!program.IsDefined(id))
+            }
+            if (id != defined)
                 continue;
+            defined = program.NextDefinedPredicate(id + 1);
             var target = Program.Symbols.InternFunctor(name, functor.Arity);
             if (program.IsDynamic(id))
                 Program.DeclareDynamic(target, program.IsUserPredicate(id));
             else
                 Program.DefinePredicate(target, BytecodeProgram.TopLevelReturnAddress, program.IsUserPredicate(id));
         }
-        Machine = new Machine(Program, forSourceValidation: true);
-        Program.RuntimeCompiler = this;
     }
 
     private ParseResult ReadTerm(string text)
@@ -468,7 +504,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
                 var code = ArrayPool<int>.Shared.Rent(Math.Clamp(text.Length / 3, 512, MaxValidationCodeRequest));
                 try
                 {
-                    using var check = new PrologEngine(this, code);
+                    using var check = new PrologEngine(this, code, text.Length);
                     parsed = check.ReadProgramWithIncludes(text, file, sourceDepth, sites);
                     sites.RequiresLiveRead |= SourceMap is not null || _generatedDirectiveObserver is not null;
                     if (!sites.RequiresLiveRead)
