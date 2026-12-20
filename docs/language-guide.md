@@ -4,7 +4,7 @@ DotProlog's `StrictIso` mode targets ISO/IEC 13211-1:1995 with Technical Corrige
 ISO/IEC 13211-2:2000, and ISO/IEC TS 13211-3:2025. The
 [conformance tracker](reference/iso-conformance-tracker.md) records current coverage and its limits.
 The [Part 1 ledger](reference/iso-part1-conformance.md) distinguishes the repository's 604-case
-StrictIso fixture (with `double_quotes=codes`) from the independent Logtalk inventory.
+fixture, run in both modes with `double_quotes=codes`, from the independent Logtalk inventory.
 The managed bytecode, direct IL and generated C# gates run 762 independent cases and
 exclude one audit-only case. NativeAOT covers the consulted and generated C# paths. The
 [Parts 2 and 3 ledger](reference/iso-parts2-3-conformance.md) records focused tests.
@@ -135,7 +135,8 @@ Ordinary Prolog failure and backtracking do not use CLR exceptions.
 
 ## Solutions and the database
 
-`findall/3`, `bagof/3`, `setof/3`, `forall/2`, and `aggregate_all/3` collect or aggregate solutions.
+`findall/3`, `bagof/3` and `setof/3` collect solutions. Modern also provides
+`forall/2` to check a condition for every solution and `aggregate_all/3` to combine results.
 Dynamic predicates support `asserta/1`, `assertz/1`, `retract/1`, `retractall/1`, `clause/2`, and
 `abolish/1`.
 
@@ -162,7 +163,7 @@ StrictIso provides the quantifier and exponentiation uses. Calling `(^)/2`
 directly there requires a user definition.
 
 ```prolog
-:- dynamic item/1.
+:- dynamic(item/1).
 
 item(first).
 item(second).
@@ -303,12 +304,19 @@ its own argument modes. In `bagof(X, K^row(K, X), Xs)`, the predefined collector
 treats `K` as existential and calls `row/2` even if the module defines `^/2`.
 `setof/3` and Modern's `aggregate/3,4` also consume leading qualifiers.
 
-Definite clause grammars use `-->/2` and run through `phrase/2,3`:
+Definite clause grammars use `-->/2` and run through `phrase/2,3`. This grammar compares
+numeric character codes. Convert text to codes first so it works with either mode's defaults.
 
 ```prolog
 digits([D | Ds]) --> [D], { D >= 0'0, D =< 0'9 }, digits(Ds).
 digits([]) --> [].
+
+parse_digits(Atom, Digits) :-
+    atom_codes(Atom, Codes),
+    phrase(digits(Digits), Codes).
 ```
+
+For example, `parse_digits('427', Digits)` gives `Digits = [52,50,55]`.
 
 Part 3 terminal pushback (semicontexts) is supported:
 

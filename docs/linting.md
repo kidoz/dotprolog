@@ -6,6 +6,8 @@ For a procedure, see [lint source locally and in CI](how-to/lint-source.md).
 
 ## Invocation and options
 
+[Install the CLI](index.md#run-a-single-file) before using `dotnet prolog lint`.
+
 ```text
 dotnet prolog lint [options] <file.pl> [more.pl ...]
 dotnet prolog lint --mapping FILE [--mapping FILE ...]
@@ -34,6 +36,7 @@ dotnet prolog lint --mapping FILE [--mapping FILE ...]
 | `--enable-rule DPL3055` | Warn about numeric goals and numeric closures in explicit calls |
 | `--enable-rule DPL3056` | Accepted for compatibility. CLR import input checking already runs by default |
 | `--enable-rule DPL3057` | Accepted explicitly. CLR import arity checking runs by default |
+| `--include-root DIR` | Set the directory that must contain the named sources and any files read by `include/1`. |
 | `--contract FILE` | Pair a `.dpli` contract with exactly one named `.pl` base name; repeatable |
 | `--mapping FILE` | Supply a shared `.dplmap` file to all named contracts. Repeat this option for multiple files. |
 | `--mode modern` or `--mode strict-iso` | Seed the reader's language mode; default `modern` |
@@ -848,9 +851,10 @@ executed or rewritten.
 ### Double-quoted text
 
 `DPL3011` and `DPL3012` judge each double-quoted literal by the `double_quotes` value in force where
-it appears. The file starts at the value `--mode` and `--flag` select — `chars` by default, `codes`
-in `strict-iso` — and a `:- set_prolog_flag(double_quotes, Value).` directive governs the clauses
-after it, as it does when the file is loaded. Nothing is executed to find the value.
+it appears. Both Modern and StrictIso start with `chars`. Use `--flag double_quotes=codes`
+to start with code lists in either mode. A `:- set_prolog_flag(double_quotes, Value).`
+directive changes how the following clauses are read. The linter tracks this setting
+without executing the program.
 
 `DPL3011` covers the second argument of the ISO conversions. `atom_codes/2` and `number_codes/2`
 need character codes, `atom_chars/2` and `number_chars/2` need characters, and `string_codes/2` and
