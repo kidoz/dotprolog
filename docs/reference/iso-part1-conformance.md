@@ -352,9 +352,9 @@ and `just iso-group --suite all` keep their existing plans and baselines.
 
 ### Generate property tests
 
-Run `just iso-properties --family all` for ten families of generated
-Prolog programs. With the default 16 seeds, this runs 160 programs in
-StrictIso and Modern for 320 comparisons. The default `matrix` route
+Run `just iso-properties --family all` for twelve families of generated
+Prolog programs. With the default 16 seeds, this runs 192 programs in
+StrictIso and Modern for 384 comparisons. The default `matrix` route
 uses all four execution paths and requires NativeAOT build tools. Use
 `--route vm-il` for a faster comparison on bytecode and direct IL.
 
@@ -375,6 +375,8 @@ Neither generation nor replay requires SWI-Prolog.
 | `collection` | Collection preserves the required order, variable sharing and free-variable groups. Sorting respects duplicate policies and keeps equal keys in input order. |
 | `terms` | Term construction and decomposition preserve structure and variable identity. Copies use fresh variables. Comparisons follow standard term order. |
 | `roundtrip` | Reading, writing and reading again preserve quoted atoms, Unicode code points, operator grouping and variable sharing. Each read allocates fresh variables. |
+| `syntax` | Malformed input produces the expected source diagnostics and catchable stream error. After a terminated bad clause, both readers retain exactly the following valid clause. |
+| `exceptions` | Nested catchers restore the bindings in scope at entry. Thrown terms preserve sharing in a fresh copy. Cuts, failed handlers and rethrows leave exactly the permitted alternatives. |
 
 For example, the sharing model labels variables by first occurrence.
 When two bindings refer to the same variable they both show `$0`.
@@ -472,6 +474,52 @@ The tree checks distinguish `a - b * c` from `(a - b) * c` and
 `X=node($0,pair($1,$0),$0) Y=node($2,pair($3,$2),$2)`.
 The numbers show which positions share a variable within each read.
 
+The `syntax` family supplies the same malformed text to the source reader
+and to `read_term/3` through the private stream. Each seed varies layout,
+line breaks, names and the separation between clauses. A full stop in a
+comment must not consume the next clause. The generated inputs cover a
+missing argument separator, an empty list tail after `|`, an operator
+priority clash, adjacent terms, a missing full stop and an open quote at EOF.
+
+In the trace, `X` records all diagnostics in order and the clauses the
+source reader recovered. Each diagnostic gives severity, ID, file, zero-based
+offset, length, one-based line and column. The model calculates the span
+from the prefix and offending token. A missing terminator at EOF has an
+empty range at the end of the source. An open quote also produces DPL0002
+over the unfinished token.
+
+`Y` records the stream result followed by two more reads. For example,
+`a extra. next.` gives DPL0005 at `extra` in a source file. The stream
+reader catches `error(syntax_error('DPL0003'), _)` because a single term
+cannot contain the extra token. It must then return `next` and `end_of_file`.
+For incomplete input the error reason is `unexpected_end_of_file` and both
+subsequent reads must return `end_of_file`. Diagnostic IDs and spans are
+DotProlog conventions.
+
+The `exceptions` family varies the order of six scenarios, the values thrown
+and whether a pair contains one variable twice or two different variables.
+Seeds 0–7 cover both settings of each cut and both ways to finish the query.
+
+| Scenario | Expected behavior |
+|---|---|
+| `inner` | The protected goal yields one answer and throws on redo. The inner handler sees the binding made between the two catches. Bindings made in the protected goal are undone. |
+| `bypass` | The inner pattern matches the first two fields but rejects the final tag. The outer handler must see no bindings from the attempted match. |
+| `relay` | The inner handler succeeds once, then throws the same packet on redo. Only the outer handler can catch it. |
+| `failed` | The handler fails. Execution continues at the next input fact without retrying the protected goal or invoking the outer handler. |
+| `closed` | The inner catch has returned when a later throw occurs. The outer handler receives it. |
+| `cut` | A cut inside the protected goal drops its earlier choices. Later choices and the caller's remaining input facts survive. |
+
+The `inner` recovery goal has its own optional cut. Each cut keeps only
+`left` when enabled, and both `left` and `right` otherwise. Each surviving
+choice still yields `one` and `two`. The last fact either repeats the
+`inner` scenario or throws an uncaught `escaped/2` term.
+
+For example, the relay in seed 0 first returns `X=before(relay) Y=v749`
+and then `X=handler(v749) Y=ready`. On the next request the outer handler
+returns `X=outer(relay,pair($0,$1)) Y=recovered(saved(v749),pair($2,$3),hit)`.
+The original variables stay distinct from the copy. The value `saved(v749)`
+survives even though the variable that held it is unbound after unwinding.
+
 ```sh
 just iso-properties --family all --list
 just iso-properties --family unification --seed 6 --mode Modern
@@ -483,6 +531,8 @@ just iso-properties --family control --seed 0 --count 8 --route vm-il
 just iso-properties --family collection --seed 0 --route vm-il
 just iso-properties --family terms --seed 0 --count 5 --route vm-il
 just iso-properties --family roundtrip --seed 1 --route vm-il
+just iso-properties --family syntax --seed 0 --count 4 --route vm-il
+just iso-properties --family exceptions --seed 0 --count 8 --route vm-il
 just iso-case 'property#sharing_v1_0'
 just iso-failed --list
 ```
@@ -716,7 +766,7 @@ runs. A retry never supplies full-suite coverage evidence.
 Keep all three files together when moving a run. For differential comparisons,
 keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
 filtered core group, all six named suites, both differential routes
-and all ten property families under `iso-replays-linux-x64`.
+and all twelve property families under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.

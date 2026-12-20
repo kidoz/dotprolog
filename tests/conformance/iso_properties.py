@@ -7,7 +7,7 @@ from itertools import product
 MAX_SEED = 2**32 - 1
 MAX_COUNT = 32
 FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control", "collection",
-            "terms", "roundtrip")
+            "terms", "roundtrip", "syntax", "exceptions")
 CASE = re.compile(r"property#(" + "|".join(FAMILIES) + r")_v1_(0|[1-9][0-9]{0,9})")
 
 
@@ -523,6 +523,137 @@ class RoundTrip(FactProgram):
         yield "end"
 
 
+@dataclass(frozen=True)
+class Malformed:
+    kind: str
+    before: str
+    token: str
+    after: str
+    diagnostic: str
+    next_atom: str = ""
+
+    @property
+    def text(self):
+        return self.before + self.token + self.after
+
+    def source_errors(self):
+        # The input templates use ASCII and LF. A missing full stop points just past the text.
+        def error(code, prefix, token):
+            line = prefix.count("\n") + 1
+            column = len(prefix) - prefix.rfind("\n")
+            return f"Error({code},syntax.pl,{len(prefix)},{len(token)},{line},{column})"
+
+        yield error(self.diagnostic, self.before, self.token)
+        if self.kind == "quote":
+            yield error("DPL0005", self.text, "")
+
+
+@dataclass(frozen=True)
+class Syntax(FactProgram):
+    facts: tuple[Malformed, ...]
+    rule = "syntax"
+
+    def arguments(self, fact):
+        return f"{fact.kind}, [{','.join(str(ord(c)) for c in fact.text)}]"
+
+    def body(self, predicate):
+        # X also gives the host the original text to parse as a complete source file.
+        return f"""{predicate}(Kind, Codes), Kind \\= skip,
+    atom_codes(X, Codes), write_term(user_output, X, [quoted(false)]),
+    catch((read_term(user_input, Term, []), Status = accepted(Term)),
+          error(syntax_error(Reason), _), Status = rejected(Reason)),
+    read_term(user_input, Next, []), read_term(user_input, End, []),
+    Y = stream(Kind, Status, Next, End)"""
+
+    def events(self):
+        for fact in self.facts:
+            if fact.kind == "skip":
+                continue
+            errors = ",".join(fact.source_errors())
+            # A second top-level token violates the single-term stream grammar.
+            if not fact.next_atom:
+                reason = "unexpected_end_of_file"
+            else:
+                reason = '"DPL0003"' if fact.kind == "adjacent" else f'"{fact.diagnostic}"'
+            following = fact.next_atom or "end_of_file"
+            yield (f"X=source([{errors}],[{fact.next_atom}]) "
+                   f"Y=stream({fact.kind},rejected({reason}),{following},end_of_file)")
+        yield "end"
+
+
+@dataclass(frozen=True)
+class Exceptions(FactProgram):
+    facts: tuple[tuple[str, str, bool], ...]
+    cut_goal: bool
+    cut_handler: bool
+    rule = "exceptions"
+
+    def arguments(self, fact):
+        kind, token, shared = fact
+        pair = "pair(A, A)" if shared else "pair(_, _)"
+        return f"{kind}, {token}, {pair}"
+
+    def body(self, predicate):
+        goal_cut = "!, " if self.cut_goal else ""
+        handler_cut = "!, " if self.cut_handler else ""
+        return f"""{predicate}(Kind, Token, Original),
+    ( Kind == cut ->
+        catch(((P = left ; P = right), {goal_cut}X = goal(Token, P), (Y = one ; Y = two)),
+              _, fail)
+    ; Kind == closed ->
+        catch((catch(true, late(_), fail), throw(late(Token))),
+              late(L), (X = closed(L), Y = outside))
+    ; Kind == escape ->
+        (throw(escaped(Token, Original)) ; X = unreachable, Y = wrong)
+    ; (Kind == bypass -> Tag = pass ; Tag = hit),
+      catch(
+        ( Middle = kept,
+          catch(
+            ( Kind \\== failed, X = before(Kind), Y = Token
+            ; Scratch = saved(Token), X = discarded, Y = bound,
+              throw(packet(Scratch, Original, Tag))
+            ; X = unreachable, Y = wrong ),
+            packet(Captured, Payload, hit),
+            ( Middle == kept, var(Scratch), var(X), var(Y),
+              ( Kind == failed -> fail
+              ; Kind == relay ->
+                  ( X = handler(Token), Y = ready
+                  ; Scratch = again, throw(packet(Captured, Payload, hit)) )
+              ; (Side = left ; Side = right), {handler_cut}X = inner(Captured, Original, Side),
+                (Y = recovered(Payload, one) ; Y = recovered(Payload, two)) ) ) ) ),
+        packet(Value, Copy, Route),
+        ( var(Middle), var(Scratch), var(Captured), var(Payload), var(X), var(Y),
+          X = outer(Kind, Original), Y = recovered(Value, Copy, Route) ) ) )"""
+
+    def events(self):
+        for kind, token, shared in self.facts:
+            original, copy = ("pair($0,$0)", "pair($1,$1)") if shared else ("pair($0,$1)", "pair($2,$3)")
+            if kind == "escape":
+                yield f"throw escaped({token},{original})"
+                break
+            if kind == "failed":
+                # Failing recovery neither retries the protected goal nor propagates the ball.
+                continue
+            if kind == "cut":
+                for side in ("left",) if self.cut_goal else ("left", "right"):
+                    for step in ("one", "two"):
+                        yield f"X=goal({token},{side}) Y={step}"
+            elif kind == "closed":
+                yield f"X=closed({token}) Y=outside"
+            else:
+                yield f"X=before({kind}) Y={token}"
+                if kind == "inner":
+                    for side in ("left",) if self.cut_handler else ("left", "right"):
+                        for step in ("one", "two"):
+                            yield f"X=inner(saved({token}),{original},{side}) Y=recovered({copy},{step})"
+                else:
+                    if kind == "relay":
+                        yield f"X=handler({token}) Y=ready"
+                    route = "hit" if kind == "relay" else "pass"
+                    yield f"X=outer({kind},{original}) Y=recovered(saved({token}),{copy},{route})"
+        yield "end"
+
+
 def generate(seed, family="walk"):
     # Same fixed 32-bit recurrence as the indexing fixtures. No global or runtime RNG state.
     state = seed
@@ -636,6 +767,41 @@ def generate(seed, family="walk"):
         ]
         facts.insert(next_int(7), ("unused", None, False))
         return RoundTrip(tuple(facts))
+
+    if family == "syntax":
+        name = f"item{next_int(1000)}"
+
+        def layout():
+            return ("\n" * next_int(3)) + (" " * next_int(5))
+
+        def terminated(kind, before, token, after, code="DPL0003"):
+            marker = f"next_{kind}_{next_int(1000)}"
+            gap = (" ", "\n", " /* . */ ", " % ignored.\n")[next_int(4)]
+            suffix = f"{after}.{gap}{marker}.\n"
+            return Malformed(kind, layout() + before, token, suffix, code, marker)
+
+        facts = [
+            terminated("argument", name + "(a " + layout(), "b", ")"),
+            terminated("tail", name + "([a|" + layout(), "]", ")"),
+            terminated("priority", "X = " + layout(), r"\+", " ;(a,b)", "DPL0004"),
+            terminated("adjacent", name + " " + layout(), "extra", "", "DPL0005"),
+            Malformed("missing", layout() + name + "(a)", "", "", "DPL0005"),
+            Malformed("quote", layout(), "'" + name, "", "DPL0002"),
+        ]
+        facts.insert(next_int(7), Malformed("skip", "unused.", "", "", ""))
+        return Syntax(tuple(facts))
+
+    if family == "exceptions":
+        kinds = ["inner", "bypass", "relay", "failed", "closed", "cut"]
+        facts = [(kind, f"v{next_int(1000)}", bool(next_int(2))) for kind in kinds]
+        for i in range(len(facts) - 1, 0, -1):
+            j = next_int(i + 1)
+            facts[i], facts[j] = facts[j], facts[i]
+        if seed & 4:
+            facts.append(("escape", f"v{next_int(1000)}", bool(next_int(2))))
+        else:
+            facts.append(next(fact for fact in facts if fact[0] == "inner"))
+        return Exceptions(tuple(facts), cut_goal=bool(seed & 1), cut_handler=bool(seed & 2))
 
     if family != "walk":
         raise ValueError(f"Unknown property family {family!r}")

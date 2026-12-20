@@ -15,6 +15,8 @@ GROUPS = {
     "collection": ("8.10.2", "bagof"),
     "terms": ("8.5.1", "functor"),
     "roundtrip": ("8.14.1", "read_term"),
+    "syntax": ("5.1", "read_term"),
+    "exceptions": ("7.8.9", "catch"),
     "all": ("8.6.1", "is"), "cycle": ("8.2.1", "="), "first": ("7.8.4", "!"), "no_return": ("8.15.1", "\\+"),
 }
 

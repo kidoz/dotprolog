@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using DotProlog.Compiler;
 using DotProlog.Runtime;
+using DotProlog.Syntax;
 
 namespace Integration.Tests;
 
@@ -35,9 +36,11 @@ internal static class DifferentialRunner
         if (!program.IsDefined(id) || BytecodeProgram.IsCompiledTarget(program.EntryPointOf(id)) != compiled)
             throw new InvalidOperationException($"Unexpected dispatch for {predicate}/2 (compiled={compiled}).");
 
-        using TextReader input = predicate.StartsWith("roundtrip_v1_", StringComparison.Ordinal)
-            ? new LoopbackReader(output)
-            : new StringReader("f(a).\nb.\n");
+        var syntax = predicate.StartsWith("syntax_v1_", StringComparison.Ordinal);
+        using TextReader input =
+            syntax || predicate.StartsWith("roundtrip_v1_", StringComparison.Ordinal)
+                ? new LoopbackReader(output)
+                : new StringReader("f(a).\nb.\n");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         engine.Machine.CancellationToken = deadline.Token;
@@ -52,6 +55,8 @@ internal static class DifferentialRunner
             events.Add(
                 solution["Kind"] switch
                 {
+                    PrologAtom { Name: "answer" } when syntax && solution["X"] is PrologAtom text =>
+                        $"X={ReadSource(program, text.Name)} Y={terms.Format(solution["Y"])}",
                     PrologAtom { Name: "answer" } => $"X={terms.Format(solution["X"])} Y={terms.Format(solution["Y"])}",
                     PrologAtom { Name: "thrown" } => "throw " + terms.Format(solution["Ball"]),
                     _ => throw new InvalidOperationException("Missing differential answer tag."),
@@ -79,6 +84,19 @@ internal static class DifferentialRunner
             events.Add("out " + JsonEncodedText.Encode(buffer.ToString()).ToString());
             buffer.Clear();
         }
+    }
+
+    // Parse the same text as a source file without installing any clauses or running directives.
+    private static string ReadSource(BytecodeProgram program, string text)
+    {
+        var parsed = TermReader.ReadProgram(text, "syntax.pl", program.Operators.Copy(), flags: program.Flags.Copy());
+        var diagnostics = parsed.Diagnostics.Select(d =>
+            FormattableString.Invariant(
+                $"{d.Severity}({d.Id},{d.FileName},{d.Span.Start},{d.Span.Length},{d.Span.Line},{d.Span.Column})"
+            )
+        );
+        var clauses = parsed.Clauses.Select(term => term is AtomTerm atom ? atom.Name : "<non-atom>");
+        return $"source([{string.Join(",", diagnostics)}],[{string.Join(",", clauses)}])";
     }
 
     // Each term is written before it is read. Unconsumed output remains visible to FlushOutput.
