@@ -68,7 +68,8 @@ internal sealed class Lexer
 
             if (_position >= _text.Length)
             {
-                return new Token(TokenKind.Eof, string.Empty, SpanFrom(start), layout);
+                // EOF marks an insertion point. There is no source character left to underline.
+                return new Token(TokenKind.Eof, string.Empty, SpanFrom(start) with { Length = 0 }, layout);
             }
 
             (code, width) = CharacterAt(_position);

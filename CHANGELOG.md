@@ -179,6 +179,8 @@ The format follows
 
 ### Fixed
 
+- Reader diagnostics at end of input now point to an empty range at the
+  end of the source. Previously the range extended one character past it.
 - Package restore compares shared dependencies by resolved source across
   manifests. It accepts different relative paths to the same package and
   rejects conflicting sources during resolution and locked restore.

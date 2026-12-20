@@ -737,6 +737,22 @@ public sealed class TermReaderTests
         Assert.Equal(DiagnosticIds.MissingEndToken, Assert.Single(result.Diagnostics).Id);
     }
 
+    [Theory]
+    [InlineData("a", DiagnosticIds.MissingEndToken, 1, 2)]
+    [InlineData("p('🪐')", DiagnosticIds.MissingEndToken, 1, 8)]
+    [InlineData("p(\r\n  ", DiagnosticIds.UnexpectedToken, 2, 3)]
+    [InlineData("item(a) % trailing comment\n", DiagnosticIds.MissingEndToken, 2, 1)]
+    public void EndOfInputDiagnosticsPointToAnEmptyRange(string source, string id, int line, int column)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var result = TermReader.ReadProgram(source);
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(id, diagnostic.Id);
+        Assert.Equal(source.Length, diagnostic.Span.Start);
+        Assert.Equal(0, diagnostic.Span.Length);
+        Assert.Equal((line, column), (diagnostic.Span.Line, diagnostic.Span.Column));
+    }
+
     [Fact]
     public void DiagnosticCarriesLineAndColumn()
     {
