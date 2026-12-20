@@ -12,28 +12,54 @@ Put the file in the project root. When it is absent, restore and compilation beh
 When it is present, `restore`, `update`, `check`, `tree`, `run`, and compilation all apply it
 after the tree hash matches. A failure leaves the existing lock in place and does not write a new one.
 
+## Try a policy in a disposable project
+
+Run these commands in a new, empty directory. They create a project at version
+`0.1.0` and lock it before any policy is present.
+
+```sh
+propack init demo/app
+propack update
+```
+
+Save the following as `UPSTREAM.json` in the same directory. This license applies
+only to the example. For a real package, record its actual license.
+
+```json
+{ "license": "MIT" }
+```
+
+Save this policy as `propack.policy.json`. The advisory is fictional.
+
 ```json
 {
   "schema": 1,
-  "advisoryFiles": ["advisories.json"],
-  "ignore": ["PROPACK-2026-0001"],
-  "licenses": ["MIT", "BSD-2-Clause", "Apache-2.0 WITH LLVM-exception"],
+  "licenses": ["MIT"],
   "advisories": [
     {
-      "id": "PROPACK-2026-0002",
-      "package": "demo/lib",
-      "version": "1.2.0",
-      "summary": "Known bad release."
-    },
-    {
-      "id": "PROPACK-2026-0003",
-      "package": "demo/http",
-      "versions": ">=1.0.0 <1.4.2",
-      "summary": "Every release before the fix."
+      "id": "EXAMPLE-001",
+      "package": "demo/app",
+      "versions": ">=0.1.0 <0.1.1",
+      "summary": "Demonstration only."
     }
   ]
 }
 ```
+
+Run `propack check`. It should fail with `Advisory EXAMPLE-001 matches demo/app 0.1.0`.
+The policy also checks the root package, so this example needs no dependencies.
+
+To simulate a fixed release, change the version in the demo's `propack.json` to
+`0.1.1`, then refresh the lock and check again.
+
+```sh
+propack update
+propack check
+```
+
+Expect `Vulnerability and license policy verified.` With the
+[DotProlog CLI](../index.md#run-a-single-file) installed, `dotnet prolog package check`
+in the same directory reports the same result.
 
 The [format reference](../reference/propack-format.md) is the field contract. Unknown fields are rejected.
 
@@ -57,10 +83,11 @@ declare `license` in `UPSTREAM.json`. `LICENSE.txt` is not parsed. The value is 
 `AND` requires both sides, `OR` requires one, and `Apache-2.0 WITH LLVM-exception` is a single
 allow-list entry.
 
-## Run the check
+## Check the repository sample
 
-`propack check` runs the filters against the current lock. With no policy file it reports that the
-filters were not applied.
+From the repository root, [restore the portable sample](manage-packages.md#run-the-portable-example)
+and run either check. This sample has no policy file, so both commands report that
+no policy was applied.
 
 ```sh
 propack check --project samples/PortablePackages/app

@@ -36,11 +36,12 @@ Verify the archive checksum, extract it, and put the executable on `PATH`.
 
 ## Build and verify Propack from source
 
-Requires Python 3, .NET 10, and the host platform's NativeAOT prerequisites:
+From the repository root, use Python 3, [a supported .NET SDK](../getting-started.md#prerequisites)
+and [the NativeAOT prerequisites](publish-nativeaot.md) for your platform. The example targets Apple silicon.
 
 ```sh
-python tests/Integration/prepare-propack-release.py --rid osx-arm64 --version 0.18.0 --output artifacts/propack-release
-dotnet tool install --tool-path ./artifacts/propack-tools --add-source ./artifacts/propack-release --version 0.18.0 DotProlog.Packages.Cli
+python3 tests/Integration/prepare-propack-release.py --rid osx-arm64 --version 0.18.0 --output artifacts/propack-release
+dotnet tool install --tool-path ./artifacts/propack-tools --source ./artifacts/propack-release --version 0.18.0 DotProlog.Packages.Cli
 ./artifacts/propack-tools/propack --version
 ```
 
@@ -170,6 +171,9 @@ Only the root project's catalog is used. This version has no hosted discovery se
 
 ## Define a library package
 
+To try the local dependency from the manifest above, start in an empty directory.
+Create `words/src` and save the following as `words/propack.json`.
+
 ```json
 {
   "schema": 1,
@@ -180,7 +184,7 @@ Only the root project's catalog is used. This version has no hosted discovery se
 }
 ```
 
-The source starts with its matching module declaration, after optional whitespace and comments:
+Save this source as `words/src/portable_words.pl`. Only whitespace and comments may precede the module declaration.
 
 ```prolog
 :- module(portable_words, [word/1]).
@@ -210,6 +214,11 @@ Packages requiring foreign libraries, build scripts, or automatic dialect conver
 this milestone.
 
 ## Restore, update, and inspect
+
+Create an empty `app` directory beside `words` and run these commands inside `app`.
+The first two commands create the application manifest, so skip them if you already
+saved the [example manifest](#manifest-and-sources). The final two commands remove
+the dependency and refresh the lock.
 
 ```sh
 propack init example/app
@@ -256,6 +265,7 @@ hooks. Checksums verify content, not publisher identity or safety of executing p
 
 ## DotProlog integration
 
+[Install the CLI](../index.md#run-a-single-file) to use the `dotnet prolog` commands.
 `dotnet prolog restore --locked --project DIR` shares the standalone implementation. Other commands
 are available under `dotnet prolog package`, for example `dotnet prolog package tree --project DIR`.
 Pass `--packages DIR` to `dotnet prolog run` to use its lock. Normal `run` keeps its existing behavior.
@@ -270,11 +280,12 @@ Embedding hosts can supply `PrologEngine.LibraryFiles`. Generated C# and direct-
 also accept a library map. `library(Name)` resolves only explicit aliases, with no ambient fallback
 or downloads. Missing aliases produce DPL1009; malformed specifications produce DPL1008.
 Existing filename imports are unchanged. The standalone compiler also accepts `--packages DIR`.
-After restoring the example, compile it from the repository root with the following command.
-Choose a new output directory.
+After [restoring the repository sample](#run-the-portable-example), compile it from the
+repository root into a new output directory. The last command prints `hello`.
 
 ```sh
-plc samples/PortablePackages/app/main.pl --packages samples/PortablePackages/app --output artifacts/portable-compiled
+dotnet run --project src/DotProlog.Compiler.Cli -- samples/PortablePackages/app/main.pl --packages samples/PortablePackages/app --output artifacts/portable-compiled
+dotnet artifacts/portable-compiled/PrologProgram.dll
 ```
 
 Compiled applications contain imported predicates and do not need the source cache to run.
