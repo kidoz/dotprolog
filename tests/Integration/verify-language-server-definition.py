@@ -37,6 +37,7 @@ def check_constructors(command, links):
     try:
         initialize(session, links)
         mapping = root / "models.dplmap"
+        models = mapping.read_text(encoding="utf-8")
         for file, goal in [
                 ("inventory", "available_units(product(sku, 8, 3, 249), _)"),
                 ("checkout", "calculate_price(product(sku, 8, 3, 249), 2, 0, quote(sku, 2, 0, 498))")]:
@@ -60,10 +61,42 @@ def check_constructors(command, links):
                         "start": {"line": row, "character": column},
                         "end": {"line": row, "character": column + len(name)}}, target
                     assert target["targetRange"]["end"]["line"] == target_row + 2, target
-            session.open(mapping.as_uri(), mapping.read_text(encoding="utf-8").replace(", product,", ", changed,"))
+
+            def field_target(text, argument, field, target_row, last=False):
+                position = line.rindex(argument) if last else line.index(argument)
+                column = len(line[:position].encode("utf-16-le")) // 2
+                target, = definition(session, file + field, path.as_uri(), row, column + len(argument) - 1)
+                declaration = text.splitlines()[target_row]
+                start = len(declaration[:declaration.index(field)].encode("utf-16-le")) // 2
+                name = field.split("'")[1]
+                selection = start + len("field(")
+                assert target["targetUri" if links else "uri"] == mapping.as_uri(), target
+                assert target["targetSelectionRange" if links else "range"] == {
+                    "start": {"line": target_row, "character": selection},
+                    "end": {"line": target_row, "character": selection + len(name) + 2}}, target
+                if links:
+                    assert target["originSelectionRange"] == {
+                        "start": {"line": row, "character": column},
+                        "end": {"line": row, "character": column + len(argument)}}, target
+                    assert target["targetRange"] == {
+                        "start": {"line": target_row, "character": start},
+                        "end": {"line": target_row, "character": start + len(field)}}, target
+
+            field_target(models, "sku", "field('Sku', atom)", 1)
+            field_target(models, "8", "field('OnHand', int32)", 1)
+            field_target(models, "249", "field('UnitCents', int32)", 2)
+            if file == "checkout":
+                field_target(models, "sku", "field('Sku', atom)", 5, last=True)
+                field_target(models, "498", "field('TotalCents', integer)", 6)
+            moved = "% unsaved\r\n" + models.replace("field('OnHand'", "/* 😀 */ field('Available'")
+            session.open(mapping.as_uri(), moved)
+            field_target(moved, "8", "field('Available', int32)", 2)
+            change(session, mapping.as_uri(), 2, models.replace(", product,", ", changed,"))
             assert definition(session, file + "edit", path.as_uri(), row, product_column) == []
+            assert definition(session, file + "unbound", path.as_uri(), row, product_column + len("product(sku, ")) == []
             session.close_document(mapping.as_uri())
             assert len(definition(session, file + "restore", path.as_uri(), row, product_column)) == 1
+            field_target(models, "8", "field('OnHand', int32)", 1)
             session.close_document(path.as_uri())
         session.finish()
     finally:
@@ -132,7 +165,7 @@ def main(command):
             session.finish()
         finally:
             session.close()
-    print("PASS: definition links/locations, constructor definitions, UTF-16 ranges, multiple clauses, DCGs, reexports, target overlays, disk changes and close cleanup")
+    print("PASS: definition links/locations, constructor definitions, field argument definitions, UTF-16 ranges, multiple clauses, DCGs, reexports, target overlays, disk changes and close cleanup")
 
 
 if __name__ == "__main__":

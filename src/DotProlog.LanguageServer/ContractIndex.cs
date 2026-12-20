@@ -271,7 +271,9 @@ internal sealed partial class ContractIndex(string projectDirectory)
     internal JsonArray? Definition(string file, int line, int character, bool links, SourceOutline? source)
     {
         if (!_documents.TryGetValue(file, out var document))
-            return ConstructorDefinition(source, line, character, links);
+            return source is not null && ConstructorTargetAt(source, line, character) is { } target
+                ? Definition(source.Positions, target.Origin, target.Declaration, links)
+                : null;
         // Editors can request a definition at an inlay label's destination.
         if (document.FieldAt(line, character) is { } property)
             return Definition(document.Positions, property.Name, property, links);
@@ -399,19 +401,19 @@ internal sealed partial class ContractIndex(string projectDirectory)
         SourceOutline? source
     )
     {
-        var document = _documents.GetValueOrDefault(file);
-        if (document?.FieldAt(line, character) is { } property)
-            return references.FindField(document.FileName, property.Name, includeDeclaration ? property.Location() : null);
-        if (DeclarationsComplete)
+        if (!_documents.TryGetValue(file, out var document))
         {
-            var functor = document is null
-                ? NamedConstructorAt(source, line, character)?.Declaration.Functor
-                : document.FunctorAt(line, character);
-            if (functor?.Shape is { } shape)
-                return references.FindConstructors(functor.Owner.FileName, shape, includeDeclaration ? functor.Location() : null);
+            if (ConstructorTargetAt(source, line, character) is not { } origin)
+                return null;
+            // Constructor references belong to the declared functor, field references to the property itself.
+            return origin.Declaration.Functor is { } constructor
+                ? ConstructorReferences(constructor)
+                : FieldReferences(origin.Declaration);
         }
-        if (document is null)
-            return null;
+        if (document.FieldAt(line, character) is { } property)
+            return FieldReferences(property);
+        if (document.FunctorAt(line, character) is { } functor)
+            return ConstructorReferences(functor);
         JsonArray result = [];
         if (document.At(line, character) is not { } site)
             return document.HasPredicates ? null : [];
@@ -420,6 +422,14 @@ internal sealed partial class ContractIndex(string projectDirectory)
                 if (includeDeclaration || occurrence.Declaration is null)
                     result.Add((JsonNode)occurrence.Location());
         return result;
+
+        JsonArray FieldReferences(Site field) =>
+            references.FindField(field.Owner.FileName, field.Name, includeDeclaration ? field.Location() : null);
+
+        JsonArray ConstructorReferences(Site declared) =>
+            DeclarationsComplete && declared.Shape is { } shape
+                ? references.FindConstructors(declared.Owner.FileName, shape, includeDeclaration ? declared.Location() : null)
+                : [];
     }
 
     internal bool Contains(string file) => _documents.ContainsKey(file);

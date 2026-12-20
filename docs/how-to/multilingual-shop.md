@@ -113,10 +113,11 @@ receive the VB.NET method's return value.
 To inspect a record, temporarily replace `Item` in the
 `calculate_price/4` call with `product(notebook, 8, 3, 249)`. When the clause
 is complete, VS Code can display `Sku:`, `OnHand:`, `Reserved:` and `UnitCents:`
-beside the four arguments. Hover over `OnHand:` beside `8` to see
-`Shop.Models.Product.OnHand · int32 → int`. Follow the label link to select
-`'OnHand'` in `models.dplmap`. Hover over the quoted property name to see
-the same type information and **1 reference**. Click **OnHand · 1 reference** above the
+beside the four arguments. Hover over `8` to see
+`Shop.Models.Product.OnHand · int32 → int` and **1 reference**.
+Press **F12** on `8` to select `'OnHand'` in `models.dplmap`. Both features work
+with inlay hints off. If hints are on, the `OnHand:` label also links to the
+property. Click **OnHand · 1 reference** above the
 field or press **Shift+F12** and open the `checkout.pl` result. VS Code
 selects `8` in the constructor, even before you save the edit.
 
@@ -134,11 +135,16 @@ Click **product/4 · 1 constructor use** above the declaration or press
 select `product` in `checkout.pl`.
 
 Leave that edit in place. In `inventory.pl`, temporarily replace `Item` in
-`available_units(Item, Units)` with `product(notebook, 8, 3, 249)`. Press
+`available_units(Item, Units)` with `product(notebook, 12, 3, 249)`. Press
 **Shift+F12** on `product` in this call. The results include both the F# call
 in `inventory.pl` and the VB.NET call in `checkout.pl` because both use the same
-mapping. Undo both edits. The constructor count returns to zero and the
-mapping still has four references.
+mapping.
+
+Hover over `12` in `inventory.pl` to see **2 references** before saving.
+Press **Shift+F12** on `12`. The results select `12` in
+`inventory.pl` and `8` in `checkout.pl`. Both values supply `Product.OnHand`.
+Undo both edits. The constructor count returns to zero and the mapping
+still has four references.
 
 To check an F# call, temporarily change `available_units(Item, Units)` in
 `inventory.pl` to `available_units(Item)`. The F# function takes one parameter,

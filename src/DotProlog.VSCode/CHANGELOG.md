@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Hover over a constructor argument to see the mapped CLR property,
+  Prolog and CLR types, and the number of references across Prolog files.
+
+- Press **Shift+F12** on a constructor argument to find all uses of its
+  mapped property across Prolog files, including unsaved edits.
+
+- Press **F12** on a constructor argument to jump to its mapped property
+  in a `.dpli` or `.dplmap` file. This works for nested and inline records.
+
 - Press **Shift+F12** on a mapped Prolog constructor or on the third argument
   of `clr_record` to find constructors for the same mapping. You can also
   click the constructor count above the declaration.

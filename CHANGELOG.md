@@ -33,14 +33,17 @@ The format follows
   shows its mapped CLR property and type.
   Go to Definition on a constructor in a typed import or export opens its
   `clr_record` declaration in the corresponding `.dpli` or `.dplmap` file.
+  On an argument, it selects the property name in `field/2`, including for
+  inline records and records nested inside collections.
   Hovering over the constructor shows the CLR type and its properties in
   argument order, including for inline mappings.
   Inlay hints display the property name beside each argument without
   changing the Prolog source. Each label shows the Prolog and CLR types on
   hover and links to the property's declaration in the mapping.
-  Find All References on a mapped property selects the corresponding
-  arguments across Prolog source files. Hover over the property declaration
-  to see the qualified CLR name, Prolog and CLR types, and reference count.
+  Find All References on a mapped property or any of its constructor arguments
+  selects all arguments for that property across Prolog files. Hover over a
+  constructor argument or the property declaration to see the qualified CLR
+  name, Prolog and CLR types, and reference count.
   Click the CodeLens count above the property to open those arguments.
 - VS Code shows clickable Prolog call counts above resolved `clr_import`
   and `clr_export` declarations in the selected project. Hover over the

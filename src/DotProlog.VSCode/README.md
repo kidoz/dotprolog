@@ -30,9 +30,12 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Inlay hints show CLR property names beside record arguments in a selected project.
 - Hover over a field label for its CLR type or follow the link to the field declaration.
 - Hover over a mapped property to see its qualified name, Prolog and CLR types, and reference count.
+- Hover over a constructor argument to see the same property details and count, even with inlay hints off.
 - Find All References on a mapped property lists its arguments across Prolog source files.
 - Click a CodeLens count above a mapped property to open those arguments.
 - Press **F12** on a record constructor in a parsed clause to open its `clr_record` declaration.
+- Press **F12** on a constructor argument to select the mapped property in `field/2`, even with inlay hints off.
+- Press **Shift+F12** on a constructor argument to find all arguments mapped to the same property.
 - Press **Shift+F12** on a Prolog constructor to find all constructors for the same named mapping.
 - CLR directive completion and record name completion, definitions and references.
 - Hover on shared and local records to inspect field types, nested records and source locations.
@@ -186,7 +189,8 @@ Try these commands in the same project with the original mapping restored.
   `product(notebook, 8, 3, 249)` do not add a reference to the mapping name.
 - In the `calculate_price/4` call in `checkout.pl`, temporarily replace `Item` with
   `product(notebook, 8, 3, 249)`. Hover over `product` to see **4 references** and
-  **1 constructor use**. In `models.dplmap`, click **product/4 · 1 constructor use**
+  **1 constructor use**. Press **F12** on `8` to select `'OnHand'` in `models.dplmap`.
+  Click **product/4 · 1 constructor use**
   or press **Shift+F12** on the third argument of `clr_record` to find the Prolog
   constructor. Undo the edit to return the count to zero.
 - Press **F2** on the first argument of `clr_record` or on `product` in `record(product)`.

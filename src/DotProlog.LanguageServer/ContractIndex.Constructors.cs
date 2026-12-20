@@ -137,23 +137,32 @@ internal sealed partial class ContractIndex
         );
     }
 
-    private (SourceSpan Name, Site Declaration)? NamedConstructorAt(SourceOutline? outline, int line, int character)
+    private (SourceSpan Origin, Site Declaration)? ConstructorTargetAt(SourceOutline? outline, int line, int character)
     {
-        if (outline is null || outline.Constructors.Count == 0)
+        if (outline is null || outline.Constructors.Count == 0 || outline.Positions.Offset(line, character) is not { } offset)
             return null;
-        if (
-            outline.Positions.Offset(line, character) is not { } offset
-            || ConstructorAt(outline, offset) is not { } record
-            || !_records.TryGetValue(record.Mapping, out var declaration)
-        )
+
+        // A nested constructor's functor takes precedence over the enclosing property.
+        if (ConstructorAt(outline, offset) is { } record && _records.TryGetValue(record.Mapping, out var declaration))
+            return (record.Name, declaration);
+
+        if (FieldArgumentAt(outline, offset) is not { } match)
             return null;
-        return (record.Name, declaration);
+        var property = _documents[match.Field.File].Fields.Find(site => site.Name == match.Field.Name);
+        return property is null ? null : (match.Argument, property);
     }
 
-    private JsonArray? ConstructorDefinition(SourceOutline? outline, int line, int character, bool links) =>
-        outline is not null && NamedConstructorAt(outline, line, character) is { } record
-            ? Definition(outline.Positions, record.Name, record.Declaration, links)
-            : null;
+    private static (SourceSpan Argument, SourceOutline.FieldLabel Field)? FieldArgumentAt(SourceOutline outline, int offset)
+    {
+        // Arguments are sorted by start. The last enclosing argument is the innermost field.
+        for (var index = outline.FieldArguments.Count - 1; index >= 0; index--)
+        {
+            var argument = outline.FieldArguments[index].Argument;
+            if (offset >= argument.Start && offset < argument.Start + argument.Length)
+                return outline.FieldArguments[index];
+        }
+        return null;
+    }
 
     internal JsonObject? ConstructorHover(
         SourceOutline outline,
@@ -161,10 +170,18 @@ internal sealed partial class ContractIndex
         int offset,
         bool markdown,
         ReferenceIndex? references
-    ) =>
-        ConstructorAt(outline, offset) is { } record
-            ? RecordHover(record.Mapping, positions, record.Name, markdown, references)
-            : null;
+    )
+    {
+        if (ConstructorAt(outline, offset) is { } record)
+            return RecordHover(record.Mapping, positions, record.Name, markdown, references);
+        if (
+            references is null
+            || FieldArgumentAt(outline, offset) is not { } match
+            || Hovers.DescribeField(match.Field.File, match.Field.Name, references, markdown) is not { } description
+        )
+            return null;
+        return DocumentHover.Result(description, markdown, positions.Range(match.Argument));
+    }
 
     private static SourceOutline.Constructor? ConstructorAt(SourceOutline outline, int offset) =>
         outline.Constructors.Find(item => offset >= item.Name.Start && offset < item.Name.Start + item.Name.Length);

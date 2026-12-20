@@ -371,6 +371,14 @@ supporting definition links, the origin covers the functor token and the
 target range covers the directive. Constructor names are independent of
 mapping keys and stay unchanged during mapping rename.
 
+On a constructor argument, Go to Definition selects the property token in
+`field/2`, including any quotes. It uses the same resolved argument spans as
+inlay hints, even when the client has disabled hints. This works for shared,
+local and inline records. For nested terms, a named constructor's functor
+keeps its mapping target. Otherwise the innermost enclosing argument determines
+the property. A definition link covers the parsed argument at the origin and
+the whole `field/2` term at the destination.
+
 Find All References on a Prolog constructor uses the same lookup as Go to
 Definition. It returns the same results as a request on the third argument
 of `clr_record/4`, including the originating constructor. With
@@ -412,8 +420,11 @@ MultilingualShop.
 
 ### Mapped property references
 
-Run Find All References on the property token of `field/2` in a `.dpli` or
-`.dplmap` file. The reference index groups constructor arguments by the
+Run Find All References on a constructor argument in Prolog or on the property
+token of `field/2` in a `.dpli` or `.dplmap` file. Both return the same locations,
+including the argument where the request started. Go to Definition and Find
+All References share the same lookup for nested fields and constructor names.
+The reference index groups constructor arguments by the
 mapping file and the exact property token range. This separates identically
 named properties even in two inline layouts in the same directive.
 
@@ -621,9 +632,12 @@ units of text and marks truncation with an ellipsis.
 
 ### Mapped property hover
 
-Hovering over the first argument of `field/2` in a `.dpli` or `.dplmap` file
+Hovering over a Prolog constructor argument or the property name in `field/2`
 shows the qualified CLR property, Prolog type, CLR type and reference count.
-The range covers the property token, including quotes. The server uses
+In Prolog, the range covers the innermost mapped argument, including a complete
+list or quoted literal. A nested constructor's functor retains its record hover.
+In a `.dpli` or `.dplmap` file the range covers the property token, including
+quotes. The server uses
 the same type description as the constructor's inlay hint and the same
 argument count as CodeLens, even if the client has disabled both features.
 

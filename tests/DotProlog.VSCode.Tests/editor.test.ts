@@ -980,6 +980,30 @@ suite("DotProlog in VS Code", () => {
                 ["N", "Units2"],
             );
             assert.ok(argumentsInSource[1].range.start.isEqual(argument));
+            const location = (site: vscode.Location) => [
+                site.uri.fsPath,
+                site.range,
+            ];
+            const argumentReferences = async (position: vscode.Position) =>
+                vscode.commands.executeCommand<vscode.Location[]>(
+                    "vscode.executeReferenceProvider",
+                    source.uri,
+                    position,
+                );
+            for (const site of argumentsInSource) {
+                const property = await checkDefinition(
+                    source,
+                    site.range.start,
+                    models,
+                    "'Units'",
+                );
+                assert.ok(property.isEqual(unitsLabel.location.range));
+                const references = await argumentReferences(site.range.start);
+                assert.deepEqual(
+                    references.map(location),
+                    fieldReferences.map(location),
+                );
+            }
             const mappingLenses = async (
                 record: string,
                 recordCount: string,
@@ -1064,10 +1088,6 @@ suite("DotProlog in VS Code", () => {
                     source.uri,
                     occurrences[uses - 1].range.start,
                 );
-                const location = (site: vscode.Location) => [
-                    site.uri.fsPath,
-                    site.range,
-                ];
                 assert.deepEqual(
                     fromSource.map(location),
                     constructorSites.map(location),
@@ -1080,6 +1100,16 @@ suite("DotProlog in VS Code", () => {
                     assert.ok(
                         fieldLens.range.isEqual(unitsLabel.location!.range),
                     );
+                const property = await checkDefinition(
+                    source,
+                    item.translate(0, "item(".length),
+                    models,
+                    "'Units'",
+                );
+                assert.ok(property.isEqual(fieldLens.range));
+                const fieldUses = await argumentReferences(
+                    item.translate(0, "item(".length),
+                );
                 const fieldInfo = await hoverText(
                     models,
                     fieldLens.range.start,
@@ -1089,6 +1119,20 @@ suite("DotProlog in VS Code", () => {
                     fieldInfo.includes(`${unitsLabel.tooltip}\n${fieldCount}`),
                     fieldInfo,
                 );
+                const argumentsInFile = fieldUses.filter(
+                    (site) => site.uri.fsPath === source.uri.fsPath,
+                );
+                assert.equal(argumentsInFile.length, uses);
+                for (const site of argumentsInFile) {
+                    assert.equal(
+                        await hoverText(
+                            source,
+                            site.range.start,
+                            source.getText(site.range),
+                        ),
+                        fieldInfo,
+                    );
+                }
                 return [
                     mappingLens.command!,
                     constructorLens.command!,

@@ -225,7 +225,7 @@ def check_fields(command):
 
         check_lenses((0, 0))
 
-        stock = append_probe(session, inventory, "probe :- available_units(product('blue 😀', 8, 3, 249), _), write(product(decoy,1,2,3)).")
+        stock = append_probe(session, inventory, "probe :- available_units(product('blue 😀', 12, 3, 249), _), write(product(decoy,1,2,3)).")
         acknowledge(session)
         check_lenses((1, 0))
         price = append_probe(session, checkout, "probe :- write('😀'), calculate_price(product(book, 8, 3, 249), 2, 0, quote(Key,2,0,498)).")
@@ -237,14 +237,32 @@ def check_fields(command):
         declaration = {"uri": mapping.as_uri(), "range": {"start": {"line": product[0], "character": product[1]},
                                                          "end": {"line": product[0], "character": product[1] + 5}}}
         assert references(session, "with-declaration", mapping.as_uri(), *product, True) == uses + [declaration]
+
+        def from_argument(location, include=False):
+            start = location["range"]["start"]
+            column = min(start["character"] + 1, location["range"]["end"]["character"] - 1)
+            return references(session, "argument", location["uri"], start["line"], column, include)
+
+        for use in uses:
+            assert from_argument(use) == uses
+            assert from_argument(use, True) == uses + [declaration]
+        assert from_argument(price("Key")) == [price("Key")]
+        assert from_argument(stock("decoy"), True) == []
+        assert from_argument(stock("249")) == [price("249"), stock("249")]
+        on_hand = [price("8"), stock("12")]
+        assert from_argument(stock("12")) == from_argument(price("8")) == on_hand
         change(session, mapping.as_uri(), 2, "% unsaved\r\n" + models)
         check_lenses((2, 1), 2)
-        assert references(session, "moved", mapping.as_uri(), product[0] + 1, product[1]) == uses
+        moved = references(session, "moved", mapping.as_uri(), product[0] + 1, product[1], True)
+        assert moved[:-1] == uses and moved[-1]["range"]["start"]["line"] == product[0] + 1
+        assert from_argument(uses[1], True) == moved
         session.close_document(checkout.as_uri())
         acknowledge(session)
         check_lenses((1, 0), 2)
+        assert from_argument(uses[1]) == uses[1:]
         session.close_document(mapping.as_uri())
         assert references(session, "stock-only", mapping.as_uri(), *product) == uses[1:]
+        assert from_argument(uses[1], True) == [uses[1], declaration]
         session.close_document(inventory.as_uri())
         assert references(session, "restored", mapping.as_uri(), *product, True) == [declaration]
         session.finish()
@@ -318,7 +336,7 @@ def main(command):
             session.finish()
         finally:
             session.close()
-    print("PASS: references, mapped property references, field CodeLens, predicate CodeLens, record CodeLens, constructor CodeLens, constructor references from source, optional heads, UTF-16 locations, DCG/meta calls, loose-file isolation, reexports, overlays, disk updates and membership")
+    print("PASS: references, mapped property references, field references from arguments, field CodeLens, predicate CodeLens, record CodeLens, constructor CodeLens, constructor references from source, optional heads, UTF-16 locations, DCG/meta calls, loose-file isolation, reexports, overlays, disk updates and membership")
 
 
 if __name__ == "__main__":
