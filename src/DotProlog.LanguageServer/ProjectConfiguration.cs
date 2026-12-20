@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using DotProlog.CodeGen.CSharp;
 using DotProlog.Runtime;
 
 namespace DotProlog.LanguageServer;
@@ -12,6 +13,11 @@ internal sealed record ProjectConfiguration(
 )
 {
     internal IReadOnlyList<string> Mappings { get; init; } = [];
+    internal string Manifest { get; init; } = "";
+    internal string Framework { get; init; } = "";
+    internal string Configuration { get; init; } = "";
+    internal bool DefaultItems { get; init; }
+    internal IReadOnlyList<ClrSelection> Selections { get; init; } = [];
     internal string RootNamespace { get; init; } = "DotProlog";
 
     internal bool HasSameAnalysisSettings(ProjectConfiguration other) =>
@@ -19,6 +25,11 @@ internal sealed record ProjectConfiguration(
         && Mode == other.Mode
         && Flags == other.Flags
         && RootNamespace == other.RootNamespace
+        && Manifest == other.Manifest
+        && Configuration == other.Configuration
+        && Framework == other.Framework
+        && DefaultItems == other.DefaultItems
+        && Selections.SequenceEqual(other.Selections)
         && Sources.SequenceEqual(other.Sources, DocumentSnapshot.KeyComparer)
         && Contracts.SequenceEqual(other.Contracts, DocumentSnapshot.KeyComparer)
         && Mappings.SequenceEqual(other.Mappings, DocumentSnapshot.KeyComparer);
@@ -46,6 +57,24 @@ internal sealed record ProjectConfiguration(
             // Including the same mapping twice must report duplicate declarations, just as in an SDK build.
             Mappings = Items("PrologMapping", distinct: false),
             RootNamespace = Property("RootNamespace"),
+            Manifest = Path.GetFullPath(
+                Path.Combine(Property("IntermediateOutputPath"), "DotProlog.references.json"),
+                Path.GetDirectoryName(path)!
+            ),
+            Configuration = Property("Configuration"),
+            Framework = Property("TargetFramework"),
+            DefaultItems = string.Equals(Property("EnableDefaultPrologItems"), "true", StringComparison.OrdinalIgnoreCase),
+            Selections =
+            [
+                .. (root["Items"]?["PrologClrImport"]?.AsArray() ?? []).Select(item => new ClrSelection(
+                    item?["Identity"]?.GetValue<string>() ?? "",
+                    item?["Assembly"]?.GetValue<string>() ?? "",
+                    item?["ReturnType"]?.GetValue<string>() ?? "",
+                    item?["Predicate"]?.GetValue<string>() ?? "",
+                    item?["Types"]?.GetValue<string>() ?? "",
+                    item?["DefiningProjectFullPath"]?.GetValue<string>() ?? path
+                )),
+            ],
         };
 
         string[] Items(string name, bool distinct = true)

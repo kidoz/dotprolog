@@ -36,8 +36,8 @@ internal static class ProjectEvaluator
                 path,
                 "-nologo",
                 "-nodeReuse:false",
-                "-getProperty:MSBuildProjectFullPath,DotPrologLanguageMode,DotPrologFlags,TargetFramework,TargetFrameworks,RootNamespace",
-                "-getItem:PrologCompile,PrologContract,PrologMapping",
+                "-getProperty:MSBuildProjectFullPath,DotPrologLanguageMode,DotPrologFlags,TargetFramework,TargetFrameworks,RootNamespace,IntermediateOutputPath,Configuration,EnableDefaultPrologItems",
+                "-getItem:PrologCompile,PrologContract,PrologMapping,PrologClrImport",
                 "-p:DesignTimeBuild=true",
                 $"-p:Configuration={configuration}",
             }

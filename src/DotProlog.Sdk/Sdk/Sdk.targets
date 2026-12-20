@@ -104,6 +104,64 @@
         Runtime="NET"
         Condition="'$(MSBuildRuntimeType)' == 'Core'"
     />
+    <UsingTask
+        TaskName="DotProlog.Build.Tasks.WriteClrReferences"
+        AssemblyFile="$(DotPrologTasksAssembly)"
+        Runtime="NET"
+        TaskFactory="TaskHostFactory"
+        Condition="'$(MSBuildRuntimeType)' == 'Full'"
+    />
+    <UsingTask
+        TaskName="DotProlog.Build.Tasks.WriteClrReferences"
+        AssemblyFile="$(DotPrologTasksAssembly)"
+        Runtime="NET"
+        Condition="'$(MSBuildRuntimeType)' == 'Core'"
+    />
+
+    <!-- Only an actual SDK build resolves references. The editor consumes this snapshot offline. -->
+    <Target
+        Name="_DotPrologClrReferences"
+        AfterTargets="ResolveReferences"
+        Condition="'$(DesignTimeBuild)' != 'true' and Exists('$(DotPrologTasksAssembly)')"
+    >
+        <WriteClrReferences
+            References="@(ReferencePath)"
+            Project="$(MSBuildProjectFullPath)"
+            Inputs="$(MSBuildProjectFullPath);$(MSBuildAllProjects);$(ProjectAssetsFile)"
+            Destination="$(IntermediateOutputPath)DotProlog.references.json"
+            Configuration="$(Configuration)"
+            Framework="$(TargetFramework)"
+        />
+        <ItemGroup>
+            <FileWrites Include="$(IntermediateOutputPath)DotProlog.references.json" />
+        </ItemGroup>
+    </Target>
+
+    <Target Name="_DotPrologSelectionPath" BeforeTargets="_DotPrologRecordInputs;CleanPrologFacade">
+        <!-- Evaluate late, once the SDK has set the final framework/configuration path. -->
+        <PropertyGroup>
+            <_DotPrologSelectionRoot>$(IntermediateOutputPath)prolog-selections/</_DotPrologSelectionRoot>
+            <DotPrologGeneratedPath Condition="'@(PrologClrImport)' != ''">$(_DotPrologSelectionRoot)</DotPrologGeneratedPath>
+        </PropertyGroup>
+        <ReadLinesFromFile
+            File="$(_DotPrologSelectionRoot).generated"
+            Condition="'@(PrologClrImport)' == '' and Exists('$(_DotPrologSelectionRoot).generated')"
+        >
+            <Output TaskParameter="Lines" ItemName="_DotPrologPreviousSelection" />
+        </ReadLinesFromFile>
+        <ItemGroup Condition="'@(_DotPrologPreviousSelection)' != ''">
+            <_DotPrologRemovedSelection Include="$(_DotPrologSelectionRoot)*.g.cs" />
+            <_DotPrologKeep Include="@(_DotPrologRemovedSelection)" />
+            <_DotPrologKeep
+                Remove="@(_DotPrologPreviousSelection)"
+                MatchOnMetadata="FullPath"
+                MatchOnMetadataOptions="PathLike"
+            />
+            <_DotPrologRemovedSelection Remove="@(_DotPrologKeep)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
+            <_DotPrologRemovedSelection Include="$(_DotPrologSelectionRoot).inputs;$(_DotPrologSelectionRoot).reads;$(_DotPrologSelectionRoot).generated" />
+        </ItemGroup>
+        <Delete Files="@(_DotPrologRemovedSelection)" />
+    </Target>
     <PropertyGroup>
         <DotPrologPackageDirectory
             Condition="'$(DotPrologPackageDirectory)' == '' and Exists('$(MSBuildProjectDirectory)/propack.json')"
@@ -131,7 +189,7 @@
         </ItemGroup>
         <WriteLinesToFile
             File="$(DotPrologGeneratedPath).inputs"
-            Lines="package-directory=$(DotPrologPackageDirectory);language-mode=$(DotPrologLanguageMode);flags=$(DotPrologFlags);root-namespace=$(RootNamespace);output-type=$(OutputType);test-project=$(DotPrologTestProject);@(PrologCompile->'%(FullPath)');@(PrologContract->'%(FullPath)');@(PrologMapping->'%(FullPath)')"
+            Lines="package-directory=$(DotPrologPackageDirectory);language-mode=$(DotPrologLanguageMode);flags=$(DotPrologFlags);root-namespace=$(RootNamespace);output-type=$(OutputType);test-project=$(DotPrologTestProject);@(PrologCompile->'%(FullPath)');@(PrologContract->'%(FullPath)');@(PrologMapping->'%(FullPath)');@(PrologClrImport->'%(Identity)|%(Assembly)|%(ReturnType)|%(Predicate)|%(Types)|%(DefiningProjectFullPath)')"
             Overwrite="true"
             WriteOnlyWhenDifferent="true"
         />
@@ -183,6 +241,7 @@
         <GeneratePrologFacade
             Sources="@(PrologCompile)"
             Contracts="@(PrologContract)"
+            ClrImports="@(PrologClrImport)"
             Mappings="@(PrologMapping)"
             ProjectDirectory="$(MSBuildProjectDirectory)"
             OutputPath="$(DotPrologGeneratedPath)"
@@ -197,10 +256,6 @@
             <Output TaskParameter="GeneratedFiles" ItemName="DotPrologGeneratedCompile" />
             <Output TaskParameter="AdditionalInputs" ItemName="_DotPrologAdditionalInput" />
         </GeneratePrologFacade>
-
-        <ItemGroup>
-            <FileWrites Include="@(DotPrologGeneratedCompile)" />
-        </ItemGroup>
 
         <!--
           Stamped only after the task succeeds. Writing it first would leave a stamp behind when
@@ -228,6 +283,8 @@
         <ItemGroup>
             <Compile Remove="@(_DotPrologOwnedCompile)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
             <Compile Include="@(_DotPrologOwnedCompile)" />
+            <!-- Preserve intermediate files in IncrementalClean even when generation was skipped. -->
+            <FileWrites Include="@(_DotPrologOwnedCompile)" />
         </ItemGroup>
     </Target>
 

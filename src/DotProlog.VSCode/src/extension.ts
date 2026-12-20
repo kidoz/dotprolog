@@ -3,6 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { LanguageClient, ReferencesRequest } from "vscode-languageclient/node";
 import { launch, Settings } from "./launch";
+import { importClrMethod } from "./clrImports";
 
 let client: LanguageClient | undefined;
 let pending: Promise<void> = Promise.resolve();
@@ -128,6 +129,34 @@ export function activate(context: vscode.ExtensionContext) {
                         ? [{ scheme: "file", language: "dotprolog-contract" }]
                         : []),
                 ],
+                middleware: {
+                    async provideImplementation(
+                        document,
+                        position,
+                        token,
+                        next,
+                    ) {
+                        const targets = await next(document, position, token);
+                        if (!targets) return targets;
+                        for (const target of Array.isArray(targets)
+                            ? targets
+                            : [targets]) {
+                            const uri =
+                                "targetUri" in target
+                                    ? target.targetUri
+                                    : target.uri;
+                            if (
+                                vscode.workspace.textDocuments.some(
+                                    (doc) =>
+                                        doc.uri.toString() === uri.toString() &&
+                                        doc.isDirty,
+                                )
+                            )
+                                return [];
+                        }
+                        return targets;
+                    },
+                },
                 outputChannel: output,
                 traceOutputChannel: output,
                 connectionOptions: { maxRestartCount: 3 },
@@ -184,6 +213,29 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand(
             "dotprolog.showConstructorReferences",
             showContractReferences,
+        ),
+        vscode.commands.registerCommand(
+            "dotprolog.importClrMethod",
+            async (
+                uri?: string,
+                version?: number,
+                name?: string,
+                arity?: number,
+            ) => {
+                try {
+                    await importClrMethod(
+                        () => client,
+                        uri,
+                        version,
+                        name,
+                        arity,
+                    );
+                } catch (error) {
+                    void vscode.window.showErrorMessage(
+                        error instanceof Error ? error.message : String(error),
+                    );
+                }
+            },
         ),
         vscode.commands.registerCommand("dotprolog.restartServer", restart),
         vscode.commands.registerCommand("dotprolog.showOutput", () =>

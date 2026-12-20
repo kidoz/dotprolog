@@ -141,7 +141,17 @@ internal sealed class ImportBinding(string name, string target, ImportShape[] si
             var source = attribute.ApplicationSyntaxReference!;
             if (model?.SyntaxTree != source.SyntaxTree)
                 model = compilation.GetSemanticModel(source.SyntaxTree);
-            var diagnostic = Resolve(model, source.Span.Start, type, method, predicate, signature, location, out var target);
+            var diagnostic = Resolve(
+                model,
+                source.Span.Start,
+                type,
+                method,
+                predicate,
+                signature,
+                location,
+                attribute.NamedArguments.FirstOrDefault(pair => pair.Key == "AssemblyName").Value.Value as string,
+                out var target
+            );
             imports.Add(
                 new Candidate(
                     predicate,
@@ -166,6 +176,7 @@ internal sealed class ImportBinding(string name, string target, ImportShape[] si
         string predicate,
         ImportShape[] signature,
         Location location,
+        string? assemblyName,
         out string target
     )
     {
@@ -193,6 +204,9 @@ internal sealed class ImportBinding(string name, string target, ImportShape[] si
                 .OrderBy(id => id, StringComparer.Ordinal);
             return Diagnostic.Create(Ambiguous, location, indicator, type, string.Join(", ", identities));
         }
+
+        if (assemblyName is not null && !string.Equals(provider.ContainingAssembly.Name, assemblyName, StringComparison.Ordinal))
+            return Diagnostic.Create(MissingType, location, indicator, type + " in " + assemblyName);
 
         var converter = 0;
         for (var i = 0; i < signature.Length; i++)

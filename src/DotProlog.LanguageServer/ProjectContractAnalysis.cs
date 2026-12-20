@@ -13,6 +13,7 @@ internal static class ProjectContractAnalysis
     ) Analyze(
         ProjectConfiguration project,
         IReadOnlyDictionary<string, ParseResult> declarations,
+        IReadOnlyDictionary<string, string> selectionTexts,
         IReadOnlyList<PrologLintSource> units,
         ContractPredicates predicates,
         List<Diagnostic> findings,
@@ -20,7 +21,7 @@ internal static class ProjectContractAnalysis
     )
     {
         Dictionary<(string File, string Name), ImportType> records = [];
-        if (project.Mappings.Count == 0 && project.Contracts.Count == 0)
+        if (project.Mappings.Count == 0 && project.Contracts.Count == 0 && project.Selections.Count == 0)
             return (PrologLintOptions.SemanticOnly, false, records);
 
         // A partial mapping set would turn one unreadable file into unknown names in every contract.
@@ -46,6 +47,17 @@ internal static class ProjectContractAnalysis
         var sources = project.Sources.ToLookup(path => path, comparer);
         HashSet<PredicateIndicator> imports = [];
         var validContracts = 0;
+        var validSelections = 0;
+        foreach (var selection in project.Selections)
+        {
+            if (!selectionTexts.TryGetValue(selection.Path, out var text))
+                continue;
+            if (selection.Resolve(text, mappings, project.Mode, findings.Add) is not { } method)
+                continue;
+            predicates.AddSelection(selection, method);
+            imports.Add(new PredicateIndicator(method.PredicateName, method.Signature.Count));
+            validSelections++;
+        }
         foreach (var path in project.Contracts)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -95,7 +107,7 @@ internal static class ProjectContractAnalysis
             {
                 ForeignPredicates = imports,
             },
-            validContracts == project.Contracts.Count,
+            validContracts == project.Contracts.Count && validSelections == project.Selections.Count,
             records
         );
     }

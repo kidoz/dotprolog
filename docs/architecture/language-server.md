@@ -627,8 +627,8 @@ method, alias or argument name has no predicate target.
   that unit are ambiguous. Each alias leads to the same set of physical clause heads.
 - For `clr_import/4`, a unique project declaration supplies a target for a statically
   identified goal with no source or builtin definition. Unknown qualifiers, unresolved
-  imports and duplicate CLR bindings cannot supply a target. Navigation ends at the
-  contract. Only the build checks the method in the referenced assembly.
+  imports and duplicate CLR bindings cannot supply a target. Go to Definition opens
+  the contract or the originating `PrologClrImport` item. The build verifies the binding.
 - With `includeDeclaration`, references include contract names and clause heads. Otherwise
   they return resolved calls only. A source rename that would leave a known export
   behind is refused.
@@ -637,6 +637,30 @@ method, alias or argument name has no predicate target.
 
 `ContractPredicateTests` covers aliases, includes, duplicate bindings and overlays.
 `verify-language-server-project.py` follows both the F# and VB.NET bindings in MultilingualShop.
+
+### CLR discovery and implementation navigation
+
+After resolving references the SDK writes `DotProlog.references.json` under
+`$(IntermediateOutputPath)`. It records the project, configuration, framework,
+input timestamps and globally visible compiler assets. The project worker watches
+the manifest as a dependency and indexes public static signatures from PE metadata.
+Editor requests neither invoke a provider nor start a restore or build.
+
+In a selected Modern project, `dotprolog/clrMethods` searches the index for up to
+100 overloads. Framework methods require an explicit opt-in. The server returns
+mapping choices or an explanation for unavailable candidates. The VS Code client
+uses `dotprolog/prepareClrImport` to preview a contract or project edit. It checks
+the selection again after confirmation and applies a single workspace edit.
+The SDK and server read saved selections through the same contract parser.
+
+For `textDocument/implementation` the server resolves a unique import, matches
+its signature again in the implementation assembly and opens the corresponding
+portable PDB. The first visible sequence point must identify a local C#, F# or
+VB.NET document under the provider or project directory with a matching SHA-256
+checksum. The client suppresses targets with unsaved edits. Missing or stale
+symbols yield no implementation location. Definition navigation remains available.
+The [CLR protocol test](../../tests/Integration/verify-language-server-clr.py)
+exercises all three provider languages, both import previews and stale source.
 
 ### Contract predicate hover
 

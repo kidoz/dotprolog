@@ -10,8 +10,11 @@ The format follows
 
 ### Added
 
-- CLR imports and exports accept signed and unsigned integer widths, `single`,
-  exact `decimal`, GUIDs, dates, times, timestamps with offsets and durations.
+- Modern projects can select individual overloads with `PrologClrImport`.
+  VS Code discovers methods in referenced assemblies, previews contract and
+  project edits and opens verified local C#, F# and VB.NET implementations.
+  New mappings cover signed and unsigned integers, `single`, exact `decimal`,
+  GUIDs, dates, times, timestamps with offsets and durations.
 
 - `dotnet prolog restore --offline` verifies an existing lock, local sources,
   cache and policy without fetching packages.

@@ -16,6 +16,9 @@ public sealed record ContractImport(
     SourceSpan Span
 )
 {
+    internal SourceSpan MethodSpan { get; init; }
+    internal string? AssemblyName { get; init; }
+
     internal static string PredicateText(string name) =>
         char.IsLower(name[0]) && name.All(c => char.IsLetterOrDigit(c) || c == '_')
             ? name

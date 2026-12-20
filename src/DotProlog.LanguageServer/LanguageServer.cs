@@ -220,6 +220,7 @@ internal sealed class LanguageServer(
                             ["hoverProvider"] = true,
                             ["inlayHintProvider"] = project is not null,
                             ["definitionProvider"] = true,
+                            ["implementationProvider"] = project is not null,
                             ["referencesProvider"] = true,
                             ["codeActionProvider"] = _quickFixes
                                 ? new JsonObject { ["codeActionKinds"] = new JsonArray("quickfix") }
@@ -340,9 +341,45 @@ internal sealed class LanguageServer(
                             )
                             .ConfigureAwait(false);
                         break;
+                    case "dotprolog/clrMethods" when request:
+                    case "dotprolog/prepareClrImport" when request:
+                        var queryParams = RequireObject(body["params"]);
+                        var origin = RequireString(RequireObject(queryParams["textDocument"])["uri"]);
+                        DocumentSnapshot.Key(origin);
+                        var query = RequireString(queryParams["query"]);
+                        var selectedAssembly = queryParams["assembly"] is { } assemblyNode ? RequireString(assemblyNode) : "";
+                        var selectedReturn = queryParams["returnType"] is { } returnNode ? RequireString(returnNode) : "";
+                        var predicate = queryParams["predicate"] is { } predicateNode ? RequireString(predicateNode) : "";
+                        var typeChoices = queryParams["types"] is JsonArray chosen ? chosen.Select(RequireString).ToArray() : [];
+                        var build = Enabled(queryParams["build"]);
+                        var framework = Enabled(queryParams["framework"]);
+                        await analysis
+                            .RequestAsync(
+                                new PendingAnalysisRequest(
+                                    id!.ToJsonString(),
+                                    workspace =>
+                                        workspace.ClrMethods(
+                                            origin,
+                                            query,
+                                            build,
+                                            framework,
+                                            method == "dotprolog/prepareClrImport",
+                                            selectedAssembly,
+                                            selectedReturn,
+                                            predicate,
+                                            typeChoices
+                                        ),
+                                    (result, error) => ReplyAnalysisAsync(id, result, error),
+                                    InvalidateOnChange: true,
+                                    ReplyError: (code, message) => SendAsync(Error(id, code, message)).AsTask()
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        break;
                     case "textDocument/prepareRename" when request:
                     case "textDocument/rename" when request:
                     case "textDocument/references" when request:
+                    case "textDocument/implementation" when request:
                     case "textDocument/definition" when request:
                     case "textDocument/completion" when request:
                     case "textDocument/signatureHelp" when request:
@@ -384,6 +421,11 @@ internal sealed class LanguageServer(
                                                 line,
                                                 character,
                                                 includeDeclaration
+                                            ),
+                                            "textDocument/implementation" => workspace.Implementation(
+                                                positionUri,
+                                                line,
+                                                character
                                             ),
                                             "textDocument/definition" => workspace.Definition(
                                                 positionUri,

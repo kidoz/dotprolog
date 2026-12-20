@@ -17,6 +17,7 @@ internal sealed record SourceOutline(
     internal SourcePositions Positions { get; } = new(Text);
 
     // Merging independently analyzed roots deliberately drops edits with uncertain ownership.
+    internal List<(SourceSpan Span, PredicateIndicator Key)> ImportFixes { get; } = [];
     internal List<ResultArgumentFix> ResultFixes { get; } = [];
 
     internal sealed record Constructor(SourceSpan Name, ImportType Mapping);

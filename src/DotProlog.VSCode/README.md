@@ -13,43 +13,17 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Definitions, references and conservative predicate rename across analyzed sources.
 - One explicitly selected `.dplproj` per window, with evaluated mode, flags and source items.
 - Live project diagnostics for `.dpli` contracts and shared `.dplmap` files.
-- Outline for CLR modules, imports, exports, records and fields in the selected project.
-- Go to Definition and Find All References across Prolog clauses and CLR contracts.
-- Click the Prolog call count above a CLR import or export to open its call sites.
-- Click the reference count above a shared or local record to find its uses in contracts and mappings.
-- Click the constructor count to find Prolog terms that use that record layout.
-- Hover over an imported or exported predicate to see its CLR signature, argument mappings and Prolog call count.
-- Predicate hovers preview record inputs and results in field order, including nested records and collection elements.
-- See the static method signature and live Prolog call count in CLR import suggestions.
-- Insert imported CLR predicates with editable argument placeholders.
-- Get argument suggestions for CLR calls, including matching variables, mapped records and literals.
-- See the CLR type and live constructor use count in named record suggestions.
-- See expected signatures when a CLR call has too few or too many arguments.
-- See input type warnings on CLR calls, including nested record fields and list elements.
-- Signature help highlights the current input or return value while you type a CLR call.
-- Preview record inputs and return values in signature help, including records inside lists and arrays.
-- Each overload shows its own Prolog call count below the CLR method signature.
-- Inside a mapped record constructor, signature help highlights the current field and shows its CLR type and live reference count.
-- For a field that contains another record, signature help previews the nested layout, including elements of lists and arrays.
-- For named records, signature help shows the constructor use count below the CLR type.
-- Hover over a record constructor to see the CLR type and its properties in argument order.
-- Named record hovers show both mapping references and constructor uses, even with CodeLens off.
-- Inlay hints show CLR property names beside record arguments in a selected project.
-- Hover over a field label for its types and live reference count or follow the link to the field declaration.
-- Hover over a mapped property to see its qualified name, Prolog and CLR types, and reference count.
-- Hover over a constructor argument to see the same property details and count, even with inlay hints off.
-- For record fields, the property, argument and inlay hint all preview the nested layout. A list of two records counts as one reference to the enclosing property.
-- Find All References on a mapped property lists its arguments across Prolog source files.
-- Click a CodeLens count above a mapped property to open those arguments.
-- Press **F12** on a record constructor in a parsed clause to open its `clr_record` declaration.
-- Press **F12** on a constructor argument to select the mapped property in `field/2`, even with inlay hints off.
-- Press **Shift+F12** on a constructor argument to find all arguments mapped to the same property.
-- Press **Shift+F12** on a Prolog constructor to find all constructors for the same named mapping.
-- CLR directive completion and record name completion, definitions and references.
-- Record name suggestions in `.dpli` and `.dplmap` show mapping references and Prolog constructor uses.
-- Open a suggestion’s details to preview the record layout, including nested fields and their Prolog and CLR types.
-- Hover on shared and local records to inspect field types, nested records and source locations.
-- Rename Symbol for shared record mappings across a selected project.
+- Outline, directive completion and navigation for CLR modules, imports, exports, records and fields.
+- CLR import suggestions with method signatures, Prolog call counts and editable argument placeholders.
+- Argument suggestions for matching variables, mapped constructors and literals. Unknown variables remain available.
+- Record previews in completion, hover and signature help, including nested fields and collection elements.
+- Signature help highlights the active input, return value or constructor field and shows its CLR type.
+- Warnings for incorrect CLR call arity and incompatible inputs, including nested fields and list elements.
+- Inlay hints label constructor arguments. Hover over a label, argument or property for its types and reference count.
+- **F12** opens a constructor's mapping or an argument's property. **Shift+F12** lists uses across Prolog files.
+- Click CodeLens counts to find Prolog calls, mapping references, constructor uses or property references.
+- Record name completion in `.dpli` and `.dplmap` with declaration locations, mapping references and constructor counts.
+- Rename shared record mappings across the selected project.
 - Server restart, output and bounded automatic recovery after server crashes.
 - Highlighting for CLR directives, argument modes, types and fields in both declaration formats.
 - XML editing for `.dplproj` files.
@@ -60,25 +34,48 @@ Prolog diagnostics update as you type, including changes in unsaved included fil
 With a project selected, renaming a shared record in an unsaved mapping also updates the
 Problems panel for every contract that uses it.
 
-With a project selected, type `(`, `,` or `[` in a CLR call or press **Ctrl+Space**.
-For example, the first argument of `available_units(` in the MultilingualShop sample
-accepts `Item` or the `product/4` constructor. The suggestion shows how many times
-the project uses that constructor, including unsaved edits in other Prolog files.
-Open the constructor suggestion’s details to preview the field order, Prolog and
-CLR types, and nested records. Accept the constructor and press **Tab** to move
-through `Sku`, `OnHand`, `Reserved` and `UnitCents`. On the second field,
-signature help highlights `OnHand: int32` and shows `Shop.Models.Product.OnHand`
-as a CLR `int`. The record signature shows how many times the project uses
-`product/4`, and the active field shows its own reference count.
-Both counts include uses in parsed clauses across the project, even in unsaved
-files. Closing the record restores the method signature and its Prolog call count.
-The final argument offers variables and `_` to discard the result.
-Variables whose types are unknown remain
-available. Selecting a suggestion does not execute the method.
+## Import a CLR method
 
-After completing the clause, hover over `product` in
-`available_units(product(notebook, 8, 3, 249), Units)`. The popup lists the
-properties of `Shop.Models.Product` in order, so you can see that `8` is
+1. Build a Modern `.dplproj` with the provider reference. Select that project
+   in a trusted workspace and open a project source or contract.
+2. Run **DotProlog: Import CLR Method** or use the Quick Fix on an unresolved call.
+   Choose **Insert into contract** for a `.dpli` declaration or **Generate on build**
+   for an explicit `PrologClrImport` item in the project.
+3. Search by assembly, type or method. Start with `+` to include framework
+   assemblies. Narrow the search if the first 100 matches omit your overload.
+4. Choose the compiled signature, predicate name and any text or record mappings.
+   Review the edit, choose **Insert**, save and build. Rebuild after changing references.
+
+Use **Go to Implementation** on an imported goal or the method or predicate
+in its contract to open the matching C#, F# or VB.NET source. The server
+needs local source matching an adjacent or embedded portable PDB. Save and
+rebuild after changing provider code. **Go to Definition** opens the contract
+or project selection even when source navigation is unavailable.
+
+## Inspect a CLR call
+
+Select `Shop.Rules.dplproj` in the [multilingual shop walkthrough](../../docs/how-to/multilingual-shop.md).
+In `checkout.pl`, press **Ctrl+Space** inside `calculate_price` and open the suggestion
+details. The method takes a `Product` and returns a `Quote`. Hover over the call to
+compare both layouts, or run **Trigger Parameter Hints** inside the argument list
+to focus on one of them.
+
+Type `(`, `,` or `[` in a CLR call to request argument suggestions. In the first slot,
+`Item` and `product/4` preview the same fields. The constructor also shows its use
+count. Accept it and press **Tab** to move through `Sku`, `OnHand`, `Reserved` and
+`UnitCents`. Signature help highlights `OnHand: int32` and shows the CLR type
+`int` and the property's reference count. Counts include parsed clauses in unsaved
+files. Closing the constructor restores the method signature and its call count.
+
+In the last slot, `Quote`, a fresh variable and `_` all preview the returned record.
+Choose `_` to discard the result. Inspecting a suggestion does not run the method.
+Undo any changes to `checkout.pl` before checking the counts below.
+
+## Navigate record fields
+
+In `inventory.pl`, change the F# call to
+`available_units(product(notebook, 8, 3, 249), Units)`. Hover over `product` to see
+the properties of `Shop.Models.Product` in order. The value `8` is
 `OnHand` and `3` is `Reserved`. Inline mappings show the same field details.
 With inlay hints enabled, you can read `OnHand: 8` and `Reserved: 3` directly
 in the editor. Hover over the `OnHand:` label to see
@@ -107,7 +104,9 @@ also follows local mappings in `.dpli` files, including named records inside
 other records, lists and arrays. The enclosing import or export must identify
 one signature and the constructor must match its functor and field count.
 
-For example, if `units/2` declares `[in(atom), out(integer)]`, the editor underlines
+## Check CLR inputs and capture results
+
+If `units/2` declares `[in(atom), out(integer)]`, the editor underlines
 `42` in `units(42, N)` with warning `DPL3056`. Use an atom such as `units(book, N)`.
 Variables may be bound by earlier goals, so the editor leaves them unchecked. The
 final argument receives the method result through unification.
@@ -173,8 +172,8 @@ Try these commands in the same project with the original mapping restored.
   and calls from .NET code.
 - In `inventory.pl`, press **F12** on `available_units` to see the F# binding in
   `inventory.dpli`. Try the same on `calculate_price` in `checkout.pl` for the VB.NET
-  binding. **Shift+F12** on either import finds its Prolog calls. Navigation stops at
-  the contract. The build verifies the CLR method.
+  binding. **Shift+F12** on either import finds its Prolog calls. After building,
+  use **Go to Implementation** on the calls to open `Stock.fs` and `Pricing.vb`.
 - In `checkout.pl`, start a new rule with `probe :- calculate_pr` and press **Ctrl+Space**.
   Select `calculate_price/4` to insert `calculate_price(Arg1, Arg2, Arg3, Result)`.
   Press **Tab** to move through the inputs and the returned value. Undo the edit after

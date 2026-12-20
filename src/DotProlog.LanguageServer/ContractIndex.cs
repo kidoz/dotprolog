@@ -26,6 +26,14 @@ internal sealed partial class ContractIndex(string projectDirectory)
     private readonly Dictionary<string, Dictionary<PredicateIndicator, ContractExport?>> _exports = new(
         DocumentSnapshot.KeyComparer
     );
+    internal IReadOnlyDictionary<PredicateIndicator, ContractImport?> Methods { get; set; } =
+        new Dictionary<PredicateIndicator, ContractImport?>();
+
+    internal IEnumerable<KeyValuePair<string, ImportType>> RecordChoices(string? path) =>
+        _records
+            .Where(pair => pair.Value.Owner.Shared || pair.Value.Owner.FileName == path)
+            .Select(pair => KeyValuePair.Create(pair.Value.Key, pair.Key));
+
     internal bool HasImports => _imports.Count > 0;
 
     internal ContractExport? Export(string file, string name, int arity) =>
@@ -116,7 +124,12 @@ internal sealed partial class ContractIndex(string projectDirectory)
         var index = new ContractIndex(Path.GetDirectoryName(project.ProjectPath)!)
         {
             Modern = project.Mode == PrologLanguageMode.Modern,
-            DeclarationsComplete = complete && texts.Count == project.Mappings.Count + project.Contracts.Count,
+            DeclarationsComplete =
+                complete
+                && texts.Count
+                    == project.Mappings.Count
+                        + project.Contracts.Count
+                        + project.Selections.Select(s => s.Path).Distinct(DocumentSnapshot.KeyComparer).Count(),
         };
         var shared = project.Mappings.ToLookup(path => path, DocumentSnapshot.KeyComparer);
         foreach (var (path, text) in texts.OrderBy(pair => pair.Key, StringComparer.Ordinal))

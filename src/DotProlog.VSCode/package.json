@@ -94,6 +94,11 @@
     ],
     "commands": [
       {
+        "command": "dotprolog.importClrMethod",
+        "title": "DotProlog: Import CLR Method",
+        "enablement": "isWorkspaceTrusted && (editorLangId == dotprolog || editorLangId == dotprolog-contract)"
+      },
+      {
         "command": "dotprolog.restartServer",
         "title": "DotProlog: Restart Language Server"
       },

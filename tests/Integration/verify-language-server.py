@@ -174,6 +174,7 @@ def feature_wire(command):
         "signatures",
         "inlay-hints",
         "definition",
+        "clr",
         "references",
         "rename",
         "symbols",

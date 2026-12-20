@@ -337,7 +337,42 @@ now binds `X` to `85.0` once.
 final_price(Price, Percent, Amount) :- discount(Price, Percent, Amount).
 ```
 
-The first two atoms give the exact, case-sensitive CLR type and method names. Include
+### Generate an import from a selected method
+
+Build the Modern project once, select it in a trusted VS Code workspace and run
+**DotProlog: Import CLR Method** from a Prolog source or its contract.
+Choose **Insert into contract** for an editable `clr_import/4` or **Generate on build**
+for a project item. Search for `Pricing.Discount`, choose the exact overload and
+review the proposed edit. Save it and build to verify the binding.
+
+You can also write the item directly. Keep the provider reference and replace
+just the `clr_import/4` above with this selection in the `.dplproj`. Keep the
+module and export in the contract.
+
+```xml
+<ItemGroup>
+  <PrologClrImport Include="Business.Pricing.Discount(System.Double,System.Int32)"
+                   Assembly="Business" ReturnType="System.Double" Predicate="discount" />
+</ItemGroup>
+```
+
+Use the assembly's simple name and the exact compiled signature, including
+`()` for zero arguments. The SDK generates only explicitly selected imports
+and handwritten declarations. It writes generated files under the intermediate
+directory and leaves contracts untouched. A clean command-line build works
+without an editor or a previous build. A changed overload or assembly that
+no longer matches the selection fails the build.
+
+If a mapping has several possible meanings, specify `Types` for every parameter
+in order and the result last. For example, a method taking and returning
+`System.String` can use `Types="atom,string"`. Spell a vector as `System.String[]`
+and a read-only list as `System.Collections.Generic.IReadOnlyList[System.String]`.
+A project selection can use `record(Name)` from a shared `.dplmap`. A mapping
+local to a contract is available when inserting into that contract.
+
+### Select the CLR signature
+
+The first two atoms in `clr_import/4` give the exact, case-sensitive CLR type and method names. Include
 the Visual Basic root namespace or the compiled F# name where applicable. Use a public
 top-level class or struct and a public static synchronous method. The method and type
 must be non-generic. Arguments must be passed by value, with no optional or parameter-array
@@ -476,14 +511,15 @@ triggered trimming warnings. The generated mapping accesses properties directly.
 
 ### Check the binding and handle errors
 
-The SDK checks signatures at build time. `DPL2017`–`DPL2019` report malformed imports,
-StrictIso use and conflicts with existing Prolog predicates. `DPL2020` reports an
+The SDK checks signatures at build time. `DPL2017` covers malformed imports
+and project selections, including a missing mapping choice. `DPL2018` reports
+StrictIso use and `DPL2019` reports conflicts with existing Prolog predicates. `DPL2020` reports an
 invalid or duplicate declaration, including `clr_record/4` in StrictIso. `DPL2021`
 reports invalid, unknown, cyclic or excessively large record references.
 `DPL2022` reports a disallowed clause in a shared file or use of a shared file in StrictIso.
-`DPL4003` reports duplicate
-registrations. `DPL4005`–`DPL4007` report missing types, signature mismatches and ambiguous
-bindings. `DPL4008` identifies an incompatible record class, constructor or property.
+`DPL4003` reports duplicate registrations. `DPL4005` reports a missing type
+or a selected assembly that does not own it. `DPL4006` and `DPL4007` report
+signature mismatches and ambiguous bindings. `DPL4008` identifies an incompatible record class, constructor or property.
 Running `dotnet prolog lint --contract pricing.dpli pricing.pl` checks the declaration
 and the known inputs to its calls without loading the library. The CLI, editor and SDK
 report [`DPL3056`](linting.md#clr-import-input-compatibility) at incompatible values.

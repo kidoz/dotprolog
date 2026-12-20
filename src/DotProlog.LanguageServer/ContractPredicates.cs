@@ -41,6 +41,23 @@ internal sealed class ContractPredicates
 
     internal IEnumerable<(string Source, ContractExport Method)> Exports => _exports.Select(item => (item.Source, item.Export));
 
+    internal void AddSelection(ClrSelection selection, ContractImport method)
+    {
+        var key = new PredicateIndicator(method.PredicateName, method.Signature.Count);
+        var declaration = new PrologSourceSymbol(
+            selection.Path,
+            ForeignModule,
+            key.Name,
+            key.Arity,
+            false,
+            method.Span,
+            method.Span
+        );
+        if (!_imports.TryAdd(key, declaration))
+            _imports[key] = null;
+        _methods[key] = _imports[key] is null ? null : method;
+    }
+
     internal void Add(string path, string source, ParseResult parsed, ModuleContract contract, CancellationToken token)
     {
         // ContractReader preserves the order of each directive kind. Multiple exports

@@ -63,7 +63,7 @@ public static class PrologSourceDefinitions
                 ? definitions.GetValueOrDefault((module, site.Predicate.Name, site.Predicate.Arity)) ?? []
                 : [];
             // Retain unresolved calls for contract diagnostics, including wrong arities.
-            if (site.IsUndefined && foreign is { Count: > 0 })
+            if (site.IsUndefined && foreign is not null)
                 unresolvedCalls?.Add(site);
             // Only a definitely undefined goal can fall back to a foreign declaration.
             if (site.IsUndefined && foreign?.GetValueOrDefault(site.Predicate) is { } declaration)

@@ -17,6 +17,8 @@ internal sealed class ImportGenerator
     internal bool HasImports => _imports.Count != 0;
     internal bool HasDescriptors => HasImports || _exports.Count != 0;
 
+    internal void Add(ContractImport import, string path) => _imports.Add((import, path));
+
     internal void Add(ModuleContract contract, string path)
     {
         foreach (var import in contract.Imports)
@@ -90,9 +92,10 @@ internal sealed class ImportGenerator
         )
         {
             var span = import.Span;
+            var constraint = import.AssemblyName is { } assembly ? ", AssemblyName = " + SyntaxFacts.Literal(assembly) : "";
             text.AppendLine(
                 CultureInfo.InvariantCulture,
-                $"[assembly: global::DotProlog.Generated.ClrImportAttribute({SyntaxFacts.Literal(import.TypeName)}, {SyntaxFacts.Literal(import.MethodName)}, {SyntaxFacts.Literal(import.PredicateName)}, {SyntaxFacts.Literal(string.Join(',', import.Signature))}, {SyntaxFacts.Literal(path)}, {span.Start}, {span.Line}, {span.Column})]"
+                $"[assembly: global::DotProlog.Generated.ClrImportAttribute({SyntaxFacts.Literal(import.TypeName)}, {SyntaxFacts.Literal(import.MethodName)}, {SyntaxFacts.Literal(import.PredicateName)}, {SyntaxFacts.Literal(string.Join(',', import.Signature))}, {SyntaxFacts.Literal(path)}, {span.Start}, {span.Line}, {span.Column}{constraint})]"
             );
         }
 
@@ -121,6 +124,7 @@ internal sealed class ImportGenerator
             [global::System.AttributeUsage(global::System.AttributeTargets.Assembly, AllowMultiple = true)]
             internal sealed class ClrImportAttribute : global::System.Attribute
             {
+                public string AssemblyName { get; set; } = "";
                 public ClrImportAttribute(string type, string method, string name, string signature, string path, int offset, int line, int column) { }
             }
             """

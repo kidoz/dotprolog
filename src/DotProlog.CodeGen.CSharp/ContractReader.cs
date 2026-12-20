@@ -452,7 +452,7 @@ public static class ContractReader
             return Invalid("Expected a proper list of modes matching the predicate arity.", import.Arguments[3]);
         }
 
-        return new ContractImport(type.Name, method.Name, name.Name, signature, import.Span);
+        return new ContractImport(type.Name, method.Name, name.Name, signature, import.Span) { MethodSpan = method.Span };
     }
 
     private static ContractExport? ReadExport(

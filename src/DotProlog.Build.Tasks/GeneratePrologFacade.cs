@@ -31,6 +31,9 @@ public sealed class GeneratePrologFacade : Task
     /// <summary>Shared record declarations available to every contract in this project.</summary>
     public ITaskItem[] Mappings { get; set; } = [];
 
+    /// <summary>Exact CLR signatures selected by the consuming project.</summary>
+    public ITaskItem[] ClrImports { get; set; } = [];
+
     /// <summary>The project directory used to pair sources and contracts by relative path.</summary>
     [Required]
     public string ProjectDirectory { get; set; } = string.Empty;
@@ -201,6 +204,30 @@ public sealed class GeneratePrologFacade : Task
         }
 
         var imports = new ImportGenerator();
+        foreach (var item in ClrImports)
+        {
+            var path = item.GetMetadata("DefiningProjectFullPath");
+            var selection = new ClrSelection(
+                item.ItemSpec,
+                item.GetMetadata("Assembly"),
+                item.GetMetadata("ReturnType"),
+                item.GetMetadata("Predicate"),
+                item.GetMetadata("Types"),
+                path
+            );
+            if (
+                selection.Resolve(
+                    File.Exists(path) ? File.ReadAllText(path) : "",
+                    sharedMappings,
+                    languageMode,
+                    diagnostic => ReportDiagnostics([diagnostic], path)
+                ) is
+                { } selected
+            )
+                imports.Add(selected, path);
+        }
+        if (Log.HasLoggedErrors)
+            return false;
         Dictionary<string, string> outputOwners = new(PathComparer);
         foreach (var contractItem in Contracts)
         {
@@ -268,8 +295,11 @@ public sealed class GeneratePrologFacade : Task
         if (!Log.HasLoggedErrors)
         {
             RecordAdditionalInputs(sources, languageMode, flagOverrides, libraryFiles, imports);
-            if (imports.HasImports && !Log.HasLoggedErrors && analysisSources is not null)
+            if (imports.HasImports && !Log.HasLoggedErrors)
+            {
+                analysisSources ??= LoadAnalysisSources(languageMode, flagOverrides, libraryFiles);
                 ReportDiagnostics(PrologContractLinter.AnalyzeImports(analysisSources, imports.Imports), string.Empty);
+            }
             if (imports.HasDescriptors && !Log.HasLoggedErrors)
             {
                 var descriptors = Path.Combine(OutputPath, "DotPrologImports.g.cs");

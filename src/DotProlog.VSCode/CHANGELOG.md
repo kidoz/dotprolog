@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **DotProlog: Import CLR Method** finds overloads in a built Modern project
+  and previews a contract declaration or build selection. **Go to Implementation**
+  opens matching local C#, F# and VB.NET source. Contract tooling recognizes
+  additional integer widths, single precision, decimal, GUID and time types.
+
 - Hover over a CLR import or export in a contract or Prolog clause to inspect
   record inputs and results. The preview expands each layout once across all
   displayed signatures and keeps the Prolog call count visible.

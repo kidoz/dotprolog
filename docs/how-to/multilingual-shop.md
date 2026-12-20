@@ -51,6 +51,14 @@ Open `Shop.Rules/Shop.Rules.dplproj`. Ordinary project references bring the two
 providers and the C# models into the build. The provider projects reference only
 `Shop.Models`. Neither needs a handwritten adapter or a DotProlog dependency.
 
+After building, select `Shop.Rules.dplproj` in a trusted VS Code workspace.
+Use **Go to Implementation** on `available_units` in `inventory.pl` to open
+`Shop.Inventory/Stock.fs`. Repeat on `calculate_price` in `checkout.pl` to open
+`Shop.Discounts/Pricing.vb`. **F12** still opens the matching contract.
+To explore the available overloads without changing the sample, run
+**DotProlog: Import CLR Method**, choose **Insert into contract**, search
+for `Pricing.Calculate` and cancel before inserting.
+
 Both contracts use the [shared mappings](../dotnet-integration.md#share-record-mappings-across-modules)
 in `Shop.Rules/models.dplmap`. The product in the console becomes
 `product(notebook, 8, 3, 249)`. The order of the fields matches the C# constructor.

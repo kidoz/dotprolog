@@ -102,6 +102,12 @@ public sealed class ForeignPredicateTests
                 {
                     public static double Discount(double price, int percent) => price * (100 - percent) / 100;
                     public static double Discount(double price, long percent) => -1;
+                    public static System.DateTimeOffset When(System.Guid id, System.DateOnly date, System.TimeOnly time, System.TimeSpan offset)
+                        => id == System.Guid.Empty ? new System.DateTimeOffset(date, time, offset) : throw new System.ArgumentException();
+                    public static decimal Balance(decimal value) => value;
+                    public static ulong Unsigned(ulong value) => value;
+                    public static float Narrow(float value) => value;
+                    public static uint[] Bytes(byte[] values) => System.Array.ConvertAll(values, x => (uint)x);
                     public static long Identity(long value) => value;
                     public static bool Negate(bool value) => !value;
                     public static int Throw() => throw new System.InvalidOperationException("private details");
@@ -118,9 +124,10 @@ public sealed class ForeignPredicateTests
             await Write(pricing, pricingSource);
 
             var rules = Directory.CreateDirectory(Path.Combine(work, "ForeignRules")).FullName;
-            await Write(
-                Path.Combine(rules, "ForeignRules.dplproj"),
-                $"""
+            const string selection =
+                """<PrologClrImport Include="Business.Pricing.Balance(System.Decimal)" Assembly="Business" ReturnType="System.Decimal" Predicate="balance" />""";
+            var rulesPath = Path.Combine(rules, "ForeignRules.dplproj");
+            var rulesProject = $"""
                 <Project Sdk="Microsoft.NET.Sdk">
                     <Sdk Name="DotProlog.Sdk" Version="{version}" />
                     <PropertyGroup>
@@ -129,14 +136,15 @@ public sealed class ForeignPredicateTests
                         <RootNamespace>ForeignRules</RootNamespace>
                     </PropertyGroup>
                     <ItemGroup>
+                        {selection}
                         <ProjectReference Include="../Business/Business.csproj" />
                         <ProjectReference Include="../FsProvider/FsProvider.fsproj" />
                         <ProjectReference Include="../VbProvider/VbProvider.vbproj" />
                         <PackageReference Include="DotProlog.Compiler" Version="{version}" />
                     </ItemGroup>
                 </Project>
-                """
-            );
+                """;
+            await Write(rulesPath, rulesProject);
             await Write(
                 Path.Combine(rules, "rules.pl"),
                 """
@@ -146,6 +154,11 @@ public sealed class ForeignPredicateTests
                     discount(100.0, 15, 85.0),
                     \+ discount(100.0, 15, 99.0),
                     findall(Y, discount(100.0, 15, Y), [85.0]),
+                    balance(decimal(-79228162514264337593543950335,28),decimal(-79228162514264337593543950335,28)),
+                    unsigned(18446744073709551615,18446744073709551615),
+                    narrow(0.5,0.5), bytes([0,255],[0,255]),
+                    timestamp('00000000-0000-0000-0000-000000000000', '2024-02-29', '12:30:45.0000001',
+                              '05:30:00', '2024-02-29T12:30:45.0000001+05:30'),
                     negate(true, false),
                     identity_long(9223372036854775807, 9223372036854775807),
                     catch(discount(_, bad, _), error(instantiation_error, _), A = ok), A == ok,
@@ -187,6 +200,7 @@ public sealed class ForeignPredicateTests
                 copy_cart(Cart, Cart).
                 copy_products(Items, Items).
                 decorate(Label, Items, Result) :- prefix_labels(Label, Items, Text), reverse_labels(Text, Result).
+                copy_balance(X,Y) :- balance(X,Y).
                 final_price(P, N, X) :- discount(P, N, X).
                 double(X, Y) :- foreign_double(X, Y).
                 """
@@ -196,6 +210,12 @@ public sealed class ForeignPredicateTests
                 """
                 :- clr_module('Rules').
                 :- clr_import('Business.Pricing', 'Discount', discount/3, [in(float), in(int32), out(float)]).
+                :- clr_import('Business.Pricing', 'When', timestamp/5,
+                              [in(guid),in(date_only),in(time_only),in(time_span),out(date_time_offset)]).
+                :- clr_import('Business.Pricing', 'Unsigned', unsigned/2, [in(uint64), out(uint64)]).
+                :- clr_import('Business.Pricing', 'Narrow', narrow/2, [in(single), out(single)]).
+                :- clr_import('Business.Pricing', 'Bytes', bytes/2, [in(array(byte)), out(array(uint32))]).
+                :- clr_export(copy_balance/2, det, [in(value, decimal), out(result, decimal)]).
                 :- clr_import('Business.Pricing', 'Identity', identity_long/2, [in(integer), out(integer)]).
                 :- clr_import('Business.Pricing', 'Negate', negate/2, [in(boolean), out(boolean)]).
                 :- clr_import('Business.Pricing', 'Throw', provider_throw/1, [out(int32)]).
@@ -249,6 +269,25 @@ public sealed class ForeignPredicateTests
             var application = await Run(work, environment, "run", "--project", Path.Combine(rules, "ForeignRules.dplproj"));
             Assert.True(application.ExitCode == 0, $"Running the generated application failed:\n{application.Log}");
             Assert.Equal(["startup", "42"], OutputLines(application.Log)[^2..]);
+
+            var referenceManifest = Path.Combine(rules, "obj", "Debug", "net10.0", "DotProlog.references.json");
+            Assert.True(File.Exists(referenceManifest));
+            var selected = Path.Combine(Path.GetDirectoryName(referenceManifest)!, "prolog-selections", "DotPrologImports.g.cs");
+            Assert.True(File.Exists(selected));
+            var selectedStamp = Path.Combine(Path.GetDirectoryName(selected)!, ".generated");
+            var selectedAt = File.GetLastWriteTimeUtc(selectedStamp);
+            for (var build = 0; build < 2; build++)
+            {
+                var repeat = await Run(work, environment, "build", rulesPath, "--no-restore");
+                Assert.True(repeat.ExitCode == 0, repeat.Log);
+                Assert.True(File.Exists(selected));
+                Assert.Equal(selectedAt, File.GetLastWriteTimeUtc(selectedStamp));
+            }
+            await Write(rulesPath, rulesProject.Replace("Assembly=\"Business\"", "Assembly=\"Other\"", StringComparison.Ordinal));
+            var wrongAssembly = await Run(work, environment, "build", rulesPath, "--no-restore");
+            Assert.NotEqual(0, wrongAssembly.ExitCode);
+            Assert.Contains("error DPL4005", wrongAssembly.Log, StringComparison.Ordinal);
+            await Write(rulesPath, rulesProject);
 
             // The provider alone changes. The unchanged declaration must be rebound by CoreCompile.
             await Write(pricing, pricingSource.Replace("int percent", "short percent", StringComparison.Ordinal));
@@ -311,6 +350,8 @@ public sealed class ForeignPredicateTests
                 using var inventory = InventoryModule.Create();
                 if (inventory.StockItem() != new Product("pear", 5))
                     throw new System.InvalidOperationException("The second module returned the wrong product");
+                if (!decimal.GetBits(rules.CopyBalance(-12.30m)).SequenceEqual(decimal.GetBits(-12.30m)))
+                    throw new System.InvalidOperationException("Decimal scale changed");
                 System.Console.WriteLine(rules.Double(21));
                 System.Console.WriteLine(rules.FinalPrice(100.0, 15));
                 var item = new Product("apple", 4);
@@ -331,7 +372,7 @@ public sealed class ForeignPredicateTests
                     throw new System.InvalidOperationException("Unexpected labels");
                 if (rules.Stock("梨", 4) != 6)
                     throw new System.InvalidOperationException("Unexpected stock");
-                engine.ConsultOrThrow("runtime_double(Y) :- restock(product(a,1), product(a,4)), discount(100.0, 15, 85.0), atom_string(a, S), prefix_labels(S, [b], L), reverse_labels(L, [T]), atom_string(ab, T), foreign_double(42, Y).", "runtime.pl");
+                engine.ConsultOrThrow("runtime_double(Y) :- balance(decimal(1230,2), decimal(1230,2)), restock(product(a,1), product(a,4)), discount(100.0, 15, 85.0), atom_string(a, S), prefix_labels(S, [b], L), reverse_labels(L, [T]), atom_string(ab, T), foreign_double(42, Y).", "runtime.pl");
                 var host = new PrologHost(engine.Machine);
                 PrologValue[] result = host.CallOnce(host.Bind("runtime_double", 1), PrologInput.Output)!;
                 System.Console.WriteLine(PrologMarshal.ToInteger(result[0]));
@@ -388,6 +429,7 @@ public sealed class ForeignPredicateTests
             Assert.True(nativeFacade.ExitCode == 0, nativeFacade.Log);
             Assert.Equal(["startup", "42", "42", "85", "84"], OutputLines(nativeFacade.Log));
 
+            await Write(rulesPath, rulesProject.Replace(selection, "", StringComparison.Ordinal));
             // Record exports require binding even after the last import has gone.
             await Write(Path.Combine(rules, "rules.pl"), "sample(product(apple, 2)).\n");
             const string sampleContract = """
@@ -398,6 +440,7 @@ public sealed class ForeignPredicateTests
             await Write(Path.Combine(rules, "rules.dpli"), sampleContract);
             var exportOnly = await Run(work, environment, "build", Path.Combine(rules, "ForeignRules.dplproj"));
             Assert.True(exportOnly.ExitCode == 0, exportOnly.Log);
+            Assert.False(File.Exists(selected));
             // An unchanged build skips generation. Editing just the map must rebind both modules.
             var stamp = Path.Combine(rules, "obj", "prolog", ".generated");
             var generatedAt = File.GetLastWriteTimeUtc(stamp);

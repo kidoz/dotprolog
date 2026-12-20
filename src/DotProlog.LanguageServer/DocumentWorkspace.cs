@@ -7,7 +7,7 @@ using DotProlog.Syntax;
 namespace DotProlog.LanguageServer;
 
 // Each instance is confined to one analysis worker. Forks share only completed, read-only results.
-internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfiguration? project = null)
+internal sealed partial class DocumentWorkspace(PrologLanguageMode mode, ProjectConfiguration? project = null)
 {
     private readonly Dictionary<string, DocumentSnapshot> _documents = new(DocumentSnapshot.KeyComparer);
     private Dictionary<string, WorkspaceAnalysis> _analyses = new(DocumentSnapshot.KeyComparer);
@@ -143,7 +143,6 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             !EditConfigurationCurrent
             || !_documents.TryGetValue(key, out var document)
             || !_outlines.TryGetValue(key, out var outline)
-            || outline.ResultFixes.Count == 0
             || outline.Text != document.Text
         )
             return actions;
@@ -154,6 +153,23 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             || positions.Offset(endLine, endCharacter) is not { } end
         )
             return actions;
+        if (_catalog is not null && _catalog.Current())
+            foreach (var call in outline.ImportFixes)
+                if (start <= call.Span.Start + call.Span.Length && end >= call.Span.Start)
+                    actions.Add(
+                        (JsonNode)
+                            new JsonObject
+                            {
+                                ["title"] = "Import CLR method for " + call.Key,
+                                ["kind"] = "quickfix",
+                                ["command"] = new JsonObject
+                                {
+                                    ["title"] = "Import CLR method",
+                                    ["command"] = "dotprolog.importClrMethod",
+                                    ["arguments"] = new JsonArray(uri, document.Version, call.Key.Name, call.Key.Arity),
+                                },
+                            }
+                    );
         foreach (var fix in outline.ResultFixes)
             if (fix.Intersects(start, end))
                 actions.Add((JsonNode)fix.Action(_documents, key, positions));
@@ -261,6 +277,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         copy._published = new Dictionary<string, DiagnosticPublication>(_published, DocumentSnapshot.KeyComparer);
         copy._outlines = new Dictionary<string, SourceOutline>(_outlines, DocumentSnapshot.KeyComparer);
         copy._references = _references;
+        copy._catalog = _catalog;
         copy.EditConfigurationCurrent = EditConfigurationCurrent;
         return copy;
     }
@@ -296,6 +313,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         if (configuration is not null && (project is null || !project.HasSameAnalysisSettings(configuration)))
         {
             project = configuration;
+            _catalog = null;
             _analyses.Clear();
             changed.UnionWith(next.Keys);
         }
@@ -315,6 +333,8 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     internal IReadOnlyList<DiagnosticPublication> ReplaceProject(ProjectConfiguration configuration)
     {
         // Stage a complete analysis before publishing or discarding the previous configuration.
+        var previousCatalog = _catalog;
+        _catalog = null;
         var previousProject = project;
         var previousAnalyses = _analyses;
         project = configuration;
@@ -326,6 +346,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         }
         catch
         {
+            _catalog = previousCatalog;
             project = previousProject;
             _analyses = previousAnalyses;
             throw;
@@ -463,6 +484,12 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     private WorkspaceAnalysis AnalyzeProject(ProjectConfiguration configuration, Dictionary<string, string> disk)
     {
         HashSet<string> dependencies = new(configuration.Sources, DocumentSnapshot.KeyComparer);
+        if (configuration.Manifest.Length > 0)
+        {
+            dependencies.Add(configuration.Manifest);
+            if (_catalog?.Current() != true)
+                _catalog = ClrCatalog.Read(configuration, _analysisCancellation);
+        }
         Dictionary<string, string> sources = new(DocumentSnapshot.KeyComparer);
         List<PrologLintSource> units = [];
         List<Diagnostic> findings = [];
@@ -500,7 +527,12 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         _analysisCancellation.ThrowIfCancellationRequested();
         // Declarations have their own grammar and must never enter source parsing or include expansion.
         Dictionary<string, string> declarations = new(DocumentSnapshot.KeyComparer);
-        foreach (var path in configuration.Mappings.Union(configuration.Contracts, DocumentSnapshot.KeyComparer))
+        foreach (
+            var path in configuration
+                .Mappings.Concat(configuration.Contracts)
+                .Concat(configuration.Selections.Select(s => s.Path))
+                .Distinct(DocumentSnapshot.KeyComparer)
+        )
         {
             try
             {
@@ -519,11 +551,12 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
                 );
             }
         }
+        var selectionFiles = configuration.Selections.Select(s => s.Path).ToHashSet(DocumentSnapshot.KeyComparer);
         var parsed = declarations.ToDictionary(
             item => item.Key,
             item =>
                 TermReader.ReadProgram(
-                    item.Value,
+                    selectionFiles.Contains(item.Key) ? "" : item.Value,
                     item.Key,
                     clauseBoundary: _ => _analysisCancellation.ThrowIfCancellationRequested()
                 ),
@@ -533,6 +566,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         var (options, complete, records) = ProjectContractAnalysis.Analyze(
             configuration,
             parsed,
+            declarations,
             units,
             predicates,
             findings,
@@ -560,7 +594,7 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
         );
         Dictionary<string, JsonArray> diagnostics = new(DocumentSnapshot.KeyComparer);
         var byFile = findings.ToLookup(item => item.FileName, DocumentSnapshot.KeyComparer);
-        foreach (var path in sources.Keys.Concat(configuration.Mappings).Concat(configuration.Contracts))
+        foreach (var path in sources.Keys.Concat(configuration.Mappings).Concat(configuration.Contracts).Concat(selectionFiles))
             diagnostics[path] = DocumentDiagnostics.Convert(
                 sources.GetValueOrDefault(path) ?? declarations.GetValueOrDefault(path) ?? string.Empty,
                 byFile[path]
@@ -645,9 +679,21 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
             },
             DocumentSnapshot.KeyComparer
         );
+        if (_catalog is not null && predicates is not null && !hasAnalysisGaps)
+            foreach (var call in unresolvedCalls)
+                if (
+                    !call.Grammar
+                    && call.Goal?.Arity == call.Predicate.Arity
+                    // A known name with the wrong arity belongs to the existing result diagnostics.
+                    && !predicates.Imports.Keys.Any(key => key.Name == call.Predicate.Name)
+                    && outlines.TryGetValue(call.FileName, out var file)
+                    && file.Definitions.Count == 1
+                )
+                    file.ImportFixes.Add((call.Range, call.Predicate));
         if (contracts is not null && predicates is not null)
         {
             contracts.AddExports(predicates.Exports);
+            contracts.Methods = predicates.Methods;
             if (contracts.DeclarationsComplete)
                 contracts.Hovers.AddFields(predicates, _analysisCancellation);
             if (findings is not null && unresolvedCalls.Count > 0)
