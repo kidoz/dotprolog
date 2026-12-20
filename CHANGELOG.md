@@ -6,6 +6,45 @@ The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- VS Code runs and debugs Prolog files and `.dplproj` projects. **DotProlog: Run File**
+  and **Run Project** run in a task terminal; **Debug Project**, **Debug Current File**
+  and the editor play menu start a debug session. Project launches evaluate MSBuild
+  sources, flags and language mode; pressing F5 in a helper module starts its enclosing
+  project, and the workspace remembers the chosen startup project. Build, rebuild, clean
+  and restore tasks are available through **Tasks: Run Task**.
+
+- The VS Code source debugger supports line, conditional, hit-count, logpoint, predicate
+  and exception breakpoints. It shows call stacks, clause variables, inline values,
+  expandable compound terms, live choice points and dynamic clauses. Step Into, Step Over,
+  Step Out, Continue, Pause and the step-to-clause, solution, failure and backtracking
+  commands stop at source points. **DotProlog: Trace Predicates** logs source calls, head
+  matches, exits, cuts, failures, retries and uncaught exceptions. Program input can come
+  from the Debug Console, an integrated terminal or a redirect file; `cwd`, `env` and
+  `justMyCode` configure each launch. Source debugging covers the bundled bytecode engine;
+  generated C# and direct IL predicates remain outside the source debugger.
+
+- The language server host adds `--run-file`, `--repl` and `--debug-adapter` modes.
+  `SourceDebugger` instruments file-backed bytecode with source points, variable slots,
+  clause exits and uncaught exception observation while ordinary runs, generated C# and
+  emitted IL keep their normal optimizations.
+
+- VS Code opens a Prolog REPL with **DotProlog: Open REPL** and **Consult Current File**.
+  Execute a selection with **Shift+Enter** or the goal under the cursor with **Ctrl+Enter**.
+  The REPL enumerates solutions, recalls history, completes predicate names and accepts
+  `:reload`, `:clear` and `:quit`. Consulting a file or project leaves its initialization
+  goals pending until they are run.
+
+- VS Code Test Explorer discovers zero-argument `test_*` predicates and runs, debugs or
+  collects line coverage for each test from CodeLens or the Testing view. Each test starts
+  in a fresh process. Failed goals, failed initialization, halts and exceptions fail the
+  test, and run and coverage sessions time out after 60 seconds. The language server test
+  runner checks initialization and the requested test arity and reports visited source
+  lines for coverage.
+
 ## [0.20.0] — 2026-12-20
 
 ### Added
