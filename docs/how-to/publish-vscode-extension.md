@@ -1,7 +1,7 @@
 # Publish the VS Code extension
 
 The extension identity is `kidoz.dotprolog`. Its version is independent of the .NET packages:
-`src/DotProlog.VSCode/package.json` currently declares `1.0.0`.
+`src/DotProlog.VSCode/package.json` currently declares `1.1.0`.
 
 ## Configure Trusted Publishing once
 
@@ -34,7 +34,7 @@ These fields follow Microsoft's [Trusted Publishing instructions](https://code.v
 To start the same validation from the GitHub CLI, substitute the version under review.
 
 ```sh
-gh workflow run vscode-publish.yml --ref main -f version=1.0.0 -F publish=false
+gh workflow run vscode-publish.yml --ref main -f version=1.1.0 -F publish=false
 ```
 
 The workflow calls all 12 managed/native editor checks across Linux x64, Windows x64 and macOS

@@ -5,10 +5,6 @@
 Write Prolog with diagnostics, completion, hover documentation and navigation powered by
 DotProlog's bundled language server. DotProlog supports .NET 10 and .NET 11 projects.
 
-The CLR import and navigation examples cover the current source tree. For features
-marked unreleased in the [changelog](https://github.com/kidoz/dotprolog/blob/main/src/DotProlog.VSCode/CHANGELOG.md),
-[build the extension](#build-and-test) and install the local VSIX.
-
 ## Features
 
 - Prolog highlighting, brackets, comments and snippets.
@@ -143,7 +139,7 @@ code --install-extension kidoz.dotprolog
 For a local build, use **Extensions: Install from VSIX...** or supply the path to the package.
 
 ```sh
-code --install-extension /absolute/path/to/dotprolog-1.0.0.vsix
+code --install-extension /absolute/path/to/dotprolog-1.1.0.vsix
 ```
 
 The universal managed package requires the .NET 10 runtime on the machine holding the workspace.
@@ -298,7 +294,7 @@ For example, in a POSIX shell, test a locally packaged managed extension at the 
 
 ```sh
 npm run package
-python3 -m zipfile -e bin/dotprolog-1.0.0.vsix bin/compatibility/managed
+python3 -m zipfile -e bin/dotprolog-1.1.0.vsix bin/compatibility/managed
 export DOTPROLOG_EXTENSION_PATH="$PWD/bin/compatibility/managed/extension"
 export VSCODE_VERSION=minimum
 npm run test:integration
@@ -311,7 +307,7 @@ The native targets are Windows x64, Linux x64 and macOS arm64. The Mocha harness
 CommonJS and runs serially, so tests also load in the older Node runtime embedded in VS Code 1.91.
 The test harness is excluded from the VSIX.
 
-`npm run package` creates `bin/dotprolog-1.0.0.vsix` with the managed server. Native packaging
+`npm run package` creates `bin/dotprolog-1.1.0.vsix` with the managed server. Native packaging
 requires a matching OS and native toolchain: clang and zlib on Linux, and OpenSSL
 (`libssl`/`libcrypto`) available to the linker on macOS. To build a NativeAOT platform package:
 
