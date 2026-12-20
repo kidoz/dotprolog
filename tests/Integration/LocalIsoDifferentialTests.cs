@@ -40,7 +40,10 @@ public sealed partial class LocalIsoConformanceTests
                 or "syntax"
                 or "exceptions"
                 or "streams"
-                or "positions",
+                or "positions"
+                or "redirection"
+                or "fileterms"
+                or "operators",
                 var digits,
             ]
         && uint.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var seed)

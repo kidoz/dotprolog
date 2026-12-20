@@ -19,6 +19,9 @@ GROUPS = {
     "exceptions": ("7.8.9", "catch"),
     "streams": ("8.11.5", "open"),
     "positions": ("8.11.9", "set_stream_position"),
+    "redirection": ("8.11.4", "set_output"),
+    "fileterms": ("8.14.1", "read_term"),
+    "operators": ("8.14.3", "op"),
     "all": ("8.6.1", "is"), "cycle": ("8.2.1", "="), "first": ("7.8.4", "!"), "no_return": ("8.15.1", "\\+"),
 }
 

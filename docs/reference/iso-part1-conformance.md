@@ -352,9 +352,9 @@ and `just iso-group --suite all` keep their existing plans and baselines.
 
 ### Generate property tests
 
-Run `just iso-properties --family all` for fourteen families of generated
-Prolog programs. With the default 16 seeds, this runs 224 programs in
-StrictIso and Modern for 448 comparisons. The default `matrix` route
+Run `just iso-properties --family all` for seventeen families of generated
+Prolog programs. With the default 16 seeds, this runs 272 programs in
+StrictIso and Modern for 544 comparisons. The default `matrix` route
 uses all four execution paths and requires NativeAOT build tools. Use
 `--route vm-il` for a faster comparison on bytecode and direct IL.
 
@@ -379,6 +379,9 @@ Neither generation nor replay requires SWI-Prolog.
 | `exceptions` | Nested catchers restore the bindings in scope at entry. Thrown terms preserve sharing in a fresh copy. Cuts, failed handlers and rethrows leave exactly the permitted alternatives. |
 | `streams` | Text and binary streams preserve data across peeks, permission errors and EOF. File bytes match the UTF-8 or binary input model. |
 | `positions` | Restoring a saved position overwrites the intended unit, clears lookahead and recovers from EOF on text and binary streams. |
+| `redirection` | Current input and output survive backtracking and exceptions. Closing a current stream restores the standard stream and releases its alias. |
+| `fileterms` | Term I/O preserves Unicode and variable sharing. After a syntax error the reader can read the following term and return to it after EOF. |
+| `operators` | Changing and removing operators affects buffered expressions. An active `current_op/3` enumeration retains its original definitions. |
 
 For example, the sharing model labels variables by first occurrence.
 When two bindings refer to the same variable they both show `$0`.
@@ -576,6 +579,88 @@ A seventh input opens an output stream with `reposition(false)`. Only
 `permission_error(reposition,stream,fixed)` makes this branch silent.
 An accepted seek or a failed goal produces an unexpected answer.
 
+The `redirection` family uses `channel` first as a writer alias and then as
+a reader alias for the same file. Each seed runs all three paths below
+on both text and binary streams. Each path selects the writer with
+`set_output/1` and the reader with `set_input/1`. The first write and
+first read take place inside the selected control path.
+
+| Path | Selection and close | Expected continuation |
+|---|---|---|
+| `direct` | Select by handle, close by alias | Read all three units in order. |
+| `redo` | Select by alias, close by handle | A failed branch undoes the first binding. The first write remains and the next read returns the second unit. |
+| `caught` | Select by alias, close by handle | Both handlers recover the first unit from the exception. I/O continues at the second unit. |
+
+The program checks the current handles after each transfer of control.
+A duplicate open must leave the original writer usable. Attempts to
+select a stream in the wrong direction must leave the other current
+stream unchanged. Closing each current stream must restore its original
+standard handle. Reusing the alias must leave the old writer handle
+invalid. A seventh input checks that selecting the closed reader by
+alias raises `existence_error(stream,channel)` and yields no answer.
+
+For example, the first case in seed 0 writes the bytes `FF 00 CB`.
+After closing the writer it emits `P` through the default output.
+The host must observe `out P`, then `bytes FF00CB`, then an answer
+with `X=redirected(binary,direct,direct(255),0,203)`. The `Y` binding
+records the three permission errors and rejection of the old handle.
+
+The `fileterms` family writes three terms to a UTF-8 file using
+`write_term/3`. The middle term is intentionally malformed. Each seed
+combines three errors (a missing comma, a missing list tail and an
+operator priority error) with two layouts. One places all three terms
+on the same line with block comments. The other uses line comments
+and newlines. The host checks every byte, including the final newline
+required for portable input after the full stop.
+
+The first file in seed 0 contains this line.
+
+```prolog
+row('漢. 🌩',triple(Left,Right,Right)). /* . */ bad(a b). /* . */ tail(Right,Left,Right).
+```
+
+The full stops inside the quoted label and comments must leave the
+term boundaries intact. The first `read_term/3` returns the label and
+the triple. The trace compares `variable_names/1`, `variables/1` and
+`singletons/1` with the variables in that triple. Here `Left` is the
+singleton. The two occurrences of `Right` must share one variable.
+
+After catching the syntax error, the program saves the reader position,
+reads the last term and checks for `end_of_file` with empty variable
+lists. Restoring the position must produce the same sharing pattern with
+fresh variables. The example yields `tail($2,$3,$2)` and then
+`tail($4,$5,$4)`. A seventh input checks that rejecting an invalid
+read option leaves the first term available. It yields no answer when
+both the error and the following read are correct.
+
+The `operators` family stores eight expressions in a quoted atom and writes
+them on one line. Each read uses the current operator table. Each
+seed covers all six changes between `yfx`, `xfy` and `xfx`. The two
+infix operators also exchange priorities. The smaller number binds more
+tightly, so the two identical mixed expressions must yield different trees.
+
+The first case in seed 0 changes `join563` from `op(947,yfx,join563)`
+to `op(49,xfy,join563)`. The `xfx` operator `link577` moves from 49
+to 947.
+
+| Input | Before | After |
+|---|---|---|
+| `a join563 b link577 c` | `join563(a,link577(b,c))` | `link577(join563(a,b),c)` |
+| `a join563 b join563 c` | `join563(join563(a,b),c)` | `join563(a,join563(b,c))` |
+
+With `xfx`, the repeated infix expression must raise a syntax error.
+While enumerating the changed definitions with `current_op/3`, the
+program removes both operators on the first match. The enumeration
+must still return both definitions in name order. Fresh lookups must
+find neither. At this point `a join563 b` must raise a syntax error,
+and `join563(a,b)` must still parse as a compound.
+
+Finally the program reuses the name as a unary operator. Unparenthesized
+repetition is valid for `fy` and `yf`. Explicit grouping works for all
+four unary specifiers, including `fx` and `xf`. A seventh input tries to
+declare a list containing a fresh name and the protected comma. It yields
+no answer only if the expected permission error leaves the name absent.
+
 ```sh
 just iso-properties --family all --list
 just iso-properties --family unification --seed 6 --mode Modern
@@ -591,6 +676,9 @@ just iso-properties --family syntax --seed 0 --count 4 --route vm-il
 just iso-properties --family exceptions --seed 0 --count 8 --route vm-il
 just iso-properties --family streams --seed 0 --count 8 --route vm-il
 just iso-properties --family positions --seed 0 --count 8 --route vm-il
+just iso-properties --family redirection --seed 0 --count 8 --route vm-il
+just iso-properties --family fileterms --seed 0 --count 8 --route vm-il
+just iso-properties --family operators --seed 0 --count 8 --route vm-il
 just iso-case 'property#sharing_v1_0'
 just iso-failed --list
 ```
@@ -824,7 +912,7 @@ runs. A retry never supplies full-suite coverage evidence.
 Keep all three files together when moving a run. For differential comparisons,
 keep the human-readable `traces.tsv` alongside them. Linux CI uploads the
 filtered core group, all six named suites, both differential routes
-and all fourteen property families under `iso-replays-linux-x64`.
+and all seventeen property families under `iso-replays-linux-x64`.
 Download and extract two such artifacts to compare their run directories
 offline. History is local to
 each workspace. Removing old run directories removes those baselines.

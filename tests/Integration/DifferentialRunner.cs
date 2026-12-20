@@ -40,10 +40,14 @@ internal static class DifferentialRunner
         using var file =
             predicate.StartsWith("streams_v1_", StringComparison.Ordinal)
             || predicate.StartsWith("positions_v1_", StringComparison.Ordinal)
+            || predicate.StartsWith("redirection_v1_", StringComparison.Ordinal)
+            || predicate.StartsWith("fileterms_v1_", StringComparison.Ordinal)
                 ? new StreamFixture(engine)
                 : null;
         using TextReader input =
-            syntax || predicate.StartsWith("roundtrip_v1_", StringComparison.Ordinal)
+            syntax
+            || predicate.StartsWith("roundtrip_v1_", StringComparison.Ordinal)
+            || predicate.StartsWith("operators_v1_", StringComparison.Ordinal)
                 ? new LoopbackReader(output)
                 : new StringReader(file?.Input ?? "f(a).\nb.\n");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);

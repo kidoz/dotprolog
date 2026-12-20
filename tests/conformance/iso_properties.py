@@ -7,7 +7,7 @@ from itertools import product
 MAX_SEED = 2**32 - 1
 MAX_COUNT = 32
 FAMILIES = ("walk", "unification", "sharing", "backtracking", "arithmetic", "database", "control", "collection",
-            "terms", "roundtrip", "syntax", "exceptions", "streams", "positions")
+            "terms", "roundtrip", "syntax", "exceptions", "streams", "positions", "redirection", "fileterms", "operators")
 CASE = re.compile(r"property#(" + "|".join(FAMILIES) + r")_v1_(0|[1-9][0-9]{0,9})")
 
 
@@ -795,6 +795,249 @@ class Positions(FactProgram):
         yield "end"
 
 
+@dataclass(frozen=True)
+class Redirection(FactProgram):
+    facts: tuple[tuple[str, str, int, int, int, int], ...]
+    rule = "redirection"
+
+    def arguments(self, fact):
+        return ", ".join(map(str, fact))
+
+    def body(self, predicate):
+        return f"""read(user_input, PathCodes), atom_codes(Path, PathCodes),
+    current_input(In), current_output(Out),
+    {predicate}(Kind, Route, A, B, C, Marker),
+    ( Kind == closed ->
+        ( catch((set_input(channel), Status = accepted),
+                error(existence_error(stream, channel), _), Status = missing)
+          -> true ; Status = failed ),
+        Status \\== missing, X = closed, Y = Status
+    ; open(Path, write, W, [type(Kind), alias(channel)]),
+      stream_property(W, alias(channel)),
+      (Route == direct -> Writer = W ; Writer = channel),
+      ( catch((set_output(Writer),
+               (Kind == text -> put_code(A) ; put_byte(A)),
+               (Route == caught -> throw(wrote(A)) ; Route == redo -> fail ; Sent = direct)),
+              wrote(V), Sent = caught(V))
+        -> true ; Route == redo, Sent = redo ),
+      current_output(W), current_input(In),
+      catch(open(Path, read, _, [alias(channel)]), error(Duplicate, _), true),
+      catch(set_input(channel), error(WrongIn, _), true),
+      current_input(In),
+      (Kind == text -> put_code(B), put_code(C) ; put_byte(B), put_byte(C)),
+      (Route == direct -> close(channel) ; close(W)),
+      current_output(Out), put_code(Marker),
+      open(Path, read, R, [type(Kind), alias(channel)]),
+      stream_property(R, alias(channel)), R \\== W,
+      catch(set_output(W), error(existence_error(stream, W), _), Stale = expired),
+      (Route == direct -> Reader = R ; Reader = channel),
+      ( catch((set_input(Reader),
+               (Kind == text -> get_code(First) ; get_byte(First)),
+               (Route == caught -> throw(reading(First)) ; Route == redo -> fail ; Got = direct(First))),
+              reading(Value), Got = caught(Value))
+        -> true ; Route == redo, Got = redo ),
+      current_input(R), current_output(Out),
+      catch(set_output(channel), error(WrongOut, _), true),
+      current_output(Out),
+      (Kind == text -> get_code(Second), get_code(Third) ; get_byte(Second), get_byte(Third)),
+      (Route == direct -> close(channel) ; close(R)),
+      current_input(In), current_output(Out),
+      X = redirected(Kind, Sent, Got, Second, Third),
+      Y = checks(Duplicate, WrongIn, WrongOut, Stale) )"""
+
+    def events(self):
+        for kind, route, a, b, c, marker in self.facts:
+            if kind == "closed":
+                # The previous reader released its alias. Only the existence error is silent.
+                continue
+            data = "".join(map(chr, (a, b, c))).encode("utf-8") if kind == "text" else bytes((a, b, c))
+            # Backtracking undoes the binding of First, but leaves the stream advanced.
+            sent = f"caught({a})" if route == "caught" else route
+            got = "redo" if route == "redo" else f"{route}({a})"
+            yield "out " + chr(marker)
+            yield "bytes " + data.hex().upper()
+            yield (f"X=redirected({kind},{sent},{got},{b},{c}) "
+                   "Y=checks(permission_error(open,source_sink,alias(channel)),"
+                   "permission_error(input,stream,channel),permission_error(output,stream,channel),expired)")
+        yield "end"
+
+
+@dataclass(frozen=True)
+class FileTerm:
+    kind: str
+    layout: str
+    label: str
+    pattern: str
+
+    @property
+    def separator(self):
+        gap = " /* . */ " if self.layout == "inline" else " % ignored.\n"
+        malformed = {"argument": "bad(a b)", "tail": "bad([a|])", "priority": r"X = \+ ;(a,b)"}
+        return "." + gap + malformed[self.kind] + "." + gap
+
+
+@dataclass(frozen=True)
+class FileTerms(FactProgram):
+    facts: tuple[FileTerm, ...]
+    rule = "fileterms"
+
+    def arguments(self, fact):
+        if fact.kind == "invalid":
+            return "invalid, [], [], none, _, _"
+
+        def codes(text):
+            return "[" + ",".join(str(ord(c)) for c in text) + "]"
+
+        triple = "triple(" + ",".join(fact.pattern) + ")"
+        return f"{fact.kind}, {codes(fact.label)}, {codes(fact.separator)}, {triple}, A, B"
+
+    def body(self, predicate):
+        return f"""read(user_input, PathCodes), atom_codes(Path, PathCodes),
+    {predicate}(Kind, Codes, Between, Triple, A, B),
+    open(Path, write, W),
+    ( Kind == invalid ->
+        write_term(W, intact, []), put_code(W, 46), put_code(W, 10), close(W),
+        open(Path, read, R),
+        ( catch((read_term(R, _, [bad]), Status = accepted),
+                error(domain_error(read_option, bad), _), Status = rejected)
+          -> true ; Status = failed ),
+        read_term(R, After, []), close(R),
+        (Status == rejected, After == intact -> fail ; X = invalid, Y = check(Status, After))
+    ; atom_codes(Label, Codes), atom_codes(Middle, Between),
+      Options = [quoted(true), variable_names(['Left'=A, 'Right'=B])],
+      write_term(W, row(Label, Triple), Options),
+      write_term(W, Middle, [quoted(false)]),
+      write_term(W, tail(B, A, B), Options), put_code(W, 46), put_code(W, 10), close(W),
+      open(Path, read, R),
+      read_term(R, row(Seen, Values),
+                [variable_names([N1=V1, N2=V2]), variables([P1, P2]), singletons([Name=Only])]),
+      atom_codes(Seen, ReadCodes),
+      catch((read_term(R, Bad, []), Status = accepted(Bad)),
+            error(syntax_error(Reason), _), Status = rejected(Reason)),
+      stream_property(R, position(Resume)),
+      read_term(R, Next, []),
+      read_term(R, End, [variables([]), variable_names([]), singletons([])]),
+      set_stream_position(R, Resume), read_term(R, Again, []), close(R),
+      X = row(ReadCodes, Values, names(N1, V1, N2, V2), vars(P1, P2), single(Name, Only)),
+      Y = recovery(Kind, Status, Next, End, Again) )"""
+
+    def events(self):
+        for fact in self.facts:
+            if fact.kind == "invalid":
+                # Rejecting an unknown read option must leave the first term untouched.
+                continue
+            names = ["Left" if symbol == "A" else "Right" for symbol in fact.pattern]
+            row = f"row('{fact.label}',triple({','.join(names)}))"
+            text = row + fact.separator + "tail(Right,Left,Right).\n"
+            yield "bytes " + text.encode("utf-8").hex().upper()
+            # Each read has a new variable scope. Within it, use first occurrence order.
+            first, second = dict.fromkeys(names)
+            only = next(name for name in names if names.count(name) == 1)
+            labels = {first: "$0", second: "$1"}
+            triple = term_text(("triple", *names), labels)
+            codes = list_term(map(ord, fact.label))
+            reason = "DPL0004" if fact.kind == "priority" else "DPL0003"
+            yield (f'X=row({codes},{triple},names("{first}",$0,"{second}",$1),vars($0,$1),'
+                   f'single("{only}",{labels[only]})) Y=recovery({fact.kind},rejected("{reason}"),'
+                   'tail($2,$3,$2),end_of_file,tail($4,$5,$4))')
+        yield "end"
+
+
+@dataclass(frozen=True)
+class OperatorCase:
+    name: str
+    other: str
+    priority: int
+    alternate: int
+    initial: str
+    changed: str
+    unary: str
+
+    def expressions(self):
+        if self.initial == "invalid":
+            return ""
+        op = self.name
+        mixed = f"a {op} b {self.other} c"
+        chain = f"a {op} b {op} c"
+        if self.unary.startswith("f"):
+            repeated, grouped = f"{op} {op} a", f"{op} ({op} a)"
+        else:
+            repeated, grouped = f"a {op} {op}", f"(a {op}) {op}"
+        terms = [mixed, chain, mixed, chain, f"a {op} b", f"{op}(a,b)", repeated, grouped]
+        return ". ".join(terms) + "."
+
+
+@dataclass(frozen=True)
+class Operators(FactProgram):
+    facts: tuple[OperatorCase, ...]
+    rule = "operators"
+
+    def arguments(self, fact):
+        # A quoted atom keeps the input opaque to the compiler without building a list per character.
+        source = fact.expressions().replace("'", "''")
+        return (f"{fact.name}, {fact.other}, {fact.priority}, {fact.alternate}, "
+                f"{fact.initial}, {fact.changed}, {fact.unary}, '{source}'")
+
+    def body(self, predicate):
+        # Send one line as data. Each read must use the current table even for buffered text.
+        return f"""{predicate}(Name, Other, P, Q, Initial, Changed, Unary, Source),
+    ( Initial == invalid ->
+        ( catch((op(P, xfx, [Name, ',']), Status = accepted),
+                error(permission_error(modify, operator, ','), _), Status = rejected)
+          -> true ; Status = failed ),
+        (current_op(_, _, Name) -> State = installed ; State = absent),
+        (Status == rejected, State == absent -> fail ; X = invalid, Y = check(Status, State))
+    ; write_term(user_output, Source, [quoted(false)]), nl(user_output),
+      op(P, Initial, Name), op(Q, xfx, Other),
+      findall(def(D, T), current_op(D, T, Name), Before),
+      read_term(user_input, Mixed, []),
+      catch(read_term(user_input, Chain, []), error(syntax_error(_), _), Chain = syntax),
+      op(Q, Changed, Name), op(P, xfx, Other),
+      read_term(user_input, Swapped, []),
+      catch(read_term(user_input, NewChain, []), error(syntax_error(_), _), NewChain = syntax),
+      findall(def(Pri, Type, N),
+              (current_op(Pri, Type, N), (N == Name ; N == Other),
+               op(0, Changed, Name), op(0, xfx, Other)), Snapshot),
+      \\+ current_op(_, _, Name), \\+ current_op(_, _, Other),
+      catch(read_term(user_input, Removed, []), error(syntax_error(_), _), Removed = syntax),
+      read_term(user_input, Functional, []),
+      op(P, Unary, Name), current_op(P, Unary, Name),
+      catch(read_term(user_input, Repeated, []), error(syntax_error(_), _), Repeated = syntax),
+      read_term(user_input, Grouped, []),
+      op(0, Unary, Name), \\+ current_op(_, _, Name),
+      X = initial(Before, Mixed, Chain),
+      Y = changed(Snapshot, Swapped, NewChain, Removed, Functional, unary(Unary, Repeated, Grouped)) )"""
+
+    def events(self):
+        for fact in self.facts:
+            if fact.initial == "invalid":
+                # The forbidden comma must reject the entire list without installing its first name.
+                continue
+            op, other = fact.name, fact.other
+            p, q = fact.priority, fact.alternate
+
+            def chain(spec):
+                if spec == "yfx":
+                    return f"{op}({op}(a,b),c)"
+                if spec == "xfy":
+                    return f"{op}(a,{op}(b,c))"
+                return "syntax"
+
+            # Smaller priorities bind more tightly. Exchanging the two flips the root.
+            left, right = f"{other}({op}(a,b),c)", f"{op}(a,{other}(b,c))"
+            mixed, swapped = (left, right) if p < q else (right, left)
+            before = list_term([f"def({p},{fact.initial})"])
+            # The enumeration started before either definition was removed.
+            definitions = [(op, q, fact.changed), (other, p, "xfx")]
+            snapshot = list_term(f"def({pri},{spec},{name})" for name, pri, spec in sorted(definitions))
+            grouped = f"{op}({op}(a))"
+            repeated = grouped if "y" in fact.unary else "syntax"
+            yield (f"X=initial({before},{mixed},{chain(fact.initial)}) "
+                   f"Y=changed({snapshot},{swapped},{chain(fact.changed)},syntax,{op}(a,b),"
+                   f"unary({fact.unary},{repeated},{grouped}))")
+        yield "end"
+
+
 def generate(seed, family="walk"):
     # Same fixed 32-bit recurrence as the indexing fixtures. No global or runtime RNG state.
     state = seed
@@ -973,6 +1216,46 @@ def generate(seed, family="walk"):
             facts[i], facts[j] = facts[j], facts[i]
         facts.insert(next_int(7), ("fixed", "start", 0, 0, 0, 0))
         return Positions(tuple(facts))
+
+    if family == "redirection":
+        facts = []
+        for route in ("direct", "redo", "caught"):
+            a, b = 0x1F300 + next_int(256), (0xE9, 0x3BB, 0x6F22, 0x301)[next_int(4)]
+            if next_int(2):
+                a, b = b, a
+            facts.append(("text", route, a, b, 97 + next_int(26), 65 + next_int(26)))
+            a, b = (0, 255) if next_int(2) else (255, 0)
+            facts.append(("binary", route, a, b, 1 + next_int(254), 65 + next_int(26)))
+        for i in range(len(facts) - 1, 0, -1):
+            j = next_int(i + 1)
+            facts[i], facts[j] = facts[j], facts[i]
+        facts.insert(1 + next_int(6), ("closed", "direct", 0, 0, 0, 0))
+        return Redirection(tuple(facts))
+
+    if family == "fileterms":
+        facts = []
+        patterns = ["AAB", "ABA", "ABB", "BAA", "BAB", "BBA"]
+        for kind, layout in product(("argument", "tail", "priority"), ("inline", "lines")):
+            # The full stop inside the quoted atom and the ones in comments are not terminators.
+            letter = ("é", "e\u0301", "λ", "漢")[next_int(4)]
+            label = letter + ". " + chr(0x1F300 + next_int(256))
+            facts.append(FileTerm(kind, layout, label, patterns.pop(next_int(len(patterns)))))
+        facts.insert(next_int(7), FileTerm("invalid", "", "", ""))
+        return FileTerms(tuple(facts))
+
+    if family == "operators":
+        name, other = f"join{next_int(1000)}", f"link{next_int(1000)}"
+        unary = ["fx", "fy", "xf", "yf", "fx", "yf"]
+        facts = []
+        for initial, changed in product(("yfx", "xfy", "xfx"), repeat=2):
+            if initial == changed:
+                continue
+            p, q = 1 + next_int(499), 500 + next_int(500)
+            if next_int(2):
+                p, q = q, p
+            facts.append(OperatorCase(name, other, p, q, initial, changed, unary.pop(next_int(len(unary)))))
+        facts.insert(next_int(7), OperatorCase(name, other, 350, 0, "invalid", "none", "none"))
+        return Operators(tuple(facts))
 
     if family != "walk":
         raise ValueError(f"Unknown property family {family!r}")

@@ -103,7 +103,10 @@ class FamilyTests(unittest.TestCase):
                 ("differential#syntax_v1_0", "5.1", "read_term"),
                 ("differential#exceptions_v1_0", "7.8.9", "catch"),
                 ("differential#streams_v1_0", "8.11.5", "open"),
-                ("differential#positions_v1_0", "8.11.9", "set_stream_position")})
+                ("differential#positions_v1_0", "8.11.9", "set_stream_position"),
+                ("differential#redirection_v1_0", "8.11.4", "set_output"),
+                ("differential#fileterms_v1_0", "8.14.1", "read_term"),
+                ("differential#operators_v1_0", "8.14.3", "op")})
 
     def test_plan_and_replay_selection_distinguish_equal_seeds(self):
         with redirect_stdout(io.StringIO()) as output, patch.object(iso_group, "run") as run:
