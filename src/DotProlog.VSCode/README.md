@@ -19,13 +19,16 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Click the reference count above a shared or local record to find its uses in contracts and mappings.
 - Click the constructor count to find Prolog terms that use that record layout.
 - Hover over an imported or exported predicate to see its CLR signature, argument mappings and Prolog call count.
-- Complete imported CLR predicates with type information and editable argument placeholders.
+- See the static method signature and live Prolog call count in CLR import suggestions.
+- Insert imported CLR predicates with editable argument placeholders.
 - Get argument suggestions for CLR calls, including matching variables, mapped records and literals.
 - See the CLR type and live constructor use count in named record suggestions.
 - See expected signatures when a CLR call has too few or too many arguments.
 - See input type warnings on CLR calls, including nested record fields and list elements.
 - Signature help highlights the current input or return value while you type a CLR call.
+- Each overload shows its own Prolog call count below the CLR method signature.
 - Inside a mapped record constructor, signature help highlights the current field and shows its CLR type and live reference count.
+- For named records, signature help shows the constructor use count below the CLR type.
 - Hover over a record constructor to see the CLR type and its properties in argument order.
 - Named record hovers show both mapping references and constructor uses, even with CodeLens off.
 - Inlay hints show CLR property names beside record arguments in a selected project.
@@ -39,6 +42,8 @@ DotProlog's bundled language server. DotProlog is the Prolog implementation for 
 - Press **Shift+F12** on a constructor argument to find all arguments mapped to the same property.
 - Press **Shift+F12** on a Prolog constructor to find all constructors for the same named mapping.
 - CLR directive completion and record name completion, definitions and references.
+- Record name suggestions in `.dpli` and `.dplmap` show mapping references and Prolog constructor uses.
+- Open a suggestion’s details to preview the record layout, including nested fields and their Prolog and CLR types.
 - Hover on shared and local records to inspect field types, nested records and source locations.
 - Rename Symbol for shared record mappings across a selected project.
 - Server restart, output and bounded automatic recovery after server crashes.
@@ -58,10 +63,12 @@ the project uses that constructor, including unsaved edits in other Prolog files
 Select the constructor and press **Tab**
 to move through `Sku`, `OnHand`, `Reserved` and `UnitCents`. On the second field,
 signature help highlights `OnHand: int32` and shows `Shop.Models.Product.OnHand`
-as a CLR `int`. The count includes uses in parsed clauses across the project, even in
-unsaved files. An unfinished clause contributes to the count once it parses.
-Closing the record restores the method signature. The final argument offers
-variables and `_` to discard the result. Variables whose types are unknown remain
+as a CLR `int`. The record signature shows how many times the project uses
+`product/4`, and the active field shows its own reference count.
+Both counts include uses in parsed clauses across the project, even in unsaved
+files. Closing the record restores the method signature and its Prolog call count.
+The final argument offers variables and `_` to discard the result.
+Variables whose types are unknown remain
 available. Selecting a suggestion does not execute the method.
 
 After completing the clause, hover over `product` in

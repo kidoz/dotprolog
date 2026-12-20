@@ -29,6 +29,7 @@ internal static class DocumentSignatureHelp
             Add(
                 record.Name,
                 $"{role} · {term} → {clr}",
+                contracts.ConstructorUsage(record.Mapping, references),
                 record.Mapping.Fields.Select(
                     (field, index) =>
                     {
@@ -43,13 +44,15 @@ internal static class DocumentSignatureHelp
             foreach (var arity in call.Arities)
             {
                 if (
-                    contracts.Import(call.Name.Text, arity) is not { Parameters: { } parameters, ImportSignature: { } method }
+                    contracts.Import(call.Name.Text, arity)
+                        is not { Parameters: { } parameters, ImportSignature: { } method } binding
                     || active >= parameters.Count
                 )
                     continue;
                 Add(
                     call.Name,
                     method,
+                    ContractIndex.PrologCallCount(binding.Site, references),
                     parameters.Select(
                         (parameter, index) =>
                         {
@@ -69,7 +72,7 @@ internal static class DocumentSignatureHelp
                 ["activeParameter"] = active,
             };
 
-        void Add(Token name, string description, IEnumerable<(string Label, string Documentation)> parameters)
+        void Add(Token name, string description, string? count, IEnumerable<(string Label, string Documentation)> parameters)
         {
             var label = new StringBuilder().Append(outline.Text, name.Span.Start, name.Span.Length).Append('(');
             JsonArray arguments = [];
@@ -93,7 +96,7 @@ internal static class DocumentSignatureHelp
                     new JsonObject
                     {
                         ["label"] = label.Append(')').ToString(),
-                        ["documentation"] = description,
+                        ["documentation"] = count is null ? description : description + "\n" + count,
                         ["parameters"] = arguments,
                     }
             );

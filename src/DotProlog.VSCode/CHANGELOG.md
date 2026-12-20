@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Preview a record before accepting its name in a contract or mapping. The
+  suggestion shows the declaration location, field order, Prolog and CLR types
+  and nested mappings.
+
+- Record name suggestions in `.dpli` and `.dplmap` show the number of mapping
+  references and Prolog constructor uses. Both counts reflect unsaved edits
+  and appear when the project declarations are valid.
+
+- Signature help for named records shows the constructor use count below the
+  CLR type. The active field retains its own reference count.
+
+- Signature help shows the Prolog call count for each CLR method overload.
+  The count includes unsaved calls once their clauses parse.
+
+- CLR import suggestions show the Prolog call count beside the method signature.
+  The count includes unsaved edits and tracks each arity separately.
+
 - Named record suggestions show the number of constructor uses beside the
   CLR type. The count includes unsaved changes in other Prolog files.
 

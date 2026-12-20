@@ -24,6 +24,60 @@ def change(session, version, text):
         "uri": URI, "version": version}, "contentChanges": [{"text": text}]}})
 
 
+def check_record_names(session, root):
+    contract = root / "inventory.dpli"
+    mapping = root / "models.dplmap"
+    source = root / "checkout.pl"
+    api = contract.read_text(encoding="utf-8")
+    models = mapping.read_text(encoding="utf-8") + (
+        "\n:- clr_record(parcel, 'Shop.Models.Parcel', parcel, [field('Item', record(product))]).")
+    layout = ("Shared record product → Shop.Models.Product\nproduct/4 · models.dplmap:1"
+              "\n  Sku  atom → string\n  OnHand  int32 → int\n  Reserved  int32 → int\n  UnitCents  int32 → int")
+
+    def product(path, text):
+        row, line = next((i, line) for i, line in enumerate(text.splitlines()) if "record(product)" in line)
+        column = line.index("record(product)") + len("record(")
+        item, = completion(session, "mapping", column + 3, row, path.as_uri())
+        assert item["label"] == "product" and item["filterText"] == "product", item
+        assert item["documentation"] == layout, item
+        assert item["textEdit"] == {"newText": "product", "range": {
+            "start": {"line": row, "character": column},
+            "end": {"line": row, "character": column + len("product")}}}, item
+        return item["detail"]
+
+    shared = "Shared record Shop.Models.Product · "
+    initial = shared + "4 references · 0 constructor uses"
+    assert product(contract, api) == initial
+    session.open(mapping.as_uri(), models)
+    assert product(mapping, models) == product(contract, api) == shared + "5 references · 0 constructor uses"
+
+    def parcel_preview():
+        row, line = next((i, line) for i, line in enumerate(api.splitlines()) if "record(product)" in line)
+        column = line.index("record(product)") + len("record(")
+        choices = completion(session, "nested", column, row, contract.as_uri())
+        parcel = next(entry for entry in choices if entry["label"] == "parcel")
+        assert parcel["textEdit"]["newText"] == "parcel", parcel
+        return parcel["documentation"]
+
+    nested = parcel_preview()
+    assert "Item  record(product) → Shop.Models.Product\n    product/4 · models.dplmap:1" in nested, nested
+    assert "      OnHand  int32 → int" in nested, nested
+    edited = models.replace("field('OnHand', int32)", "field('Available', integer)")
+    session.send({"method": "textDocument/didChange", "params": {
+        "textDocument": {"uri": mapping.as_uri(), "version": 2}, "contentChanges": [{"text": edited}]}})
+    assert parcel_preview() == nested.replace("OnHand  int32 → int", "Available  integer → long")
+    session.send({"method": "textDocument/didChange", "params": {
+        "textDocument": {"uri": mapping.as_uri(), "version": 3}, "contentChanges": [{"text": models}]}})
+    assert parcel_preview() == nested
+    session.open(source.as_uri(), source.read_text(encoding="utf-8").replace(
+        "calculate_price(Item,", "calculate_price(product(book, 9, 2, 10),"))
+    assert product(mapping, models) == product(contract, api) == shared + "5 references · 1 constructor use"
+    session.close_document(mapping.as_uri())
+    assert product(contract, api) == shared + "4 references · 1 constructor use"
+    session.close_document(source.as_uri())
+    assert product(contract, api) == initial
+
+
 def check_shop(command, snippets):
     root = Path(__file__).resolve().parents[2] / "samples/MultilingualShop/Shop.Rules"
     session = smoke.Session(command + ["--project", str(root / "Shop.Rules.dplproj")])
@@ -33,6 +87,7 @@ def check_shop(command, snippets):
         provider = session.reply(1)["result"]["capabilities"]["completionProvider"]
         assert provider["triggerCharacters"] == [":", "(", ",", "["], provider
         session.send({"method": "initialized", "params": {}})
+        check_record_names(session, root)
         for file, name, arity, signature, snippet in [
             ("inventory", "available_units", 2, "static long Shop.Inventory.Stock.AvailableUnits(Shop.Models.Product)",
              "available_units(${1:Arg1}, ${2:Result})$0"),
@@ -53,11 +108,20 @@ def check_shop(command, snippets):
                 return [item for item in completion(session, name, start + 5, row, uri) if item["label"] == label]
 
             item, = choices()
-            assert item["detail"] == "CLR import · " + signature, item
+            detail = "CLR import · " + signature + " · "
+            assert item["detail"] == detail + "1 Prolog call", item
             assert "in(record(product)) → Shop.Models.Product" in item["documentation"], item
             assert item["insertTextFormat"] == (2 if snippets else 1)
             assert item["textEdit"] == {"newText": snippet if snippets else name, "range": {
                 "start": {"line": row, "character": start}, "end": {"line": row, "character": start + 9}}}, item
+            other = root / ("checkout.pl" if arity == 2 else "inventory.pl")
+            args = "Item, _" if arity == 2 else "Item, 2, 0, _"
+            call = f"{name}({args})"
+            session.open(other.as_uri(), other.read_text(encoding="utf-8") +
+                         f"\ncheck(Item) :- {call}, write({call}).")
+            assert choices() == [{**item, "detail": detail + "2 Prolog calls"}]
+            session.close_document(other.as_uri())
+            assert choices() == [item]
             contract = path.with_suffix(".dpli")
             session.open(contract.as_uri(), contract.read_text(encoding="utf-8").replace(name + "/", "replacement/"))
             assert choices() == []
@@ -86,7 +150,6 @@ def check_shop(command, snippets):
             assert "constructor use" not in items["Item"]["detail"]
 
             # Keep the completion position fixed while editing the other provider's module.
-            other = root / ("checkout.pl" if arity == 2 else "inventory.pl")
             call = ("calculate_price(product(book, 9, 2, 10), 2, 0, _)" if arity == 2
                     else "available_units(product(book, 9, 2, 10), _)")
             session.open(other.as_uri(), other.read_text(encoding="utf-8") + "\ncheck :- " + call + ".")
@@ -161,7 +224,7 @@ def main(command):
         session.finish()
     finally:
         session.close()
-    print("PASS: completion capabilities, CLR import snippets and types, typed arguments, constructor completion counts, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
+    print("PASS: completion capabilities, CLR import snippets and types, import completion counts, typed arguments, constructor completion counts, record name counts, record layout previews, UTF-16 edits, incomplete buffers, variables, module visibility, shadowing and StrictIso")
 
 
 if __name__ == "__main__":

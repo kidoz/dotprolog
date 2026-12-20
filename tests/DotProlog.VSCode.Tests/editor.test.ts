@@ -497,6 +497,9 @@ suite("DotProlog in VS Code", () => {
                 (item) => !!item,
             );
             assert.equal(product?.detail, "Shared record Shop.Item");
+            const productLayout =
+                "Shared record product → Shop.Item\nitem/1 · shared models.dplmap:1\n  Units  int32 → int";
+            assert.equal(product?.documentation, productLayout);
             await replace(
                 stock,
                 api.replace("record(item)", "record(product)"),
@@ -614,6 +617,35 @@ suite("DotProlog in VS Code", () => {
             };
             await checkPredicates();
             const original = source.getText();
+            const unitsMethod = "static long Shop.Stock.Units(string)";
+            const unitsSignature = "CLR import · " + unitsMethod;
+            const signatureAt = (position: vscode.Position) =>
+                vscode.commands.executeCommand<vscode.SignatureHelp>(
+                    "vscode.executeSignatureHelpProvider",
+                    source.uri,
+                    position,
+                );
+            const signatureText = (help: vscode.SignatureHelp) => {
+                const info =
+                    help.signatures[help.activeSignature].documentation;
+                return typeof info === "string" ? info : info?.value;
+            };
+            const suggestUnits = async (cursor: vscode.Position) => {
+                const imports =
+                    await vscode.commands.executeCommand<vscode.CompletionList>(
+                        "vscode.executeCompletionItemProvider",
+                        source.uri,
+                        cursor,
+                    );
+                const units = imports.items.find(
+                    (item) =>
+                        (typeof item.label === "string"
+                            ? item.label
+                            : item.label.label) === "units/2",
+                );
+                assert.ok(units);
+                return units;
+            };
             const predicateLenses = async (
                 importTitle: string,
                 exportTitle: string,
@@ -651,6 +683,22 @@ suite("DotProlog in VS Code", () => {
                         await hoverText(source, position, name),
                         declaration,
                     );
+                    if (name === "units") {
+                        const suggestion = await suggestUnits(
+                            position.translate(0, 3),
+                        );
+                        assert.equal(
+                            suggestion.detail,
+                            unitsSignature + " · " + count,
+                        );
+                        const help = await signatureAt(
+                            position.translate(0, "units(".length),
+                        );
+                        assert.equal(
+                            signatureText(help),
+                            unitsMethod + "\n" + count,
+                        );
+                    }
                 }
                 return lenses;
             };
@@ -786,23 +834,8 @@ suite("DotProlog in VS Code", () => {
             await check(source.uri);
             await replace(source, original + "probe :- uni");
             const cursor = source.positionAt(source.getText().length);
-            const imports =
-                await vscode.commands.executeCommand<vscode.CompletionList>(
-                    "vscode.executeCompletionItemProvider",
-                    source.uri,
-                    cursor,
-                );
-            const units = imports.items.find(
-                (item) =>
-                    (typeof item.label === "string"
-                        ? item.label
-                        : item.label.label) === "units/2",
-            );
-            assert.ok(units);
-            assert.equal(
-                units.detail,
-                "CLR import · static long Shop.Stock.Units(string)",
-            );
+            const units = await suggestUnits(cursor);
+            assert.equal(units.detail, unitsSignature + " · 1 Prolog call");
             assert.ok(units.insertText instanceof vscode.SnippetString);
             assert.ok(units.range);
             const range =
@@ -817,13 +850,12 @@ suite("DotProlog in VS Code", () => {
             );
             const selected = () => source.getText(editor.selection);
             const checkParameter = async (index: number, mapping: string) => {
-                const help =
-                    await vscode.commands.executeCommand<vscode.SignatureHelp>(
-                        "vscode.executeSignatureHelpProvider",
-                        source.uri,
-                        editor.selection.start,
-                    );
+                const help = await signatureAt(editor.selection.start);
                 assert.ok(help);
+                assert.equal(
+                    signatureText(help),
+                    unitsMethod + "\n1 Prolog call",
+                );
                 assert.equal(help.activeParameter, index);
                 const signature = help.signatures[help.activeSignature];
                 assert.equal(signature.label, "units(in(atom), out(integer))");
@@ -891,16 +923,15 @@ suite("DotProlog in VS Code", () => {
             );
             await eventually(selected, (value) => value === "Units2");
             assert.equal(source.getText(), call + "item(Units2)");
-            const signatureAtCursor = (position = editor.selection.start) =>
-                vscode.commands.executeCommand<vscode.SignatureHelp>(
-                    "vscode.executeSignatureHelpProvider",
-                    source.uri,
-                    position,
-                );
-            const inside = await signatureAtCursor();
+            const inside = await signatureAt(editor.selection.start);
             assert.equal(inside.activeParameter, 0);
             const record = inside.signatures[inside.activeSignature];
             assert.equal(record.label, "item(Units: int32)");
+            const recordType = "Input · record(product) → Shop.Item";
+            assert.equal(
+                signatureText(inside),
+                `${recordType}\n1 constructor use`,
+            );
             const property = record.parameters[0];
             const fieldLabel = property.label;
             assert.equal(
@@ -923,13 +954,24 @@ suite("DotProlog in VS Code", () => {
                 (position) =>
                     source.offsetAt(position) === source.getText().length,
             );
-            const outside = await signatureAtCursor();
+            const outside = await signatureAt(editor.selection.start);
             assert.equal(outside.activeParameter, 0);
             assert.equal(
                 outside.signatures[outside.activeSignature].label,
                 "read_item(in(record(product)), out(integer))",
             );
+            assert.equal(
+                signatureText(outside),
+                "static long Shop.Stock.Read(Shop.Item)\n0 Prolog calls",
+            );
             await replace(source, call + "item(Units2), _).");
+            const parsed = await signatureAt(
+                source.positionAt(call.length + "item(Units2), ".length),
+            );
+            assert.equal(
+                signatureText(parsed),
+                "static long Shop.Stock.Read(Shop.Item)\n1 Prolog call",
+            );
             const constructorPosition = source.positionAt(call.length);
             await checkDefinition(
                 source,
@@ -968,7 +1010,11 @@ suite("DotProlog in VS Code", () => {
                 unitsLabel.tooltip,
                 `${unitsDescription}\n2 references`,
             );
-            const complete = await signatureAtCursor(argument);
+            const complete = await signatureAt(argument);
+            assert.equal(
+                signatureText(complete),
+                `${recordType}\n2 constructor uses`,
+            );
             const info =
                 complete.signatures[complete.activeSignature].parameters[
                     complete.activeParameter
@@ -1068,6 +1114,22 @@ suite("DotProlog in VS Code", () => {
                     recordInfo,
                 );
                 assert.equal(await hoverText(stock, use, record), recordInfo);
+                if (record === "product") {
+                    const suggestions =
+                        await vscode.commands.executeCommand<vscode.CompletionList>(
+                            "vscode.executeCompletionItemProvider",
+                            contract,
+                            use.translate(0, 3),
+                        );
+                    const suggestion = suggestions.items.find(
+                        (item) => item.label === record,
+                    );
+                    assert.equal(
+                        suggestion?.detail,
+                        `Shared record Shop.Item · ${recordCount} · ${constructorCount}`,
+                    );
+                    assert.equal(suggestion?.documentation, productLayout);
+                }
                 const item = source.positionAt(
                     source.getText().indexOf("item("),
                 );

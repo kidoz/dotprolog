@@ -31,9 +31,9 @@ The format follows
   imported CLR arguments, including nested fields and collection elements.
   Named record suggestions show the CLR type and the number of constructor
   uses across parsed Prolog clauses.
-  Signature help inside a record constructor highlights the active field and
-  shows its mapped CLR property, type and live reference count across parsed
-  Prolog clauses, including unsaved edits.
+  Signature help for a named record shows the constructor use count below
+  the CLR type. The active field shows its mapped property, type and live
+  reference count, including unsaved edits.
   Go to Definition on a constructor in a typed import or export opens its
   `clr_record` declaration in the corresponding `.dpli` or `.dplmap` file.
   On an argument, it selects the property name in `field/2`, including for
@@ -70,15 +70,20 @@ The format follows
   `.dplmap` files, recognizes imported predicates and refreshes diagnostics
   in dependent files when a mapping changes. It also completes CLR directives
   and record names and provides definitions and references for mapped records.
+  Record name suggestions in `.dpli` and `.dplmap` show separate counts for
+  mapping references and Prolog constructor uses, including unsaved edits.
+  Their documentation previews the record layout, field types and nested
+  mappings before insertion.
   The Outline view groups CLR imports and exports by module and fields by record.
   Go to Definition follows exports to Prolog clauses and imported calls to
   `clr_import/4`. Find All References links both sides of each binding.
   Predicate hover shows the declared static method or generated facade signature,
   argument modes, CLR types, determinism and contract location.
-  Completion offers visible CLR imports with their static signatures and argument
-  snippets in editors that support them.
-  Signature help highlights the active Prolog argument and shows its CLR type
-  as you type an imported predicate call.
+  Completion shows each visible CLR import's static signature and Prolog call
+  count, including unsaved edits. Editors with snippet support also offer
+  argument placeholders.
+  Signature help highlights the active Prolog argument, shows its CLR type
+  and lists the Prolog call count for each matching overload.
   The language server reports `DPL3056` on incompatible CLR inputs, including
   out-of-range integers, malformed lists and nested record fields.
   Hover shows the declared CLR type, Prolog functor, fields, nested mappings

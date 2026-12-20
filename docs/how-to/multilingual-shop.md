@@ -61,6 +61,26 @@ use the same mapping. Each has one import and one export that takes a product.
 Click **record(quote) · 2 references** to find both uses in `checkout.dpli`.
 The import's last argument represents the VB return value.
 
+In `inventory.dpli`, place the cursor after `pro` in `record(product)` and
+press **Ctrl+Space**. The `product` suggestion shows **4 references** and
+**0 constructor uses**. The four references come from the contracts. Both
+Prolog modules currently pass a variable instead of constructing a product.
+
+Open the details for the highlighted suggestion before accepting it. The
+preview shows the declaration location and the field order for `product/4`.
+
+```text
+Shared record product → Shop.Models.Product
+product/4 · models.dplmap:1
+  Sku  atom → string
+  OnHand  int32 → int
+  Reserved  int32 → int
+  UnitCents  int32 → int
+```
+
+Accepting the suggestion inserts only `product`. In `checkout.dpli`, the
+same mapping supplies the first argument of the VB.NET pricing method.
+
 ```prolog
 :- clr_import('Shop.Discounts.Pricing', 'Calculate', calculate_price/4,
               [in(record(product)), in(integer), in(int32), out(record(quote))]).
@@ -80,6 +100,15 @@ In `checkout.dpli`, click **calculate_price/4 · 1 Prolog call** above the impor
 the call to the VB method in `checkout.pl`. The export shows **quote/3 · 0 Prolog calls**.
 The C# console calls `TryQuote` through the generated facade, so that call
 falls outside the Prolog count.
+
+In `checkout.pl`, place the cursor after `calcu` in `calculate_price` and
+press **Ctrl+Space**. The suggestion shows the VB.NET method signature and
+**1 Prolog call**. Append `probe(Item) :- calculate_price(Item, 2, 0, _).`
+to `inventory.pl` without saving. Request completion again in `checkout.pl`
+to see **2 Prolog calls**. Place the cursor inside the argument list of
+`calculate_price` and run **Trigger Parameter Hints** from the Command Palette.
+The same count appears below the VB.NET signature. Undo the edit in
+`inventory.pl` and request the hints again to see **1 Prolog call**.
 
 Hover over `quote` in the export or the clause head in `checkout.pl`. The
 popup shows the same count below the generated signature, even with CodeLens
@@ -117,13 +146,18 @@ receive the VB.NET method's return value.
 To inspect a record, temporarily replace `Item` in the
 `calculate_price/4` call with `product(notebook, 8, 3, 249)`. When the clause
 is complete, VS Code can display `Sku:`, `OnHand:`, `Reserved:` and `UnitCents:`
-beside the four arguments. Hover over `8` to see
+beside the four arguments. Place the cursor on `8` and run **Trigger Parameter
+Hints**. The signature shows **1 constructor use** below `Shop.Models.Product`
+and **1 reference** for the active property, `OnHand`. Hover over `8` to see
 `Shop.Models.Product.OnHand · int32 → int` and **1 reference**.
 Before saving, try **Ctrl+Space** at the start of `Item` in the
 `available_units(Item, Units)` call in `inventory.pl`. The `product/4`
-suggestion now shows **1 constructor use**. Return to `checkout.pl`.
-Press **F12** on `8` to select `'OnHand'` in `models.dplmap`. Both features work
-with inlay hints off. If hints are on, hover over the `OnHand:` label to see
+suggestion now shows **1 constructor use**. Repeat completion inside
+`record(product)` in `inventory.dpli` to see **4 references** and **1 constructor use**.
+
+Return to `checkout.pl` and press **F12** on `8` to select `'OnHand'` in
+`models.dplmap`. Navigation also works with inlay hints off. If hints are on,
+hover over the `OnHand:` label to see
 the same types and count. The label also links to the property.
 Click **OnHand · 1 reference** above the
 field or press **Shift+F12** and open the `checkout.pl` result. VS Code

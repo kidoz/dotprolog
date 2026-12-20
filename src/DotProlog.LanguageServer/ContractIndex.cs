@@ -368,7 +368,10 @@ internal sealed partial class ContractIndex(string projectDirectory)
     internal string? ConstructorUsage(ImportType shape, ReferenceIndex? references) =>
         references is not null && _records.ContainsKey(shape) ? ConstructorUseCount(references.ConstructorCount(shape)) : null;
 
-    internal static string PrologCallCount(int count) => $"{count} Prolog {(count == 1 ? "call" : "calls")}";
+    private static string PrologCallCount(int count) => $"{count} Prolog {(count == 1 ? "call" : "calls")}";
+
+    internal static string? PrologCallCount(PrologDefinitionSite site, ReferenceIndex? references) =>
+        references is null ? null : PrologCallCount(references.CallCount(site));
 
     internal JsonArray CodeLenses(string file, DocumentSnapshot snapshot, ReferenceIndex references, ReferenceLenses enabled)
     {
@@ -468,13 +471,15 @@ internal sealed partial class ContractIndex(string projectDirectory)
         ReferenceIndex? references
     )
     {
-        // Inline layouts have no mapping name. Look up named records by identity, not CLR type or functor.
-        var counts =
-            references is not null && _records.TryGetValue(shape, out var site)
-                ? $"{ReferenceCount(site.RecordUseCount)}\n{ConstructorUseCount(references.ConstructorCount(shape))}"
-                : null;
+        var counts = RecordCounts(shape, references, "\n");
         return DocumentHover.Result(Hovers.Describe(shape, markdown, counts), markdown, positions.Range(name));
     }
+
+    // Only validated named records have a declaration shared by the mapping and constructor indexes.
+    private string? RecordCounts(ImportType? shape, ReferenceIndex? references, string separator) =>
+        references is not null && shape is not null && _records.TryGetValue(shape, out var site)
+            ? $"{ReferenceCount(site.RecordUseCount)}{separator}{ConstructorUseCount(references.ConstructorCount(shape))}"
+            : null;
 
     private Site? RenameOrigin(string file, int line, int character)
     {
@@ -524,7 +529,7 @@ internal sealed partial class ContractIndex(string projectDirectory)
 
     internal static string AtomText(string key) => char.IsLower(key[0]) ? key : $"'{key}'";
 
-    internal JsonArray? Completion(string file, int line, int character)
+    internal JsonArray? Completion(string file, int line, int character, ReferenceIndex? references)
     {
         if (!_documents.TryGetValue(file, out var document))
             return null;
@@ -551,7 +556,10 @@ internal sealed partial class ContractIndex(string projectDirectory)
                 continue;
             var name = AtomText(key);
             var detail = (site.Owner.Shared ? "Shared record " : "Local record ") + site.Type;
-            var item = DocumentCompletion.Item(key, name, 22, detail, null, document.Positions, prefix.Range);
+            if (RecordCounts(site.Shape, references, " · ") is { } counts)
+                detail += " · " + counts;
+            var preview = site.Shape is { } shape ? Hovers.Describe(shape, markdown: false, counts: null) : null;
+            var item = DocumentCompletion.Item(key, name, 22, detail, preview, document.Positions, prefix.Range);
             item["filterText"] = key;
             items.Add((JsonNode)item);
         }

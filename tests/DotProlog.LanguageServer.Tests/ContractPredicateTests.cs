@@ -427,18 +427,38 @@ public sealed class ContractPredicateTests : IDisposable
         var start = text.IndexOf("uniTail", StringComparison.Ordinal);
         _workspace.Update(new DocumentSnapshot(_client, text, 1));
         var plain = Completion(_client, 0, start + 3, snippets: false);
-        Assert.Equal("CLR import · static long Shop.Stock.Units(string)", plain["detail"]!.GetValue<string>());
+        Assert.Equal("CLR import · static long Shop.Stock.Units(string) · 1 Prolog call", plain["detail"]!.GetValue<string>());
         Assert.Equal(plain["documentation"]!.GetValue<string>() + "\n1 Prolog call", Hover(_api, 1, ImportColumn));
         Assert.Equal("units", plain["filterText"]!.GetValue<string>());
         Assert.Equal(1, plain["insertTextFormat"]!.GetValue<int>());
         Assert.Equal("units", plain["textEdit"]!["newText"]!.GetValue<string>());
 
         var snippet = Completion(_client, 0, start + 3);
+        Assert.Equal(plain["detail"]!.GetValue<string>(), snippet["detail"]!.GetValue<string>());
         var edit = snippet["textEdit"]!;
         Assert.Equal(2, snippet["insertTextFormat"]!.GetValue<int>());
         Assert.Equal("units(${1:Arg1_2}, ${2:Result_3})$0", edit["newText"]!.GetValue<string>());
         Assert.Equal(start, edit["range"]!["start"]!["character"]!.GetValue<int>());
         Assert.Equal(text.Length, edit["range"]!["end"]!["character"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void ImportCompletionCountsResolvedCallsAcrossUnsavedModulesAndOmitsStaleCounts()
+    {
+        const string signature = "CLR import · static long Shop.Stock.Units(string)";
+        string Detail() => Completion(_source, 1, 15)["detail"]!.GetValue<string>();
+
+        Assert.Equal(signature + " · 2 Prolog calls", Detail());
+        _workspace.Update(new DocumentSnapshot(_client, Client + "\nextra :- units(tea, _), write(units(data, 0)).", 1));
+        Assert.Equal(signature + " · 3 Prolog calls", Detail());
+        Assert.EndsWith("\n3 Prolog calls", Hover(_api, 1, ImportColumn), StringComparison.Ordinal);
+        _workspace.Update(new DocumentSnapshot(_client, Client + "\nunits(local, 1).", 2));
+        Assert.Equal(signature + " · 1 Prolog call", Detail());
+        _workspace.EditConfigurationCurrent = false;
+        Assert.Equal(signature, Detail());
+        _workspace.EditConfigurationCurrent = true;
+        _workspace.Close(_client);
+        Assert.Equal(signature + " · 2 Prolog calls", Detail());
     }
 
     [Theory]
@@ -467,7 +487,8 @@ public sealed class ContractPredicateTests : IDisposable
             .ToArray();
         Assert.Equal(["units/1", "units/2"], items.Select(item => item!["label"]!.GetValue<string>()));
         Assert.Equal("units(${1:Result})$0", items[0]!["textEdit"]!["newText"]!.GetValue<string>());
-        Assert.Equal("CLR import · static int Shop.Stock.Count()", items[0]!["detail"]!.GetValue<string>());
+        Assert.Equal("CLR import · static int Shop.Stock.Count() · 0 Prolog calls", items[0]!["detail"]!.GetValue<string>());
+        Assert.EndsWith(" · 1 Prolog call", items[1]!["detail"]!.GetValue<string>(), StringComparison.Ordinal);
         Assert.Equal("units(${1:Arg1}, ${2:Result})$0", items[1]!["textEdit"]!["newText"]!.GetValue<string>());
         _workspace.Update(new DocumentSnapshot(_api, api + "\ninvalid.", 2));
         Assert.DoesNotContain(_workspace.Completion(_client, 0, text.Length), IsUnits);
@@ -559,7 +580,7 @@ public sealed class ContractPredicateTests : IDisposable
         Assert.Equal(0, result["activeParameter"]!.GetValue<int>());
         var signature = Assert.Single(result["signatures"]!.AsArray())!;
         Assert.Equal("units(in(atom), out(integer))", signature["label"]!.GetValue<string>());
-        Assert.Equal("static long Shop.Stock.Units(string)", signature["documentation"]!.GetValue<string>());
+        Assert.Equal("static long Shop.Stock.Units(string)\n2 Prolog calls", signature["documentation"]!.GetValue<string>());
         var args = signature["parameters"]!.AsArray();
         Assert.Equal("in(atom)", args[0]!["label"]!.GetValue<string>());
         Assert.Equal("Input · in(atom) → string", args[0]!["documentation"]!.GetValue<string>());
@@ -662,6 +683,27 @@ public sealed class ContractPredicateTests : IDisposable
     }
 
     [Fact]
+    public void MethodHelpCountsOnlyResolvedCallsAndKeepsTheSignatureWhenCountsAreStale()
+    {
+        const string signature = "static long Shop.Stock.Units(string)";
+        const string prefix = "p :- units(";
+        string Help() =>
+            _workspace.SignatureHelp(_client, 0, prefix.Length)!["signatures"]![0]!["documentation"]!.GetValue<string>();
+
+        _workspace.Update(new DocumentSnapshot(_client, prefix, 1));
+        Assert.Equal(signature + "\n1 Prolog call", Help());
+        _workspace.Update(new DocumentSnapshot(_source, Source + "\nmore :- call(units(tea, _)), write(units(data, 0)).", 1));
+        Assert.Equal(signature + "\n2 Prolog calls", Help());
+        _workspace.Update(new DocumentSnapshot(_client, prefix + "book, N).", 2));
+        Assert.Equal(signature + "\n3 Prolog calls", Help());
+        _workspace.EditConfigurationCurrent = false;
+        Assert.Equal(signature, Help());
+        _workspace.EditConfigurationCurrent = true;
+        _workspace.Close(_source);
+        Assert.Equal(signature + "\n2 Prolog calls", Help());
+    }
+
+    [Fact]
     public void SignatureHelpNarrowsOverloadsAndTracksUnsavedContracts()
     {
         var api = Api + "\n:- clr_import('Shop.Stock', 'Count', units/1, [out(int32)]).";
@@ -673,8 +715,13 @@ public sealed class ContractPredicateTests : IDisposable
             ["units(out(int32))", "units(in(atom), out(integer))"],
             result["signatures"]!.AsArray().Select(s => s!["label"]!.GetValue<string>())
         );
+        Assert.Equal(
+            ["static int Shop.Stock.Count()\n0 Prolog calls", "static long Shop.Stock.Units(string)\n1 Prolog call"],
+            result["signatures"]!.AsArray().Select(s => s!["documentation"]!.GetValue<string>())
+        );
         _workspace.Update(new DocumentSnapshot(_client, call + "a,", 2));
-        Assert.Single(_workspace.SignatureHelp(_client, 0, call.Length + 2)!["signatures"]!.AsArray());
+        var remaining = Assert.Single(_workspace.SignatureHelp(_client, 0, call.Length + 2)!["signatures"]!.AsArray())!;
+        Assert.Equal("static long Shop.Stock.Units(string)\n1 Prolog call", remaining["documentation"]!.GetValue<string>());
         _workspace.Update(new DocumentSnapshot(_api, api + "\ninvalid.", 2));
         Assert.Null(_workspace.SignatureHelp(_client, 0, call.Length + 2));
         _workspace.Close(_api);

@@ -88,7 +88,7 @@ internal sealed partial class ContractHover(string projectDirectory)
         var complete = AppendRecord(shape, "");
         return FormatPreview(text, markdown, counts, truncated: !complete);
 
-        // Resolved types have bounded depth. Expand a repeated layout just once per hover.
+        // Resolved types have bounded depth. Expand a repeated layout just once per preview.
         bool AppendRecord(ImportType record, string indent)
         {
             if (!expanded.Add(record))

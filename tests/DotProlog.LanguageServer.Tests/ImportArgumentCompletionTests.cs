@@ -62,22 +62,24 @@ public sealed class ImportArgumentCompletionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("p :- read_row(row(|", 0, "0 references")]
-    [InlineData("p :- read_row(row('a,b', /* ) */ |", 1, "0 references")]
-    [InlineData("p :- read_row(row(key, |true), 3, Flag).", 1, "1 reference")]
-    [InlineData("p :- scan([[row(a,true), row(b, |", 1, "0 references")]
-    [InlineData("p :- read_row(row(f('x,y', |", 0, "0 references")]
-    public void RecordHelpHighlightsTheMappedProperty(string source, int active, string count)
+    [InlineData("p :- read_row(row(|", 0, 0)]
+    [InlineData("p :- read_row(row('a,b', /* ) */ |", 1, 0)]
+    [InlineData("p :- read_row(row(key, |true), 3, Flag).", 1, 1)]
+    [InlineData("p :- scan([[row(a,true), row(b, |", 1, 0)]
+    [InlineData("p :- read_row(row(f('x,y', |", 0, 0)]
+    public void RecordHelpHighlightsTheMappedProperty(string source, int active, int uses)
     {
         var help = Help(source)!;
         Assert.Equal(active, help["activeParameter"]!.GetValue<int>());
         var signature = Assert.Single(help["signatures"]!.AsArray())!;
         Assert.Equal("row(Key: atom, Active: boolean)", signature["label"]!.GetValue<string>());
-        Assert.Equal("Input · record(row) → Model.Row", signature["documentation"]!.GetValue<string>());
+        var constructors = uses == 1 ? "1 constructor use" : "0 constructor uses";
+        Assert.Equal("Input · record(row) → Model.Row\n" + constructors, signature["documentation"]!.GetValue<string>());
         var field = signature["parameters"]![active]!;
         Assert.Equal(active == 0 ? "Key: atom" : "Active: boolean", field["label"]!.GetValue<string>());
+        var references = uses == 1 ? "1 reference" : "0 references";
         Assert.Equal(
-            (active == 0 ? "Model.Row.Key · atom → string" : "Model.Row.Active · boolean → bool") + "\n" + count,
+            (active == 0 ? "Model.Row.Key · atom → string" : "Model.Row.Active · boolean → bool") + "\n" + references,
             field["documentation"]!.GetValue<string>()
         );
     }
@@ -88,14 +90,20 @@ public sealed class ImportArgumentCompletionTests : IDisposable
         const string prefix = "probe(row(a, true), 1, ok). p :- read_row(row(";
         const string complete = prefix + "|b, false), 1, Flag).";
         const string description = "Model.Row.Key · atom → string";
-        string Key(string source) => Help(source)!["signatures"]![0]!["parameters"]![0]!["documentation"]!.GetValue<string>();
+        const string record = "Input · record(row) → Model.Row";
+        void Check(string source, string constructors, string references)
+        {
+            var signature = Help(source)!["signatures"]![0]!;
+            Assert.Equal(record + constructors, signature["documentation"]!.GetValue<string>());
+            Assert.Equal(description + references, signature["parameters"]![0]!["documentation"]!.GetValue<string>());
+        }
 
-        Assert.Equal(description + "\n1 reference", Key(prefix + "|"));
-        Assert.Equal(description + "\n2 references", Key(complete));
+        Check(prefix + "|", "\n1 constructor use", "\n1 reference");
+        Check(complete, "\n2 constructor uses", "\n2 references");
         _workspace.EditConfigurationCurrent = false;
-        Assert.Equal(description, Key(complete));
+        Check(complete, "", "");
         _workspace.EditConfigurationCurrent = true;
-        Assert.Equal(description + "\n1 reference", Key(prefix + "|"));
+        Check(prefix + "|", "\n1 constructor use", "\n1 reference");
     }
 
     [Fact]
@@ -112,6 +120,16 @@ public sealed class ImportArgumentCompletionTests : IDisposable
         const string prefix = "p :- read_row(row(a, true), 1, _). q :- ";
         var original = Help(prefix + "read_row(row(|")!;
         var copy = Help(prefix + "copy_row(row(|")!;
+        Assert.EndsWith(
+            "\n1 constructor use",
+            original["signatures"]![0]!["documentation"]!.GetValue<string>(),
+            StringComparison.Ordinal
+        );
+        Assert.EndsWith(
+            "\n0 constructor uses",
+            copy["signatures"]![0]!["documentation"]!.GetValue<string>(),
+            StringComparison.Ordinal
+        );
         const string key = "Model.Row.Key · atom → string\n";
         Assert.Equal(key + "1 reference", original["signatures"]![0]!["parameters"]![0]!["documentation"]!.GetValue<string>());
         Assert.Equal(key + "0 references", copy["signatures"]![0]!["parameters"]![0]!["documentation"]!.GetValue<string>());
@@ -119,6 +137,20 @@ public sealed class ImportArgumentCompletionTests : IDisposable
         var second = Item(Items(prefix + "copy_row(|"), "row/2");
         Assert.EndsWith(" · 1 constructor use", first["detail"]!.GetValue<string>(), StringComparison.Ordinal);
         Assert.EndsWith(" · 0 constructor uses", second["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OneImportCallCanContainSeveralConstructorUses()
+    {
+        const string prefix = "p :- write(row(data, true)), scan([[row(a, true), row(b, false)";
+        var record = Help(prefix + ", row(|c, true)]], N).")!["signatures"]![0]!;
+        Assert.Equal("Input · record(row) → Model.Row\n3 constructor uses", record["documentation"]!.GetValue<string>());
+        Assert.Equal(
+            "Model.Row.Key · atom → string\n3 references",
+            record["parameters"]![0]!["documentation"]!.GetValue<string>()
+        );
+        var method = Help(prefix + ", row(c, true)]], |N).")!["signatures"]![0]!;
+        Assert.EndsWith("\n1 Prolog call", method["documentation"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -132,19 +164,31 @@ public sealed class ImportArgumentCompletionTests : IDisposable
                 :- clr_import('Shop.Stock', 'Batch', fetch/2, [in(atom), out(record(batch))]).
                 """;
         _workspace.Update(new DocumentSnapshot(_contract, api, 1));
-        const string call = "p :- fetch(k, pack(1, [row('😀', true";
+        const string call = "probe(row(a, true), 1, ok). p :- fetch(k, pack(1, [row('😀', true";
         var inner = Help(call + "|")!;
-        Assert.Equal("Return value · record(row) → Model.Row", inner["signatures"]![0]!["documentation"]!.GetValue<string>());
+        Assert.Equal(
+            "Return value · record(row) → Model.Row\n1 constructor use",
+            inner["signatures"]![0]!["documentation"]!.GetValue<string>()
+        );
         var outer = Help(call + ")|")!;
         Assert.Equal(1, outer["activeParameter"]!.GetValue<int>());
         var signature = outer["signatures"]![0]!;
         Assert.Equal("pack(Count: int32, Rows: list(record(row)))", signature["label"]!.GetValue<string>());
+        Assert.Equal(
+            "Return value · record(batch) → Model.Batch\n0 constructor uses",
+            signature["documentation"]!.GetValue<string>()
+        );
         Assert.Equal(
             "Model.Batch.Rows · list(record(row)) → IReadOnlyList<Model.Row>\n0 references",
             signature["parameters"]![1]!["documentation"]!.GetValue<string>()
         );
         var method = Help(call + ")])|")!;
         Assert.Equal("fetch(in(atom), out(record(batch)))", method["signatures"]![0]!["label"]!.GetValue<string>());
+        Assert.EndsWith(
+            "\n0 Prolog calls",
+            method["signatures"]![0]!["documentation"]!.GetValue<string>(),
+            StringComparison.Ordinal
+        );
         Assert.Equal(1, method["activeParameter"]!.GetValue<int>());
         Assert.Null(Help(call + ")]))|"));
     }
@@ -160,6 +204,7 @@ public sealed class ImportArgumentCompletionTests : IDisposable
         var signature = help["signatures"]![0]!;
         var label = signature["label"]!.GetValue<string>();
         Assert.Equal("'point'(X: int32, Y: int32)", label);
+        Assert.EndsWith("→ Geo.Point", signature["documentation"]!.GetValue<string>(), StringComparison.Ordinal);
         var range = signature["parameters"]![1]!["label"]!;
         Assert.Equal("Y: int32", label[range[0]!.GetValue<int>()..range[1]!.GetValue<int>()]);
         Assert.Equal(

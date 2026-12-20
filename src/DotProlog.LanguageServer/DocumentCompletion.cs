@@ -52,15 +52,10 @@ internal static class DocumentCompletion
             {
                 if (contracts?.Import(candidate.Name, candidate.Arity) is not { ImportSignature: { } signature } binding)
                     continue;
-                var item = Item(
-                    label,
-                    candidate.Name,
-                    3,
-                    "CLR import · " + signature,
-                    binding.Description,
-                    positions,
-                    prefix.Range
-                );
+                var detail = "CLR import · " + signature;
+                if (ContractIndex.PrologCallCount(binding.Site, references) is { } count)
+                    detail += " · " + count;
+                var item = Item(label, candidate.Name, 3, detail, binding.Description, positions, prefix.Range);
                 if (expand)
                 {
                     item["insertTextFormat"] = 2;

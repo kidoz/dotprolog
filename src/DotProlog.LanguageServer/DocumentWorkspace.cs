@@ -191,16 +191,18 @@ internal sealed class DocumentWorkspace(PrologLanguageMode mode, ProjectConfigur
     internal JsonArray Completion(string uri, int line, int character, bool snippets = false, bool argumentTrigger = false)
     {
         var key = DocumentSnapshot.Key(uri);
-        if (Contracts?.Contains(key) == true && argumentTrigger)
+        var contracts = Contracts;
+        if (contracts?.Contains(key) == true && argumentTrigger)
             return [];
-        return Contracts?.Completion(key, line, character)
+        var references = CurrentReferences;
+        return contracts?.Completion(key, line, character, references)
             ?? DocumentCompletion.Convert(
                 _outlines.GetValueOrDefault(key),
                 key,
                 line,
                 character,
-                Contracts,
-                CurrentReferences,
+                contracts,
+                references,
                 snippets,
                 argumentTrigger
             );

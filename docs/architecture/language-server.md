@@ -286,8 +286,12 @@ quoted-token suppression uses the existing lexer, including its bare-CR line-com
 In a Modern project, word completion includes unique imports from validated, paired
 `.dpli` contracts. The compiler checks visibility by name and arity in every applicable
 module context. Source definitions and builtins take precedence. An unresolved dependency
-that makes the binding uncertain suppresses the suggestion. Each completion includes
-the expected static signature and the same argument mappings as predicate hover.
+that makes the binding uncertain suppresses the suggestion. Each completion shows
+the static method signature alongside the same Prolog call count as hover and
+CodeLens. The reference index matches the resolved declaration and arity, so
+overloads have separate counts. Unsaved edits affect the next completion request.
+If declarations are incomplete or the project configuration is stale, the server
+omits the count. The documentation retains the argument mappings from predicate hover.
 
 Clients advertising `textDocument.completion.completionItem.snippetSupport` receive a
 call snippet with a tab stop for each input and the final output. Import modes declare
@@ -335,6 +339,13 @@ Parameter documentation gives the corresponding CLR type. Clients that support l
 offsets receive UTF-16 pairs, so two arguments with identical types remain distinct.
 Other clients receive string labels.
 
+Each method signature shows its Prolog call count below the CLR method name
+and types. The count uses the same resolved declaration as completion and hover.
+An unfinished call can show several overloads, each with its own count. Only
+resolved calls in parsed clauses contribute, including those in unsaved files.
+If the project configuration is stale or declarations are incomplete, the
+method signature and parameter mappings remain available without counts.
+
 Parsed calls use the resolved predicate identity, including statically known meta-goals.
 For an unfinished direct goal, the worker uses the same visible imports as completion.
 It lists compatible arities in ascending order and drops shorter signatures as the
@@ -345,9 +356,14 @@ Unfinished indirect calls need a resolved goal before the server offers hints.
 
 When a single import applies, signature help and completion follow the same path
 through record fields, lists and arrays. The innermost matching constructor shows
-the field names and Prolog types in declaration order. The active field's documentation
-shows the qualified CLR property, its type and the same reference count as
-hover and inlay hints. The server looks up each field by mapping identity and
+the field names and Prolog types in declaration order. For named records, the
+signature shows the constructor use count below the CLR type. It uses the same
+declaration as constructor completion and CodeLens. One call can contain several
+uses of a constructor, for example in a list. Inline records omit this count.
+
+The active field's documentation shows the qualified CLR property, its type
+and the same reference count as hover and inlay hints. The server looks up
+each field by mapping identity and
 declaration position, so identical layouts in separate declarations stay distinct.
 Signature help can follow an unfinished call, but only parsed clauses contribute
 references. If the project configuration is stale or declarations are incomplete,
@@ -355,8 +371,8 @@ the server omits counts. The constructor label preserves the functor as written
 in the source, even if the mapping key differs. The signature
 identifies an input or a return value according to the enclosing import.
 
-Closing a constructor restores the enclosing record or method. A nested expression
-without a matching mapping keeps the surrounding signature active. With competing
+Closing a constructor restores the enclosing record or method and its count.
+A nested expression without a matching mapping keeps the surrounding signature active. With competing
 overloads, the editor continues to show the method alternatives.
 
 `verify-language-server-signatures.py` checks the F# and VB.NET providers, both label
@@ -568,6 +584,17 @@ including unsaved text. Only evaluated contract and mapping items participate.
 - Scan tokens for completion so an unfinished directive or type can still produce suggestions.
   Filter directives by file kind and language mode. Replace the whole unquoted identifier
   and quote the inserted atom when needed. Comments and quoted strings suppress suggestions.
+- For each visible record name, show the scope, CLR type and the two counts from record
+  hover. References count resolved `record(Name)` uses in contracts and mappings, excluding
+  the declaration. Constructor uses count mapped Prolog terms in parsed clauses.
+  Unsaved edits affect the next completion request. If declarations are incomplete or
+  project settings are stale, keep the scope and type and omit both counts.
+- Include a plain text layout in completion documentation when the record resolves
+  to a validated mapping. A valid shared layout remains available while the user
+  types an unfinished contract. A recovered name without a resolved layout has
+  no preview. The preview uses the same formatter as hover, with counts kept in
+  the suggestion detail. It expands each nested layout once and limits the
+  preview to 48 fields and 4,096 UTF-16 code units.
 
 ### Contract predicate navigation
 

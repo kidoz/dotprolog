@@ -1014,6 +1014,106 @@ public sealed class ContractNavigationTests : IDisposable
     }
 
     [Fact]
+    public void RecordSuggestionsTrackMappingAndConstructorEditsIndependently()
+    {
+        const string type = "Shared record Shop.Item";
+        const string initial = type + " · 4 references · 0 constructor uses";
+        var contractColumn = Export.IndexOf("item", StringComparison.Ordinal) + 2;
+        var mappingColumn = Container.IndexOf("item", StringComparison.Ordinal) + 2;
+        void Check(string expected)
+        {
+            foreach (var (name, line, column) in new[] { ("one.dpli", 2, contractColumn), ("a.dplmap", 0, mappingColumn) })
+            {
+                var suggestion = Assert.Single(_workspace.Completion(UriOf(name), line, column))!;
+                Assert.Equal(expected, suggestion["detail"]!.GetValue<string>());
+                Assert.Equal("item", suggestion["textEdit"]!["newText"]!.GetValue<string>());
+            }
+        }
+
+        Check(initial);
+        Edit("one.pl", "get([item(tea)]).", 1);
+        Check(type + " · 4 references · 1 constructor use");
+        Edit("two.pl", "run :- find(item(a), box([[item(b)]])).", 1);
+        Check(type + " · 4 references · 3 constructor uses");
+        Edit("two.dpli", ":- clr_module('Two').\n" + Import.Replace("in(record(item))", "in(atom)", StringComparison.Ordinal), 1);
+        Check(type + " · 3 references · 2 constructor uses");
+        _workspace.EditConfigurationCurrent = false;
+        Check(type);
+        _workspace.EditConfigurationCurrent = true;
+        _workspace.Close(UriOf("two.dpli"));
+        Check(type + " · 4 references · 3 constructor uses");
+        _workspace.Close(UriOf("one.pl"));
+        _workspace.Close(UriOf("two.pl"));
+        Check(initial);
+    }
+
+    [Fact]
+    public void LocalRecordSuggestionsSeparateIdenticalDeclarationsByContract()
+    {
+        var export = Export.Replace("record(item)", "record(local)", StringComparison.Ordinal);
+        var import = Import.Replace("record(item)", "record(local)", StringComparison.Ordinal);
+        Edit("one.dpli", ":- clr_module('One').\n" + Local + "\n" + export, 1);
+        Edit("two.dpli", ":- clr_module('Two').\n" + Local + "\n" + import, 1);
+        Edit("one.pl", "get([local(item(tea))]).", 1);
+        string Detail(string file, string directive)
+        {
+            var column = directive.IndexOf("local", StringComparison.Ordinal) + 1;
+            return Assert.Single(_workspace.Completion(UriOf(file), 2, column))!["detail"]!.GetValue<string>();
+        }
+        Assert.Equal("Local record Shop.Local · 1 reference · 1 constructor use", Detail("one.dpli", export));
+        Assert.Equal("Local record Shop.Local · 1 reference · 0 constructor uses", Detail("two.dpli", import));
+    }
+
+    [Fact]
+    public void RecordCompletionPreviewsFollowNestedMappingEditsAndRecovery()
+    {
+        var column = Import.IndexOf("box", StringComparison.Ordinal) + 2;
+        JsonNode Box() => Assert.Single(_workspace.Completion(UriOf("two.dpli"), 1, column))!;
+        const string layout = """
+            Shared record box → Shop.Box
+            box/1 · a.dplmap:1
+              Items  array(list(record(item))) → IReadOnlyList<Shop.Item>[]
+                item/1 · z.dplmap:1
+                  Name  atom → string
+            """;
+        var expected = layout.ReplaceLineEndings("\n");
+        var suggestion = Box();
+        Assert.Equal(expected, suggestion["documentation"]!.GetValue<string>());
+        Assert.Equal("box", suggestion["textEdit"]!["newText"]!.GetValue<string>());
+        Edit("z.dplmap", Shared.Replace("atom", "int32", StringComparison.Ordinal), 1);
+        Assert.Equal(
+            expected.Replace("atom → string", "int32 → int", StringComparison.Ordinal),
+            Box()["documentation"]!.GetValue<string>()
+        );
+        Edit("z.dplmap", ":- clr_record(item,", 2);
+        Assert.Null(Box()["documentation"]);
+        _workspace.Close(UriOf("z.dplmap"));
+        Assert.True(JsonNode.DeepEquals(suggestion, Box()));
+    }
+
+    [Fact]
+    public void LocalRecordPreviewsKeepInlineFieldsInDeclarationOrder()
+    {
+        const string local =
+            ":- clr_record(row, 'Shop.Row', entry, [field('Slot', record('Shop.Slot', slot, [field('Qty', integer)])), field('Cost', float), field('Active', boolean)]).";
+        var export = Export.Replace("record(item)", "record(row)", StringComparison.Ordinal);
+        Edit("one.dpli", ":- clr_module('One').\n" + local + "\n" + export, 1);
+        var column = export.IndexOf("row", StringComparison.Ordinal) + 1;
+        var item = Assert.Single(_workspace.Completion(UriOf("one.dpli"), 2, column))!;
+        const string layout = """
+            Local record row → Shop.Row
+            entry/3 · one.dpli:2
+              Slot  record → Shop.Slot
+                slot/1 · inline record
+                  Qty  integer → long
+              Cost  float → double
+              Active  boolean → bool
+            """;
+        Assert.Equal(layout.ReplaceLineEndings("\n"), item["documentation"]!.GetValue<string>());
+        Assert.Equal("row", item["textEdit"]!["newText"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void CompletionSurvivesIncompleteInputAndReplacesTheEntireWord()
     {
         const string partial = "/* 😀 */ :- clr_export(get/1, det, [out(value, list(record(itz";
@@ -1021,6 +1121,10 @@ public sealed class ContractNavigationTests : IDisposable
         var item = Assert.Single(_workspace.Completion(UriOf("one.dpli"), 1, partial.Length - 1))!;
         Assert.Equal("item", item["label"]!.GetValue<string>());
         Assert.Equal("Shared record Shop.Item", item["detail"]!.GetValue<string>());
+        Assert.Equal(
+            "Shared record item → Shop.Item\nitem/1 · z.dplmap:1\n  Name  atom → string",
+            item["documentation"]!.GetValue<string>()
+        );
         var edit = item["textEdit"]!;
         Assert.Equal("item", edit["newText"]!.GetValue<string>());
         Assert.Equal(partial.Length - 3, edit["range"]!["start"]!["character"]!.GetValue<int>());
@@ -1422,20 +1526,28 @@ public sealed class ContractNavigationTests : IDisposable
     }
 
     [Fact]
-    public void HoverExpandsEachNamedLayoutOnceAndBoundsLargeRecords()
+    public void HoverAndCompletionExpandEachNamedLayoutOnceAndBoundLargeRecords()
     {
         var uri = UriOf("a.dplmap");
         var column = Container.IndexOf("box", StringComparison.Ordinal);
         string Read() => _workspace.Hover(uri, 0, column, false)!["contents"]!["value"]!.GetValue<string>();
+        string Preview() =>
+            Assert.Single(_workspace.Completion(UriOf("two.dpli"), 1, Import.IndexOf("box", StringComparison.Ordinal) + 1))![
+                "documentation"
+            ]!.GetValue<string>();
         const string prefix = ":- clr_record(box, 'Shop.Box', box, [";
         Edit("a.dplmap", prefix + "field(a, record(item)), field(b, record(item))]).", 1);
         var text = Read();
         Assert.Equal(2, text.Split("Name  atom", StringSplitOptions.None).Length);
+        Assert.Equal(2, Preview().Split("Name  atom", StringSplitOptions.None).Length);
         Assert.Contains("b  record(item) → Shop.Item", text, StringComparison.Ordinal);
         Edit("a.dplmap", prefix + string.Join(", ", Enumerable.Range(1, 100).Select(i => $"field(p{i}, int32)")) + "]).", 2);
         Assert.EndsWith("p48  int32 → int\n…\n1 reference\n0 constructor uses", Read(), StringComparison.Ordinal);
+        Assert.EndsWith("p48  int32 → int\n…", Preview(), StringComparison.Ordinal);
         Edit("a.dplmap", prefix + $"field({new string('a', 5000)}, int32)]).", 3);
         Assert.True(Read().Length <= 4096);
+        Assert.True(Preview().Length <= 4096);
+        Assert.EndsWith("\n…", Preview(), StringComparison.Ordinal);
         Assert.EndsWith("…\n1 reference\n0 constructor uses", Read(), StringComparison.Ordinal);
         var field = _workspace.Hover(uri, 0, prefix.Length + "field(".Length, false)!["contents"]!["value"]!.GetValue<string>();
         Assert.True(field.Length <= 4096);

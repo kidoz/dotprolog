@@ -40,12 +40,15 @@ def check_shop(command, offsets):
                 token = signature["label"].encode("utf-16-le")[2 * start:2 * end].decode("utf-16-le")
             suffix = "1 reference" if count == 1 else f"{count} references"
             assert token == label and parameter["documentation"] == documentation + "\n" + suffix, parameter
+            uses = "1 constructor use" if count == 1 else f"{count} constructor uses"
+            assert signature["documentation"].endswith("\n" + uses), signature
             return signature
 
         for file, name, method, parameters in [
-            ("inventory", "available_units", "Shop.Inventory.Stock.AvailableUnits",
+            ("inventory", "available_units", "static long Shop.Inventory.Stock.AvailableUnits(Shop.Models.Product)",
              [("in(record(product))", "Shop.Models.Product"), ("out(integer)", "long")]),
-            ("checkout", "calculate_price", "Shop.Discounts.Pricing.Calculate",
+            ("checkout", "calculate_price",
+             "static Shop.Models.Quote Shop.Discounts.Pricing.Calculate(Shop.Models.Product, long, int)",
              [("in(record(product))", "Shop.Models.Product"), ("in(integer)", "long"),
               ("in(int32)", "int"), ("out(record(quote))", "Shop.Models.Quote")]),
         ]:
@@ -58,7 +61,7 @@ def check_shop(command, offsets):
                 result = request(path, row, columns[index])["result"]
                 assert result["activeSignature"] == 0 and result["activeParameter"] == index, result
                 signature, = result["signatures"]
-                assert method in signature["documentation"], signature
+                assert signature["documentation"] == method + "\n1 Prolog call", signature
                 assert signature["label"] == name + "(" + ", ".join(p[0] for p in parameters) + ")"
                 parameter = signature["parameters"][index]
                 label = parameter["label"]
@@ -75,7 +78,7 @@ def check_shop(command, offsets):
             prefix = tail.split("9,")[0]
             product = field(path, position[0], prefix, 1, "OnHand: int32", "Shop.Models.Product.OnHand · int32 → int")
             assert product["label"] == "product(Sku: atom, OnHand: int32, Reserved: int32, UnitCents: int32)", product
-            assert product["documentation"] == "Input · record(product) → Shop.Models.Product", product
+            assert product["documentation"] == "Input · record(product) → Shop.Models.Product\n0 constructor uses", product
             field(path, position[0], prefix + "9, ", 2, "Reserved: int32", "Shop.Models.Product.Reserved · int32 → int")
             mapping = root / "models.dplmap"
             session.open(mapping.as_uri(), mapping.read_text(encoding="utf-8").replace(
@@ -87,13 +90,17 @@ def check_shop(command, offsets):
             other = root / ("checkout.pl" if file == "inventory" else "inventory.pl")
             call = ("calculate_price(product(book, 9, 2, 10), 2, 0, _)" if file == "inventory"
                     else "available_units(product(book, 9, 2, 10), _)")
-            session.open(other.as_uri(), other.read_text(encoding="utf-8") + "\ncheck :- " + call + ".")
+            args = "Item, _" if file == "inventory" else "Item, 2, 0, _"
+            session.open(other.as_uri(), other.read_text(encoding="utf-8") +
+                         f"\ncheck(Item) :- {call}, {name}({args}).")
             field(path, position[0], prefix, 1, "OnHand: int32", "Shop.Models.Product.OnHand · int32 → int", count=1)
+            updated = request(path, *position)["result"]
+            assert updated["signatures"][0]["documentation"] == method + "\n2 Prolog calls", updated
             session.close_document(other.as_uri())
             assert field(path, position[0], prefix, 1, "OnHand: int32", "Shop.Models.Product.OnHand · int32 → int") == product
             edited = request(path, *position)["result"]
             assert edited["activeParameter"] == 1, edited
-            assert method in edited["signatures"][0]["documentation"], edited
+            assert edited["signatures"][0]["documentation"] == method + "\n1 Prolog call", edited
             contract = path.with_suffix(".dpli")
             session.open(contract.as_uri(), contract.read_text(encoding="utf-8").replace(name + "/", "replacement/"))
             assert request(path, *position)["result"] is None
@@ -106,11 +113,12 @@ def check_shop(command, offsets):
                     "contentChanges": [{"text": source + "\n" + result_call}]}})
                 quote = field(path, position[0], result_call, 2, "DiscountPercent: int32",
                               "Shop.Models.Quote.DiscountPercent · int32 → int")
-                assert quote["documentation"] == "Return value · record(quote) → Shop.Models.Quote", quote
+                assert quote["documentation"] == "Return value · record(quote) → Shop.Models.Quote\n0 constructor uses", quote
             finished = result_call + "0, 20))." if file == "checkout" else tail + "_)."
             session.send({"method": "textDocument/didChange", "params": {
                 "textDocument": {"uri": path.as_uri(), "version": 3},
                 "contentChanges": [{"text": source + "\n" + finished}]}})
+            assert request(path, *position)["result"] == updated
             field(path, position[0], prefix, 1, "OnHand: int32", "Shop.Models.Product.OnHand · int32 → int", count=1)
             if file == "checkout":
                 field(path, position[0], result_call, 2, "DiscountPercent: int32",
@@ -126,4 +134,4 @@ if __name__ == "__main__":
         raise SystemExit("Usage: verify-language-server-signatures.py <executable> [arguments...]")
     for support in (False, True):
         check_shop(sys.argv[1:], support)
-    print("PASS: CLR signature help, F# and VB.NET inputs and returns, record field signatures, signature field counts, nested arguments, overlays and label offsets")
+    print("PASS: CLR signature help, method call counts, F# and VB.NET inputs and returns, record field signatures, signature field counts, signature constructor counts, nested arguments, overlays and label offsets")

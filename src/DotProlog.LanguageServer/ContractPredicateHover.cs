@@ -52,7 +52,7 @@ internal sealed partial class ContractHover
         if (text.Length == 0)
             return null;
         // All displayed aliases share one Prolog predicate and one set of callers.
-        var count = references is null ? null : ContractIndex.PrologCallCount(references.CallCount(origin));
+        var count = ContractIndex.PrologCallCount(origin, references);
         return DocumentHover.Result(FormatPreview(text, markdown, count), markdown, positions.Range(origin.Range));
     }
 
