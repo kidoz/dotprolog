@@ -2,7 +2,7 @@ namespace DotProlog.Runtime;
 
 /// <summary>Checked term conversions used by generated CLR import adapters.</summary>
 [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-public readonly ref struct ClrImportContext
+public readonly ref partial struct ClrImportContext
 {
     private readonly Machine _machine;
 

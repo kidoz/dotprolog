@@ -41,6 +41,45 @@ public sealed record ImportType
     /// <summary>The element type of a collection.</summary>
     public ImportType? Element { get; }
 
+    /// <summary>CLR System.SByte.</summary>
+    public static ImportType SByte { get; } = new(nameof(SByte));
+
+    /// <summary>CLR System.Byte.</summary>
+    public static ImportType Byte { get; } = new(nameof(Byte));
+
+    /// <summary>CLR System.Int16.</summary>
+    public static ImportType Int16 { get; } = new(nameof(Int16));
+
+    /// <summary>CLR System.UInt16.</summary>
+    public static ImportType UInt16 { get; } = new(nameof(UInt16));
+
+    /// <summary>CLR System.UInt32.</summary>
+    public static ImportType UInt32 { get; } = new(nameof(UInt32));
+
+    /// <summary>CLR System.UInt64.</summary>
+    public static ImportType UInt64 { get; } = new(nameof(UInt64));
+
+    /// <summary>CLR System.Single.</summary>
+    public static ImportType Single { get; } = new(nameof(Single));
+
+    /// <summary>CLR System.Decimal.</summary>
+    public static ImportType Decimal { get; } = new(nameof(Decimal));
+
+    /// <summary>Canonical System.Guid atom.</summary>
+    public static ImportType Guid { get; } = new(nameof(Guid));
+
+    /// <summary>Canonical System.DateOnly atom.</summary>
+    public static ImportType DateOnly { get; } = new(nameof(DateOnly));
+
+    /// <summary>Canonical System.TimeOnly atom.</summary>
+    public static ImportType TimeOnly { get; } = new(nameof(TimeOnly));
+
+    /// <summary>Canonical System.DateTimeOffset atom.</summary>
+    public static ImportType DateTimeOffset { get; } = new(nameof(DateTimeOffset));
+
+    /// <summary>Canonical System.TimeSpan atom.</summary>
+    public static ImportType TimeSpan { get; } = new(nameof(TimeSpan));
+
     /// <summary>Signed 32-bit integer.</summary>
     public static ImportType Int32 { get; } = new(nameof(Int32));
 

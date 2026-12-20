@@ -10,6 +10,9 @@ The format follows
 
 ### Added
 
+- CLR imports and exports accept signed and unsigned integer widths, `single`,
+  exact `decimal`, GUIDs, dates, times, timestamps with offsets and durations.
+
 - `dotnet prolog restore --offline` verifies an existing lock, local sources,
   cache and policy without fetching packages.
 

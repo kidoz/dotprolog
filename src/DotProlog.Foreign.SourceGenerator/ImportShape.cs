@@ -17,7 +17,28 @@ internal sealed class ImportShape(string name, ImportShape? element = null, Impo
             if (position == parts.Length)
                 return null;
             var kind = parts[position++];
-            if (kind is "Int32" or "Int64" or "Boolean" or "Double" or "Atom" or "String")
+            if (
+                kind
+                is "Guid"
+                    or "DateOnly"
+                    or "TimeOnly"
+                    or "DateTimeOffset"
+                    or "TimeSpan"
+                    or "SByte"
+                    or "Byte"
+                    or "Int16"
+                    or "UInt16"
+                    or "UInt32"
+                    or "UInt64"
+                    or "Single"
+                    or "Decimal"
+                    or "Int32"
+                    or "Int64"
+                    or "Boolean"
+                    or "Double"
+                    or "Atom"
+                    or "String"
+            )
                 return new ImportShape(kind);
             if (depth >= 8)
                 return null;
@@ -67,6 +88,17 @@ internal sealed class ImportShape(string name, ImportShape? element = null, Impo
             "List" => symbol is INamedTypeSymbol list
                 && list.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IReadOnlyList_T
                 && element!.Matches(list.TypeArguments[0]),
+            "Guid" or "DateOnly" or "TimeOnly" or "DateTimeOffset" or "TimeSpan" => symbol
+                is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsGenericType: false }
+                && symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System." + name,
+            "SByte" => symbol.SpecialType == SpecialType.System_SByte,
+            "Byte" => symbol.SpecialType == SpecialType.System_Byte,
+            "Int16" => symbol.SpecialType == SpecialType.System_Int16,
+            "UInt16" => symbol.SpecialType == SpecialType.System_UInt16,
+            "UInt32" => symbol.SpecialType == SpecialType.System_UInt32,
+            "UInt64" => symbol.SpecialType == SpecialType.System_UInt64,
+            "Single" => symbol.SpecialType == SpecialType.System_Single,
+            "Decimal" => symbol.SpecialType == SpecialType.System_Decimal,
             "Int32" => symbol.SpecialType == SpecialType.System_Int32,
             "Int64" => symbol.SpecialType == SpecialType.System_Int64,
             "Boolean" => symbol.SpecialType == SpecialType.System_Boolean,
@@ -105,7 +137,12 @@ internal sealed class ImportShape(string name, ImportShape? element = null, Impo
             return $"{record.Converter}({context}, {value})";
         if (element is null)
         {
-            var conversion = name is "Int32" or "Int64" ? "Integer" : name;
+            var conversion = name switch
+            {
+                "SByte" or "Byte" or "Int16" or "UInt16" or "UInt32" or "Int32" or "Int64" => "Integer",
+                "Single" => "Double",
+                _ => name,
+            };
             return $"{context}.Write{conversion}({value})";
         }
         var item = element.Write("writer", "item");

@@ -69,9 +69,22 @@ internal static class ImportArgumentCompletion
         {
             string[] literals = type.Name switch
             {
+                nameof(ImportType.Guid) => ["'00000000-0000-0000-0000-000000000000'"],
+                nameof(ImportType.DateOnly) => ["'2000-01-01'"],
+                nameof(ImportType.TimeOnly) => ["'00:00:00.0000000'"],
+                nameof(ImportType.DateTimeOffset) => ["'2000-01-01T00:00:00.0000000+00:00'"],
+                nameof(ImportType.TimeSpan) => ["'00:00:00'"],
                 nameof(ImportType.Boolean) => ["true", "false"],
-                nameof(ImportType.Int32) or nameof(ImportType.Int64) => ["0"],
-                nameof(ImportType.Double) => ["0.0"],
+                "SByte"
+                or "Byte"
+                or "Int16"
+                or "UInt16"
+                or "UInt32"
+                or "UInt64"
+                or nameof(ImportType.Int32)
+                or nameof(ImportType.Int64) => ["0"],
+                nameof(ImportType.Decimal) => ["decimal(0, 0)"],
+                nameof(ImportType.Single) or nameof(ImportType.Double) => ["0.0"],
                 nameof(ImportType.Atom) => ["''"],
                 nameof(ImportType.String) when outline.StringLiterals => ["\"\""],
                 nameof(ImportType.List) or nameof(ImportType.Array) => ["[]"],

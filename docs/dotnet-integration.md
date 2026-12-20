@@ -346,7 +346,17 @@ selects the return value. The predicate arity includes that result.
 
 | Import type | CLR type | Required Prolog value |
 |---|---|---|
+| `sbyte`, `byte` | `System.SByte`, `System.Byte` | Integer from −128 to 127 or 0 to 255, respectively |
+| `int16`, `uint16` | `System.Int16`, `System.UInt16` | Signed or unsigned 16-bit integer |
 | `int32` | `System.Int32` | Signed 32-bit integer |
+| `uint32`, `uint64` | `System.UInt32`, `System.UInt64` | Unsigned 32-bit or 64-bit integer |
+| `single` | `System.Single` | Finite float rounded to binary32 |
+| `decimal` | `System.Decimal` | Exact compound such as `decimal(1230, 2)` |
+| `guid` | `System.Guid` | Lowercase atom such as `'12345678-1234-1234-1234-123456789abc'` |
+| `date_only` | `System.DateOnly` | Atom such as `'2026-12-20'` |
+| `time_only` | `System.TimeOnly` | Atom such as `'14:30:00.0000000'` |
+| `date_time_offset` | `System.DateTimeOffset` | Atom such as `'2026-12-20T14:30:00.0000000+03:00'` |
+| `time_span` | `System.TimeSpan` | Constant-format atom such as `'1.02:03:04'` |
 | `integer` | `System.Int64` | Signed 64-bit integer |
 | `float` | `System.Double` | Finite float, such as `100.0` |
 | `boolean` | `System.Boolean` | Atom `true` or `false` |
@@ -356,6 +366,23 @@ selects the return value. The predicate arity includes that result.
 | `array(T)` | `T[]` | Proper list of values of type `T` |
 | `record(Type, Functor, Fields)` | Inline class mapping | Compound term with one argument per field |
 | `record(Name)` | Class declared by `clr_record/4` | Same term as the referenced mapping |
+
+The new numeric, GUID and time mappings also work in Modern typed exports,
+record fields and collection elements. Integer inputs must fit the declared
+range. `uint64` accepts values through `18446744073709551615`. Overflow when
+rounding to `single` raises `evaluation_error(float_overflow)`.
+
+Use `decimal(Coefficient, Scale)` for `Coefficient / 10^Scale`. For example,
+`decimal(1230, 2)` represents 12.30 and preserves both fractional places.
+The coefficient is a signed integer with magnitude at most 2⁹⁶ − 1. Scale
+is an integer from 0 to 28. Out-of-range fields raise `representation_error(decimal)`
+or `representation_error(decimal_scale)`. A float in place of the compound
+raises `type_error(compound, X)`. Signed zero becomes zero with the same scale.
+
+Date and time atoms use invariant round-trip formatting with seven fractional
+digits for times and an explicit offset for `date_time_offset`. Durations use
+the invariant .NET `c` format. A noncanonical atom raises a domain error.
+The linter reports known incompatible literals as `DPL3056`.
 
 The declaration determines the Prolog text kind in both directions. Use
 `atom_string(apple, S)` to construct a string regardless of the `double_quotes`

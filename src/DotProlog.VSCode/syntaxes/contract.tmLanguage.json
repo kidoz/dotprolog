@@ -16,7 +16,7 @@
     },
     {
       "name": "support.type.dotprolog",
-      "match": "\\b(?:record|list|array)\\b(?=\\s*\\()|\\b(?:atom|string|integer|int32|float|boolean|term)\\b"
+      "match": "\\b(?:record|list|array)\\b(?=\\s*\\()|\\b(?:atom|string|integer|int32|sbyte|byte|int16|uint16|uint32|uint64|single|decimal|guid|date_only|time_only|date_time_offset|time_span|float|boolean|term)\\b"
     },
     {
       "name": "storage.modifier.determinism.dotprolog",

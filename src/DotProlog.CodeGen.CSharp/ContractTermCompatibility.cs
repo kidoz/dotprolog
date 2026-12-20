@@ -26,6 +26,19 @@ internal static class ContractTermCompatibility
                 && compound.Name == type.RecordMapping!.Functor
                 && compound.Arity == type.FieldTypes.Count
                 && type.FieldTypes.Select((field, i) => MatchesGroundInput(field, compound.Arguments[i])).All(valid => valid),
+            ContractTypeKind.Guid
+            or ContractTypeKind.DateOnly
+            or ContractTypeKind.TimeOnly
+            or ContractTypeKind.DateTimeOffset
+            or ContractTypeKind.TimeSpan
+            or ContractTypeKind.SByte
+            or ContractTypeKind.Byte
+            or ContractTypeKind.Int16
+            or ContractTypeKind.UInt16
+            or ContractTypeKind.UInt32
+            or ContractTypeKind.UInt64
+            or ContractTypeKind.Single
+            or ContractTypeKind.Decimal => TryGroundValue(term, out var number) && type.CanMarshalOutput(number),
             ContractTypeKind.Int32 => term is IntegerTerm { Value: >= int.MinValue and <= int.MaxValue },
             ContractTypeKind.Boolean => term is AtomTerm { Name: "true" or "false" },
             ContractTypeKind.Atom => term is AtomTerm,

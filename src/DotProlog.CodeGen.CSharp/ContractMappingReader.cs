@@ -89,7 +89,7 @@ internal sealed class ContractMappingReader(
                 diagnosticId,
                 diagnosticId == CodeGenDiagnosticIds.UnknownType
                     ? "Expected record(Name) or record(Type, Functor, Fields) with 1 to 255 distinct field(Property, T) entries and at most eight nesting layers."
-                    : "Expected int32, integer, float, boolean, atom, string, list(T), array(T), record(Name) or record(Type, Functor, Fields). Use 1 to 255 distinct field(Property, T) entries and at most eight nesting layers.",
+                    : "Expected a numeric type (sbyte, byte, int16, uint16, int32, uint32, integer, uint64, single, float, decimal), guid, date_only, time_only, date_time_offset, time_span, boolean, atom, string, list(T), array(T), record(Name) or record(Type, Functor, Fields). Use 1 to 255 distinct field(Property, T) entries and at most eight nesting layers.",
                 term
             );
         return shape;
@@ -187,6 +187,19 @@ internal sealed class ContractMappingReader(
     private ImportType? ReadShape(SyntaxTerm term, int depth) =>
         term switch
         {
+            AtomTerm { Name: "sbyte" } => ImportType.SByte,
+            AtomTerm { Name: "byte" } => ImportType.Byte,
+            AtomTerm { Name: "int16" } => ImportType.Int16,
+            AtomTerm { Name: "uint16" } => ImportType.UInt16,
+            AtomTerm { Name: "uint32" } => ImportType.UInt32,
+            AtomTerm { Name: "uint64" } => ImportType.UInt64,
+            AtomTerm { Name: "single" } => ImportType.Single,
+            AtomTerm { Name: "decimal" } => ImportType.Decimal,
+            AtomTerm { Name: "guid" } => ImportType.Guid,
+            AtomTerm { Name: "date_only" } => ImportType.DateOnly,
+            AtomTerm { Name: "time_only" } => ImportType.TimeOnly,
+            AtomTerm { Name: "date_time_offset" } => ImportType.DateTimeOffset,
+            AtomTerm { Name: "time_span" } => ImportType.TimeSpan,
             AtomTerm { Name: "int32" } => ImportType.Int32,
             AtomTerm { Name: "integer" } => ImportType.Int64,
             AtomTerm { Name: "float" } => ImportType.Double,

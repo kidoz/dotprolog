@@ -92,6 +92,65 @@ public static class PrologMarshal
         return converted;
     }
 
+    /// <summary>Projects a canonical Guid atom.</summary>
+    public static Guid ToGuid(PrologValue value) =>
+        ClrImportContext.TryGuid(ToAtom(value), out var parsed) ? parsed : throw Mismatch(value, "guid");
+
+    /// <summary>Projects a canonical DateOnly atom.</summary>
+    public static DateOnly ToDateOnly(PrologValue value) =>
+        ClrImportContext.TryDateOnly(ToAtom(value), out var parsed) ? parsed : throw Mismatch(value, "date_only");
+
+    /// <summary>Projects a canonical TimeOnly atom.</summary>
+    public static TimeOnly ToTimeOnly(PrologValue value) =>
+        ClrImportContext.TryTimeOnly(ToAtom(value), out var parsed) ? parsed : throw Mismatch(value, "time_only");
+
+    /// <summary>Projects a canonical DateTimeOffset atom.</summary>
+    public static DateTimeOffset ToDateTimeOffset(PrologValue value) =>
+        ClrImportContext.TryDateTimeOffset(ToAtom(value), out var parsed) ? parsed : throw Mismatch(value, "date_time_offset");
+
+    /// <summary>Projects a canonical TimeSpan atom.</summary>
+    public static TimeSpan ToTimeSpan(PrologValue value) =>
+        ClrImportContext.TryTimeSpan(ToAtom(value), out var parsed) ? parsed : throw Mismatch(value, "time_span");
+
+    /// <summary>Creates a lossless decimal compound for a typed facade.</summary>
+    public static PrologInput DecimalInput(decimal value)
+    {
+        var (coefficient, scale) = DecimalConversion.Split(value);
+        return PrologInput.Compound("decimal", PrologInput.Big(coefficient), PrologInput.Integer(scale));
+    }
+
+    /// <summary>Projects a decimal compound without a floating-point conversion.</summary>
+    public static decimal ToDecimal(PrologValue value) =>
+        ToRecord(
+            value,
+            "decimal",
+            2,
+            static fields =>
+            {
+                var coefficient = ToBigInteger(fields[0]);
+                if (System.Numerics.BigInteger.Abs(coefficient).GetBitLength() > 96)
+                    throw Mismatch(fields[0], "decimal");
+                var scale = ToInteger(fields[1]);
+                return scale is >= 0 and <= 28
+                    ? DecimalConversion.Create(coefficient, (byte)scale)
+                    : throw Mismatch(fields[1], "decimal_scale");
+            }
+        );
+
+    /// <summary>Projects a checked bounded integer.</summary>
+    public static T ToBoundedInteger<T>(PrologValue value)
+        where T : System.Numerics.IBinaryInteger<T>, System.Numerics.IMinMaxValue<T>
+    {
+        var n = ToBigInteger(value);
+        if (n < System.Numerics.BigInteger.CreateChecked(T.MinValue) || n > System.Numerics.BigInteger.CreateChecked(T.MaxValue))
+            throw Mismatch(value, "integer");
+        return T.CreateChecked(n);
+    }
+
+    /// <summary>Projects a finite single precision value.</summary>
+    public static float ToSingle(PrologValue value) =>
+        value is PrologFloat real && float.IsFinite((float)real.Value) ? (float)real.Value : throw Mismatch(value, "single");
+
     private static PrologException Mismatch(PrologValue value, string expected) =>
         new($"type_error({expected}, {value}) — the contract declared {expected}.");
 }

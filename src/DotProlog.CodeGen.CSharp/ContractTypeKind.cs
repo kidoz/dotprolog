@@ -32,4 +32,43 @@ public enum ContractTypeKind
 
     /// <summary>An array record field.</summary>
     Array,
+
+    /// <summary>CLR System.SByte.</summary>
+    SByte,
+
+    /// <summary>CLR System.Byte.</summary>
+    Byte,
+
+    /// <summary>CLR System.Int16.</summary>
+    Int16,
+
+    /// <summary>CLR System.UInt16.</summary>
+    UInt16,
+
+    /// <summary>CLR System.UInt32.</summary>
+    UInt32,
+
+    /// <summary>CLR System.UInt64.</summary>
+    UInt64,
+
+    /// <summary>CLR System.Single.</summary>
+    Single,
+
+    /// <summary>CLR System.Decimal.</summary>
+    Decimal,
+
+    /// <summary>Canonical System.Guid atom.</summary>
+    Guid,
+
+    /// <summary>Canonical System.DateOnly atom.</summary>
+    DateOnly,
+
+    /// <summary>Canonical System.TimeOnly atom.</summary>
+    TimeOnly,
+
+    /// <summary>Canonical System.DateTimeOffset atom.</summary>
+    DateTimeOffset,
+
+    /// <summary>Canonical System.TimeSpan atom.</summary>
+    TimeSpan,
 }

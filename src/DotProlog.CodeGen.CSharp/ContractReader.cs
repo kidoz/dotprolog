@@ -659,6 +659,22 @@ public static class ContractReader
     {
         switch (term)
         {
+            case AtomTerm
+            {
+                Name: "guid"
+                    or "date_only"
+                    or "time_only"
+                    or "date_time_offset"
+                    or "time_span"
+                    or "sbyte"
+                    or "byte"
+                    or "int16"
+                    or "uint16"
+                    or "uint32"
+                    or "uint64"
+                    or "single"
+                    or "decimal"
+            } when languageMode == PrologLanguageMode.Modern:
             case CompoundTerm { Name: "record" } when languageMode == PrologLanguageMode.Modern:
                 var mapping = mappings.Read(term, depth, CodeGenDiagnosticIds.UnknownType);
                 return mapping is null ? null : ContractType.FromMapping(mapping, term.Span);
@@ -689,7 +705,7 @@ public static class ContractReader
                     diagnostics,
                     CodeGenDiagnosticIds.UnknownType,
                     languageMode == PrologLanguageMode.Modern
-                        ? "Expected atom, string, integer, float, term, list(Type), record(Name), or record(Type, Functor, Fields)."
+                        ? "Expected atom, string, a numeric, GUID or date/time type, term, list(Type), record(Name), or record(Type, Functor, Fields)."
                         : "Expected atom, integer, float, term, or list(Type).",
                     term.Span,
                     fileName

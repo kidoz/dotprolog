@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Text;
 using DotProlog.Compiler;
 using DotProlog.Runtime;
 using DotProlog.Syntax;
@@ -158,7 +160,7 @@ public static partial class PrologContractLinter
         token.ThrowIfCancellationRequested();
         if (term is VariableTerm)
             return null;
-        term = ReadLiteral(term, quotes);
+        term = ReadLiteral(term, quotes, type.Element);
 
         if (type.Element is { } element)
         {
@@ -166,7 +168,7 @@ public static partial class PrologContractLinter
             {
                 if (CheckInput(element, head, quotes, token) is { } error)
                     return error;
-                term = ReadLiteral(tail, quotes);
+                term = ReadLiteral(tail, quotes, element);
             }
             return term is AtomTerm { Name: "[]" } or VariableTerm ? null : new(term.Span, "Expected a proper list.");
         }
@@ -181,8 +183,44 @@ public static partial class PrologContractLinter
             return null;
         }
 
+        if (type.Name == nameof(ImportType.Decimal))
+        {
+            if (term is not CompoundTerm { Name: "decimal", Arguments: [var coefficient, var scale] })
+                return new(term.Span, "Expected decimal(Coefficient, Scale).");
+            var limit = (BigInteger.One << 96) - 1;
+            if (coefficient is not VariableTerm && !FitsInteger(coefficient, -limit, limit))
+                return new(coefficient.Span, "Expected a decimal coefficient with a 96-bit magnitude.");
+            if (scale is not VariableTerm && !FitsInteger(scale, 0, 28))
+                return new(scale.Span, "Expected a decimal scale from 0 to 28.");
+            return null;
+        }
         var reason = type.Name switch
         {
+            nameof(ImportType.SByte) when !FitsInteger(term, sbyte.MinValue, sbyte.MaxValue) =>
+                "Expected an integer in the SByte range.",
+            nameof(ImportType.Byte) when !FitsInteger(term, byte.MinValue, byte.MaxValue) =>
+                "Expected an integer in the Byte range.",
+            nameof(ImportType.Int16) when !FitsInteger(term, short.MinValue, short.MaxValue) =>
+                "Expected an integer in the Int16 range.",
+            nameof(ImportType.UInt16) when !FitsInteger(term, ushort.MinValue, ushort.MaxValue) =>
+                "Expected an integer in the UInt16 range.",
+            nameof(ImportType.UInt32) when !FitsInteger(term, uint.MinValue, uint.MaxValue) =>
+                "Expected an integer in the UInt32 range.",
+            nameof(ImportType.UInt64) when !FitsInteger(term, ulong.MinValue, ulong.MaxValue) =>
+                "Expected an integer in the UInt64 range.",
+            nameof(ImportType.Single) when term is not FloatTerm single || !float.IsFinite((float)single.Value) =>
+                "Expected a finite single precision float.",
+            nameof(ImportType.Guid) when term is not AtomTerm atom || !ClrImportContext.TryGuid(atom.Name, out _) =>
+                "Expected a canonical guid atom.",
+            nameof(ImportType.DateOnly) when term is not AtomTerm atom || !ClrImportContext.TryDateOnly(atom.Name, out _) =>
+                "Expected a canonical date_only atom.",
+            nameof(ImportType.TimeOnly) when term is not AtomTerm atom || !ClrImportContext.TryTimeOnly(atom.Name, out _) =>
+                "Expected a canonical time_only atom.",
+            nameof(ImportType.DateTimeOffset)
+                when term is not AtomTerm atom || !ClrImportContext.TryDateTimeOffset(atom.Name, out _) =>
+                "Expected a canonical date_time_offset atom.",
+            nameof(ImportType.TimeSpan) when term is not AtomTerm atom || !ClrImportContext.TryTimeSpan(atom.Name, out _) =>
+                "Expected a canonical time_span atom.",
             nameof(ImportType.Int32) when !FitsInteger(term, int.MinValue, int.MaxValue) => "Expected a signed 32-bit integer.",
             nameof(ImportType.Int64) when !FitsInteger(term, long.MinValue, long.MaxValue) => "Expected a signed 64-bit integer.",
             nameof(ImportType.Double) when term is not FloatTerm real || !double.IsFinite(real.Value) =>
@@ -195,18 +233,27 @@ public static partial class PrologContractLinter
         return reason is null ? null : new(term.Span, reason);
     }
 
-    private static SyntaxTerm ReadLiteral(SyntaxTerm term, DoubleQuotesMode quotes)
+    private static SyntaxTerm ReadLiteral(SyntaxTerm term, DoubleQuotesMode quotes, ImportType? element)
     {
         if (term is not StringTerm text)
             return term;
-        // Every code point fits int32, and every single-character atom has the same
-        // import compatibility. Avoid expanding a long literal into millions of list cells.
+        // Check the largest code point for narrow integers without expanding the whole literal.
         if (quotes is DoubleQuotesMode.Codes or DoubleQuotesMode.Chars && text.Value.Length > 0)
-            text = text with { Value = "x" };
+        {
+            var representative = "x";
+            if (quotes == DoubleQuotesMode.Codes && element?.Name is "SByte" or "Byte" or "Int16" or "UInt16")
+            {
+                var max = 0;
+                foreach (var rune in text.Value.EnumerateRunes())
+                    max = Math.Max(max, rune.Value);
+                representative = char.ConvertFromUtf32(max);
+            }
+            text = text with { Value = representative };
+        }
         return TermNormalizer.Normalize(text, quotes);
     }
 
-    private static bool FitsInteger(SyntaxTerm term, long min, long max) =>
+    private static bool FitsInteger(SyntaxTerm term, BigInteger min, BigInteger max) =>
         term switch
         {
             IntegerTerm value => value.Value >= min && value.Value <= max,
@@ -215,7 +262,7 @@ public static partial class PrologContractLinter
             _ => false,
         };
 
-    private static bool FitsRational(RationalTerm term, long min, long max)
+    private static bool FitsRational(RationalTerm term, BigInteger min, BigInteger max)
     {
         var integer = System.Numerics.BigInteger.DivRem(term.Numerator, term.Denominator, out var remainder);
         return remainder.IsZero && integer >= min && integer <= max;

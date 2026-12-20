@@ -106,7 +106,10 @@ internal static class ImportArgumentVariables
         {
             var match =
                 shape == target
-                || (shape, target) is ("int32", "integer") or ("integer", "int32") or ("boolean", "atom") or ("atom", "boolean");
+                || Integer(shape) && Integer(target)
+                || (shape, target) is ("single", "float") or ("float", "single") or ("boolean", "atom") or ("atom", "boolean");
+            static bool Integer(string name) =>
+                name is "sbyte" or "byte" or "int16" or "uint16" or "int32" or "uint32" or "integer" or "uint64";
             result[variable] = result.TryGetValue(variable, out var previous) && previous != match ? null : match;
         }
     }
