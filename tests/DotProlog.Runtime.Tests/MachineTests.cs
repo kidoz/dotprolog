@@ -530,14 +530,28 @@ public sealed class MachineTests
         ReadOnlySpan<int> builtins
     )
     {
-        using var snapshot = new BytecodeProgram.DefinitionRanges(program, stackalloc (int, int)[64]);
-        return (snapshot.DefinitionCount, program.EstimatePredicateNameCount(builtins, snapshot.Ranges));
+        using var snapshot = new BytecodeProgram.DefinitionRanges(
+            program,
+            stackalloc int[BytecodeProgram.DefinitionRanges.StackCapacity]
+        );
+        return (snapshot.DefinitionCount, program.EstimatePredicateNameCount(builtins, snapshot));
     }
 
     private static (int Start, int End)[] DefinitionRanges(BytecodeProgram program)
     {
-        using var snapshot = new BytecodeProgram.DefinitionRanges(program, stackalloc (int, int)[64]);
-        return snapshot.Ranges.ToArray();
+        using var snapshot = new BytecodeProgram.DefinitionRanges(
+            program,
+            stackalloc int[BytecodeProgram.DefinitionRanges.StackCapacity]
+        );
+        return CollectRanges(snapshot);
+    }
+
+    private static (int Start, int End)[] CollectRanges(BytecodeProgram.DefinitionRanges snapshot)
+    {
+        var ranges = new List<(int, int)>();
+        foreach (var range in snapshot)
+            ranges.Add(range);
+        return ranges.ToArray();
     }
 
     [Fact]
@@ -607,6 +621,33 @@ public sealed class MachineTests
         Assert.Equal(new[] { (first, first + 1), (last, last + 1) }, DefinitionRanges(program));
         Assert.True(program.AbolishDynamic(last));
         Assert.Equal(new[] { (first, first + 1) }, DefinitionRanges(program));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void ValidationReplaysMixedRangesWhenTheNextRunDoesNotFit(int capacity)
+    {
+        var program = new BytecodeProgram();
+        var symbols = program.Symbols;
+        var first = symbols.ListFunctor;
+        program.DefinePredicate(first, BytecodeProgram.TopLevelReturnAddress);
+        symbols.InternFunctor("gap", 0);
+        var pair = symbols.InternFunctor("pair", 1);
+        program.DefinePredicate(pair, BytecodeProgram.TopLevelReturnAddress);
+        program.DefinePredicate(symbols.InternFunctor("pair", 2), BytecodeProgram.TopLevelReturnAddress);
+        symbols.InternFunctor("gap", 1);
+        var last = symbols.InternFunctor("last", 0);
+        program.DeclareDynamic(last);
+
+        // A two-word range must stay together even with one slot left.
+        using var snapshot = new BytecodeProgram.DefinitionRanges(program, stackalloc int[capacity]);
+        Assert.Equal(4, snapshot.DefinitionCount);
+        Assert.Equal(3, program.EstimatePredicateNameCount([], snapshot));
+        Assert.Equal(new[] { (first, first + 1), (pair, pair + 2), (last, last + 1) }, CollectRanges(snapshot));
     }
 
     [Theory]

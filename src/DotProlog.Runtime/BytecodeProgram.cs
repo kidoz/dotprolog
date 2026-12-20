@@ -438,51 +438,103 @@ public sealed class BytecodeProgram
     // Compiled targets can be negative, so only the undefined sentinel separates runs.
     internal readonly ref struct DefinitionRanges
     {
-        private readonly (int Start, int End)[]? _rented;
+        internal const int StackCapacity = 128;
+
+        private readonly int[]? _rented;
+        private readonly ReadOnlySpan<int> _prefix;
+        private readonly ReadOnlySpan<int> _overflow;
 
         internal int DefinitionCount { get; }
-        internal ReadOnlySpan<(int Start, int End)> Ranges { get; }
 
-        internal DefinitionRanges(BytecodeProgram source, Span<(int Start, int End)> buffer)
+        internal DefinitionRanges(BytecodeProgram source, Span<int> buffer)
         {
             var limit = Math.Min(source._entryPoints.Length, source.Symbols.FunctorCount);
             ReadOnlySpan<int> entries = source._entryPoints.AsSpan(0, limit);
             var count = 0;
-            var end = 0;
-            while (end < entries.Length)
+            var next = 0;
+            while (next < entries.Length)
             {
-                var gap = entries[end..].IndexOfAnyExcept(Undefined);
+                var gap = entries[next..].IndexOfAnyExcept(Undefined);
                 if (gap < 0)
                     break;
-                var start = end + gap;
-                var length = entries[start..].IndexOf(Undefined);
-                end = length < 0 ? entries.Length : start + length;
-
-                if (count == buffer.Length)
+                var start = next + gap;
+                var end = start + 1;
+                if (end < entries.Length && entries[end] != Undefined)
                 {
-                    var larger = ArrayPool<(int, int)>.Shared.Rent(Math.Max(1, count * 2));
-                    buffer.CopyTo(larger);
-                    if (_rented is not null)
-                        ArrayPool<(int, int)>.Shared.Return(_rented);
-                    _rented = larger;
-                    buffer = larger;
+                    var length = entries[end..].IndexOf(Undefined);
+                    end = length < 0 ? entries.Length : end + length;
                 }
-                buffer[count++] = (start, end);
-                DefinitionCount += end - start;
+                next = end + 1;
+
+                // A singleton takes one word. A complemented start marks a
+                // longer run and is followed by its exclusive end.
+                var size = end - start;
+                var words = size == 1 ? 1 : 2;
+                if (buffer.Length - count < words)
+                {
+                    // Keep the stack prefix in place. Rent only for the suffix.
+                    if (_rented is null)
+                    {
+                        _prefix = buffer[..count];
+                        count = 0;
+                        _rented = ArrayPool<int>.Shared.Rent(StackCapacity);
+                    }
+                    else
+                    {
+                        var capacity = MachineLimits.NextCapacity(buffer.Length, count + words, Array.MaxLength);
+                        var larger = ArrayPool<int>.Shared.Rent(capacity);
+                        buffer[..count].CopyTo(larger);
+                        ArrayPool<int>.Shared.Return(_rented);
+                        _rented = larger;
+                    }
+                    buffer = _rented;
+                }
+                buffer[count++] = size == 1 ? start : ~start;
+                if (size > 1)
+                    buffer[count++] = end;
+                DefinitionCount += size;
             }
-            Ranges = buffer[..count];
+            if (_rented is null)
+                _prefix = buffer[..count];
+            else
+                _overflow = buffer[..count];
+        }
+
+        public Enumerator GetEnumerator() => new(_prefix, _overflow);
+
+        internal ref struct Enumerator(ReadOnlySpan<int> prefix, ReadOnlySpan<int> overflow)
+        {
+            private ReadOnlySpan<int> _words = prefix;
+            private ReadOnlySpan<int> _overflow = overflow;
+            private int _index;
+            public (int Start, int End) Current { get; private set; }
+
+            public bool MoveNext()
+            {
+                if (_index == _words.Length)
+                {
+                    if (_overflow.IsEmpty)
+                        return false;
+                    _words = _overflow;
+                    _overflow = default;
+                    _index = 0;
+                }
+                var first = _words[_index++];
+                Current = first < 0 ? (~first, _words[_index++]) : (first, first + 1);
+                return true;
+            }
         }
 
         public void Dispose()
         {
             if (_rented is not null)
-                ArrayPool<(int, int)>.Shared.Return(_rented);
+                ArrayPool<int>.Shared.Return(_rented);
         }
     }
 
     // Each slot remembers a block of 32 atom IDs. Eviction can count a name
     // again, but cannot merge names or affect the definition count.
-    internal int EstimatePredicateNameCount(ReadOnlySpan<int> builtins, ReadOnlySpan<(int Start, int End)> ranges)
+    internal int EstimatePredicateNameCount(ReadOnlySpan<int> builtins, DefinitionRanges ranges)
     {
         Span<(int Block, uint Bits)> seen = stackalloc (int, uint)[128];
         seen.Clear();

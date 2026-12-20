@@ -163,7 +163,10 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
     private void CopyValidationSignatures(BytecodeProgram program, ReadOnlySpan<int> builtins, int sourceLength)
     {
         // The bundled predicates occupy 5 ranges in Modern and 61 in Strict ISO.
-        using var definitions = new BytecodeProgram.DefinitionRanges(program, stackalloc (int, int)[64]);
+        using var definitions = new BytecodeProgram.DefinitionRanges(
+            program,
+            stackalloc int[BytecodeProgram.DefinitionRanges.StackCapacity]
+        );
         // A builtin can also have a definition. Gaps and host-only symbols need
         // no space here, and several arities can share one name.
         var estimate = (long)builtins.Length + definitions.DefinitionCount + Program.Symbols.FunctorCount;
@@ -178,7 +181,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
         // room for one new atom per source character. Includes can still grow the table.
         if (atoms > LibrarySymbolCapacity && sourceLength < atoms)
         {
-            var names = program.EstimatePredicateNameCount(builtins, definitions.Ranges);
+            var names = program.EstimatePredicateNameCount(builtins, definitions);
             atoms = (int)Math.Min(atoms, (long)names + Program.Symbols.AtomCount + sourceLength);
         }
 
@@ -187,7 +190,7 @@ public sealed class PrologEngine : IRuntimeCompiler, IReclaimableClauseCompiler,
 
         // Merge in live functor order. A shared ID needs both registrations.
         var nextBuiltin = 0;
-        foreach (var (start, end) in definitions.Ranges)
+        foreach (var (start, end) in definitions)
         {
             for (var id = start; id < end; id++)
             {

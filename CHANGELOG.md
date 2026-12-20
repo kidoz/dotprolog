@@ -110,6 +110,8 @@ The format follows
   Validation scans the predicate table once and reuses the ranges of
   defined predicates to estimate shared names and copy signatures in
   order. It includes builtins registered anywhere in the symbol table.
+  The first reload uses less temporary memory when many predicates
+  have isolated IDs.
   Validation reuses matching declaration properties until a predicate
   needs its own mutable metadata.
   Modules create their default reader settings only when needed.

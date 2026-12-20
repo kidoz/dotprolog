@@ -3189,6 +3189,57 @@ extra in Modern and 256 KiB in Strict ISO on the first reload. The
 median of the next 11 reloads matched the baseline in both modes.
 Adding 8,192 adjacent definitions incurred no extra allocation.
 
+### Reducing first-reload allocations for isolated definitions
+
+An isolated functor ID now takes one integer in the validation buffer.
+Longer runs still take two. When the next run cannot fit, the validator
+leaves the first runs on the stack and rents space only for the rest.
+The stack budget stays at 512 bytes. Growth of the pooled array still
+happens in steps, so the savings depend on the layout.
+
+On 2026-12-20, Release builds compared this change with `3dc306b` on
+an Apple M4 Max with macOS Arm64 and .NET 10.0.16, tiering off.
+Each process loaded `anchor(x).` and a separate one-rule file
+`pick(X) :- anchor(X).`, then reloaded the rule three times. The probe
+added unary definitions with eight unused IDs before each one and
+measured current-thread allocations during the next `ConsultText`.
+The table shows median bytes for that first reload across five pairs
+of processes, alternating build order.
+
+| Mode | Isolated definitions | Before | After | Saved |
+| --- | ---: | ---: | ---: | ---: |
+| Modern | 5,000 | 729,336 | 664,448 | 64,888 |
+| Strict ISO | 5,000 | 719,832 | 654,944 | 64,888 |
+| Modern | 8,192 | 1,282,720 | 1,086,736 | 195,984 |
+| Strict ISO | 8,192 | 1,273,216 | 1,077,232 | 195,984 |
+
+With 8,192 isolated definitions, the difference between the first
+reload and the median of the next 11 fell from 262,536 to 66,552 bytes
+in both modes. Subsequent median allocations matched the baseline.
+With 8,192 adjacent definitions, both builds allocated the same amount
+on the first and subsequent reloads.
+
+Four alternating pairs of `--measure-reload-gc` runs showed unchanged
+median allocations on all five standard workloads, with 160 fresh and
+160 reused engine reloads per workload per build. Six processes also
+alternated builds for 16 paired batches of three complete rule reloads
+after four warmup batches. With 8,192 isolated definitions, median CPU
+time fell 3% in Modern and rose 1% in Strict ISO.
+
+A separate comparison used `887079d`, before the validator began
+reusing ranges. With 524,288 unused IDs before 8,192 adjacent definitions,
+Modern used less CPU in all six processes, with the median falling
+from 3.19 to 2.95 ms. The Strict ISO median fell from 2.96 to 2.93 ms
+with mixed results across processes. The host was heavily loaded.
+
+Two apparent slowdowns against `3dc306b` were smaller on repeat.
+Pricing reloads initially took 8–12% longer. Alternating builds within
+six processes for 80 pairs after 12 warmups narrowed that to 0.5% on
+fresh engines and 1.2% on reused engines. With 8,192 definitions sharing
+512 names, median CPU time initially rose 10% in Modern and 6% in
+Strict ISO. Repeating that workload alone in six processes gave a 1.7%
+decrease in both modes. These timings do not establish a general speedup.
+
 ## Local before/after evidence
 
 Measured on 2026-11-01, Apple M4 Max, macOS Arm64, .NET SDK 10.0.403 / runtime 10.0.14,

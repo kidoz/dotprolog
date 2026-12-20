@@ -255,9 +255,16 @@ minimum reservation.
 
 The validator scans the entry table once, up to the number of interned
 functors. It records consecutive runs of defined IDs as half-open ranges
-and adds their lengths to get the exact definition count. Up to 64 ranges
-fit in a 512-byte stack buffer. More fragmented tables use a pooled array
-that the validator returns after copying the signatures.
+and adds their lengths to get the exact definition count. An isolated
+definition takes one integer, its functor ID. A longer run takes two,
+the bitwise complement of its first ID and its exclusive end. The
+negative first word distinguishes a run from an isolated ID.
+
+The first 512 bytes stay on the stack, enough for 128 isolated IDs or
+64 longer runs. If a range does not fit, the validator keeps that range
+and all subsequent ranges in a pooled array. Both walks read the stack
+buffer first, then the array. The validator returns the array after
+copying the signatures.
 
 The validator reuses these ranges to estimate shared names when the
 atom reservation exceeds 768 and the replacement text is shorter than
