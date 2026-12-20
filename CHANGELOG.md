@@ -10,6 +10,25 @@ The format follows
 
 ### Added
 
+- Generated ISO property tests cover 26 families of Prolog programs,
+  including streams, positions, redirection, term files, operators,
+  reader flags, atoms, numeric conversions, floats, bit operations,
+  ordering, database updates, modules and DCG rules. The models predict
+  answers in order and support shrinking and frozen regression replays.
+
+- Resource recovery tests check `resource_error(memory)` handling for
+  stack, heap, trail and choice-point limits in both language modes on
+  bytecode, direct IL, generated C# and NativeAOT. Optimization tests
+  compare indexed and unindexed lookup and fused or linear direct IL
+  against the indexing model.
+
+- `just iso-random` samples distinct 32-bit property seeds reproducibly
+  and runs them in separately replayable batches. `just iso-audit` runs
+  the complete local campaign, including the execution tests, randomized
+  and SWI-Prolog comparisons, mutation campaigns and mapped coverage,
+  then builds an offline dashboard. `just iso-audit --verify DIRECTORY`
+  rechecks saved evidence without running the engines.
+
 - Modern projects can select individual overloads with `PrologClrImport`.
   VS Code discovers methods in referenced assemblies, previews contract and
   project edits and opens verified local C#, F# and VB.NET implementations.
