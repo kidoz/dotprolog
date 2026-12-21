@@ -65,6 +65,9 @@ Versions follow Semantic Versioning.
   directories on `PATH`. Previously, the host could select a program in the project
   directory. Explicitly configured executable paths still work.
 
+- The VS Code extension restarts a crashed language server even when several queued
+  writes fail while the old process exits.
+
 ## [0.20.0] — 2026-12-20
 
 ### Added

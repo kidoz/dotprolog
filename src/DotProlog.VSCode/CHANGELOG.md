@@ -2,6 +2,9 @@
 
 ## 1.2.0
 
+- Restart the language server after a crash even when several queued writes fail
+  as the old process exits.
+
 - Look up `dotnet` only in absolute directories on `PATH` for language services,
   builds, tasks, debugging and the REPL. Explicit executable paths still work.
 

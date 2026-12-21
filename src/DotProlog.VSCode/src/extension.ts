@@ -1,10 +1,45 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { LanguageClient, ReferencesRequest } from "vscode-languageclient/node";
+import {
+    CloseAction,
+    ErrorAction,
+    LanguageClient,
+    ReferencesRequest,
+    type CloseHandlerResult,
+    type ErrorHandler,
+    type ErrorHandlerResult,
+} from "vscode-languageclient/node";
 import { launch, Settings } from "./launch";
 import { bundledServer, registerExecution } from "./execution";
 import { importClrMethod } from "./clrImports";
+
+// The client's default handler stops the server after four connection errors, and treats a
+// stream error without a count as that limit. A killed process can fail several queued writes,
+// so wait for the close event and bound restarts there.
+class CrashRecoveryHandler implements ErrorHandler {
+    private readonly restarts: number[] = [];
+
+    constructor(private readonly maxRestarts: number) {}
+
+    error(): ErrorHandlerResult {
+        return { action: ErrorAction.Continue };
+    }
+
+    closed(): CloseHandlerResult {
+        const now = Date.now();
+        this.restarts.push(now);
+        if (this.restarts.length <= this.maxRestarts)
+            return { action: CloseAction.Restart };
+        if (now - this.restarts[0] <= 3 * 60 * 1000)
+            return {
+                action: CloseAction.DoNotRestart,
+                message: `The DotProlog server crashed ${this.maxRestarts + 1} times in the last 3 minutes. The server will not be restarted. See the output for more information.`,
+            };
+        this.restarts.shift();
+        return { action: CloseAction.Restart };
+    }
+}
 
 let client: LanguageClient | undefined;
 let pending: Promise<void> = Promise.resolve();
@@ -149,7 +184,7 @@ export function activate(context: vscode.ExtensionContext) {
                 },
                 outputChannel: output,
                 traceOutputChannel: output,
-                connectionOptions: { maxRestartCount: 3 },
+                errorHandler: new CrashRecoveryHandler(3),
             },
         );
         client = next;
