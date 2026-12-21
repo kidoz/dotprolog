@@ -5,6 +5,7 @@ namespace DotProlog.Compiler;
 
 internal sealed class CompiledProgramModel
 {
+    internal string? DebugMap { get; private set; }
     internal PrologLanguageMode LanguageMode { get; set; }
     internal DoubleQuotesMode InitialDoubleQuotes { get; set; }
 
@@ -57,6 +58,7 @@ internal sealed class CompiledProgramModel
             address = instruction.NextAddress;
         }
 
+        model.DebugMap = sourceMap?.Debugger?.Encode(model.InstructionByAddress);
         foreach (var instruction in model.Instructions)
         {
             switch (instruction.OpCode)

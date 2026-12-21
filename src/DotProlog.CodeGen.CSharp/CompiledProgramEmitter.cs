@@ -39,7 +39,8 @@ internal static class CompiledProgramEmitter
         out IReadOnlyList<Diagnostic> diagnostics,
         IReadOnlyDictionary<string, string>? libraryFiles = null,
         IReadOnlyList<ContractExport>? contractedExports = null,
-        bool allowReservedSourceNames = false
+        bool allowReservedSourceNames = false,
+        bool debug = false
     )
     {
         var model = CompiledProgramBuilder.Compile(
@@ -50,7 +51,8 @@ internal static class CompiledProgramEmitter
             out diagnostics,
             indexFirstArgument: true,
             libraryFiles: libraryFiles,
-            allowReservedSourceNames: allowReservedSourceNames
+            allowReservedSourceNames: allowReservedSourceNames,
+            debug: debug
         );
         if (model is null)
         {
@@ -202,6 +204,11 @@ internal static class CompiledProgramEmitter
             );
         }
 
+        if (model.DebugMap is not null)
+            text.AppendLine(
+                CultureInfo.InvariantCulture,
+                $"        global::DotProlog.Compiler.CompiledDebugHost.Register(engine,compiled,\"{model.DebugMap}\");"
+            );
         for (var i = 0; i < model.StaticIndexes.Count; i++)
         {
             var (entries, keys) = model.StaticIndexes[i];

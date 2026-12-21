@@ -4,7 +4,7 @@ using DotProlog.Syntax;
 namespace DotProlog.Compiler;
 
 /// <summary>Source points and live environments for one dedicated bytecode engine.</summary>
-internal sealed class SourceDebugger
+internal sealed partial class SourceDebugger
 {
     private readonly PrologEngine _engine;
     internal Action<Point, int>? Returned { get; set; }

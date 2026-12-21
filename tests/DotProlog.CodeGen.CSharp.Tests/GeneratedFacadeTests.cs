@@ -17,6 +17,37 @@ public sealed class GeneratedFacadeTests
     [Theory]
     [InlineData(Runtime.PrologLanguageMode.Modern)]
     [InlineData(Runtime.PrologLanguageMode.StrictIso)]
+    public void InstrumentedApplicationKeepsItsNormalEntryPoint(Runtime.PrologLanguageMode mode)
+    {
+        const string program =
+            """
+                :- initialization(main).
+                main :- pick(X), accept(X), !, halt(17).
+                pick(a).
+                pick(b).
+                accept(b).
+                """ + "\n";
+        var sources = new[] { ("app.pl", program) };
+        var debug = EntryPointGenerator.Generate(
+            "Fixture",
+            sources,
+            mode,
+            Runtime.PrologFlagOverrides.None,
+            out var diagnostics,
+            null,
+            true
+        );
+        Assert.Empty(diagnostics);
+        Assert.Contains("CompiledDebugHost.Register", debug);
+        Assert.Equal(17, RunGeneratedApplication(debug, "Fixture"));
+        var ordinary = EntryPointGenerator.Generate("Fixture", sources, mode);
+        Assert.DoesNotContain("CompiledDebugHost", ordinary);
+        Assert.Equal(17, RunGeneratedApplication(ordinary, "Fixture"));
+    }
+
+    [Theory]
+    [InlineData(Runtime.PrologLanguageMode.Modern)]
+    [InlineData(Runtime.PrologLanguageMode.StrictIso)]
     public void CompiledAndConsultedCallsPreserveFloatInputLimits(Runtime.PrologLanguageMode mode)
     {
         const string program =

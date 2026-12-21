@@ -14,7 +14,8 @@ internal static class CompiledProgramBuilder
         bool indexFirstArgument = false,
         IReadOnlyDictionary<string, string>? libraryFiles = null,
         List<string>? sourcesRead = null,
-        bool allowReservedSourceNames = false
+        bool allowReservedSourceNames = false,
+        bool debug = false
     )
     {
         using var engine = new PrologEngine(languageMode, flagOverrides)
@@ -37,8 +38,9 @@ internal static class CompiledProgramBuilder
             engine.Program.Builtins.Register(name, arity, static _ => false);
         }
 
-        var sourceMap = new CompilationSourceMap();
-        engine.SourceMap = sourceMap;
+        if (debug)
+            _ = new SourceDebugger(engine, static (_, _) => { }, static (_, _) => { }) { Compiling = true };
+        var sourceMap = engine.SourceMap ??= new CompilationSourceMap();
         var codeStart = engine.Program.CodeLength;
         List<Diagnostic> allDiagnostics = [];
         List<int> initialization = [];

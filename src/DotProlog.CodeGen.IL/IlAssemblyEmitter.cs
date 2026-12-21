@@ -46,6 +46,28 @@ public static class IlAssemblyEmitter
         Stream? pdbOutput = null
     ) => Emit(sources, assemblyName, output, true, languageMode, flagOverrides, libraryFiles: libraryFiles, pdbOutput: pdbOutput);
 
+    /// <summary>Emits an executable with retained Prolog environments and an opt-in DAP entry point.</summary>
+    public static IReadOnlyList<Diagnostic> EmitDebug(
+        IReadOnlyList<(string Name, string Text)> sources,
+        string assemblyName,
+        Stream output,
+        IReadOnlyDictionary<string, string>? libraryFiles,
+        PrologLanguageMode languageMode,
+        PrologFlagOverrides flagOverrides,
+        Stream pdbOutput
+    ) =>
+        Emit(
+            sources,
+            assemblyName,
+            output,
+            false,
+            languageMode,
+            flagOverrides,
+            libraryFiles: libraryFiles,
+            pdbOutput: pdbOutput,
+            debug: true
+        );
+
     // Retain the instruction-per-block path as a semantic and performance reference for tests.
     internal static IReadOnlyList<Diagnostic> Emit(
         IReadOnlyList<(string Name, string Text)> sources,
@@ -57,7 +79,8 @@ public static class IlAssemblyEmitter
         bool indexFirstArgument = true,
         bool linearVariableFallback = true,
         IReadOnlyDictionary<string, string>? libraryFiles = null,
-        Stream? pdbOutput = null
+        Stream? pdbOutput = null,
+        bool debug = false
     )
     {
         ArgumentNullException.ThrowIfNull(sources);
@@ -70,7 +93,8 @@ public static class IlAssemblyEmitter
             flagOverrides ?? PrologFlagOverrides.None,
             out var diagnostics,
             indexFirstArgument,
-            libraryFiles
+            libraryFiles,
+            debug: debug
         );
         if (model is null)
         {
@@ -235,16 +259,32 @@ public static class IlAssemblyEmitter
         var main = new InstructionEncoder(new BlobBuilder());
         main.LoadString(builder.GetOrAddUserString(image));
         main.Call(createBlocks);
-        main.Call(
-            metadata.Method(
-                typeof(IlProgramHost),
-                nameof(IlProgramHost.Run),
-                false,
-                typeof(int),
-                typeof(string),
-                typeof(CompiledPredicateBlock[])
-            )
-        );
+        if (model.DebugMap is { } map)
+        {
+            main.LoadString(builder.GetOrAddUserString(map));
+            main.Call(
+                metadata.Method(
+                    typeof(IlProgramHost),
+                    nameof(IlProgramHost.RunDebug),
+                    false,
+                    typeof(int),
+                    typeof(string),
+                    typeof(CompiledPredicateBlock[]),
+                    typeof(string)
+                )
+            );
+        }
+        else
+            main.Call(
+                metadata.Method(
+                    typeof(IlProgramHost),
+                    nameof(IlProgramHost.Run),
+                    false,
+                    typeof(int),
+                    typeof(string),
+                    typeof(CompiledPredicateBlock[])
+                )
+            );
         main.OpCode(ILOpCode.Ret);
         var entry = AddMethod(metadata, bodies, "Main", metadata.Signature(false, typeof(int)), main);
         var debugDirectory = debug?.Write(builder, entry, pdbOutput!, name + ".pdb");

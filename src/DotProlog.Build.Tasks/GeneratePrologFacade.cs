@@ -51,6 +51,9 @@ public sealed class GeneratePrologFacade : Task
     /// <summary>Whether that entry point should host the test platform rather than run the program.</summary>
     public bool GenerateTestHost { get; set; }
 
+    /// <summary>Retain Prolog source markers in the application entry point.</summary>
+    public bool DebugProlog { get; set; }
+
     /// <summary>The language mode generated source is built against; see <c>DotPrologLanguageMode</c>.</summary>
     public string LanguageMode { get; set; } = "modern";
 
@@ -193,7 +196,8 @@ public sealed class GeneratePrologFacade : Task
                     languageMode,
                     flagOverrides,
                     out diagnostics,
-                    libraryFiles
+                    libraryFiles,
+                    DebugProlog
                 );
             ReportDiagnostics(diagnostics, string.Empty);
             if (!diagnostics.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))

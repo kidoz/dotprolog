@@ -189,7 +189,7 @@
         </ItemGroup>
         <WriteLinesToFile
             File="$(DotPrologGeneratedPath).inputs"
-            Lines="package-directory=$(DotPrologPackageDirectory);language-mode=$(DotPrologLanguageMode);flags=$(DotPrologFlags);root-namespace=$(RootNamespace);output-type=$(OutputType);test-project=$(DotPrologTestProject);@(PrologCompile->'%(FullPath)');@(PrologContract->'%(FullPath)');@(PrologMapping->'%(FullPath)');@(PrologClrImport->'%(Identity)|%(Assembly)|%(ReturnType)|%(Predicate)|%(Types)|%(DefiningProjectFullPath)')"
+            Lines="debug=$(DotPrologDebug);package-directory=$(DotPrologPackageDirectory);language-mode=$(DotPrologLanguageMode);flags=$(DotPrologFlags);root-namespace=$(RootNamespace);output-type=$(OutputType);test-project=$(DotPrologTestProject);@(PrologCompile->'%(FullPath)');@(PrologContract->'%(FullPath)');@(PrologMapping->'%(FullPath)');@(PrologClrImport->'%(Identity)|%(Assembly)|%(ReturnType)|%(Predicate)|%(Types)|%(DefiningProjectFullPath)')"
             Overwrite="true"
             WriteOnlyWhenDifferent="true"
         />
@@ -248,6 +248,7 @@
             RootNamespace="$(RootNamespace)"
             GenerateEntryPoint="$(_DotPrologGenerateEntryPoint)"
             GenerateTestHost="$(DotPrologTestProject)"
+            DebugProlog="$(DotPrologDebug)"
             LanguageMode="$(DotPrologLanguageMode)"
             Flags="$(DotPrologFlags)"
             PackageDirectory="$(DotPrologPackageDirectory)"
@@ -321,5 +322,16 @@
         </ItemGroup>
         <Delete Files="@(_DotPrologCleanCandidate)" />
         <Delete Files="$(DotPrologGeneratedPath).generated;$(DotPrologGeneratedPath).inputs;$(DotPrologGeneratedPath).reads" />
+    </Target>
+    <!-- This property is queried by the editor after a successful instrumented build.
+         Older SDKs and library projects must never be started as stdio adapters. -->
+    <Target
+        Name="_DotPrologReportDebugTarget"
+        AfterTargets="Build"
+        Condition="'$(DotPrologDebug)' == 'true' and '$(_DotPrologGenerateEntryPoint)' == 'true' and '$(DotPrologTestProject)' != 'true'"
+    >
+        <PropertyGroup>
+            <DotPrologDebugTarget>$(TargetPath)</DotPrologDebugTarget>
+        </PropertyGroup>
     </Target>
 </Project>

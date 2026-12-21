@@ -1302,6 +1302,7 @@ public sealed class Machine : IDisposable
         /// <summary>Continues at an unconditional target.</summary>
         public bool Jump(int target)
         {
+            _machine.DebugPoint?.Invoke(_step, _machine._e);
             _machine._pc = target;
             return true;
         }

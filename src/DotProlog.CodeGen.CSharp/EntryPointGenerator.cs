@@ -197,6 +197,16 @@ public static class EntryPointGenerator
         PrologFlagOverrides flagOverrides,
         out IReadOnlyList<Diagnostic> diagnostics,
         IReadOnlyDictionary<string, string>? libraryFiles
+    ) => Generate(@namespace, sources, languageMode, flagOverrides, out diagnostics, libraryFiles, false);
+
+    internal static string Generate(
+        string @namespace,
+        IReadOnlyList<(string Name, string Text)> sources,
+        PrologLanguageMode languageMode,
+        PrologFlagOverrides flagOverrides,
+        out IReadOnlyList<Diagnostic> diagnostics,
+        IReadOnlyDictionary<string, string>? libraryFiles,
+        bool debug
     )
     {
         ArgumentNullException.ThrowIfNull(@namespace);
@@ -210,7 +220,8 @@ public static class EntryPointGenerator
             languageMode,
             flagOverrides,
             out diagnostics,
-            libraryFiles
+            libraryFiles,
+            debug: debug
         );
         if (diagnostics.Any(diagnostic => diagnostic.Severity == DotProlog.Syntax.DiagnosticSeverity.Error))
         {
@@ -238,6 +249,10 @@ public static class EntryPointGenerator
         text.AppendLine("        try");
         text.AppendLine("        {");
         text.AppendLine("            global::DotProlog.Generated.ForeignPredicateRegistry.Register(engine.Program.Builtins);");
+        if (debug)
+            text.AppendLine(
+                "            if (global::DotProlog.Compiler.CompiledDebugHost.Requested) return global::DotProlog.Compiler.CompiledDebugHost.Run(engine, __CompiledProgram.Install);"
+            );
         text.AppendLine("            int[] initialization = __CompiledProgram.Install(engine);");
         text.AppendLine("            global::DotProlog.Runtime.RunResult result = engine.RunInitializers(initialization);");
         text.AppendLine("            global::System.Console.Out.Flush();");

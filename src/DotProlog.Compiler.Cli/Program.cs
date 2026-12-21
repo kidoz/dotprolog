@@ -47,7 +47,7 @@ internal static class Program
         {
             await output
                 .WriteLineAsync(
-                    "Usage: plc <source.pl> [more.pl ...] --output <new-directory> [--aot] [--rid <RID>] [--mode modern|strict-iso] [--flag name=value] [--packages DIR]"
+                    "Usage: plc <source.pl> [more.pl ...] --output <new-directory> [--debug] [--aot] [--rid <RID>] [--mode modern|strict-iso] [--flag name=value] [--packages DIR]"
                 )
                 .ConfigureAwait(false);
             await output
@@ -63,9 +63,15 @@ internal static class Program
         string? packageDirectory = null;
         var mode = PrologLanguageMode.Modern;
         var aot = false;
+        var debug = false;
         for (var i = 0; i < args.Length; i++)
         {
             var argument = args[i];
+            if (argument == "--debug")
+            {
+                debug = true;
+                continue;
+            }
             if (argument == "--aot")
             {
                 aot = true;
@@ -175,7 +181,9 @@ internal static class Program
             }
             using var assembly = new MemoryStream();
             using var symbols = new MemoryStream();
-            var diagnostics = IlAssemblyEmitter.Emit(inputs, "PrologProgram", assembly, libraryFiles, mode, overrides, symbols);
+            var diagnostics = debug
+                ? IlAssemblyEmitter.EmitDebug(inputs, "PrologProgram", assembly, libraryFiles, mode, overrides, symbols)
+                : IlAssemblyEmitter.Emit(inputs, "PrologProgram", assembly, libraryFiles, mode, overrides, symbols);
             foreach (var diagnostic in diagnostics)
             {
                 await error.WriteLineAsync(diagnostic.ToString()).ConfigureAwait(false);

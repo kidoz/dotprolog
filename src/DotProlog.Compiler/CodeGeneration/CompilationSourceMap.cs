@@ -36,7 +36,12 @@ internal sealed class CompilationSourceMap
 
     internal void Record(int address, string? fileName, SourceSpan span)
     {
-        if (Debugger is not null || fileName is null || span.Length <= 0 || !_sources.TryGetValue(fileName, out var text))
+        if (
+            Debugger is not null && !Debugger.Compiling
+            || fileName is null
+            || span.Length <= 0
+            || !_sources.TryGetValue(fileName, out var text)
+        )
         {
             return;
         }

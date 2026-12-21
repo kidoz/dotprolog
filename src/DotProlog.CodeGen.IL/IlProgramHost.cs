@@ -13,7 +13,25 @@ namespace DotProlog.CodeGen.IL;
 public static class IlProgramHost
 {
     /// <summary>Runs the initialization goals of a generated console application.</summary>
-    public static int Run(string image, CompiledPredicateBlock[] blocks)
+    public static int Run(string image, CompiledPredicateBlock[] blocks) => RunCore(image, blocks, null);
+
+    /// <summary>Runs a generated debug executable, using DAP only when requested.</summary>
+    public static int RunDebug(string image, CompiledPredicateBlock[] blocks, string map)
+    {
+        if (!CompiledDebugHost.Requested)
+            return Run(image, blocks);
+        return RunCore(
+            image,
+            blocks,
+            engine =>
+                CompiledDebugHost.Run(
+                    engine,
+                    target => InstallCore(target, image, blocks, compiled => CompiledDebugHost.Register(target, compiled, map))
+                )
+        );
+    }
+
+    private static int RunCore(string image, CompiledPredicateBlock[] blocks, Func<PrologEngine, int>? debug)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(blocks);
@@ -25,6 +43,8 @@ public static class IlProgramHost
             var mode = (PrologLanguageMode)reader.ReadInt32();
             var quotes = (DoubleQuotesMode)reader.ReadInt32();
             using var engine = new PrologEngine(mode, new PrologFlagOverrides { DoubleQuotes = quotes });
+            if (debug is not null)
+                return debug(engine);
             var initializers = Install(engine, image, blocks);
             var result = engine.RunInitializers(initializers);
             return result switch
@@ -46,7 +66,15 @@ public static class IlProgramHost
     }
 
     /// <summary>Registers a generated program and returns its deferred initialization targets.</summary>
-    public static int[] Install(PrologEngine engine, string image, CompiledPredicateBlock[] blocks)
+    public static int[] Install(PrologEngine engine, string image, CompiledPredicateBlock[] blocks) =>
+        InstallCore(engine, image, blocks, null);
+
+    private static int[] InstallCore(
+        PrologEngine engine,
+        string image,
+        CompiledPredicateBlock[] blocks,
+        Action<CompiledProgram>? register
+    )
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(image);
@@ -106,6 +134,7 @@ public static class IlProgramHost
         {
             compiled.SetTarget(i, runtime.RegisterCompiledBlock(blocks[i], compiled));
         }
+        register?.Invoke(compiled);
         for (var i = 0; i < indexes.Length; i++)
         {
             var keys = ReadTerm(reader, compiled);
