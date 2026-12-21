@@ -2,9 +2,7 @@
 
 DotProlog and the standalone Propack tool have independent release schedules.
 Headings with a version number alone refer to DotProlog. Propack headings include the tool name.
-The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
@@ -1629,7 +1627,7 @@ when the directories differ. Use a matching DotProlog toolchain for these graphs
   error-raising helpers), `library(assoc)` as AVL trees, `library(ordsets)`, `foldl/6`,
   `findall/4`, `numbervars/3`, `atom_to_term/3`, and `tab/2` — available in the `Extended` and
   `Modern` modes, rejected by `StrictIso`.
-- A [SWI compatibility ledger](docs/reference/swi-compatibility.md) recording, feature by feature,
+- A SWI compatibility ledger recording, feature by feature,
   which parts of the SWI-Prolog surface the extended modes implement, which are later roadmap
   phases, and which are out of charter.
 - More SWI-aligned predicates: `del_assoc/4`, `transpose_pairs/2`, `ord_union/2`,
@@ -1727,8 +1725,7 @@ takes the standard spelling only.
 - Generated-C# and NativeAOT preservation of Part 2 module metadata and retained static clauses.
 - The Corrigendum 3 `variable_names/1` write option. It writes the leftmost applicable name for a
   variable and does not bind the option's terms.
-- Traceability ledgers for [Part 1](docs/reference/iso-part1-conformance.md) and
-  [Parts 2 and 3](docs/reference/iso-parts2-3-conformance.md). Each maps a normative area to the
+- Traceability ledgers for Part 1 and Parts 2 and 3. Each maps a normative area to the
   focused, corpus, generated-C#, cross-path, and NativeAOT evidence that covers it, and paraphrases
   rather than reproduces the licensed publications. The processor-characteristics reference records
   the choices they point at.
@@ -1963,7 +1960,7 @@ nothing on NuGet.org — so its content is folded in here and this release is 0.
 - **Independent evidence, but still no full ISO claim.** The 768 applicable declarations of the
   pinned Logtalk 3.101.0 corpus pass on every execution path, and the repository's own 563 cases
   encoded from ISO/IEC 13211-1 pass as well. Licensed-text traceability and the Part 2 module and
-  Part 3 grammar completion gates remain open. See [COMPATIBILITY.md](COMPATIBILITY.md).
+  Part 3 grammar completion gates remain open. See COMPATIBILITY.md.
 - The strict ISO mode is **opt-in**; the default profile is unchanged, so existing programs that
   use predefined extensions keep working.
 - There is still no string type: an atom is the only text term, and the SWI-Prolog string
@@ -2021,7 +2018,7 @@ binary: a published executable can consult a `.pl` file it has never seen and ru
   Linux, Windows, and macOS.
 - **No independent conformance claim.** 244 cases encoded from ISO/IEC 13211-1 pass, but they are
   DotProlog's own reading of the standard rather than a third-party suite. Known differences are
-  listed in [COMPATIBILITY.md](COMPATIBILITY.md).
+  listed in COMPATIBILITY.md.
 - There is no string type: an atom is the only text term, and the SWI-Prolog string predicates are
   absent rather than aliased to atoms.
 
