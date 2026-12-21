@@ -25,12 +25,28 @@ The format follows
   matches, exits, cuts, failures, retries and uncaught exceptions. Program input can come
   from the Debug Console, an integrated terminal or a redirect file; `cwd`, `env` and
   `justMyCode` configure each launch. Source debugging covers the bundled bytecode engine;
-  generated C# and direct IL predicates remain outside the source debugger.
+  compiled SDK, direct IL and NativeAOT targets use the compiled debugger described below.
 
 - The language server host adds `--run-file`, `--repl` and `--debug-adapter` modes.
   `SourceDebugger` instruments file-backed bytecode with source points, variable slots,
-  clause exits and uncaught exception observation while ordinary runs, generated C# and
-  emitted IL keep their normal optimizations.
+  clause exits and uncaught exception observation while ordinary runs and normal compiled
+  builds keep their existing optimizations.
+
+- Compiled SDK executables, directly emitted IL programs and NativeAOT applications can be
+  debugged from VS Code. `-p:DotPrologDebug=true` for SDK builds and `plc --debug` for
+  direct IL builds retain a versioned map of source points, return addresses, exits and
+  initialized variable slots. Instrumented executables run normally and start the debug
+  adapter only with `--debug-adapter`. Debug IL keeps one block per instruction; normal
+  builds retain their existing block fusion and other optimizations. **Debug Compiled
+  Project**, **Debug File as Direct IL**, **Debug NativeAOT** and the corresponding launch
+  `target` settings build and launch these targets from the editor, using the bundled
+  `plc` compiler where needed. **Debug Prolog and .NET** also attaches Microsoft's C#
+  debugger before Prolog initialization; the Prolog and C# sessions share one process and
+  each owns its stepping and variables. Managed attach requires the C# extension and is
+  unavailable in NativeAOT. NativeAOT builds keep the embedded Prolog debugger. Debug
+  builds retain absolute source paths and named variable slots, so distribute builds made
+  without the debug option. The shared debug adapter now lives in `DotProlog.Compiler`,
+  and VS Code 1.91 uses an inline adapter to avoid a late exit notification.
 
 - VS Code opens a Prolog REPL with **DotProlog: Open REPL** and **Consult Current File**.
   Execute a selection with **Shift+Enter** or the goal under the cursor with **Ctrl+Enter**.
