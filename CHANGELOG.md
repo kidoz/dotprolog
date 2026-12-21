@@ -61,6 +61,12 @@ The format follows
   runner checks initialization and the requested test arity and reports visited source
   lines for coverage.
 
+### Fixed
+
+- `plc --aot`, the language server and VS Code now look up `dotnet` only in absolute
+  directories on `PATH`. Previously, the host could select a program in the project
+  directory. Explicitly configured executable paths still work.
+
 ## [0.20.0] — 2026-12-20
 
 ### Added
