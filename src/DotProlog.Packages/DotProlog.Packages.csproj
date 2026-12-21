@@ -4,6 +4,7 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
     <ItemGroup>
+        <Compile Include="../Shared/ExecutableResolver.cs" Link="ExecutableResolver.cs" />
         <InternalsVisibleTo Include="DotProlog.Packages.Tests" />
     </ItemGroup>
 </Project>

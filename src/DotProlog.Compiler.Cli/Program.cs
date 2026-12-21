@@ -257,7 +257,7 @@ internal static class Program
         CancellationToken cancellationToken
     )
     {
-        var start = new ProcessStartInfo("dotnet")
+        var start = new ProcessStartInfo(ExecutableResolver.Resolve("dotnet"))
         {
             WorkingDirectory = directory,
             UseShellExecute = false,

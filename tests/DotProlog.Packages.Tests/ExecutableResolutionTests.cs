@@ -25,7 +25,7 @@ public sealed class ExecutableResolutionTests : IDisposable
             () =>
                 Assert.Equal(
                     tools,
-                    PackageFiles.ResolveExecutable(Tool),
+                    ExecutableResolver.Resolve(Tool),
                     OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
                 )
         );
@@ -45,8 +45,8 @@ public sealed class ExecutableResolutionTests : IDisposable
             searchPath,
             () =>
             {
-                Assert.Null(PackageFiles.ResolveExecutable(Tool, searchPath, [""]));
-                Assert.Throws<IOException>(() => PackageFiles.ResolveExecutable(Tool));
+                Assert.Null(ExecutableResolver.Resolve(Tool, searchPath, [""]));
+                Assert.Throws<IOException>(() => ExecutableResolver.Resolve(Tool));
             }
         );
     }
@@ -75,7 +75,7 @@ public sealed class ExecutableResolutionTests : IDisposable
     [InlineData("./probe")]
     [InlineData("../probe")]
     public void Resolution_returns_names_with_a_directory_separator_unchanged(string name) =>
-        Assert.Equal(name, PackageFiles.ResolveExecutable(name, "", [".exe"]));
+        Assert.Equal(name, ExecutableResolver.Resolve(name, "", [".exe"]));
 
     [Fact]
     public void Resolution_takes_a_backslash_as_a_separator_only_on_windows()
@@ -84,7 +84,7 @@ public sealed class ExecutableResolutionTests : IDisposable
         // name is the name of a program that nothing on PATH has.
         Assert.Equal(
             OperatingSystem.IsWindows() ? "tools\\probe" : null,
-            PackageFiles.ResolveExecutable("tools\\probe", "", [".exe"])
+            ExecutableResolver.Resolve("tools\\probe", "", [".exe"])
         );
     }
 
@@ -96,10 +96,10 @@ public sealed class ExecutableResolutionTests : IDisposable
         WriteFile(Path.Combine(tools, "tool.EXE"));
         WriteFile(Path.Combine(tools, "tool.CMD"));
         var searchPath = Path.PathSeparator + tools;
-        Assert.Equal(Path.Combine(tools, "tool.CMD"), PackageFiles.ResolveExecutable("tool", searchPath, [".CMD", ".EXE"]));
-        Assert.Equal(Path.Combine(tools, "tool.EXE"), PackageFiles.ResolveExecutable("tool", searchPath, [".EXE", ".CMD"]));
-        Assert.Null(PackageFiles.ResolveExecutable("tool", searchPath, [""]));
-        Assert.Null(PackageFiles.ResolveExecutable("tool", searchPath, [".JS"]));
+        Assert.Equal(Path.Combine(tools, "tool.CMD"), ExecutableResolver.Resolve("tool", searchPath, [".CMD", ".EXE"]));
+        Assert.Equal(Path.Combine(tools, "tool.EXE"), ExecutableResolver.Resolve("tool", searchPath, [".EXE", ".CMD"]));
+        Assert.Null(ExecutableResolver.Resolve("tool", searchPath, [""]));
+        Assert.Null(ExecutableResolver.Resolve("tool", searchPath, [".JS"]));
     }
 
     [Fact]
@@ -114,11 +114,11 @@ public sealed class ExecutableResolutionTests : IDisposable
         string[] extensions = [".COM", ".EXE", ".BAT", ".CMD"];
         Assert.Equal(
             Path.Combine(first, "tool.CMD"),
-            PackageFiles.ResolveExecutable("tool", first + Path.PathSeparator + second, extensions)
+            ExecutableResolver.Resolve("tool", first + Path.PathSeparator + second, extensions)
         );
         Assert.Equal(
             Path.Combine(second, "tool.EXE"),
-            PackageFiles.ResolveExecutable("tool", second + Path.PathSeparator + first, extensions)
+            ExecutableResolver.Resolve("tool", second + Path.PathSeparator + first, extensions)
         );
     }
 
@@ -130,7 +130,7 @@ public sealed class ExecutableResolutionTests : IDisposable
     [InlineData("COM;EXE", ".COM;.EXE")]
     [InlineData(" .EXE ;;", ".EXE")]
     public void Windows_extensions_come_from_pathext_with_its_default_when_unset(string? pathExt, string expected) =>
-        Assert.Equal(expected, string.Join(';', PackageFiles.PathExtensions(pathExt)));
+        Assert.Equal(expected, string.Join(';', ExecutableResolver.PathExtensions(pathExt)));
 
     [Fact]
     public void Git_is_not_taken_from_a_relative_PATH_entry_or_the_current_directory()

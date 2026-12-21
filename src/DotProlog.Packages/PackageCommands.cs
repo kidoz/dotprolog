@@ -142,7 +142,7 @@ public static partial class PackageCommands
         var start = new ProcessStartInfo { UseShellExecute = false, WorkingDirectory = Path.GetFullPath(directory) };
         if (engine == "swi")
         {
-            var swipl = PackageFiles.ResolveExecutable("swipl");
+            var swipl = ExecutableResolver.Resolve("swipl");
             var versionText = PackageFiles.ProcessOutput(swipl, ["--version"]);
             var version = VersionPattern().Match(versionText).Value;
             if (version.Length == 0)
@@ -160,7 +160,7 @@ public static partial class PackageCommands
         else if (engine == "dotprolog")
         {
             workspace.GetLibraries(engine);
-            start.FileName = PackageFiles.ResolveExecutable("dotnet-prolog");
+            start.FileName = ExecutableResolver.Resolve("dotnet-prolog");
             foreach (var argument in new[] { "run", "--packages", Path.GetFullPath(directory), source })
                 start.ArgumentList.Add(argument);
             if (cache is not null)

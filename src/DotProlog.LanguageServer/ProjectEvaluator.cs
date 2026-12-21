@@ -22,7 +22,7 @@ internal static class ProjectEvaluator
         var dotnetPath = Environment.GetEnvironmentVariable("DOTPROLOG_DOTNET_PATH") is { Length: > 0 } configuredPath
             ? configuredPath
             : "dotnet";
-        ProcessStartInfo start = new(dotnetPath)
+        ProcessStartInfo start = new(ExecutableResolver.Resolve(dotnetPath))
         {
             WorkingDirectory = Path.GetDirectoryName(path)!,
             RedirectStandardOutput = true,
