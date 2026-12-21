@@ -1,3 +1,4 @@
+import { resolveDotnet } from "./dotnet";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -247,18 +248,20 @@ async function attach(session: vscode.DebugSession, pid: number) {
 export async function descriptor(
     context: vscode.ExtensionContext,
     session: vscode.DebugSession,
-    source: Launch,
+    source: Launch & { dotnet?: string },
     log: vscode.OutputChannel,
 ) {
     const config = session.configuration;
-    const dotnet =
-        vscode.workspace
-            .getConfiguration("dotprolog")
-            .get("dotnetPath", "dotnet") || "dotnet";
-    const start =
-        config.target && config.target !== "source"
-            ? await compiled(context, config, dotnet, log)
-            : source;
+    let dotnet = source.dotnet;
+    let start: Launch = source;
+    if (config.target && config.target !== "source") {
+        dotnet ??= resolveDotnet(
+            vscode.workspace
+                .getConfiguration("dotprolog")
+                .get("dotnetPath", "dotnet"),
+        );
+        start = await compiled(context, config, dotnet, log);
+    }
     const options = {
         cwd: config.cwd,
         env: { ...config.env, DOTPROLOG_DOTNET_PATH: dotnet },

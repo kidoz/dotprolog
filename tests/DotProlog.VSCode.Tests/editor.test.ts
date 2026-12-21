@@ -343,11 +343,15 @@ suite("DotProlog in VS Code", () => {
                 (value) => !value,
             );
             const tasks = await vscode.tasks.fetchTasks({ type: "dotprolog" });
+            const projectTasks = tasks.filter(
+                (t) => t.definition.file === project,
+            );
+            for (const task of projectTasks) {
+                assert.ok(task.execution instanceof vscode.ProcessExecution);
+                assert.ok(path.isAbsolute(task.execution.process));
+            }
             assert.deepEqual(
-                tasks
-                    .filter((t) => t.definition.file === project)
-                    .map((t) => t.definition.action)
-                    .sort(),
+                projectTasks.map((t) => t.definition.action).sort(),
                 ["build", "clean", "rebuild", "restore"],
             );
         } finally {

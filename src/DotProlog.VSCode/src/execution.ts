@@ -1,3 +1,4 @@
+import { resolveDotnet, serverCommand } from "./dotnet";
 import { descriptor } from "./compiled";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -118,15 +119,12 @@ export async function startupProject(
 
 // Launch the shipped binary independently of the configurable language server.
 // Native VSIXs can run and debug source files without an installed .NET tool.
-export async function host(context: vscode.ExtensionContext) {
-    const file = await bundledServer(context);
-    const dotnet =
-        vscode.workspace
-            .getConfiguration("dotprolog")
-            .get("dotnetPath", "dotnet") || "dotnet";
-    return file.endsWith(".dll")
-        ? { command: dotnet, args: [file] }
-        : { command: file, args: [] };
+export async function host(context: vscode.ExtensionContext, project = false) {
+    return serverCommand(
+        await bundledServer(context),
+        settings().get("dotnetPath", "dotnet"),
+        project,
+    );
 }
 
 async function run(context: vscode.ExtensionContext, project: boolean) {
@@ -155,7 +153,7 @@ async function run(context: vscode.ExtensionContext, project: boolean) {
         throw new Error("Invalid DotProlog configuration or mode.");
     const start = project
         ? {
-              command: config.get("dotnetPath", "dotnet") || "dotnet",
+              command: resolveDotnet(config.get("dotnetPath", "dotnet")),
               args: [
                   "run",
                   "--project",
@@ -184,7 +182,7 @@ async function run(context: vscode.ExtensionContext, project: boolean) {
     await vscode.tasks.executeTask(task);
 }
 
-function sdkTask(file: string, action: string) {
+function sdkTask(file: string, action: string, dotnet: string) {
     const config = settings();
     const configuration = config.get("configuration", "Debug");
     const args = [action === "rebuild" ? "build" : action, file];
@@ -196,11 +194,7 @@ function sdkTask(file: string, action: string) {
             vscode.TaskScope.Global,
         action + " " + path.basename(file),
         "DotProlog",
-        new vscode.ProcessExecution(
-            config.get("dotnetPath", "dotnet") || "dotnet",
-            args,
-            { cwd: path.dirname(file) },
-        ),
+        new vscode.ProcessExecution(dotnet, args, { cwd: path.dirname(file) }),
         "$msCompile",
     );
     if (action === "build") task.group = vscode.TaskGroup.Build;
@@ -330,11 +324,15 @@ export function registerExecution(context: vscode.ExtensionContext) {
         }),
         vscode.tasks.registerTaskProvider("dotprolog", {
             async provideTasks() {
-                return vscode.workspace.isTrusted
-                    ? (await projects()).flatMap((file) =>
-                          actions.map((action) => sdkTask(file, action)),
-                      )
-                    : [];
+                if (!vscode.workspace.isTrusted) return [];
+                const files = await projects();
+                if (!files.length) return [];
+                const dotnet = resolveDotnet(
+                    settings().get("dotnetPath", "dotnet"),
+                );
+                return files.flatMap((file) =>
+                    actions.map((action) => sdkTask(file, action, dotnet)),
+                );
             },
             resolveTask(task) {
                 checkTrust();
@@ -345,7 +343,11 @@ export function registerExecution(context: vscode.ExtensionContext) {
                     file.endsWith(".dplproj") &&
                     actions.includes(action)
                 )
-                    return sdkTask(file, action);
+                    return sdkTask(
+                        file,
+                        action,
+                        resolveDotnet(settings().get("dotnetPath", "dotnet")),
+                    );
             },
         }),
         vscode.debug.registerDebugConfigurationProvider(
@@ -454,7 +456,10 @@ export function registerExecution(context: vscode.ExtensionContext) {
         vscode.debug.registerDebugAdapterDescriptorFactory("dotprolog", {
             async createDebugAdapterDescriptor(session) {
                 checkTrust();
-                const start = await host(context);
+                const start = await host(
+                    context,
+                    !!session.configuration.project,
+                );
                 return descriptor(context, session, start, buildLog);
             },
         }),

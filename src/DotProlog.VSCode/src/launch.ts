@@ -1,3 +1,4 @@
+import { serverCommand } from "./dotnet";
 import * as path from "node:path";
 
 export interface Settings {
@@ -44,15 +45,18 @@ export function launch(
     } else {
         args = ["--mode", settings.mode];
     }
-    const command = server.toLowerCase().endsWith(".dll")
-        ? { command: settings.dotnetPath || "dotnet", args: [server, ...args] }
-        : { command: server, args };
+    const start = serverCommand(
+        server,
+        settings.dotnetPath,
+        !!settings.project,
+    );
     return {
-        ...command,
+        command: start.command,
+        args: [...start.args, ...args],
         options: {
             env: {
                 ...process.env,
-                DOTPROLOG_DOTNET_PATH: settings.dotnetPath || "dotnet",
+                DOTPROLOG_DOTNET_PATH: start.dotnet,
             },
         },
     };

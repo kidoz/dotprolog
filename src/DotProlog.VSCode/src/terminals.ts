@@ -138,9 +138,9 @@ export function registerTerminals(context: vscode.ExtensionContext) {
             current.terminal.show();
             return current;
         }
-        const start = await host(context);
         const config = vscode.workspace.getConfiguration("dotprolog");
         const project = file ? await startupProject(context, file) : undefined;
+        const start = await host(context, !!project);
         if (project) await saveSources(project);
         if (file) await saveSources(file);
         const args = [...start.args, "--repl"];
@@ -162,8 +162,7 @@ export function registerTerminals(context: vscode.ExtensionContext) {
                 : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
             env: {
                 ...process.env,
-                DOTPROLOG_DOTNET_PATH:
-                    config.get("dotnetPath", "dotnet") || "dotnet",
+                DOTPROLOG_DOTNET_PATH: start.dotnet,
             },
         });
         const pty = new LineTerminal(

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { launch, Settings } from "../../src/DotProlog.VSCode/src/launch";
 
@@ -11,16 +12,55 @@ const settings: Settings = {
     mode: "modern",
 };
 const dll = path.resolve("folder with spaces/dotprolog-lsp.dll");
-const serverOptions = (dotnetPath = "dotnet") => ({
+const serverOptions = (dotnetPath: string) => ({
     env: { ...process.env, DOTPROLOG_DOTNET_PATH: dotnetPath },
 });
 
 test("managed loose files use an argument array and the selected mode", () => {
-    assert.deepEqual(launch({ ...settings, mode: "strict-iso" }, dll, []), {
-        command: "dotnet",
-        args: [dll, "--mode", "strict-iso"],
-        options: serverOptions(),
-    });
+    const start = launch({ ...settings, mode: "strict-iso" }, dll, []);
+    assert.ok(path.isAbsolute(start.command));
+    assert.deepEqual(start.args, [dll, "--mode", "strict-iso"]);
+    assert.deepEqual(start.options, serverOptions(start.command));
+});
+
+test("bare dotnet names require an absolute PATH entry even for native project evaluation", () => {
+    const original = process.env.PATH;
+    const project = path.resolve("App.dplproj");
+    const server = path.resolve("dotprolog-lsp");
+    const dir = mkdtempSync(path.resolve("lookup test "));
+    const filename = process.platform === "win32" ? "custom.EXE" : "custom";
+    const executable = path.join(dir, filename);
+    try {
+        writeFileSync(executable, "", { mode: 0o700 });
+        process.env.PATH = ["", ".", path.relative(".", dir)].join(
+            path.delimiter,
+        );
+        const dotnetPath = "custom";
+        for (const file of [dll, server]) {
+            assert.throws(
+                () => launch({ ...settings, dotnetPath, project }, file, []),
+                /PATH/,
+            );
+        }
+        assert.equal(launch(settings, server, []).command, server);
+        process.env.PATH += path.delimiter + dir;
+        for (const name of [dotnetPath, filename]) {
+            const start = launch(
+                { ...settings, dotnetPath: name, project },
+                dll,
+                [],
+            );
+            assert.equal(start.command.toLowerCase(), executable.toLowerCase());
+            assert.equal(
+                start.options.env.DOTPROLOG_DOTNET_PATH,
+                start.command,
+            );
+        }
+    } finally {
+        if (original === undefined) delete process.env.PATH;
+        else process.env.PATH = original;
+        rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 test("project arguments omit mode and resolve paths against the workspace", () => {
