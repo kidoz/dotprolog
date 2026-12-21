@@ -50,7 +50,9 @@ dotnet tool install DotProlog.Compiler.Cli --tool-path artifacts/compiler-tools 
 Replace `--tool-path artifacts/compiler-tools` with `--global` to install `plc` on your tool PATH, or
 use `--local` inside a directory with a tool manifest. Run the installed command from any working
 directory. The tool includes the required DotProlog libraries and runs on .NET 10.
-Native publishing also needs the SDK and native toolchain. See the
+Native publishing also needs the SDK and native toolchain. For `plc --aot`, put the
+directory containing `dotnet` on `PATH` as an absolute path. The compiler skips empty
+and relative entries. See the
 [.NET tool installation reference](https://learn.microsoft.com/dotnet/core/tools/dotnet-tool-install).
 
 To test the compiler from the current checkout, pack it into an empty directory

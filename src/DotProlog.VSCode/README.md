@@ -52,8 +52,10 @@ Choose **Debug Current File** from the editor play menu to bypass discovery.
 | **Run Last Configuration**          | Most recent launch in this window                                                                    |
 | **Tasks: Run Task**                 | Build, rebuild, clean and restore tasks for discovered projects                                      |
 
-Source project launches evaluate MSBuild with `dotprolog.dotnetPath`. Loose source launches
-use `dotprolog.mode` and work without an SDK in a native package. Source debugging
+Source project launches evaluate MSBuild with `dotprolog.dotnetPath`. For a bare name
+such as `dotnet`, the extension searches only absolute directories on `PATH`.
+Set an absolute executable path to choose a specific installation.
+Loose source launches use `dotprolog.mode` and work without an SDK in a native package. Source debugging
 retains tail callers, so deep recursion can use more memory.
 
 ### Debug compiled applications

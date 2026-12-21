@@ -77,6 +77,8 @@ Project configuration:
   `dotnet msbuild` with `-getProperty`, `-getItem` and `DesignTimeBuild=true`, without a target or
   restore switch. MSBuild evaluates imports, conditions, globs, item removals and linked paths.
   No new SDK task or target is needed. Build-time item additions inside targets are not included.
+- The server searches only absolute directories on `PATH` for `dotnet`. To select a specific
+  executable, set `DOTPROLOG_DOTNET_PATH` or configure `dotprolog.dotnetPath` in VS Code.
 - The evaluated configuration captures `DotPrologLanguageMode`, `DotPrologFlags`, `RootNamespace`,
   `PrologCompile`, `PrologContract` and `PrologMapping`. Mode and flags govern project sources and
   their includes. Unrelated open files retain the default Modern mode.

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Look up `dotnet` only in absolute directories on `PATH` for language services,
+  builds, tasks, debugging and the REPL. Explicit executable paths still work.
+
 - Debug SDK projects, directly emitted IL and NativeAOT applications from the
   editor. Attach the C# debugger before initialization for mixed sessions.
   VS Code 1.91 now uses an inline adapter to avoid a late exit notification.
