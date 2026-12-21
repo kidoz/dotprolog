@@ -8,7 +8,7 @@ The implementation uses C# 14.
 [VS Code extension](src/DotProlog.VSCode/README.md) · [Changelog](CHANGELOG.md) ·
 [Compatibility](COMPATIBILITY.md)
 
-**DotProlog 0.20.0** is available on NuGet.org. ISO conformance is
+**DotProlog 0.21.0** is available on NuGet.org. ISO conformance is
 [partial](docs/reference/iso-conformance-tracker.md). The default [Modern mode](#language-modes)
 includes extensions.
 
@@ -307,7 +307,7 @@ To use the published compiler instead, run these commands from the repository ro
 
 ```sh
 dotnet tool install DotProlog.Compiler.Cli \
-  --tool-path artifacts/compiler-tools --version 0.20.0
+  --tool-path artifacts/compiler-tools --version 0.21.0
 ./artifacts/compiler-tools/plc --version
 ./artifacts/compiler-tools/plc samples/HelloProlog/hello.pl --output artifacts/installed-hello --aot
 ```
