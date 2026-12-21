@@ -477,18 +477,25 @@ clauses. Coverage unions visited lines across fresh per-test sessions. Backtrack
 the ordinary VM machinery. Debug sessions keep tail callers and disable private code reuse to keep
 source addresses stable. Ordinary runs, generated C# and emitted IL retain their normal optimizations.
 
+### Compiled and mixed debugging
 
-### Compiled debugging boundary
+An SDK executable built with `-p:DotPrologDebug=true` or a direct IL program
+built with `plc --debug` contains a separate versioned map of source points,
+return addresses, exits and initialized variable slots. The builder translates
+bytecode offsets to instruction indices. During installation the engine relocates
+these indices through the actual registered block targets before preparation runs.
+Debug IL uses one block per instruction so all these targets remain addressable.
+Normal builds retain their existing block fusion, tail calls and image format.
+The portable PDB remains independent of the Prolog variable map.
 
-The direct IL emitter records source sequence points in portable PDBs. They locate instructions
-but do not describe the VM slot names, initialized prefixes or retry state needed for the Prolog
-debugger. Generated C# registers compiled predicate blocks through `CompiledExecution`, which
-bypasses the bytecode jump markers. Compiling the editor host with NativeAOT still leaves its
-debuggee running as bytecode.
+The generated entry point recognizes `--debug-adapter` only in instrumented builds.
+It starts the shared DAP implementation in the application process. Standard input
+and output carry framed messages. Console and engine I/O use the adapter's readers
+and writers. The same statically referenced entry point survives NativeAOT publishing.
+A runtime consult adds ordinary bytecode source points to the same engine.
 
-For a compiled debugger, first carry source locations and variable slots through the compiled
-program model and emit optional probes at retained block boundaries. Verify continuation links,
-cuts and retries on both emitters before joining managed and Prolog stacks. Mixed debugging
-also needs a single owner of suspension and resume across the CLR and Prolog adapters.
-NativeAOT applications need their own retained metadata and probes. The current source adapter
-does not attach to any of these compiled targets.
+For managed attach, VS Code starts a child `coreclr` session for the process it
+spawned. The Prolog worker waits until that adapter confirms breakpoint configuration.
+Each debugger owns its own frames and stepping. A .NET breakpoint suspends the whole
+process, including the Prolog request loop. Continue the .NET session before issuing
+more Prolog requests. NativeAOT supports the embedded Prolog debugger alone.

@@ -49,13 +49,53 @@ Choose **Debug Current File** from the editor play menu to bypass discovery.
 | **Run File**                        | Current source and its imports in a task terminal                                                    |
 | **Run Project**                     | SDK build and execution via `dotnet run`, including generated CLR bindings                           |
 | **Debug Project**                   | Source debug session for the selected project, also available on a `.dplproj` in Explorer            |
-| **Run Last Configuration**          | Most recent source launch in this window                                                             |
+| **Run Last Configuration**          | Most recent launch in this window                                                                    |
 | **Tasks: Run Task**                 | Build, rebuild, clean and restore tasks for discovered projects                                      |
 
-Project launches evaluate MSBuild with `dotprolog.dotnetPath`. File launches
+Source project launches evaluate MSBuild with `dotprolog.dotnetPath`. Loose source launches
 use `dotprolog.mode` and work without an SDK in a native package. Source debugging
-retains tail callers, so deep recursion can use more memory. Generated CLR imports
-and mixed managed stacks require a separate SDK workflow.
+retains tail callers, so deep recursion can use more memory.
+
+### Debug compiled applications
+
+Use the editor play menu to choose a target. F5 defaults to source debugging.
+Compiled sessions require .NET 10 or later on the workspace host.
+
+| Command                     | Launch settings                                        | Application                                                    |
+| --------------------------- | ------------------------------------------------------ | -------------------------------------------------------------- |
+| **Debug Compiled Project**  | `"target": "sdk"` and `project`                        | SDK executable with its C# code and foreign predicate registry |
+| **Debug Prolog and .NET**   | SDK target plus `"attachManaged": true`                | Prolog and Microsoft C# debugger sessions in one process       |
+| **Debug File as Direct IL** | `"target": "il"` and `program`                         | Bundled `plc` compiles the file and its imports                |
+| **Debug NativeAOT**         | `"target": "native"` and either `program` or `project` | Locally published native executable with Prolog probes         |
+
+SDK targets require an executable project using an SDK and compiler that
+support `DotPrologDebug`. Use **Test Explorer** for source tests. Native publishing requires
+the [platform build tools](https://learn.microsoft.com/dotnet/core/deploying/native-aot/).
+The **DotProlog Build** output channel records build errors.
+
+For a mixed session install Microsoft's **C#** extension on the workspace host.
+Place a breakpoint on the foreign call in Prolog, a second inside the C# method
+and a third on the next Prolog goal. Continue at each stop. The **Call Stack**
+view shows two sessions. The active session owns stepping and variables. While
+the CLR suspends the process, continue the .NET session to resume Prolog.
+Managed attach is unavailable on NativeAOT. A launch profile can select the
+compiled workflow directly.
+
+```json
+{
+    "type": "dotprolog",
+    "request": "launch",
+    "name": "Debug application and foreign predicates",
+    "project": "${workspaceFolder}/Example.dplproj",
+    "target": "sdk",
+    "attachManaged": true,
+    "console": "integratedTerminal"
+}
+```
+
+Debug builds retain absolute source paths, bindings and tail callers. Rebuild
+without the debug option for distribution. A normal invocation of a debug build
+still runs the application. The editor passes `--debug-adapter` to start a session.
 
 ### Try Greymere
 

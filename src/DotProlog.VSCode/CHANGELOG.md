@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Debug SDK projects, directly emitted IL and NativeAOT applications from the
+  editor. Attach the C# debugger before initialization for mixed sessions.
+  VS Code 1.91 now uses an inline adapter to avoid a late exit notification.
+
 - Start a project from a helper file, use an integrated debug terminal and
   discover SDK tasks. Inspect compound terms, retry points and dynamic clauses.
   Add conditions, hit counts, logpoints and predicate or exception breakpoints.

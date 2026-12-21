@@ -113,3 +113,12 @@ minutes. Check its summary for failures and confirm the acceptance tests actuall
 Runtime-loaded `.pl` files execute as internal bytecode inside the native application. For the
 relationship to build-time generated code, see
 [runtime architecture](../architecture/index.md#sdk-and-generated-facades).
+
+## Debug a native build
+
+Select **DotProlog: Debug NativeAOT** in VS Code to publish and launch a local debug
+application. For a manual build use `dotnet publish App.dplproj -p:PublishAot=true -p:DotPrologDebug=true`
+or `plc main.pl --debug --aot --output debug-app`.
+The native executable runs normally unless launched with `--debug-adapter`, which
+reserves standard I/O for the Debug Adapter Protocol. These builds include local
+source paths and named variable slots. Omit the debug option for distribution.
