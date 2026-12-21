@@ -70,8 +70,8 @@ Compiled sessions require .NET 10 or later on the workspace host.
 | **Debug File as Direct IL** | `"target": "il"` and `program`                         | Bundled `plc` compiles the file and its imports                |
 | **Debug NativeAOT**         | `"target": "native"` and either `program` or `project` | Locally published native executable with Prolog probes         |
 
-SDK targets require an executable project using an SDK and compiler that
-support `DotPrologDebug`. Use **Test Explorer** for source tests. Native publishing requires
+SDK targets require an executable project using DotProlog SDK 0.21.0 or later,
+which supports `DotPrologDebug`. Use **Test Explorer** for source tests. Native publishing requires
 the [platform build tools](https://learn.microsoft.com/dotnet/core/deploying/native-aot/).
 The **DotProlog Build** output channel records build errors.
 
@@ -263,9 +263,9 @@ For a method with no inputs, the actions change `count` to `count(Result)` or `c
 
 ![Parser diagnostics in the editor and Problems panel](images/diagnostics.jpg)
 
-Analysis does not execute Prolog goals. Rename only covers the analyzed snapshot and can refuse
-operations when the server cannot prove an unambiguous static edit. Formatting, debugging, running
-queries and CLR method binding are outside the editor's analysis. Build the project to verify CLR bindings.
+Static analysis does not execute Prolog goals. Rename only covers the analyzed snapshot and can refuse
+operations when the server cannot prove an unambiguous static edit. Formatting and CLR method
+binding are outside the editor's analysis; build the project to verify CLR bindings.
 
 ## Install and use
 
@@ -287,7 +287,7 @@ code --install-extension kidoz.dotprolog --force
 For a local build, use **Extensions: Install from VSIX...** or supply the path to the package.
 
 ```sh
-code --install-extension /absolute/path/to/dotprolog-1.1.0.vsix
+code --install-extension /absolute/path/to/dotprolog-1.2.0.vsix
 ```
 
 The universal managed package requires the .NET 10 runtime on the machine holding the workspace.
@@ -448,7 +448,7 @@ For example, in a POSIX shell, test a locally packaged managed extension at the 
 
 ```sh
 npm run package
-python3 -m zipfile -e bin/dotprolog-1.1.0.vsix bin/compatibility/managed
+python3 -m zipfile -e bin/dotprolog-1.2.0.vsix bin/compatibility/managed
 export DOTPROLOG_EXTENSION_PATH="$PWD/bin/compatibility/managed/extension"
 export VSCODE_VERSION=minimum
 npm run test:integration
@@ -461,7 +461,7 @@ The native targets are Windows x64, Linux x64 and macOS arm64. The Mocha harness
 CommonJS and runs serially, so tests also load in the older Node runtime embedded in VS Code 1.91.
 The test harness is excluded from the VSIX.
 
-`npm run package` creates `bin/dotprolog-1.1.0.vsix` with the managed server. Native packaging
+`npm run package` creates `bin/dotprolog-1.2.0.vsix` with the managed server. Native packaging
 requires a matching OS and native toolchain: clang and zlib on Linux, and OpenSSL
 (`libssl`/`libcrypto`) available to the linker on macOS. To build a NativeAOT platform package:
 
