@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace DotProlog.LanguageServer;
+namespace DotProlog.Compiler;
 
 internal sealed class DebugOutput(Action<string> emit) : TextWriter
 {

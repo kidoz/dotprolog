@@ -1,6 +1,7 @@
 using System.IO.Pipelines;
 using System.Text;
 using System.Text.Json.Nodes;
+using DotProlog.Compiler;
 
 namespace DotProlog.LanguageServer.Tests;
 
@@ -25,7 +26,7 @@ public sealed class DebugAdapterTests
         using var input = incoming.Reader.AsStream();
         using var write = incoming.Writer.AsStream();
         using var read = outgoing.Reader.AsStream();
-        using var adapter = new DebugAdapter(outgoing.Writer.AsStream());
+        using var adapter = new DebugAdapter(outgoing.Writer.AsStream()) { RunSource = SourceRunner.Run };
         await using var messages = new LspMessageReader(read);
         var sequence = 0;
         var exchange = ExchangeAsync();

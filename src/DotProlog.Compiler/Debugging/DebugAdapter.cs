@@ -1,14 +1,26 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using DotProlog.Compiler;
 using DotProlog.Runtime;
 
-namespace DotProlog.LanguageServer;
+namespace DotProlog.Compiler;
 
 // Each session has a dedicated process. The worker owns the VM until a stop.
 // While it waits, inspection is read-only and serialized by _gate.
 internal sealed partial class DebugAdapter : IDisposable
 {
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    internal Func<
+        string,
+        string,
+        CancellationToken,
+        Task<(PrologLanguageMode Mode, PrologFlagOverrides Flags, IReadOnlyList<string> Sources)>
+    >? EvaluateProject { get; init; }
+    internal Func<PrologEngine, IEnumerable<string>, string?, int>? RunSource { get; init; }
+    internal Func<PrologEngine, int[]>? Install { get; init; }
+    internal PrologEngine? CompiledEngine { get; init; }
+    private bool _managed;
+    private readonly TaskCompletionSource _attached = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Stream _output;
     private readonly CancellationTokenSource _stop = new();
     private readonly ManualResetEventSlim _resume = new();
@@ -16,8 +28,8 @@ internal sealed partial class DebugAdapter : IDisposable
     private readonly DebugInput _input;
     private readonly DebugOutput _stdout;
     private readonly DebugOutput _stderr;
-    private readonly Dictionary<string, Dictionary<int, DebugBreakpoint>> _breakpoints = new(DocumentSnapshot.KeyComparer);
-    private readonly Dictionary<string, HashSet<int>> _lines = new(DocumentSnapshot.KeyComparer);
+    private readonly Dictionary<string, Dictionary<int, DebugBreakpoint>> _breakpoints = new(PathComparer);
+    private readonly Dictionary<string, HashSet<int>> _lines = new(PathComparer);
     private readonly List<Frame> _frames = [];
     private int _sequence;
     private int _nextBreakpoint;
@@ -37,7 +49,7 @@ internal sealed partial class DebugAdapter : IDisposable
     private readonly Dictionary<string, DebugBreakpoint> _functions = new(StringComparer.Ordinal);
     private readonly Dictionary<int, Cell> _terms = [];
     private readonly Dictionary<Cell, int> _handles = [];
-    private readonly Dictionary<string, HashSet<int>> _covered = new(DocumentSnapshot.KeyComparer);
+    private readonly Dictionary<string, HashSet<int>> _covered = new(PathComparer);
     private string? _project;
     private string? _test;
     private string? _stdin;
@@ -64,6 +76,13 @@ internal sealed partial class DebugAdapter : IDisposable
         _input = new(Flush, _stop.Token);
     }
 
+    internal void RedirectConsole()
+    {
+        Console.SetIn(_input);
+        Console.SetOut(_stdout);
+        Console.SetError(_stderr);
+    }
+
     public void Dispose()
     {
         _output.Dispose();
@@ -77,11 +96,21 @@ internal sealed partial class DebugAdapter : IDisposable
     internal async Task<int> RunAsync(Stream input)
     {
         // DAP and LSP share Content-Length framing and UTF-8 JSON.
-        var reader = new LspMessageReader(input);
+        var reader = new ProtocolReader<JsonObject>(
+            input,
+            static bytes =>
+            {
+                var json = new System.Text.Json.Utf8JsonReader(bytes);
+                var body = JsonNode.Parse(ref json);
+                if (json.Read() || body is not JsonObject request)
+                    throw new System.Text.Json.JsonException("Expected one debug request.");
+                return request;
+            }
+        );
         await using var lifetime = reader.ConfigureAwait(false);
         try
         {
-            while (await reader.ReadAsync(CancellationToken.None).ConfigureAwait(false) is { Body: JsonObject request })
+            while (await reader.ReadAsync(CancellationToken.None).ConfigureAwait(false) is { } request)
             {
                 lock (_gate)
                 {
@@ -177,6 +206,9 @@ internal sealed partial class DebugAdapter : IDisposable
                     _noDebug = args["noDebug"]?.GetValue<bool>() ?? false;
                     _step = args["stopOnEntry"]?.GetValue<bool>() == true ? "entry" : "continue";
                     _justMyCode = args["justMyCode"]?.GetValue<bool>() ?? true;
+                    _managed = !_noDebug && Install is not null && args["attachManaged"]?.GetValue<bool>() == true;
+                    if (Install is null && args["target"]?.GetValue<string>() is "sdk" or "il" or "native")
+                        throw new InvalidOperationException("The selected target requires a compiled debug build.");
                     _test = args["test"]?.GetValue<string>();
                     _stdin = args["stdin"]?.GetValue<string>();
                     _configuration = args["configuration"]?.GetValue<string>() ?? "Debug";
@@ -211,10 +243,16 @@ internal sealed partial class DebugAdapter : IDisposable
                         }
                     );
                     break;
+                case "dotprolog/attached":
+                    Reply();
+                    _attached.TrySetResult();
+                    break;
                 case "configurationDone":
                     if ((_program is null && _project is null) || _worker is not null)
                         throw new InvalidOperationException("Expected one launch.");
                     Reply();
+                    if (_managed)
+                        Event("dotprolog/attach", new JsonObject { ["processId"] = Environment.ProcessId });
                     _worker = Task.Run(RunProgram);
                     break;
                 case "threads":
@@ -483,23 +521,24 @@ internal sealed partial class DebugAdapter : IDisposable
         var code = 70;
         try
         {
-            var project = _project is null
-                ? null
-                : await ProjectEvaluator.EvaluateAsync(_project, _configuration, _stop.Token).ConfigureAwait(false);
-            var sources = project?.Sources ?? [];
+            if (_managed)
+                await _attached.Task.WaitAsync(_stop.Token).ConfigureAwait(false);
+            IReadOnlyList<string> sources = [];
+            PrologFlagOverrides? flags = null;
+            if (_project is not null && EvaluateProject is not null)
+                (_mode, flags, sources) = await EvaluateProject(_project, _configuration, _stop.Token).ConfigureAwait(false);
             if (_program is not null)
-                sources = [_program, .. sources.Where(file => !DocumentSnapshot.KeyComparer.Equals(file, _program))];
-            if (sources.Count == 0)
+                sources = [_program, .. sources.Where(file => !PathComparer.Equals(file, _program))];
+            if (sources.Count == 0 && Install is null)
                 throw new InvalidDataException("This project has no PrologCompile sources.");
             _sourceDirectory = Path.GetDirectoryName(_project ?? _program!)! + Path.DirectorySeparatorChar;
-            _roots = new(sources, DocumentSnapshot.KeyComparer);
+            _roots = new(sources, PathComparer);
             using var redirected = _stdin is null ? null : File.OpenText(_stdin);
-            using var engine = new PrologEngine(project?.Mode ?? _mode, project?.Flags)
-            {
-                Input = (TextReader?)redirected ?? (_test is null ? _input : TextReader.Null),
-                Output = _stdout,
-                Error = _stderr,
-            };
+            using var sourceEngine = CompiledEngine is null ? new PrologEngine(_mode, flags) : null;
+            var engine = CompiledEngine ?? sourceEngine!;
+            engine.Input = (TextReader?)redirected ?? (_test is null ? _input : TextReader.Null);
+            engine.Output = _stdout;
+            engine.Error = _stderr;
             engine.Machine.CancellationToken = _stop.Token;
             if (!_noDebug || _coverage)
             {
@@ -507,7 +546,22 @@ internal sealed partial class DebugAdapter : IDisposable
                 if (!_noDebug)
                     _debugger.Observe(Transfer, ExceptionThrown);
             }
-            code = SourceRunner.Run(engine, sources, _test);
+            if (Install is null)
+                code = (RunSource ?? throw new InvalidOperationException("Missing source runner."))(engine, sources, _test);
+            else
+            {
+                var initialization = Install(engine);
+                code = engine.RunInitializers(initialization) switch
+                {
+                    RunResult.Halted => engine.Machine.ExitCode,
+                    RunResult.Failure => 1,
+                    _ => 0,
+                };
+            }
+        }
+        catch (PrologException exception)
+        {
+            await _stderr.WriteLineAsync(exception.Message).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested)
         {

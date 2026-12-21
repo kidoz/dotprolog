@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace DotProlog.LanguageServer;
+namespace DotProlog.Compiler;
 
 // Conditions only compare the selected clause's printed values. Never run a
 // nested query or allow a watch expression to bind a variable in the live VM.

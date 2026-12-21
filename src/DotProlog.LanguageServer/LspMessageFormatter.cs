@@ -26,14 +26,7 @@ internal sealed class LspMessageFormatter : IJsonRpcMessageTextFormatter
         return Deserialize(contentBuffer);
     }
 
-    public JsonRpcMessage Deserialize(ReadOnlySequence<byte> contentBuffer)
-    {
-        var reader = new Utf8JsonReader(contentBuffer);
-        var body = JsonNode.Parse(ref reader);
-        if (reader.Read())
-            throw new JsonException("Unexpected trailing JSON.");
-        return new LspMessage(body);
-    }
+    public JsonRpcMessage Deserialize(ReadOnlySequence<byte> contentBuffer) => LspMessageReader.Parse(contentBuffer);
 
     public object GetJsonText(JsonRpcMessage message) => ((LspMessage)message).Body?.ToJsonString() ?? "null";
 

@@ -1,3 +1,4 @@
+using DotProlog.Compiler;
 using DotProlog.Runtime;
 
 namespace DotProlog.LanguageServer;
@@ -9,7 +10,15 @@ internal static class Program
         if (args is ["--debug-adapter"])
         {
             using var input = Console.OpenStandardInput();
-            using var adapter = new DebugAdapter(Console.OpenStandardOutput());
+            using var adapter = new DebugAdapter(Console.OpenStandardOutput())
+            {
+                RunSource = SourceRunner.Run,
+                EvaluateProject = async (path, configuration, token) =>
+                {
+                    var project = await ProjectEvaluator.EvaluateAsync(path, configuration, token).ConfigureAwait(false);
+                    return (project.Mode, project.Flags, project.Sources);
+                },
+            };
             return await adapter.RunAsync(input).ConfigureAwait(false);
         }
         if (args is ["--run-file", var path, "--mode", var language] && PrologLanguageModes.TryParse(language, out var fileMode))

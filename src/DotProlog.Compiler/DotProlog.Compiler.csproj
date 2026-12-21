@@ -19,6 +19,7 @@
         <InternalsVisibleTo Include="DotProlog.CodeGen.CSharp" />
         <InternalsVisibleTo Include="DotProlog.CodeGen.IL" />
         <InternalsVisibleTo Include="dotprolog-lsp" />
+        <InternalsVisibleTo Include="DotProlog.LanguageServer.Tests" />
         <InternalsVisibleTo Include="Integration.Tests" />
     </ItemGroup>
 </Project>

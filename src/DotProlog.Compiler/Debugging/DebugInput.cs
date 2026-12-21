@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace DotProlog.LanguageServer;
+namespace DotProlog.Compiler;
 
 // The adapter owns stdin. Only explicit Debug Console submissions reach read/1.
 internal sealed class DebugInput(Action waiting, CancellationToken cancellation) : TextReader

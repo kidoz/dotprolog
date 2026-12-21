@@ -1,8 +1,7 @@
 using System.Text.Json.Nodes;
-using DotProlog.Compiler;
 using DotProlog.Runtime;
 
-namespace DotProlog.LanguageServer;
+namespace DotProlog.Compiler;
 
 internal sealed partial class DebugAdapter
 {
