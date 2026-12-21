@@ -15,7 +15,7 @@
         "sha256": null
       },
       "requestedRevision": null,
-      "hash": "8ec7802471751c22349798ccb503c2fa54189ec8e87f007ff8bf8dc92347ebf7"
+      "hash": "f7ddc9febf8960afd3db3be06ed5ce2ef4d3d1d40d281a32140360e7039dd8c6"
     },
     {
       "name": "example/words",
@@ -29,7 +29,7 @@
         "sha256": null
       },
       "requestedRevision": null,
-      "hash": "0c7730ddc003904c53a9dc97c938c169b219987fdc31283f87d8f86637a36171"
+      "hash": "de1e225ae7e5cdcce5bea2a3a4139f51a564db7cef02796252317f312eeb0b3a"
     }
   ]
 }

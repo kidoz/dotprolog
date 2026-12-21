@@ -4,7 +4,7 @@ DotProlog and the standalone Propack tool have independent release schedules.
 Headings with a version number alone refer to DotProlog. Propack headings include the tool name.
 Versions follow Semantic Versioning.
 
-## [Unreleased]
+## [0.21.0] — 2026-12-21
 
 ### Added
 
@@ -2031,7 +2031,8 @@ binary: a published executable can consult a `.pl` file it has never seen and ru
 
 **Full Changelog**: https://github.com/kidoz/dotprolog/commits/v0.1.0
 
-[Unreleased]: https://github.com/kidoz/dotprolog/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/kidoz/dotprolog/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/kidoz/dotprolog/releases/tag/v0.21.0
 [0.20.0]: https://github.com/kidoz/dotprolog/releases/tag/v0.20.0
 [Propack 0.18.0]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.18.0
 [Propack 0.17.2]: https://github.com/kidoz/dotprolog/releases/tag/propack-v0.17.2
