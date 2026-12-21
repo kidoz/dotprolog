@@ -34,6 +34,11 @@ async function eventually<T>(
     );
 }
 
+const samePath = (left: string, right: string) =>
+    process.platform === "win32"
+        ? left.toLowerCase() === right.toLowerCase()
+        : left === right;
+
 async function document(name: string, text: string) {
     const uri = vscode.Uri.file(path.join(folder, name));
     await fs.writeFile(uri.fsPath, text);
@@ -323,7 +328,10 @@ suite("DotProlog in VS Code", () => {
                 (text) => text.includes("ready"),
             );
             const session = vscode.debug.activeDebugSession!;
-            assert.equal(session.configuration.project, project);
+            assert.ok(
+                samePath(session.configuration.project, project),
+                `${session.configuration.project} should match ${project}`,
+            );
             const terminal = await eventually(
                 () =>
                     vscode.window.terminals.find(
@@ -343,8 +351,8 @@ suite("DotProlog in VS Code", () => {
                 (value) => !value,
             );
             const tasks = await vscode.tasks.fetchTasks({ type: "dotprolog" });
-            const projectTasks = tasks.filter(
-                (t) => t.definition.file === project,
+            const projectTasks = tasks.filter((t) =>
+                samePath(t.definition.file, project),
             );
             for (const task of projectTasks) {
                 assert.ok(task.execution instanceof vscode.ProcessExecution);
@@ -424,11 +432,14 @@ suite("DotProlog in VS Code", () => {
                     },
                 ),
             );
+            const session = (await eventually(
+                () => vscode.debug.activeDebugSession,
+                (value) => value?.name === "Ports",
+            ))!;
             await eventually(
                 () => stops.length,
                 (n) => n === 1,
             );
-            const session = vscode.debug.activeDebugSession!;
             const step = async (command: string) => {
                 const n = stops.length;
                 await session.customRequest(command, { threadId: 1 });
