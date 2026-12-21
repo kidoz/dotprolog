@@ -17,3 +17,5 @@
 !bin/server/dotprolog-lsp.exe
 !bin/server/**/*.so
 !bin/server/**/*.dylib
+!bin/compiler/*.dll
+!bin/compiler/*.json

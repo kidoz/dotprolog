@@ -74,6 +74,24 @@ export async function publishServer(target?: string): Promise<void> {
                   "-p:DebugType=none",
               ]),
     ]);
+    // plc and its managed input libraries are also needed by native VSIXs
+    // when the user explicitly selects direct IL or NativeAOT compilation.
+    const compiler = path.join(root, "bin/compiler");
+    await rm(compiler, { recursive: true, force: true });
+    run("dotnet", [
+        "publish",
+        path.resolve(root, "../DotProlog.Compiler.Cli"),
+        "-c",
+        "Release",
+        "--artifacts-path",
+        artifacts + "-plc",
+        "-o",
+        compiler,
+        "-nr:false",
+        "--no-self-contained",
+        "-p:UseAppHost=false",
+        "-p:DebugType=none",
+    ]);
     const assets: PackageAssets = JSON.parse(
         await readFile(
             path.join(

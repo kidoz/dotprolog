@@ -192,6 +192,26 @@
         "command": "dotprolog.trace",
         "title": "DotProlog: Trace Predicates",
         "enablement": "debugType == dotprolog"
+      },
+      {
+        "command": "dotprolog.debug.sdk",
+        "title": "DotProlog: Debug Compiled Project",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "dotprolog.debug.mixed",
+        "title": "DotProlog: Debug Prolog and .NET",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "dotprolog.debug.il",
+        "title": "DotProlog: Debug File as Direct IL",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "dotprolog.debug.native",
+        "title": "DotProlog: Debug NativeAOT",
+        "enablement": "isWorkspaceTrusted"
       }
     ],
     "configuration": {
@@ -286,6 +306,22 @@
         {
           "command": "dotprolog.consult",
           "group": "launch@6"
+        },
+        {
+          "command": "dotprolog.debug.sdk",
+          "group": "targets@0"
+        },
+        {
+          "command": "dotprolog.debug.mixed",
+          "group": "targets@1"
+        },
+        {
+          "command": "dotprolog.debug.il",
+          "group": "targets@2"
+        },
+        {
+          "command": "dotprolog.debug.native",
+          "group": "targets@3"
         }
       ],
       "explorer/context": [
@@ -387,6 +423,22 @@
                 "type": "boolean",
                 "default": true,
                 "description": "Step within project sources and files under the entry directory. Explicit breakpoints still stop elsewhere."
+              },
+              "target": {
+                "type": "string",
+                "enum": [
+                  "source",
+                  "sdk",
+                  "il",
+                  "native"
+                ],
+                "default": "source",
+                "description": "Run as source, build the SDK application, emit direct IL or publish a local NativeAOT executable."
+              },
+              "attachManaged": {
+                "type": "boolean",
+                "default": false,
+                "description": "Attach the C# debugger to the compiled process before Prolog initialization."
               }
             }
           }
@@ -463,7 +515,8 @@
     "format:check": "prettier --ignore-path ../../.prettierignore --check ../../.prettierrc.json src scripts ../../tests/DotProlog.VSCode.Tests *.json syntaxes/*.json snippets/*.json README.md"
   },
   "dependencies": {
-    "vscode-languageclient": "11.0.0"
+    "vscode-languageclient": "11.0.0",
+    "vscode-jsonrpc": "10.0.0"
   },
   "devDependencies": {
     "@types/mocha": "10.0.10",

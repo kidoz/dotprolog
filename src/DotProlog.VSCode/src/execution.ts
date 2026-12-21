@@ -1,3 +1,4 @@
+import { descriptor } from "./compiled";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -228,6 +229,8 @@ export function registerExecution(context: vscode.ExtensionContext) {
             config,
         );
     };
+    const buildLog = vscode.window.createOutputChannel("DotProlog Build");
+    context.subscriptions.push(buildLog);
     registerTerminals(context);
     registerTests(context);
     context.subscriptions.push(
@@ -256,6 +259,37 @@ export function registerExecution(context: vscode.ExtensionContext) {
                 );
                 if (project) return start(profile(project));
             },
+        ),
+        ...["sdk", "mixed", "il", "native"].map((target) =>
+            vscode.commands.registerCommand(
+                "dotprolog.debug." + target,
+                async () => {
+                    checkTrust();
+                    const file =
+                        vscode.window.activeTextEditor?.document.fileName;
+                    const project =
+                        target === "il"
+                            ? undefined
+                            : await startupProject(
+                                  context,
+                                  file,
+                                  target !== "native",
+                              );
+                    const config = project
+                        ? profile(project)
+                        : {
+                              type: "dotprolog",
+                              request: "launch",
+                              name: "DotProlog: " + target,
+                              program: activeFile(),
+                          };
+                    return start({
+                        ...config,
+                        target: target === "mixed" ? "sdk" : target,
+                        attachManaged: target === "mixed",
+                    });
+                },
+            ),
         ),
         vscode.commands.registerCommand("dotprolog.runLast", () => {
             if (!last) throw new Error("Start a DotProlog session first.");
@@ -340,6 +374,21 @@ export function registerExecution(context: vscode.ExtensionContext) {
                     config.request = "launch";
                     config.name = "DotProlog";
                 }
+                if (
+                    !["source", "sdk", "il", "native"].includes(
+                        config.target ?? "source",
+                    )
+                )
+                    throw new Error("Unknown DotProlog launch target.");
+                if (
+                    config.attachManaged &&
+                    !["sdk", "il"].includes(config.target)
+                )
+                    throw new Error(
+                        "Managed attach requires an SDK or IL target.",
+                    );
+                if (config.target === "il" && !config.program)
+                    config.program = activeFile();
                 if (!config.program && !config.project) {
                     const doc = vscode.window.activeTextEditor?.document;
                     const project = await startupProject(
@@ -406,19 +455,7 @@ export function registerExecution(context: vscode.ExtensionContext) {
             async createDebugAdapterDescriptor(session) {
                 checkTrust();
                 const start = await host(context);
-                return new vscode.DebugAdapterExecutable(
-                    start.command,
-                    [...start.args, "--debug-adapter"],
-                    {
-                        cwd: session.configuration.cwd,
-                        env: {
-                            ...session.configuration.env,
-                            DOTPROLOG_DOTNET_PATH:
-                                settings().get("dotnetPath", "dotnet") ||
-                                "dotnet",
-                        },
-                    },
-                );
+                return descriptor(context, session, start, buildLog);
             },
         }),
         vscode.languages.registerInlineValuesProvider("dotprolog", {

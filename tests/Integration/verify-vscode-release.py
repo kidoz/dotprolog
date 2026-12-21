@@ -40,6 +40,9 @@ def verify_package(package: Path, version: str, target: str | None) -> None:
             raise ValueError(f"Duplicate ZIP entries in {package.name}")
         for required in [
             "extension/bin/extension.js",
+            "extension/bin/compiler/plc.dll",
+            "extension/bin/compiler/plc.runtimeconfig.json",
+            "extension/bin/compiler/DotProlog.CodeGen.IL.dll",
             "extension/bin/THIRD_PARTY_NOTICES.txt",
             "extension/bin/server/THIRD_PARTY_NOTICES.txt",
             "extension/changelog.md",
