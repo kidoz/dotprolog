@@ -2,7 +2,7 @@
   "name": "dotprolog",
   "displayName": "DotProlog",
   "description": "Prolog on .NET: run and debug Prolog, with diagnostics, completion, hover, navigation and predicate rename.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "kidoz",
   "license": "MIT",
   "repository": {

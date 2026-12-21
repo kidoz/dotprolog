@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## 1.2.0
 
 - Look up `dotnet` only in absolute directories on `PATH` for language services,
   builds, tasks, debugging and the REPL. Explicit executable paths still work.
