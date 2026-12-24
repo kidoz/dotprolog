@@ -92,7 +92,7 @@ jobs:
           EXTENSION_VERSION: ${{ needs.metadata.outputs.version }}
         run: |
           echo "Prepared DotProlog $EXTENSION_VERSION: managed fallback and three native VSIX packages." >> "$GITHUB_STEP_SUMMARY"
-          echo 'All 12 managed/native editor combinations passed before collection.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'All 7 managed/native editor combinations passed before collection.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Stable release metadata and SHA256SUMS were verified for the four VSIX packages.' >> "$GITHUB_STEP_SUMMARY"
 
   publish:

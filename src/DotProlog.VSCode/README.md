@@ -456,7 +456,8 @@ npm run test:restricted
 ```
 
 Set `VSCODE_VERSION=stable` to repeat the same checks on current stable. CI tests both selections
-on Windows, Linux and macOS for both managed and native packages installed through VS Code's CLI.
+on Linux for both managed and native packages, and current stable on Windows x64 for both packages
+and macOS arm64 for the native package, installed through VS Code's CLI.
 The native targets are Windows x64, Linux x64 and macOS arm64. The Mocha harness is bundled as
 CommonJS and runs serially, so tests also load in the older Node runtime embedded in VS Code 1.91.
 The test harness is excluded from the VSIX.

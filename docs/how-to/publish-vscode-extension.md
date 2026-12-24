@@ -37,10 +37,10 @@ To start the same validation from the GitHub CLI, substitute the version under r
 gh workflow run vscode-publish.yml --ref main -f version=1.2.0 -F publish=false
 ```
 
-The workflow calls all 12 managed/native editor checks across Linux x64, Windows x64 and macOS
-arm64, with both VS Code 1.91.0 and current stable. It collects the three native packages plus the
-universal managed fallback, verifies the stable identity, target, absence of preview and pre-release
-metadata, PNG icon, listing screenshots and server payloads, and writes `SHA256SUMS`.
+The workflow checks both VS Code 1.91.0 and current stable on Linux x64, and current stable on
+Windows x64 (managed and native) and macOS arm64 (native). It collects the three native packages
+plus the universal managed fallback, verifies the stable identity, target, absence of preview and
+pre-release metadata, PNG icon, listing screenshots and server payloads, and writes `SHA256SUMS`.
 
 Download the `dotprolog-marketplace-<version>` artifact and review the four VSIX files. The native
 packages need no .NET runtime for loose files. The managed fallback requires the .NET 10 runtime.
@@ -49,7 +49,7 @@ Project mode requires an SDK that supports the target framework, including SDK 1
 
 Before publication, complete the release checklist:
 
-- [ ] All 12 managed/native editor jobs passed for the release commit on `main`.
+- [ ] All 7 managed/native editor jobs passed for the release commit on `main`.
 - [ ] The four VSIX files were reviewed from the collected artifact and their `SHA256SUMS` match.
 - [ ] A real editor verified highlighting, diagnostics, hover, Outline, completion, definitions,
       references and rename on the supported platforms.

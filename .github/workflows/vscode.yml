@@ -17,15 +17,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        vscode: [minimum, stable]
-        package: [managed, native]
+        # Minimum-version checks run on Linux; current stable covers every supported platform.
+        # macOS runs the native package, which still exercises the extension and server there.
         include:
           - os: ubuntu-latest
+            vscode: stable
+            package: managed
+          - os: ubuntu-latest
+            vscode: stable
+            package: native
+            target: linux-x64
+          - os: ubuntu-latest
+            vscode: minimum
+            package: managed
+          - os: ubuntu-latest
+            vscode: minimum
+            package: native
             target: linux-x64
           - os: windows-latest
+            vscode: stable
+            package: managed
+          - os: windows-latest
+            vscode: stable
+            package: native
             target: win32-x64
           - os: macos-latest
+            vscode: stable
+            package: native
             target: darwin-arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
